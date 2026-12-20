@@ -5,7 +5,7 @@
 - 项目：Siftivra
 - 阶段：S0 独立初始化
 - 记录时间：2026-12-20（macOS 本地时区）
-- 当前验证提交：`dcff01d`（`build: lock desktop Rune dependencies`）
+- 当前验证提交：`fc7c821`（`docs: refresh S0 desktop acceptance record`）
 - 相关工具链提交：`342c88c`（`chore: upgrade Rust toolchain to 1.100.1`）
 - 分支：`main`，工作区在检查后保持干净，并与 `origin/main` 同步
 - 环境：macOS 27.2.1，arm64
@@ -20,7 +20,8 @@
 | 桌面探针格式、编译和测试 | `cd apps/desktop && cargo fmt -- --check`；`cargo check --locked --all-targets`；`cargo test --locked` | 通过。1 个单元测试通过 |
 | Rune 依赖锁定 | `apps/desktop/Cargo.lock` | 已提交。Rune 及其子包固定到 `32ca207562f0f043d00773373f914f389ac7dc34` |
 | Rune 无头 snapshot | `cargo run --locked -- --snap /tmp/siftivra-rune-probe.png --scene refreshed` | 通过。生成非空 `1440x960` RGBA PNG。输出为 1 帧，GPU 初始化 `181.1 ms`，首帧 `27.41 ms` |
-| GitHub Core quality | [运行 50571204248](https://github.com/bruceblink/Siftivra/actions/runs/50571204248)，head SHA 为验证提交 | 通过。2026-12-20 02:36 UTC 完成 |
+| GitHub Rune macOS workflow | [运行 50573105421](https://github.com/bruceblink/Siftivra/actions/runs/50573105421)，head SHA 为当前验证提交 | 通过。macOS job `156049361937` 的 lock 解析、格式、`cargo check --locked --all-targets`、`cargo test --locked`、snapshot、PNG 非空检查和 artifact 上传均通过 |
+| GitHub Core quality | [运行 50572670005](https://github.com/bruceblink/Siftivra/actions/runs/50572670005)，head SHA `342c88c` | 通过。Rust 1.100.1 工具链提交的核心检查完成 |
 
 核心检查覆盖当前 `siftivra-core` 的刷新请求 fencing、latest-wins、取消、分页失败重试、重复去重、游标推进、空可见页和身份变化处理。
 
@@ -28,7 +29,6 @@
 
 | 项目 | 状态和原因 |
 | --- | --- |
-| Rune macOS workflow | 未验收。当前提交没有可引用的 macOS workflow 运行记录 |
 | 原生可见窗口和主机交互证据 | 未执行。`snapshot` 只证明无头渲染输出，不能证明原生窗口可见、焦点、按钮交互或退出回收 |
 | 真实 LatestNews 服务联调 | 未执行。S0 不需要真实服务请求 |
 | 性能和三桌面平台矩阵 | 未执行。属于后续阶段 |
@@ -37,4 +37,4 @@
 
 ## S0 当前结论
 
-核心 Rust 检查、桌面探针编译测试、固定锁文件和无头 snapshot 已形成证据。GitHub `Core quality` 记录仍对应旧的验证提交。S0 仍未完成阶段验收，因为当前提交缺少 macOS workflow 运行记录、原生可见窗口和主机交互证据。下一项工作是完成桌面探针的 macOS workflow 与真实窗口验收，再根据结果决定是否进入 S1。
+核心 Rust 检查、桌面探针编译测试、固定锁文件、无头 snapshot 和当前提交的 macOS workflow 已形成证据。S0 仍未完成阶段验收，因为原生可见窗口和主机交互证据尚未形成。下一项工作是完成桌面探针的真实窗口验收，再根据结果决定是否进入 S1。
