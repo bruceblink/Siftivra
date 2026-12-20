@@ -6,10 +6,10 @@
 - 阶段：S2 档案、一致性和本地数据
 - 记录时间：2026-12-20
 - 分支：`main`
-- 当前代码提交：`d9ba6d7`（`refactor: split api transport modules`）
+- 当前代码提交：`efad646`（`feat: add sqlite wal storage foundation`）
 - Rust 工具链：Rust `1.100.1`，host `aarch64-apple-darwin`
 
-本记录覆盖 S2 的五个前置切片：API/contract crate 模块拆分、按 scope 隔离的内存缓存 freshness 策略、按 scope 隔离的阅读状态，以及历史搜索和注册事件分页的只读 DTO 验证。所有切片都使用合成数据和纯内存状态。它们不实现 SQLite 持久化，不执行 HTTP 历史接口联调，也不代表 S2 阶段已经验收通过。
+本记录覆盖 S2 的六个前置切片：API/contract crate 模块拆分、按 scope 隔离的内存缓存 freshness 策略、按 scope 隔离的阅读状态、历史搜索和注册事件分页的只读 DTO 验证，以及 SQLite/WAL 存储基础层。HTTP 历史接口联调、完整导出/恢复和崩溃故障验证仍未完成，因此不代表 S2 阶段已经验收通过。
 
 ## 已完成切片
 
@@ -20,6 +20,7 @@
 | `e302e86` | 新增 `siftivra-core::reading`。`ReadingScope` 按 node/account/profile 隔离，`ArticleKey` 在入口验证；状态包括 `Unread`、`Read`、`Saved` 和 `Hidden`；提供稳定排序的纯数据导出。 | 覆盖状态转移、重复更新、非法 key/scope、scope 隔离、导出顺序和清理隔离。新增 5 个 reading tests。明确不写 SQLite、不执行 IO、不提供跨进程持久化。 |
 | `fcb3140` | 新增 `siftivra-contract::history`。加入文章搜索和注册事件分页 request/response DTO 及验证器。 | 搜索验证 UTF-16 query 长度、request echo、limit、source/since、Unavailable 模式、来源和 URL；事件验证身份、candidate ID、固定 `limit=30`、cursor 前进、行数、重复来源和混合错误边界。新增 4 个 history tests，contract tests 共 15 个。 |
 | `d9ba6d7` | 拆分 `siftivra-api`。根文件只保留模块声明和 `pub use`；协议/解码、错误边界、fixture transport 和 native transport 分别放入 `protocol.rs`、`errors.rs`、`fixture.rs` 和 `native.rs`。 | crate-root 公开导入保持兼容。文件行数为 `lib.rs` 20、`protocol.rs` 263、`errors.rs` 198、`fixture.rs` 220、`native.rs` 221；20 个 API tests 通过。 |
+| `efad646` | 新增 `siftivra-storage` SQLite/WAL 基础层，使用 `rusqlite` 0.44 bundled。`Storage::open` 设置 WAL、foreign keys、busy timeout 和 FULL synchronous，并执行幂等 schema version 1 migration。加入 `schema_version`、scope 完整的 `cache_snapshot`、`reading_state` 表，以及 cache/reading 读写和清理方法。 | 4 个 storage tests 通过：WAL/schema/reopen、cache scope/incomplete retention、reading reopen/scope isolation、failed transaction rollback。storage source file 500 行，所有 Rust 文件小于 600 行。 |
 
 ## 已执行检查
 
@@ -38,6 +39,7 @@ cargo test --workspace --locked
   - `siftivra-api`：20 个测试通过。
   - `siftivra-contract`：15 个测试通过，其中 11 个既有 contract tests 和 4 个 history tests。
   - `siftivra-core`：41 个测试通过，其中 28 个 unit tests 和 13 个 `crates/siftivra-core/tests/feed.rs` integration tests。
+  - `siftivra-storage`：4 个单元测试通过，覆盖 WAL/schema/reopen、scope 隔离、旧完整缓存保留、reading state 重开和事务回滚。
   - 文档测试无失败。
 
 本轮没有访问真实服务，没有保存 token、Cookie、响应正文或真实账户数据。新增和拆分后的 Rust 源文件均小于 600 行。API、contract 和 core 的模块拆分均保持 crate-root 公开导入兼容。
@@ -46,19 +48,19 @@ cargo test --workspace --locked
 
 | 项目 | 状态 |
 | --- | --- |
-| SQLite schema、WAL 单写和事务恢复 | 未完成。当前 cache/reading 只在内存中运行。 |
+| SQLite schema、WAL 单写和事务基础 | 已完成前置范围。`siftivra-storage` 已设置 WAL、foreign keys、busy timeout、FULL synchronous，执行幂等 schema version 1 migration，并通过 4 个本地 SQLite 测试。完整生产 migrations、崩溃注入和恢复策略仍未完成。 |
 | cache 跨进程恢复和清理 | 未完成。当前只验证 scope、freshness 和旧值保留。 |
-| reading state 持久化 | 未完成。当前只提供稳定排序的纯数据导出记录，没有导入、版本校验或磁盘提交。 |
+| reading state 持久化 | 部分完成。SQLite 基础层可按完整 scope 写入和重开读取 reading state；仍未实现版本化导出/导入、校验和恢复流程。 |
 | 历史搜索和事件分页 HTTP 接入 | 未完成。当前只有 DTO、请求回显和输入验证，没有 native adapter 路由或真实服务联调。 |
 | TS/Rust 差分 fixtures | 未完成。当前使用自有合成 fixtures，没有完成跨语言差异清单。 |
 | 崩溃重开、磁盘写入中断、磁盘满和导出恢复 | 未执行。 |
-| S2 阶段验收 | 未通过。上述存储、恢复、真实 HTTP 和差分验证仍是必要条件。 |
+| S2 阶段验收 | 未通过。完整导出/恢复、真实 HTTP history 接入、差分、崩溃重开和存储故障验证仍是必要条件。 |
 
 ## 当前结论
 
-`736b193`、`9588d18`、`e302e86`、`fcb3140` 和 `d9ba6d7` 完成了 S2 的纯内存前置切片。当前证据证明 scope 隔离、cache freshness、旧值保留、reading state 转移、稳定导出记录、历史输入验证和 API 模块边界在确定性测试中成立。证据不证明 SQLite 持久化、崩溃恢复、跨进程一致性、真实历史接口兼容或完整 S2 产品功能。
+`736b193`、`9588d18`、`e302e86`、`fcb3140`、`d9ba6d7` 和 `efad646` 完成了 S2 的前置切片。当前证据证明 scope 隔离、cache freshness、旧值保留、reading state 转移、稳定导出记录、历史输入验证、API 模块边界和 SQLite/WAL 基础事务在确定性测试中成立。证据不证明完整 SQLite 恢复、崩溃重开、跨进程一致性、真实历史接口兼容、导出/导入或完整 S2 产品功能。
 
-S2 仍在开发中。下一步应实现受 scope 约束的 SQLite schema/WAL 存储、reading state 持久化和导出/导入校验，再执行崩溃重开和存储故障测试。未经这些检查，不得标记 S2 通过。
+S2 仍在开发中。下一步应完善 reading state 持久化和导出/导入校验，接入真实历史 HTTP 端点，建立 TS/Rust 差分 fixtures，再执行崩溃重开、写入中断、磁盘满和存储故障测试。未经这些检查，不得标记 S2 通过。
 
 ## 文档检查
 
