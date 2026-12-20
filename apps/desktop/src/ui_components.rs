@@ -3,7 +3,7 @@ use rune::{El, col, el, row, text};
 use siftivra_core::feed::FeedItem;
 use siftivra_core::reading::ReadingStatus;
 
-use crate::feed::{SourceOption, load_remote_history, safe_external_url};
+use crate::feed::{SourceOption, load_remote_history_snapshot, safe_external_url};
 use crate::state::{State, Workspace};
 
 use super::super::source_summary;
@@ -89,7 +89,7 @@ pub(super) fn refresh_action(state: &State, theme: tok::Theme) -> El {
             .fill(tok::accent(0, true))
             .on_press(|state: &mut State| {
                 let query = state.history_query.text.clone();
-                state.begin_history_refresh_with(query, load_remote_history);
+                state.begin_history_refresh_with_snapshot(query, load_remote_history_snapshot);
             })
             .child(text("Search history").color(theme.text));
     }

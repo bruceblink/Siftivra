@@ -4,6 +4,7 @@ use siftivra_api::{
     ArticleSearchRequest, FixtureTransport, HistoryClient, HttpRequest, HttpTransport, RequestId,
     UreqTransport, decode_batch, decode_sources,
 };
+use siftivra_contract::{ArticleSearchItem, ArticleSearchResponse};
 use siftivra_core::feed::{ApplyOutcome, FeedItem, Reducer, Scope, SourceResult};
 
 pub(crate) const ALL_SOURCES: &str = "all";
@@ -12,6 +13,28 @@ pub(crate) const REMOTE_BASE_URL_ENV: &str = "SIFTIVRA_REMOTE_BASE_URL";
 pub(crate) const HISTORY_QUERY_ENV: &str = "SIFTIVRA_HISTORY_QUERY";
 pub(crate) const DEFAULT_HISTORY_QUERY: &str = "rust";
 pub(crate) const DEFAULT_REMOTE_SOURCE_ID: &str = "hackernews";
+
+pub(crate) struct HistorySearchResult {
+    pub(crate) items: Vec<FeedItem>,
+    pub(crate) snapshot: Option<HistorySnapshotWrite>,
+}
+
+pub(crate) struct HistorySnapshotWrite {
+    pub(crate) base_url: String,
+    pub(crate) request: ArticleSearchRequest,
+    pub(crate) payload: Vec<u8>,
+    pub(crate) fetched_at_ms: i64,
+}
+
+impl HistorySearchResult {
+    #[cfg(test)]
+    pub(crate) fn session_only(items: Vec<FeedItem>) -> Self {
+        Self {
+            items,
+            snapshot: None,
+        }
+    }
+}
 
 pub(crate) const FIXTURE_BATCH_JSON: &[u8] = br#"{
     "data": [{
@@ -256,25 +279,68 @@ pub(crate) fn load_remote_items_for_source(
 /// Loads a validated history search only after the caller explicitly selects
 /// the history scene. The request is read-only and uses the same bounded
 /// native transport and contract decode boundary as the other remote paths.
+#[cfg(test)]
 pub(crate) fn load_remote_history(base_url: &str, query: &str) -> Result<Vec<FeedItem>, String> {
+    load_remote_history_snapshot(base_url, query).map(|load| load.items)
+}
+
+pub(crate) fn history_request(query: &str) -> ArticleSearchRequest {
+    ArticleSearchRequest {
+        query: query.trim().to_owned(),
+        source_id: None,
+        since: None,
+        limit: 20,
+    }
+}
+
+pub(crate) fn load_remote_history_snapshot(
+    base_url: &str,
+    query: &str,
+) -> Result<HistorySearchResult, String> {
     let query = query.trim();
     if query.is_empty() {
         return Err("history query must not be empty".into());
     }
-    let request = ArticleSearchRequest {
-        query: query.to_owned(),
-        source_id: None,
-        since: None,
-        limit: 20,
-    };
+    let request = history_request(query);
     let mut client = HistoryClient::new(base_url, UreqTransport::new())
         .map_err(|error| format!("history client setup failed: {error}"))?;
     let response = client
         .search(RequestId::new(3), &request)
         .map_err(|error| format!("history request failed: {error}"))?;
-    let items = response
-        .data
-        .items
+    let payload = serde_json::to_vec(&response)
+        .map_err(|_| "history response serialization failed".to_owned())?;
+    let fetched_at_ms = response.meta.generated_at as i64;
+    let items = history_items(response.data.items);
+    reduce_items(Scope::from("remote-history"), items, "remote history")
+        .map(|items| HistorySearchResult {
+            snapshot: Some(HistorySnapshotWrite {
+                base_url: base_url.trim_end_matches('/').to_owned(),
+                request,
+                payload,
+                fetched_at_ms,
+            }),
+            items,
+        })
+}
+
+pub(crate) fn history_items_from_payload(
+    request: &ArticleSearchRequest,
+    payload: &[u8],
+) -> Result<Vec<FeedItem>, String> {
+    let response = serde_json::from_slice::<ArticleSearchResponse>(payload)
+        .map_err(|_| "persisted history payload is invalid JSON".to_owned())?;
+    response
+        .validate(request)
+        .map_err(|_| "persisted history payload failed contract validation".to_owned())?;
+    reduce_items(
+        Scope::from("remote-history"),
+        history_items(response.data.items),
+        "persisted remote history",
+    )
+}
+
+fn history_items(items: Vec<ArticleSearchItem>) -> Vec<FeedItem> {
+    items
         .into_iter()
         .map(|item| {
             let source_id = item
@@ -299,8 +365,7 @@ pub(crate) fn load_remote_history(base_url: &str, query: &str) -> Result<Vec<Fee
                 source_id,
             )
         })
-        .collect::<Vec<_>>();
-    reduce_items(Scope::from("remote-history"), items, "remote history")
+        .collect()
 }
 
 fn reduce_items(scope: Scope, items: Vec<FeedItem>, label: &str) -> Result<Vec<FeedItem>, String> {

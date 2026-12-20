@@ -1,0 +1,232 @@
+use std::path::PathBuf;
+use std::sync::mpsc;
+use std::sync::{Arc, PoisonError};
+use std::thread;
+
+use rune::TextEdit;
+#[cfg(test)]
+use siftivra_core::feed::FeedItem;
+
+use crate::feed::{
+    DEFAULT_HISTORY_QUERY, FeedStatus, HistorySearchResult, history_items_from_payload,
+    history_request, load_remote_history_snapshot, source_options_for_items,
+    validate_remote_base_url,
+};
+use crate::history_persistence_worker;
+use crate::state::{RemotePayload, State, Workspace};
+
+impl State {
+    #[cfg(test)]
+    pub(crate) fn begin_history_refresh_with<F>(&mut self, query: impl Into<String>, loader: F)
+    where
+        F: FnOnce(&str, &str) -> Result<Vec<FeedItem>, String> + Send + 'static,
+    {
+        self.begin_history_refresh_with_payload(query, move |base_url, query| {
+            loader(base_url, query).map(HistorySearchResult::session_only)
+        });
+    }
+
+    pub(crate) fn begin_history_refresh_with_snapshot<F>(
+        &mut self,
+        query: impl Into<String>,
+        loader: F,
+    ) where
+        F: FnOnce(&str, &str) -> Result<HistorySearchResult, String> + Send + 'static,
+    {
+        self.begin_history_refresh_with_payload(query, loader);
+    }
+
+    fn begin_history_refresh_with_payload<F>(&mut self, query: impl Into<String>, loader: F)
+    where
+        F: FnOnce(&str, &str) -> Result<HistorySearchResult, String> + Send + 'static,
+    {
+        self.remote_result = None;
+        let base_url = match validate_remote_base_url(&self.remote_base_url.text) {
+            Ok(url) => url,
+            Err(error) => {
+                self.refresh.cancel();
+                self.status = FeedStatus::HistoryError(error);
+                return;
+            }
+        };
+        let query = query.into();
+        if query.trim().is_empty() {
+            self.refresh.cancel();
+            self.status = FeedStatus::HistoryError("history query must not be empty".into());
+            return;
+        }
+        let query = query.trim().to_owned();
+        self.history_query = TextEdit::new(query.clone());
+        self.request_history_hydration(&base_url, &query);
+        let Some(ticket) = self.refresh.start() else {
+            self.status = FeedStatus::HistoryError("refresh sequence exhausted".into());
+            return;
+        };
+        let (sender, receiver) = mpsc::channel();
+        self.remote_result = Some(receiver);
+        self.status = FeedStatus::HistoryLoading;
+        let waker = Arc::clone(&self.remote_waker);
+        thread::spawn(move || {
+            let result = loader(&base_url, &query);
+            let _ = sender.send((ticket, RemotePayload::History(result)));
+            if let Some(waker) = waker.lock().unwrap_or_else(PoisonError::into_inner).clone() {
+                waker();
+            }
+        });
+    }
+
+    pub(crate) fn apply_history_result(&mut self, result: Result<HistorySearchResult, String>) {
+        match result {
+            Ok(result) => {
+                self.feed_items = result.items;
+                self.source_options = source_options_for_items(&self.feed_items);
+                self.selected_source = crate::feed::ALL_SOURCES.to_owned();
+                self.refreshed = false;
+                self.status = FeedStatus::HistoryRefreshed;
+                self.retain_selected_item();
+                if let Some(snapshot) = result.snapshot {
+                    self.persist_history_snapshot(snapshot);
+                }
+            }
+            Err(error) => {
+                self.status = FeedStatus::HistoryError(error);
+            }
+        }
+    }
+
+    fn request_history_hydration(&mut self, base_url: &str, query: &str) {
+        if !self.history_persistence_enabled {
+            return;
+        }
+        let Some(worker) = &self.history_persistence else {
+            return;
+        };
+        let request = history_request(query);
+        if let Err(error) = worker.try_hydrate(base_url.to_owned(), request) {
+            self.history_persistence_error = Some(format!(
+                "history persistence hydration rejected: {error:?}"
+            ));
+        }
+    }
+
+    fn persist_history_snapshot(&mut self, snapshot: crate::feed::HistorySnapshotWrite) {
+        if !self.history_persistence_enabled {
+            return;
+        }
+        let Some(worker) = &self.history_persistence else {
+            self.history_pending_snapshot = Some(snapshot);
+            return;
+        };
+        if let Err(error) = worker.try_save(
+            snapshot.base_url.clone(),
+            snapshot.request.clone(),
+            snapshot.fetched_at_ms,
+            snapshot.payload.clone(),
+        ) {
+            self.history_pending_snapshot = Some(snapshot);
+            self.history_persistence_error = Some(format!(
+                "history persistence write rejected: {error:?}"
+            ));
+        }
+    }
+
+    pub(crate) fn poll_history_persistence(&mut self) -> bool {
+        let mut changed = false;
+        loop {
+            let event = self
+                .history_persistence
+                .as_ref()
+                .and_then(|worker| worker.try_event());
+            let Some(event) = event else {
+                break;
+            };
+            match event {
+                history_persistence_worker::Event::Hydrated {
+                    base_url,
+                    request,
+                    payload,
+                } => {
+                    if self.workspace == Workspace::History
+                        && self.remote_base_url.text == base_url
+                        && self.history_query.text == request.query
+                        && matches!(self.status, FeedStatus::HistoryLoading)
+                    {
+                        match history_items_from_payload(&request, &payload) {
+                            Ok(items) => {
+                                self.feed_items = items;
+                                self.source_options = source_options_for_items(&self.feed_items);
+                                self.selected_source = crate::feed::ALL_SOURCES.to_owned();
+                                self.retain_selected_item();
+                                changed = true;
+                            }
+                            Err(error) => {
+                                self.history_persistence_error = Some(error);
+                                changed = true;
+                            }
+                        }
+                    }
+                }
+                history_persistence_worker::Event::Ready => {
+                    if let Some(snapshot) = self.history_pending_snapshot.take() {
+                        self.persist_history_snapshot(snapshot);
+                    }
+                    changed = true;
+                }
+                history_persistence_worker::Event::WriteApplied => {
+                    changed = true;
+                }
+                history_persistence_worker::Event::Error(error) => {
+                    self.history_persistence_error = Some(error);
+                    changed = true;
+                }
+            }
+        }
+        changed
+    }
+
+    pub(crate) fn setup_history_persistence(
+        &mut self,
+        path: PathBuf,
+        notify: history_persistence_worker::Notify,
+    ) {
+        self.history_persistence_enabled = true;
+        self.history_persistence = Some(history_persistence_worker::spawn(path, notify));
+        if self.workspace == Workspace::History {
+            let base_url = self.remote_base_url.text.clone();
+            let query = self.history_query.text.clone();
+            self.request_history_hydration(&base_url, &query);
+        }
+    }
+}
+
+pub(crate) fn history_scene(state: &mut State) {
+    let _ = history_scene_with_inputs(
+        state,
+        std::env::var(crate::feed::REMOTE_BASE_URL_ENV).ok(),
+        std::env::var(crate::feed::HISTORY_QUERY_ENV).ok(),
+    );
+}
+
+pub(crate) fn history_scene_with_inputs(
+    state: &mut State,
+    base_url: Option<String>,
+    query: Option<String>,
+) -> bool {
+    let Some(base_url) = base_url else {
+        state.refresh.cancel();
+        state.status = FeedStatus::HistoryError(
+            "history scene requires SIFTIVRA_REMOTE_BASE_URL".into(),
+        );
+        return false;
+    };
+    let query = query.unwrap_or_else(|| DEFAULT_HISTORY_QUERY.to_owned());
+    if query.trim().is_empty() {
+        state.refresh.cancel();
+        state.status = FeedStatus::HistoryError("history query must not be empty".into());
+        return false;
+    }
+    state.remote_base_url = TextEdit::new(base_url);
+    state.begin_history_refresh_with_snapshot(query, load_remote_history_snapshot);
+    state.remote_result.is_some()
+}
+

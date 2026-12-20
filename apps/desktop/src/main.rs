@@ -6,6 +6,9 @@
 #![cfg_attr(target_os = "macos", allow(linker_messages))]
 
 mod feed;
+mod history_persistence;
+mod history_persistence_worker;
+mod history_state;
 pub mod reading_persistence;
 mod reading_persistence_worker;
 mod reading_ui;
@@ -14,6 +17,8 @@ mod ui;
 
 #[cfg(test)]
 mod history_tests;
+#[cfg(test)]
+mod history_persistence_worker_tests;
 #[cfg(test)]
 mod reading_persistence_tests;
 #[cfg(test)]

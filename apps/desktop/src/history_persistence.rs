@@ -1,0 +1,134 @@
+//! Bounded persistence for explicitly opted-in article-search snapshots.
+//!
+//! The adapter owns the storage boundary for validated article-search JSON. It
+//! does not perform network I/O, and it rejects payloads that no longer satisfy
+//! the request contract before they reach SQLite.
+
+use std::fmt;
+use std::path::Path;
+
+use siftivra_api::ArticleSearchRequest;
+use siftivra_contract::{ArticleSearchResponse, HistoryValidationError, normalize_history_since};
+use siftivra_storage::{
+    CacheWriteOutcome, HistorySearchScope, HistorySearchScopeInput, Storage, StorageError,
+};
+
+const NODE_SCOPE: &str = "desktop";
+const ACCOUNT_SCOPE: &str = "local";
+const PROFILE: &str = "default";
+
+#[derive(Debug)]
+pub(crate) enum HistoryPersistenceError {
+    Storage(StorageError),
+    InvalidRequest,
+    InvalidPayload,
+}
+
+impl fmt::Display for HistoryPersistenceError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Storage(error) => write!(formatter, "history storage error: {error:?}"),
+            Self::InvalidRequest => formatter.write_str("history persistence request is invalid"),
+            Self::InvalidPayload => formatter.write_str("history persistence payload is invalid"),
+        }
+    }
+}
+
+impl From<StorageError> for HistoryPersistenceError {
+    fn from(error: StorageError) -> Self {
+        Self::Storage(error)
+    }
+}
+
+pub(crate) struct HistoryPersistence {
+    storage: Storage,
+}
+
+impl HistoryPersistence {
+    pub(crate) fn open(path: impl AsRef<Path>) -> Result<Self, HistoryPersistenceError> {
+        Ok(Self {
+            storage: Storage::open(path).map_err(HistoryPersistenceError::Storage)?,
+        })
+    }
+
+    pub(crate) fn hydrate(
+        &self,
+        base_url: &str,
+        request: &ArticleSearchRequest,
+    ) -> Result<Option<Vec<u8>>, HistoryPersistenceError> {
+        let scope = history_scope(base_url, request)?;
+        let Some(snapshot) = self
+            .storage
+            .get_history_search_snapshot(&scope)
+            .map_err(HistoryPersistenceError::Storage)?
+        else {
+            return Ok(None);
+        };
+        if !snapshot.complete {
+            return Ok(None);
+        }
+        validate_payload(request, &snapshot.payload)?;
+        Ok(Some(snapshot.payload))
+    }
+
+    pub(crate) fn save(
+        &mut self,
+        base_url: &str,
+        request: &ArticleSearchRequest,
+        fetched_at_ms: i64,
+        payload: &[u8],
+    ) -> Result<CacheWriteOutcome, HistoryPersistenceError> {
+        validate_payload(request, payload)?;
+        let scope = history_scope(base_url, request)?;
+        self.storage
+            .put_history_search_snapshot(&scope, fetched_at_ms, payload, true)
+            .map_err(HistoryPersistenceError::Storage)
+    }
+}
+
+pub(crate) fn history_scope(
+    base_url: &str,
+    request: &ArticleSearchRequest,
+) -> Result<HistorySearchScope, HistoryPersistenceError> {
+    let base_url = base_url.trim();
+    if base_url.is_empty() || base_url != base_url.trim_end_matches('/') {
+        return Err(HistoryPersistenceError::InvalidRequest);
+    }
+    let limit = u32::try_from(request.limit).map_err(|_| HistoryPersistenceError::InvalidRequest)?;
+    let mut input = HistorySearchScopeInput::new(
+        NODE_SCOPE,
+        base_url,
+        ACCOUNT_SCOPE,
+        PROFILE,
+        request.query.trim(),
+        limit,
+    );
+    if let Some(source_id) = request.source_id.as_deref() {
+        let source_id = source_id.trim();
+        if source_id.is_empty() {
+            return Err(HistoryPersistenceError::InvalidRequest);
+        }
+        input = input.with_source_key(source_id);
+    }
+    if let Some(since) = request.since.as_ref() {
+        let since = normalize_history_since(since)
+            .and_then(|value| value.as_u64())
+            .map(|value| value.to_string())
+            .ok_or(HistoryPersistenceError::InvalidRequest)?;
+        input = input.with_since_key(since);
+    }
+    HistorySearchScope::new(input).map_err(HistoryPersistenceError::Storage)
+}
+
+fn validate_payload(
+    request: &ArticleSearchRequest,
+    payload: &[u8],
+) -> Result<ArticleSearchResponse, HistoryPersistenceError> {
+    let response = serde_json::from_slice::<ArticleSearchResponse>(payload)
+        .map_err(|_| HistoryPersistenceError::InvalidPayload)?;
+    response
+        .validate(request)
+        .map_err(|_: HistoryValidationError| HistoryPersistenceError::InvalidPayload)?;
+    Ok(response)
+}
+

@@ -32,13 +32,18 @@ fn visible_items_for_view(state: &State) -> Arc<Vec<FeedItem>> {
 }
 
 fn filter_status(state: &State, visible_count: usize) -> String {
-    let persistence_status = state
+    let reading_persistence_status = state
         .reading_persistence_error
         .as_deref()
         .map(|error| format!(" · {error}"))
         .unwrap_or_default();
+    let history_persistence_status = state
+        .history_persistence_error
+        .as_deref()
+        .map(|error| format!(" · {error}"))
+        .unwrap_or_default();
     format!(
-        "Showing {visible_count} · source: {} · saved: {}{persistence_status}",
+        "Showing {visible_count} · source: {} · saved: {}{reading_persistence_status}{history_persistence_status}",
         state.selected_source_name(),
         state.saved_count(),
     )

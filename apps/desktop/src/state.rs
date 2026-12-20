@@ -12,17 +12,18 @@ use siftivra_core::virtual_feed::{ScrollAnchor, VirtualFeedWindow};
 use siftivra_storage::StorageScope;
 
 use crate::feed::{
-    ALL_SOURCES, DEFAULT_HISTORY_QUERY, DEFAULT_REMOTE_SOURCE_ID, FeedStatus, HISTORY_QUERY_ENV,
-    REMOTE_BASE_URL_ENV, SourceOption, apply_fixture_result, fixture_sources, load_fixture_items,
-    load_remote_history, load_remote_items_for_source, load_remote_sources,
-    source_options_for_items, validate_remote_base_url,
+    ALL_SOURCES, DEFAULT_HISTORY_QUERY, DEFAULT_REMOTE_SOURCE_ID, FeedStatus, REMOTE_BASE_URL_ENV,
+    HistorySearchResult, SourceOption, apply_fixture_result, fixture_sources, load_fixture_items,
+    load_remote_items_for_source, load_remote_sources, source_options_for_items,
+    validate_remote_base_url,
 };
+use crate::history_persistence_worker;
 use crate::reading_persistence_worker::{self, STORAGE_PATH_ENV};
 
 pub(crate) enum RemotePayload {
     Feed(Result<Vec<FeedItem>, String>),
     Sources(Result<Vec<SourceOption>, String>),
-    History(Result<Vec<FeedItem>, String>),
+    History(Result<HistorySearchResult, String>),
 }
 
 type RemoteMessage = (Ticket, RemotePayload);
@@ -65,6 +66,10 @@ pub(crate) struct State {
     pub(crate) reading_persistence_error: Option<String>,
     pub(crate) reading_hydration_pending: bool,
     pub(crate) reading_pending_overrides: BTreeMap<String, ReadingStatus>,
+    pub(crate) history_persistence: Option<history_persistence_worker::Handle>,
+    pub(crate) history_persistence_error: Option<String>,
+    pub(crate) history_persistence_enabled: bool,
+    pub(crate) history_pending_snapshot: Option<crate::feed::HistorySnapshotWrite>,
 }
 
 impl Default for State {
@@ -94,6 +99,10 @@ impl Default for State {
             reading_persistence_error: None,
             reading_hydration_pending: false,
             reading_pending_overrides: BTreeMap::new(),
+            history_persistence: None,
+            history_persistence_error: None,
+            history_persistence_enabled: false,
+            history_pending_snapshot: None,
         }
     }
 }
@@ -215,44 +224,6 @@ impl State {
         self.begin_source_discovery_with(load_remote_sources);
     }
 
-    pub(crate) fn begin_history_refresh_with<F>(&mut self, query: impl Into<String>, loader: F)
-    where
-        F: FnOnce(&str, &str) -> Result<Vec<FeedItem>, String> + Send + 'static,
-    {
-        self.remote_result = None;
-        let base_url = match validate_remote_base_url(&self.remote_base_url.text) {
-            Ok(url) => url,
-            Err(error) => {
-                self.refresh.cancel();
-                self.status = FeedStatus::HistoryError(error);
-                return;
-            }
-        };
-        let query = query.into();
-        if query.trim().is_empty() {
-            self.refresh.cancel();
-            self.status = FeedStatus::HistoryError("history query must not be empty".into());
-            return;
-        }
-        let query = query.trim().to_owned();
-        self.history_query = TextEdit::new(query.clone());
-        let Some(ticket) = self.refresh.start() else {
-            self.status = FeedStatus::HistoryError("refresh sequence exhausted".into());
-            return;
-        };
-        let (sender, receiver) = mpsc::channel();
-        self.remote_result = Some(receiver);
-        self.status = FeedStatus::HistoryLoading;
-        let waker = Arc::clone(&self.remote_waker);
-        thread::spawn(move || {
-            let result = loader(&base_url, &query);
-            let _ = sender.send((ticket, RemotePayload::History(result)));
-            if let Some(waker) = waker.lock().unwrap_or_else(PoisonError::into_inner).clone() {
-                waker();
-            }
-        });
-    }
-
     pub(crate) fn begin_source_discovery_with<F>(&mut self, loader: F)
     where
         F: FnOnce(&str) -> Result<Vec<SourceOption>, String> + Send + 'static,
@@ -325,22 +296,6 @@ impl State {
             }
             Err(error) => {
                 self.status = FeedStatus::RemoteSourcesError(error);
-            }
-        }
-    }
-
-    pub(crate) fn apply_history_result(&mut self, result: Result<Vec<FeedItem>, String>) {
-        match result {
-            Ok(items) => {
-                self.feed_items = items;
-                self.source_options = source_options_for_items(&self.feed_items);
-                self.selected_source = ALL_SOURCES.to_owned();
-                self.refreshed = false;
-                self.status = FeedStatus::HistoryRefreshed;
-                self.retain_selected_item();
-            }
-            Err(error) => {
-                self.status = FeedStatus::HistoryError(error);
             }
         }
     }
@@ -482,7 +437,7 @@ impl State {
         changed
     }
 
-    fn retain_selected_item(&mut self) {
+    pub(crate) fn retain_selected_item(&mut self) {
         self.selected_item = self
             .selected_item
             .take()
@@ -502,17 +457,19 @@ pub(crate) fn setup(state: &mut State, waker: Waker) {
         .expect("desktop reading storage scope is valid");
     let notify = Arc::new(move || waker()) as reading_persistence_worker::Notify;
     state.reading_persistence = Some(reading_persistence_worker::spawn(
-        path.into(),
+        path.clone().into(),
         scope,
-        notify,
+        Arc::clone(&notify),
     ));
     state.reading_hydration_pending = true;
+    state.setup_history_persistence(path.into(), notify);
 }
 
 pub(crate) fn poll(state: &mut State, _: f64, _: &mut Tx) -> bool {
     let remote_changed = state.poll_remote();
     let persistence_changed = state.poll_reading_persistence();
-    remote_changed || persistence_changed
+    let history_persistence_changed = state.poll_history_persistence();
+    remote_changed || persistence_changed || history_persistence_changed
 }
 
 pub(crate) fn refresh_remote_scene(state: &mut State) {
@@ -526,36 +483,6 @@ pub(crate) fn discover_remote_sources_scene(state: &mut State) {
     let _ = discover_remote_sources_with_base_url(state, std::env::var(REMOTE_BASE_URL_ENV).ok());
 }
 
-pub(crate) fn history_scene(state: &mut State) {
-    let _ = history_scene_with_inputs(
-        state,
-        std::env::var(REMOTE_BASE_URL_ENV).ok(),
-        std::env::var(HISTORY_QUERY_ENV).ok(),
-    );
-}
-
-pub(crate) fn history_scene_with_inputs(
-    state: &mut State,
-    base_url: Option<String>,
-    query: Option<String>,
-) -> bool {
-    let Some(base_url) = base_url else {
-        state.refresh.cancel();
-        state.status =
-            FeedStatus::HistoryError("history scene requires SIFTIVRA_REMOTE_BASE_URL".into());
-        return false;
-    };
-    let query = query.unwrap_or_else(|| DEFAULT_HISTORY_QUERY.to_owned());
-    if query.trim().is_empty() {
-        state.refresh.cancel();
-        state.status = FeedStatus::HistoryError("history query must not be empty".into());
-        return false;
-    }
-    state.remote_base_url = TextEdit::new(base_url);
-    state.begin_history_refresh_with(query, load_remote_history);
-    state.remote_result.is_some()
-}
-
 pub(crate) fn discover_remote_sources_with_base_url(
     state: &mut State,
     base_url: Option<String>,
@@ -567,6 +494,10 @@ pub(crate) fn discover_remote_sources_with_base_url(
     state.begin_source_discovery();
     true
 }
+
+pub(crate) use crate::history_state::history_scene;
+#[cfg(test)]
+pub(crate) use crate::history_state::history_scene_with_inputs;
 
 fn current_time_ms() -> i64 {
     SystemTime::now()
