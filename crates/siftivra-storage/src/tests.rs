@@ -51,6 +51,77 @@ fn scope(node: &str, query: &str) -> StorageScope {
     StorageScope::new(node, "v1", "account", "profile", query).expect("valid scope")
 }
 
+fn encryption_key(byte: u8) -> StorageKey {
+    StorageKey::from_bytes(&[byte; STORAGE_KEY_BYTES]).expect("valid encryption key")
+}
+
+#[test]
+fn encrypted_storage_reopens_without_plaintext_header_and_rejects_wrong_key() {
+    let database = TempDatabase::new();
+    let key = encryption_key(0x11);
+    let encrypted_scope = scope("encrypted-node", "encrypted-feed");
+    {
+        let mut storage = Storage::open_encrypted(&database.path, &key).unwrap();
+        storage
+            .put_cache_snapshot(&encrypted_scope, 10, b"encrypted-payload", true)
+            .unwrap();
+        assert_eq!(storage.schema_version().unwrap(), SCHEMA_VERSION);
+    }
+
+    let bytes = fs::read(&database.path).unwrap();
+    assert!(!bytes.starts_with(b"SQLite format 3\0"));
+
+    let reopened = Storage::open_encrypted(&database.path, &key).unwrap();
+    assert_eq!(
+        reopened
+            .get_cache_snapshot(&encrypted_scope)
+            .unwrap()
+            .unwrap()
+            .payload,
+        b"encrypted-payload"
+    );
+
+    let before_wrong_key = fs::read(&database.path).unwrap();
+    let wrong_key = encryption_key(0x22);
+    assert!(matches!(
+        Storage::open_encrypted(&database.path, &wrong_key),
+        Err(StorageError::EncryptedDatabaseRejected)
+    ));
+    assert_eq!(fs::read(&database.path).unwrap(), before_wrong_key);
+}
+
+#[test]
+fn encrypted_storage_rejects_key_lengths_without_exposing_key_bytes() {
+    let error = StorageKey::from_bytes(&[0xabu8; STORAGE_KEY_BYTES - 1]).unwrap_err();
+    match error {
+        StorageError::InvalidEncryptionKeyLength { expected, actual } => {
+            assert_eq!(expected, STORAGE_KEY_BYTES);
+            assert_eq!(actual, STORAGE_KEY_BYTES - 1);
+        }
+        other => panic!("unexpected error: {other:?}"),
+    }
+    let key = encryption_key(0x33);
+    assert_eq!(format!("{key:?}"), "StorageKey(REDACTED)");
+}
+
+#[test]
+fn encrypted_in_memory_storage_round_trips_data() {
+    let key = encryption_key(0x44);
+    let encrypted_scope = scope("memory-node", "memory-feed");
+    let mut storage = Storage::open_in_memory_encrypted(&key).unwrap();
+    storage
+        .put_cache_snapshot(&encrypted_scope, 20, b"memory-payload", true)
+        .unwrap();
+    assert_eq!(
+        storage
+            .get_cache_snapshot(&encrypted_scope)
+            .unwrap()
+            .unwrap()
+            .payload,
+        b"memory-payload"
+    );
+}
+
 #[test]
 fn wal_schema_and_reopen_are_idempotent() {
     let database = TempDatabase::new();

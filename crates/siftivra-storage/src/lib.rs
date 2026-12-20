@@ -13,9 +13,11 @@ pub use history::{HistorySearchScope, HistorySearchScopeInput, HistorySearchSnap
 use std::path::Path;
 use std::time::Duration;
 
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use rusqlite::{Connection, DEFAULT_NAME, OptionalExtension, Transaction, params};
+use zeroize::{Zeroize, ZeroizeOnDrop};
 
 const SCHEMA_VERSION: i64 = 2;
+pub const STORAGE_KEY_BYTES: usize = 32;
 const MIN_SUPPORTED_SCHEMA_VERSION: i64 = 1;
 const MAX_SCOPE_LENGTH: usize = 160;
 const MAX_ARTICLE_KEY_LENGTH: usize = 512;
@@ -84,6 +86,8 @@ CREATE INDEX IF NOT EXISTS history_search_snapshot_scope_idx
 #[derive(Debug)]
 pub enum StorageError {
     Sqlite(rusqlite::Error),
+    InvalidEncryptionKeyLength { expected: usize, actual: usize },
+    EncryptedDatabaseRejected,
     UnsupportedSchemaVersion { version: i64 },
     ExportDecode,
     ExportUnsupportedVersion { version: u32 },
@@ -99,6 +103,33 @@ pub enum StorageError {
     InvalidHistoryLimit,
     HistoryPayloadTooLarge,
     Aborted,
+}
+
+/// A fixed-size SQLCipher key. The key bytes are zeroized when the value is
+/// dropped and are never included in debug output or storage errors.
+#[derive(Clone, Eq, PartialEq, Zeroize, ZeroizeOnDrop)]
+pub struct StorageKey([u8; STORAGE_KEY_BYTES]);
+
+impl std::fmt::Debug for StorageKey {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("StorageKey(REDACTED)")
+    }
+}
+
+impl StorageKey {
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, StorageError> {
+        let key = <[u8; STORAGE_KEY_BYTES]>::try_from(bytes).map_err(|_| {
+            StorageError::InvalidEncryptionKeyLength {
+                expected: STORAGE_KEY_BYTES,
+                actual: bytes.len(),
+            }
+        })?;
+        Ok(Self(key))
+    }
+
+    pub(crate) fn as_bytes(&self) -> &[u8; STORAGE_KEY_BYTES] {
+        &self.0
+    }
 }
 
 impl From<rusqlite::Error> for StorageError {
@@ -209,19 +240,26 @@ pub struct Storage {
 
 impl Storage {
     pub fn open(path: impl AsRef<Path>) -> Result<Self, StorageError> {
-        let mut connection = Connection::open(path)?;
-        ensure_supported_schema(&connection)?;
-        migrate(&mut connection)?;
-        configure_connection(&connection)?;
-        Ok(Self { connection })
+        Self::open_connection(Connection::open(path)?, None)
     }
 
     pub fn open_in_memory() -> Result<Self, StorageError> {
-        let mut connection = Connection::open_in_memory()?;
-        ensure_supported_schema(&connection)?;
-        migrate(&mut connection)?;
-        configure_connection(&connection)?;
-        Ok(Self { connection })
+        Self::open_connection(Connection::open_in_memory()?, None)
+    }
+
+    /// Opens a SQLCipher database using a fixed-size key. A wrong key or a
+    /// corrupt encrypted file fails before schema migration or WAL setup, so
+    /// opening never rewrites an unreadable database.
+    pub fn open_encrypted(path: impl AsRef<Path>, key: &StorageKey) -> Result<Self, StorageError> {
+        let connection = Connection::open(path)?;
+        Self::open_connection(connection, Some(key))
+    }
+
+    /// Opens an encrypted in-memory database for deterministic tests and
+    /// isolated workers.
+    pub fn open_in_memory_encrypted(key: &StorageKey) -> Result<Self, StorageError> {
+        let connection = Connection::open_in_memory()?;
+        Self::open_connection(connection, Some(key))
     }
 
     /// Exports a versioned, deterministic JSON snapshot. The format is a
@@ -451,6 +489,27 @@ impl Storage {
         let value = operation(&transaction)?;
         transaction.commit()?;
         Ok(value)
+    }
+
+    fn open_connection(
+        mut connection: Connection,
+        key: Option<&StorageKey>,
+    ) -> Result<Self, StorageError> {
+        if let Some(key) = key {
+            connection
+                .key(DEFAULT_NAME, key.as_bytes(), false)
+                .map_err(|_| StorageError::EncryptedDatabaseRejected)?;
+        }
+        match ensure_supported_schema(&connection) {
+            Ok(()) => {}
+            Err(StorageError::Sqlite(_)) if key.is_some() => {
+                return Err(StorageError::EncryptedDatabaseRejected);
+            }
+            Err(error) => return Err(error),
+        }
+        migrate(&mut connection)?;
+        configure_connection(&connection)?;
+        Ok(Self { connection })
     }
 }
 
