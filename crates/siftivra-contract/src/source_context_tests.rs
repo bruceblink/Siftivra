@@ -183,3 +183,60 @@ fn batch_request_context_checks_selector_echo_and_accepts_partial_empty_result()
             .is_ok()
     );
 }
+
+#[test]
+fn selector_only_expansion_accepts_partial_sources_but_explicit_scope_rejects_it() {
+    let response: BatchResponse = serde_json::from_value(serde_json::json!({
+        "data": [
+            {
+                "id": "source-a",
+                "status": "empty",
+                "updatedTime": 1_780_000_000_000_u64,
+                "items": []
+            },
+            {
+                "id": "source-b",
+                "status": "empty",
+                "updatedTime": 1_780_000_000_000_u64,
+                "items": []
+            }
+        ],
+        "meta": {
+            "generatedAt": 1_780_000_000_000_u64,
+            "requestedSourceCount": 23,
+            "resolvedSourceCount": 2,
+            "partial": true,
+            "omittedSourceIds": ["missing-source"],
+            "itemCount": 0,
+            "unfilteredItemCount": 0,
+            "filters": {
+                "sourceIds": ["source-a", "source-b", "missing-source"],
+                "columns": ["tech"],
+                "types": ["realtime"],
+                "limit": 20
+            }
+        },
+        "errors": [{
+            "code": "SOURCE_UNAVAILABLE",
+            "sourceId": "missing-source",
+            "message": "source unavailable"
+        }]
+    }))
+    .expect("selector expansion fixture");
+
+    let selector_only = SourceBatchRequest {
+        source_ids: Vec::new(),
+        columns: vec!["tech".into()],
+        types: vec!["realtime".into()],
+        since: None,
+        limit: Some(20),
+        latest: false,
+    };
+    assert!(response.validate_for_request(&selector_only).is_ok());
+
+    let explicit_source = SourceBatchRequest {
+        source_ids: vec!["source-a".into()],
+        ..selector_only
+    };
+    assert!(response.validate_for_request(&explicit_source).is_err());
+}
