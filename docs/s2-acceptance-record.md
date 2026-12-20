@@ -6,10 +6,10 @@
 - 阶段：S2 档案、一致性和本地数据
 - 记录时间：2026-12-20
 - 分支：`main`
-- 当前代码提交：`184377b`（`test: cover persistence hydration limit`，包含 `47151be` 的 opt-in reading persistence worker、`3258faa` 的 query builder 单键边界、`2690333` 的显式 `ReadingPersistence` SQLite adapter、`58e04d5` 的 History archive workspace 和 `e253574` 的 export replacement reopen）
+- 当前代码提交：`201afcb`（`feat: align Rune feed with LatestNews prototype`，包含 `184377b` 的 hydration override limit、`47151be` 的 opt-in reading persistence worker、`3258faa` 的 query builder 单键边界、`2690333` 的显式 `ReadingPersistence` SQLite adapter、`58e04d5` 的 History archive workspace 和 `e253574` 的 export replacement reopen）
 - Rust 工具链：Rust `1.100.1`，host `aarch64-apple-darwin`
 
-本记录覆盖 S2 的四十六个前置切片：API/contract crate 模块拆分、按 scope 隔离的内存缓存 freshness 策略、按 scope 隔离的阅读状态、历史搜索和注册事件的 DTO、请求构造与统一解码边界、只读 HistoryClient 编排、SQLite/WAL 存储基础层、版本化导出/导入、存储恢复回归覆盖、native `UreqTransport` 的本地 HTTP 集成测试、显式 opt-in 的桌面 history scene、scene worker Waker 唤醒修复、合法空事件页游标推进回归、受控异常退出后的存储重开回归、导出字段边界、存储打开故障边界、导入事务原子恢复、独立 archive row projection、history wire 边界对齐、history contract 测试模块拆分、archive envelope 严格时间与空 errors 对齐、`since` 归一化和 LatestNews Date.parse 边界对齐、跨 SQLite 连接和独立进程的 cache 可见性与仅缓存清理回归、搜索 `source` 长度和首尾空白归一化边界、LatestNews 参考 UI 原型、Rune Feed 工作台外壳、bounded SQLite `SQLITE_FULL` 写满模拟、固定 LatestNews revision 的 article search `source` 查询参数修正、Storage schema version fail-closed，以及 `articleTimestamp` 的 RFC/RSS 日期和带空格时区边界、LatestNews `source` 的 UTF-16 长度、SQLite operation interruption rollback/reopen、session-only ReadingList/Hidden 工作区、export replacement reopen、显式 History archive workspace、ReadingPersistence SQLite adapter、query builder 单键边界和 `SIFTIVRA_STORAGE_PATH` opt-in reading persistence worker 对齐。真实历史接口已完成一次低频 headless 联调；已记录的 native window 已取得真实 history 完成态、条目渲染、系统键盘和安全外链证据。LatestNews 参考原型已在真实 Chrome 窗口中检查，Rune Feed 工作台已在真实窗口中检查；本轮 ReadingList/Hidden Rune 窗口可见 Save、Read、Hide/Unhide 控件；History archive workspace 的显式 query/base opt-in、空输入不发 IO、旧结果 fencing 和切换取消由 desktop tests 覆盖。AX/系统交互不可用，交互行为未记为通过。跨版本迁移、完整恢复、完整跨进程恢复、真实主机磁盘满、主机写入中断和内核崩溃验证仍未完成，因此不代表 S2 阶段已经验收通过。
+本记录覆盖 S2 的四十七个前置切片：API/contract crate 模块拆分、按 scope 隔离的内存缓存 freshness 策略、按 scope 隔离的阅读状态、历史搜索和注册事件的 DTO、请求构造与统一解码边界、只读 HistoryClient 编排、SQLite/WAL 存储基础层、版本化导出/导入、存储恢复回归覆盖、native `UreqTransport` 的本地 HTTP 集成测试、显式 opt-in 的桌面 history scene、scene worker Waker 唤醒修复、合法空事件页游标推进回归、受控异常退出后的存储重开回归、导出字段边界、存储打开故障边界、导入事务原子恢复、独立 archive row projection、history wire 边界对齐、history contract 测试模块拆分、archive envelope 严格时间与空 errors 对齐、`since` 归一化和 LatestNews Date.parse 边界对齐、跨 SQLite 连接和独立进程的 cache 可见性与仅缓存清理回归、搜索 `source` 长度和首尾空白归一化边界、LatestNews 参考 UI 原型、Rune Feed 工作台外壳、bounded SQLite `SQLITE_FULL` 写满模拟、固定 LatestNews revision 的 article search `source` 查询参数修正、Storage schema version fail-closed，以及 `articleTimestamp` 的 RFC/RSS 日期和带空格时区边界、LatestNews `source` 的 UTF-16 长度、SQLite operation interruption rollback/reopen、session-only ReadingList/Hidden 工作区、export replacement reopen、显式 History archive workspace、ReadingPersistence SQLite adapter、query builder 单键边界、`SIFTIVRA_STORAGE_PATH` opt-in reading persistence worker 和 LatestNews 参考结构的 Rune UI 对齐。真实历史接口已完成一次低频 headless 联调；已记录的 native window 已取得真实 history 完成态、条目渲染、系统键盘和安全外链证据。LatestNews 参考原型已在真实 Chrome 窗口中检查，`201afcb` 后的 Rune Feed 已在真实窗口中检查；本轮 ReadingList/Hidden Rune 窗口可见 Save、Read、Hide/Unhide 控件；History archive workspace 的显式 query/base opt-in、空输入不发 IO、旧结果 fencing 和切换取消由 desktop tests 覆盖。完整 AX/点击交互和外链打开未在本轮 UI 对齐中执行。跨版本迁移、完整恢复、完整跨进程恢复、真实主机磁盘满、主机写入中断和内核崩溃验证仍未完成，因此不代表 S2 阶段已经验收通过。
 
 ## 已完成切片
 
@@ -60,6 +60,7 @@
 | `3258faa` | 锁定 article search request builder 的单值 query 边界。结构化 builder 对 `q`、`limit`、`source`、`since` 各生成一次；固定 LatestNews 服务端对重复 `q` 返回 400 的原始 query 解析行为不由客户端模拟。 | API tests 增至 42 个；新增 query key 顺序和每个键恰好一次的回归，API fmt、测试和严格 Clippy 通过。 |
 | `47151be` | 增加显式 `SIFTIVRA_STORAGE_PATH` reading persistence worker。worker 在后台打开 SQLite，使用容量 32 的有界写入队列，hydration 最多读取 100000 条记录；Ready 前的用户状态使用最多 256 个覆盖项保护，队列满和存储错误显示在 UI 状态。未设置环境变量时默认 State 不启动 worker、不打开数据库。 | 新增 worker hydration、后台写入、打开错误和 Ready 前覆盖回归；desktop tests 增至 46 个，workspace/desktop fmt、测试和严格 Clippy 通过。该切片不实现跨版本迁移或主机故障恢复。 |
 | `184377b` | 增加 hydration override limit 回归。验证 Ready 前最多 256 个用户状态覆盖项，超出上限时拒绝新状态且不改变 session store。 | desktop tests 增至 47 个；fmt、desktop tests 和严格 Clippy 通过。该切片不改变默认 session-only 和 opt-in worker 边界。 |
+| `201afcb` | 按 LatestNews 参考原型调整 Rune Feed。将品牌侧栏、工作区导航、顶部标题/来源搜索、hero 状态区、来源选择、详情元数据、reading state 和 source summary 拆分到 `ui_layout.rs` 与 `ui_components.rs`；文章行只负责本地选择，外链仅由详情按钮或键盘 Enter 触发，并增加 source ID 搜索回归。 | desktop tests 增至 48 个；workspace/desktop fmt、测试和严格 Clippy 通过。真实 Rune 窗口确认品牌侧栏、hero、详情和摘要可见，Down 选择后详情栏显示来源、标题、发布时间、文章 ID、状态和安全打开按钮。未执行外链打开和完整 AX/点击交互。 |
 
 ## 真实 history headless 联调
 
@@ -162,6 +163,16 @@ cargo run --manifest-path apps/desktop/Cargo.toml --locked -- --scene refreshed
 
 实际 Rune 窗口显示左侧工作区、Feed active 状态、来源列表、Feed 工具栏、远端 opt-in 控件、虚拟 Feed 列表、文章详情栏和来源分布。发送 Down 后，首条文章高亮，详情栏显示标题、来源、时间和安全打开文章按钮。历史档案和阅读列表入口显示为规划入口，没有执行未实现的业务操作。窗口检查结束后已停止进程并清理临时截图。
 
+## 最新 UI 对齐后的 Rune 窗口验收
+
+本次检查基于提交 `201afcb`，环境为 macOS arm64、Rust `1.100.1`。Computer Use 和 Quartz connector 不可用，因此使用 CoreGraphics 和 `screencapture` 作为 fallback。命令如下：
+
+```sh
+cargo run --manifest-path apps/desktop/Cargo.toml --locked -- --scene refreshed
+```
+
+实际窗口 owner 为 `siftivra-desktop`，window id 为 `40434`，逻辑尺寸约为 `1073x817`。截图 `/tmp/siftivra-rune-ui-final.png` 显示品牌侧栏、工作区导航、顶部标题/来源搜索、Feed hero、只读状态、来源选择、详情元数据、reading state、source summary 和 Save/Read/Hide glyph 操作。激活窗口后发送 Down，首条文章高亮；详情栏显示来源、标题、发布时间、文章 ID、状态和安全打开按钮。该检查未执行外链打开和完整 AX/点击交互，因此这些行为不记为通过。检查结束后使用 Ctrl-C，确认没有残留 Siftivra/Cargo 进程。
+
 ## ReadingList/Hidden Rune 窗口验收
 
 本次检查基于提交 `8fac00d`，环境为 macOS arm64、Rust `1.100.1`。使用：
@@ -214,10 +225,10 @@ cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -
   - `siftivra-contract`：31 个测试通过，包含 history wire、严格时间/errors、`since` 归一化、source query whitespace/echo、projection 和 RFC/RSS `articleTimestamp` 向量。
   - `siftivra-core`：41 个测试通过，其中 28 个 unit tests 和 13 个 `crates/siftivra-core/tests/feed.rs` integration tests。
   - `siftivra-storage`：22 个单元测试通过，覆盖 WAL/schema/reopen、scope 隔离、独立连接与独立进程可见性、旧完整缓存保留、仅缓存清理、bounded `SQLITE_FULL` 写满模拟、unsupported schema version fail-closed、SQLite operation interruption rollback/reopen、export replacement reopen、reading state 重开、事务回滚后重开、export/import round-trip 后重开、未知字段/非法导入保留旧数据、导入 SQL 失败后的两表原子回滚、受控异常退出后的 baseline 保留和新行丢弃，以及目录/损坏 SQLite 打开故障边界。
-  - `apps/desktop`：47 个测试通过，其中包含 Rune UI source summary、reading workspace、History archive、history/Waker 和 reading persistence worker tests；独立 lockfile 已包含 `time 0.3.55` 及其依赖。
+  - `apps/desktop`：48 个测试通过，其中包含 Rune UI source summary、source ID 全局搜索、reading workspace、History archive、history/Waker 和 reading persistence worker tests；独立 lockfile 已包含 `time 0.3.55` 及其依赖。
   - 文档测试无失败。
 
-- `cargo test --manifest-path apps/desktop/Cargo.toml --locked`：退出码 0，47 个测试通过。
+- `cargo test --manifest-path apps/desktop/Cargo.toml --locked`：退出码 0，48 个测试通过。
 - `cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -D warnings`：退出码 0，无 warning。
 
 最新存储边界切片另执行了 `cargo test -p siftivra-storage --locked -- --test-threads=1` 和 `cargo clippy -p siftivra-storage --all-targets --locked -- -D warnings`；22 个 storage tests 全部通过，Clippy 无 warning。该次 targeted 检查覆盖 `9c17883`、`755c955`、`48fff7f`、`731f0ed`、`739a446`、`47f1e64`、`8c2e97e`、`3cff319` 、`e253574` 和 `90b0f3e` 的新增测试。
@@ -238,7 +249,7 @@ cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -
 
 ## 当前结论
 
-`736b193`、`9588d18`、`e302e86`、`fcb3140`、`d9ba6d7`、`efad646`、`1723d83`、`6404cb8`、`400a968`、`9584d60`、`53e91b8`、`fca831d`、`2e9e8d1`、`4aa6c54`、`d90e15f`、`ff735a5`、`9c17883`、`755c955`、`48fff7f`、`b03d3e1`、`982c86e`、`4260500`、`df74e9d`、`000ec28`、`8ab282a`、`731f0ed`、`b3cef26`、`739a446`、`d23564d`、`9869a81`、`79c2cb0`、`47f1e64`、`708844a`、`90b0f3e`、`0b77736`、`1f04f41`、`8c2e97e`、`3cff319`、`8fac00d`、`e253574` 和 `58e04d5`、`2690333`、`3258faa`、`47151be` 和 `184377b` 完成了 S2 的前置切片。当前证据证明 scope 隔离、cache freshness、旧值保留、reading state 转移、稳定导出记录、历史输入验证、独立 archive projection、合法空事件页的游标推进、history source ID/URL 边界、archive 时间/errors 边界、选定的 `since` 归一化边界、搜索 `source` 长度、UTF-16 astral source 边界、首尾 trim 和 echo 查询边界、固定 LatestNews revision 的 article search `source` 查询参数、历史 request/decode boundary、HistoryClient 只读编排、loopback native HTTP adapter 集成、显式 opt-in 桌面 history scene 的后台状态流程和旧结果 fencing、scene worker Waker 唤醒修复、当前提交上的一次真实 HTTPS history headless 搜索、修复后的真实 native history 完成态和 16 条结果渲染、跨连接和独立进程 cache 可见性与仅缓存清理、LatestNews 参考原型的真实 Chrome 窗口检查、Rune Feed 工作台的真实窗口检查、session-only ReadingList/Hidden 工作区代码、显式 History archive workspace、export replacement reopen、storage22、desktop47、opt-in reading persistence worker；ReadingList/Hidden Rune 窗口控件可见（AX/系统交互未验收）、bounded SQLite `SQLITE_FULL` 写满模拟、schema version fail-closed、SQLite operation interruption rollback/reopen、export replacement reopen、日期/时区差分、API 模块边界、SQLite/WAL 基础事务、受控失败和受控异常退出后的重开检查、未知导出字段拒绝、导入 SQL 失败后的原子恢复、目录/损坏 SQLite 打开故障边界、版本化导出/导入、固定 revision 的 TS Vitest 对照、history contract 测试模块边界在确定性测试或受控联调中成立。证据不证明真实跨版本迁移、完整 SQLite 恢复、内核崩溃重开、完整跨进程恢复、真实主机磁盘满、真实写入中断、更广泛的 TS 兼容性、真实历史接口的完整兼容性、导出加密、磁盘故障或完整 S2 产品功能。
+`736b193`、`9588d18`、`e302e86`、`fcb3140`、`d9ba6d7`、`efad646`、`1723d83`、`6404cb8`、`400a968`、`9584d60`、`53e91b8`、`fca831d`、`2e9e8d1`、`4aa6c54`、`d90e15f`、`ff735a5`、`9c17883`、`755c955`、`48fff7f`、`b03d3e1`、`982c86e`、`4260500`、`df74e9d`、`000ec28`、`8ab282a`、`731f0ed`、`b3cef26`、`739a446`、`d23564d`、`9869a81`、`79c2cb0`、`47f1e64`、`708844a`、`90b0f3e`、`0b77736`、`1f04f41`、`8c2e97e`、`3cff319`、`8fac00d`、`e253574` 和 `58e04d5`、`2690333`、`3258faa`、`47151be`、`184377b`、`201afcb` 完成了 S2 的前置切片。当前证据证明 scope 隔离、cache freshness、旧值保留、reading state 转移、稳定导出记录、历史输入验证、独立 archive projection、合法空事件页的游标推进、history source ID/URL 边界、archive 时间/errors 边界、选定的 `since` 归一化边界、搜索 `source` 长度、UTF-16 astral source 边界、首尾 trim 和 echo 查询边界、固定 LatestNews revision 的 article search `source` 查询参数、历史 request/decode boundary、HistoryClient 只读编排、loopback native HTTP adapter 集成、显式 opt-in 桌面 history scene 的后台状态流程和旧结果 fencing、scene worker Waker 唤醒修复、当前提交上的一次真实 HTTPS history headless 搜索、修复后的真实 native history 完成态和 16 条结果渲染、跨连接和独立进程 cache 可见性与仅缓存清理、LatestNews 参考原型的真实 Chrome 窗口检查、`201afcb` 的 Rune UI 对齐和真实窗口检查、session-only ReadingList/Hidden 工作区代码、显式 History archive workspace、export replacement reopen、storage22、desktop48、opt-in reading persistence worker；ReadingList/Hidden Rune 窗口控件可见（AX/系统交互未验收），`201afcb` 的 Down 选择和详情栏可见性通过 CoreGraphics/screencapture fallback 检查；未执行该切片的外链打开和完整 AX/点击交互。bounded SQLite `SQLITE_FULL` 写满模拟、schema version fail-closed、SQLite operation interruption rollback/reopen、export replacement reopen、日期/时区差分、API 模块边界、SQLite/WAL 基础事务、受控失败和受控异常退出后的重开检查、未知导出字段拒绝、导入 SQL 失败后的原子恢复、目录/损坏 SQLite 打开故障边界、版本化导出/导入、固定 revision 的 TS Vitest 对照、history contract 测试模块边界在确定性测试或受控联调中成立。证据不证明真实跨版本迁移、完整 SQLite 恢复、内核崩溃重开、完整跨进程恢复、真实主机磁盘满、真实写入中断、更广泛的 TS 兼容性、真实历史接口的完整兼容性、导出加密、磁盘故障或完整 S2 产品功能。
 
 S2 仍在开发中。下一步应完善 export/import 的版本迁移和恢复校验，补齐 History archive 的持久化流程并完成 opt-in worker 的发布配置审查，建立更广泛的 TS/Rust 差分 fixtures，再执行崩溃重开、主机写入中断、磁盘满和存储故障测试。未经这些检查，不得标记 S2 通过。
 
