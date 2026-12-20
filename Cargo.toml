@@ -1,5 +1,9 @@
 [workspace]
-members = ["crates/siftivra-contract", "crates/siftivra-core"]
+members = [
+    "crates/siftivra-api",
+    "crates/siftivra-contract",
+    "crates/siftivra-core",
+]
 exclude = ["apps/desktop"]
 resolver = "3"
 
