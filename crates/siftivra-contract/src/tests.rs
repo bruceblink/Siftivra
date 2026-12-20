@@ -1,0 +1,297 @@
+use super::*;
+
+fn source(id: &str, home: Option<&str>) -> SourceMetadataItem {
+    SourceMetadataItem {
+        id: id.into(),
+        name: "Example source".into(),
+        interval: 60.0,
+        color: "primary".into(),
+        source_type: "normal".into(),
+        disabled: false,
+        column: None,
+        column_name: None,
+        title: None,
+        description: None,
+        home: home.map(str::to_owned),
+        redirect_to: None,
+        disable_reason: None,
+    }
+}
+
+fn sources_response(items: Vec<SourceMetadataItem>) -> SourcesResponse {
+    SourcesResponse {
+        meta: SourcesMeta {
+            generated_at: 1_780_000_000_000.0,
+            source_count: items.len(),
+            redirect_count: 0,
+            disabled_count: 0,
+            column_count: 0,
+        },
+        data: SourcesData {
+            sources: items,
+            columns: Vec::new(),
+        },
+        errors: Vec::new(),
+    }
+}
+
+#[test]
+fn node_requires_non_empty_identity_and_version() {
+    let response = NodeResponse {
+        data: NodeData {
+            node: NodeIdentity {
+                id: "node-a".into(),
+                name: "LatestNews".into(),
+                version: "1.0.0".into(),
+                homepage: Some("https://news.example.test".into()),
+            },
+            api_base_path: "/api".into(),
+            endpoints: std::collections::BTreeMap::new(),
+            connections: serde_json::Value::Null,
+            sources: Vec::new(),
+            columns: Vec::new(),
+        },
+        meta: NodeMeta {
+            generated_at: 1_780_000_000_000.0,
+        },
+        errors: Vec::new(),
+    };
+    assert_eq!(response.validate(), Ok(()));
+
+    let mut invalid = response;
+    invalid.data.node.version.clear();
+    assert_eq!(
+        invalid.validate(),
+        Err(ValidationError::InvalidNodeIdentity)
+    );
+}
+
+#[test]
+fn wire_fields_use_latestnews_camel_case_names() {
+    let response: SourcesResponse = serde_json::from_str(
+        r#"{
+                "data": {
+                    "sources": [{
+                        "id": "rss",
+                        "name": "Example source",
+                        "interval": 60,
+                        "color": "primary",
+                        "type": "normal",
+                        "disabled": false,
+                        "columnName": "Technology",
+                        "home": "https://example.test"
+                    }],
+                    "columns": [{"id": "tech", "name": "Technology", "sourceIds": ["rss"]}]
+                },
+                "meta": {
+                    "generatedAt": 1780000000000,
+                    "sourceCount": 1,
+                    "redirectCount": 0,
+                    "disabledCount": 0,
+                    "columnCount": 1
+                },
+                "errors": []
+            }"#,
+    )
+    .unwrap();
+    assert_eq!(
+        response.data.sources[0].column_name.as_deref(),
+        Some("Technology")
+    );
+    assert_eq!(response.data.columns[0].source_ids, ["rss"]);
+    assert_eq!(response.validate(), Ok(()));
+}
+
+#[test]
+fn sources_accept_a_valid_empty_catalog() {
+    assert_eq!(sources_response(Vec::new()).validate(), Ok(()));
+}
+
+#[test]
+fn sources_reject_duplicate_ids_and_invalid_home_urls() {
+    let duplicate = sources_response(vec![source("rss", None), source("rss", None)]);
+    assert_eq!(
+        duplicate.validate(),
+        Err(ValidationError::DuplicateSourceId)
+    );
+
+    let invalid_home = sources_response(vec![source("rss", Some("javascript:alert(1)"))]);
+    assert_eq!(
+        invalid_home.validate(),
+        Err(ValidationError::InvalidSourceHome)
+    );
+}
+
+#[test]
+fn source_ids_and_home_urls_are_bounded() {
+    let invalid_id = sources_response(vec![source("bad id", Some("https://example.test"))]);
+    assert_eq!(invalid_id.validate(), Err(ValidationError::InvalidSourceId));
+
+    let invalid_home = sources_response(vec![source("rss", Some("https://example.test/a b"))]);
+    assert_eq!(
+        invalid_home.validate(),
+        Err(ValidationError::InvalidSourceHome)
+    );
+}
+
+#[test]
+fn batch_decodes_real_source_response_fixture_and_meta() {
+    let response: BatchResponse = serde_json::from_str(
+        r#"{
+                "data": [{
+                    "id": "rss",
+                    "status": "success",
+                    "updatedTime": 1780000000000,
+                    "items": [{
+                        "id": 123,
+                        "title": "A useful article",
+                        "url": "https://example.test/article-1",
+                        "pubDate": "2026-12-20T00:00:00Z"
+                    }]
+                }],
+                "meta": {
+                    "generatedAt": 1780000000000,
+                    "requestedSourceCount": 1,
+                    "resolvedSourceCount": 1,
+                    "partial": false,
+                    "omittedSourceIds": [],
+                    "itemCount": 1,
+                    "unfilteredItemCount": 1,
+                    "filters": {
+                        "sourceIds": ["rss"],
+                        "columns": [],
+                        "types": [],
+                        "since": 1780000000000,
+                        "limit": 20
+                    }
+                },
+                "errors": []
+            }"#,
+    )
+    .unwrap();
+
+    assert_eq!(response.data[0].id, "rss");
+    assert_eq!(response.data[0].status, SourceStatus::Success);
+    assert_eq!(response.data[0].items[0].id, serde_json::json!(123));
+    assert_eq!(response.meta.filters.source_ids, ["rss"]);
+    assert_eq!(response.meta.item_count, 1);
+    assert_eq!(response.validate(), Ok(()));
+}
+
+fn batch_meta(item_count: usize, resolved_source_count: usize) -> BatchMeta {
+    BatchMeta {
+        generated_at: 1_780_000_000_000.0,
+        requested_source_count: resolved_source_count,
+        resolved_source_count,
+        partial: false,
+        omitted_source_ids: Vec::new(),
+        item_count,
+        unfiltered_item_count: item_count,
+        filters: BatchFilters {
+            source_ids: vec!["rss".into()],
+            columns: Vec::new(),
+            types: Vec::new(),
+            since: None,
+            limit: Some(100),
+        },
+    }
+}
+
+fn valid_source_response(id: &str) -> SourceResponse {
+    SourceResponse {
+        id: id.into(),
+        status: SourceStatus::Success,
+        name: None,
+        updated_time: serde_json::json!(1_780_000_000_000_u64),
+        items: Vec::new(),
+    }
+}
+
+#[test]
+fn batch_rejects_non_http_news_item_url() {
+    let response = BatchResponse {
+        data: vec![SourceResponse {
+            id: "rss".into(),
+            status: SourceStatus::Success,
+            name: None,
+            updated_time: serde_json::json!(1_780_000_000_000_u64),
+            items: vec![NewsItem {
+                id: serde_json::json!("article-1"),
+                title: "A useful article".into(),
+                url: "javascript:alert(1)".into(),
+                mobile_url: None,
+                pub_date: Some(serde_json::json!("2026-12-20T00:00:00Z")),
+                extra: None,
+            }],
+        }],
+        meta: batch_meta(1, 1),
+        errors: Vec::new(),
+    };
+
+    assert_eq!(response.validate(), Err(ValidationError::InvalidItemUrl));
+}
+
+#[test]
+fn batch_rejects_more_than_one_hundred_sources() {
+    let source = valid_source_response("rss");
+    let response = BatchResponse {
+        data: vec![source; 101],
+        meta: batch_meta(0, 101),
+        errors: Vec::new(),
+    };
+
+    assert_eq!(
+        response.validate(),
+        Err(ValidationError::InvalidBatchItemCount)
+    );
+}
+
+#[test]
+fn batch_rejects_duplicate_or_unselected_source_ids() {
+    let mut meta = batch_meta(0, 2);
+    meta.partial = true;
+    let response = BatchResponse {
+        data: vec![valid_source_response("rss"), valid_source_response("rss")],
+        meta,
+        errors: Vec::new(),
+    };
+
+    assert_eq!(response.validate(), Err(ValidationError::InvalidBatchMeta));
+}
+
+#[test]
+fn complete_batch_rejects_omitted_sources_and_errors() {
+    let mut meta = batch_meta(0, 2);
+    meta.filters.source_ids = vec!["rss".into(), "other".into()];
+    meta.omitted_source_ids = vec!["other".into()];
+    let response = BatchResponse {
+        data: vec![valid_source_response("rss")],
+        meta,
+        errors: vec![ApiError {
+            code: Some("temporary".into()),
+            source_id: Some("other".into()),
+            message: "source unavailable".into(),
+        }],
+    };
+
+    assert_eq!(response.validate(), Err(ValidationError::InvalidBatchMeta));
+}
+
+#[test]
+fn batch_rejects_oversized_error_payloads() {
+    let mut response = BatchResponse {
+        data: vec![valid_source_response("rss")],
+        meta: batch_meta(0, 1),
+        errors: Vec::new(),
+    };
+    response.errors = vec![
+        ApiError {
+            code: None,
+            source_id: None,
+            message: "error".into(),
+        };
+        513
+    ];
+
+    assert_eq!(response.validate(), Err(ValidationError::InvalidBatchMeta));
+}

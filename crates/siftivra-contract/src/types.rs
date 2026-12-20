@@ -1,0 +1,221 @@
+use serde::{Deserialize, Serialize};
+
+pub(crate) const MAX_ID_LENGTH: usize = 160;
+pub(crate) const MAX_NAME_LENGTH: usize = 500;
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiError {
+    pub code: Option<String>,
+    pub source_id: Option<String>,
+    pub message: String,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct NodeResponse {
+    pub data: NodeData,
+    pub meta: NodeMeta,
+    pub errors: Vec<ApiError>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NodeData {
+    pub node: NodeIdentity,
+    pub api_base_path: String,
+    pub endpoints: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    pub connections: serde_json::Value,
+    #[serde(default)]
+    pub sources: Vec<SourceMetadataItem>,
+    #[serde(default)]
+    pub columns: Vec<SourceMetadataColumn>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct NodeIdentity {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub homepage: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NodeMeta {
+    pub generated_at: f64,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct SourcesResponse {
+    pub data: SourcesData,
+    pub meta: SourcesMeta,
+    #[serde(default)]
+    pub errors: Vec<ApiError>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct SourcesData {
+    pub sources: Vec<SourceMetadataItem>,
+    #[serde(default)]
+    pub columns: Vec<SourceMetadataColumn>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourcesMeta {
+    pub generated_at: f64,
+    pub source_count: usize,
+    pub redirect_count: usize,
+    pub disabled_count: usize,
+    pub column_count: usize,
+}
+
+/// The status of one source response returned by LatestNews.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SourceStatus {
+    Success,
+    Cache,
+    DegradedCache,
+    StaleCache,
+    Empty,
+}
+
+/// One normalized news row in a source response.
+///
+/// LatestNews accepts string or numeric identifiers and timestamps. Keeping
+/// those wire values as JSON values preserves both forms for the reducer.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewsItem {
+    pub id: serde_json::Value,
+    pub title: String,
+    pub url: String,
+    #[serde(default)]
+    pub mobile_url: Option<String>,
+    #[serde(default)]
+    pub pub_date: Option<serde_json::Value>,
+    #[serde(default)]
+    pub extra: Option<serde_json::Value>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceResponse {
+    pub id: String,
+    pub status: SourceStatus,
+    #[serde(default)]
+    pub name: Option<String>,
+    pub updated_time: serde_json::Value,
+    pub items: Vec<NewsItem>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceItemsMeta {
+    pub generated_at: f64,
+    pub source_id: String,
+    pub status: SourceStatus,
+    pub item_count: usize,
+    pub unfiltered_item_count: usize,
+    #[serde(default)]
+    pub since: Option<serde_json::Value>,
+    #[serde(default)]
+    pub limit: Option<usize>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct SourceItemsResponse {
+    pub data: SourceResponse,
+    pub meta: SourceItemsMeta,
+    #[serde(default)]
+    pub errors: Vec<ApiError>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchFilters {
+    #[serde(default)]
+    pub source_ids: Vec<String>,
+    #[serde(default)]
+    pub columns: Vec<String>,
+    #[serde(default)]
+    pub types: Vec<String>,
+    #[serde(default)]
+    pub since: Option<serde_json::Value>,
+    #[serde(default)]
+    pub limit: Option<usize>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchMeta {
+    pub generated_at: f64,
+    pub requested_source_count: usize,
+    pub resolved_source_count: usize,
+    pub partial: bool,
+    #[serde(default)]
+    pub omitted_source_ids: Vec<String>,
+    pub item_count: usize,
+    pub unfiltered_item_count: usize,
+    pub filters: BatchFilters,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct SourceBatchResponse {
+    pub data: Vec<SourceResponse>,
+    pub meta: BatchMeta,
+    #[serde(default)]
+    pub errors: Vec<ApiError>,
+}
+
+/// Compatibility name retained for callers of the earlier batch DTO.
+pub type BatchResponse = SourceBatchResponse;
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceMetadataItem {
+    pub id: String,
+    pub name: String,
+    pub interval: f64,
+    pub color: String,
+    #[serde(rename = "type")]
+    pub source_type: String,
+    pub disabled: bool,
+    pub column: Option<String>,
+    pub column_name: Option<String>,
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub home: Option<String>,
+    pub redirect_to: Option<String>,
+    pub disable_reason: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceMetadataColumn {
+    pub id: String,
+    pub name: String,
+    pub source_ids: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ValidationError {
+    InvalidNodeIdentity,
+    InvalidNodeHomepage,
+    InvalidNodeMeta,
+    DuplicateSourceId,
+    InvalidSourceId,
+    InvalidSourceName,
+    InvalidSourceInterval,
+    InvalidSourceHome,
+    InvalidSourceMeta,
+    InvalidBatchMeta,
+    InvalidBatchItemCount,
+    InvalidItemId,
+    InvalidItemTitle,
+    InvalidItemUrl,
+    InvalidItemPublishedAt,
+    InvalidItemSourceId,
+}
