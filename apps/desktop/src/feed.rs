@@ -1,0 +1,285 @@
+use std::collections::BTreeSet;
+
+use siftivra_api::{
+    FixtureTransport, HttpRequest, HttpTransport, RequestId, UreqTransport, decode_batch,
+};
+use siftivra_core::feed::{ApplyOutcome, FeedItem, Reducer, Scope, SourceResult};
+
+pub(crate) const ALL_SOURCES: &str = "all";
+pub(crate) const DEFAULT_REMOTE_BASE_URL: &str = "https://news.likanug.top";
+pub(crate) const REMOTE_BASE_URL_ENV: &str = "SIFTIVRA_REMOTE_BASE_URL";
+const REMOTE_BATCH_REQUEST_JSON: &[u8] = br#"{"sources":["hackernews"],"limit":20}"#;
+
+pub(crate) const FIXTURE_BATCH_JSON: &[u8] = br#"{
+    "data": [{
+        "id": "hackernews",
+        "status": "success",
+        "name": "Hacker News",
+        "updatedTime": "2026-12-20T03:00:00Z",
+        "items": [{
+            "id": "fixture-rust-offline",
+            "title": "How Rust makes offline apps reliable",
+            "url": "https://example.test/articles/rust-offline",
+            "pubDate": "2026-12-20T02:45:00Z"
+        }, {
+            "id": "fixture-cargo-lock",
+            "title": "Cargo lockfiles keep fixture tests deterministic",
+            "url": "https://example.test/articles/cargo-lock",
+            "pubDate": "2026-12-20T02:30:00Z"
+        }]
+    }, {
+        "id": "rust-blog",
+        "status": "success",
+        "name": "Rust Blog",
+        "updatedTime": "2026-12-20T03:01:00Z",
+        "items": [{
+            "id": "fixture-filter-composition",
+            "title": "Traits make filters composable",
+            "url": "https://example.test/articles/filter-composition",
+            "pubDate": "2026-12-20T02:20:00Z"
+        }, {
+            "id": "fixture-gui-reading",
+            "title": "A small GUI for offline reading",
+            "url": "https://example.test/articles/gui-reading",
+            "pubDate": "2026-12-20T02:10:00Z"
+        }]
+    }],
+    "meta": {
+        "generatedAt": 1797735600000,
+        "requestedSourceCount": 2,
+        "resolvedSourceCount": 2,
+        "partial": false,
+        "omittedSourceIds": [],
+        "itemCount": 4,
+        "unfilteredItemCount": 4,
+        "filters": {
+            "sourceIds": ["hackernews", "rust-blog"],
+            "columns": [],
+            "types": [],
+            "limit": 20
+        }
+    },
+    "errors": []
+}"#;
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct SourceOption {
+    pub(crate) id: String,
+    pub(crate) name: String,
+}
+
+pub(crate) fn fixture_sources() -> Vec<SourceOption> {
+    vec![
+        SourceOption {
+            id: "hackernews".to_owned(),
+            name: "Hacker News".to_owned(),
+        },
+        SourceOption {
+            id: "rust-blog".to_owned(),
+            name: "Rust Blog".to_owned(),
+        },
+    ]
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(crate) enum FeedStatus {
+    #[default]
+    Idle,
+    Refreshed,
+    Error(String),
+    RemoteLoading,
+    RemoteRefreshed,
+    RemoteError(String),
+}
+
+impl FeedStatus {
+    pub(crate) fn label(&self) -> String {
+        match self {
+            Self::Idle => "Offline fixture · no server connected".to_owned(),
+            Self::Refreshed => "Local fixture refreshed.".to_owned(),
+            Self::Error(error) => format!("Fixture error: {error}"),
+            Self::RemoteLoading => "Connecting to selected real service…".to_owned(),
+            Self::RemoteRefreshed => "Remote service refreshed.".to_owned(),
+            Self::RemoteError(error) => format!("Remote error: {error}"),
+        }
+    }
+}
+
+pub(crate) fn load_fixture_items() -> Result<Vec<FeedItem>, String> {
+    let mut transport = FixtureTransport::new().batch(FIXTURE_BATCH_JSON);
+    let request = HttpRequest::post(RequestId::new(1), transport.batch_url(), b"{}");
+    let response = transport
+        .send(request)
+        .map_err(|error| format!("fixture request failed: {error}"))?;
+    let batch = decode_batch(response)
+        .map_err(|error| format!("fixture response decode failed: {error}"))?;
+
+    let items: Vec<_> = batch
+        .data
+        .into_iter()
+        .flat_map(|source| {
+            let source_id = source.id;
+            source.items.into_iter().map(move |item| {
+                let id = item
+                    .id
+                    .as_str()
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| item.id.to_string());
+                let published_at = item
+                    .pub_date
+                    .as_ref()
+                    .map(|value| {
+                        value
+                            .as_str()
+                            .map(str::to_owned)
+                            .unwrap_or_else(|| value.to_string())
+                    })
+                    .unwrap_or_default();
+                FeedItem::new(id, item.title, item.url, published_at, source_id.clone())
+            })
+        })
+        .collect();
+    let scope = Scope::from("offline-fixture");
+    reduce_items(scope, items, "fixture")
+}
+
+/// Loads a validated feed from an explicitly selected LatestNews base URL.
+///
+/// The desktop defaults to [`load_fixture_items`]. Callers opt into this
+/// helper only when they intentionally provide a remote base URL.
+pub fn load_remote_items(base_url: &str) -> Result<Vec<FeedItem>, String> {
+    let endpoint = format!("{}/api/v1/sources/batch", base_url.trim_end_matches('/'));
+    let mut transport = UreqTransport::new();
+    let request = HttpRequest::post(RequestId::new(1), endpoint, REMOTE_BATCH_REQUEST_JSON);
+    let response = transport
+        .send(request)
+        .map_err(|error| format!("remote request failed: {error}"))?;
+    let batch = decode_batch(response)
+        .map_err(|error| format!("remote response decode failed: {error}"))?;
+
+    let items: Vec<_> = batch
+        .data
+        .into_iter()
+        .flat_map(|source| {
+            let source_id = source.id;
+            source.items.into_iter().map(move |item| {
+                let id = item
+                    .id
+                    .as_str()
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| item.id.to_string());
+                let published_at = item
+                    .pub_date
+                    .as_ref()
+                    .map(|value| {
+                        value
+                            .as_str()
+                            .map(str::to_owned)
+                            .unwrap_or_else(|| value.to_string())
+                    })
+                    .unwrap_or_default();
+                FeedItem::new(id, item.title, item.url, published_at, source_id.clone())
+            })
+        })
+        .collect();
+    let scope = Scope::from("remote");
+    reduce_items(scope, items, "remote")
+}
+
+fn reduce_items(scope: Scope, items: Vec<FeedItem>, label: &str) -> Result<Vec<FeedItem>, String> {
+    let mut reducer = Reducer::default();
+    if !matches!(
+        reducer.apply(scope.clone(), SourceResult::complete(items)),
+        ApplyOutcome::Applied
+    ) {
+        return Err(format!(
+            "{label} feed reducer rejected the validated response"
+        ));
+    }
+    reducer
+        .snapshot(scope)
+        .map(|snapshot| snapshot.items().to_vec())
+        .ok_or_else(|| format!("{label} feed reducer produced no snapshot"))
+}
+
+pub(crate) fn validate_remote_base_url(raw: &str) -> Result<String, String> {
+    let value = raw.trim();
+    if value.is_empty() || value != raw {
+        return Err("remote base URL must not have surrounding whitespace".into());
+    }
+    let Some(url) = safe_external_url(value) else {
+        return Err("remote base URL must be an absolute HTTP(S) URL".into());
+    };
+    if url.contains(['?', '#']) {
+        return Err("remote base URL must not contain a query or fragment".into());
+    }
+    Ok(url.trim_end_matches('/').to_owned())
+}
+
+pub(crate) fn source_options_for_items(items: &[FeedItem]) -> Vec<SourceOption> {
+    let source_ids = items
+        .iter()
+        .flat_map(|item| item.source_ids.iter().cloned())
+        .collect::<BTreeSet<_>>();
+    source_ids
+        .into_iter()
+        .map(|id| SourceOption {
+            name: id.clone(),
+            id,
+        })
+        .collect()
+}
+
+pub(crate) fn apply_fixture_result(
+    previous_items: &[FeedItem],
+    result: Result<Vec<FeedItem>, String>,
+) -> (Vec<FeedItem>, FeedStatus) {
+    match result {
+        Ok(items) => (items, FeedStatus::Refreshed),
+        Err(error) => (previous_items.to_vec(), FeedStatus::Error(error)),
+    }
+}
+
+/// Allows only the absolute HTTP(S) links that FeedItem validation accepts.
+/// Direct or test-created FeedItem values still pass through this boundary
+/// before they become links in the desktop UI.
+pub(crate) fn safe_external_url(raw: &str) -> Option<&str> {
+    let value = raw.trim();
+    if value.is_empty()
+        || value != raw
+        || value
+            .chars()
+            .any(|character| character.is_whitespace() || character.is_control())
+    {
+        return None;
+    }
+    let (scheme, remainder) = value.split_once("://")?;
+    if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
+        return None;
+    }
+    let authority_end = remainder.find(['/', '?', '#']).unwrap_or(remainder.len());
+    let authority = &remainder[..authority_end];
+    if authority.is_empty() || authority.contains('@') {
+        return None;
+    }
+    if authority.starts_with('[') {
+        let close = authority.find(']')?;
+        let suffix = &authority[close + 1..];
+        if !suffix.is_empty() {
+            let port = suffix.strip_prefix(':')?;
+            if port.is_empty() || port.parse::<u16>().is_err() {
+                return None;
+            }
+        }
+    } else {
+        if authority.matches(':').count() > 1 {
+            return None;
+        }
+        if let Some((host, port)) = authority.rsplit_once(':')
+            && (host.is_empty() || port.is_empty() || port.parse::<u16>().is_err())
+        {
+            return None;
+        }
+    }
+    Some(value)
+}

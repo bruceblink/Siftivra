@@ -1,0 +1,183 @@
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::thread;
+
+use rune::{TextEdit, Tx, Waker};
+use siftivra_core::feed::FeedItem;
+use siftivra_core::refresh::{RefreshGate, Ticket};
+
+use crate::feed::{
+    ALL_SOURCES, FeedStatus, apply_fixture_result, fixture_sources, load_fixture_items,
+    load_remote_items, source_options_for_items, validate_remote_base_url,
+};
+
+type RemoteMessage = (Ticket, Result<Vec<FeedItem>, String>);
+type RemoteReceiver = Receiver<RemoteMessage>;
+
+pub(crate) struct State {
+    pub(crate) refresh: RefreshGate,
+    pub(crate) refreshed: bool,
+    pub(crate) feed_items: Vec<FeedItem>,
+    pub(crate) status: FeedStatus,
+    pub(crate) selected_source: String,
+    pub(crate) selected_item: Option<String>,
+    pub(crate) filter_text: TextEdit,
+    pub(crate) remote_base_url: TextEdit,
+    pub(crate) remote_result: Option<RemoteReceiver>,
+    pub(crate) remote_waker: Option<Waker>,
+    pub(crate) source_options: Vec<crate::feed::SourceOption>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            refresh: RefreshGate::default(),
+            refreshed: false,
+            feed_items: Vec::new(),
+            status: FeedStatus::default(),
+            selected_source: ALL_SOURCES.to_owned(),
+            selected_item: None,
+            filter_text: TextEdit::default(),
+            remote_base_url: TextEdit::new(crate::feed::DEFAULT_REMOTE_BASE_URL),
+            remote_result: None,
+            remote_waker: None,
+            source_options: fixture_sources(),
+        }
+    }
+}
+
+impl State {
+    pub(crate) fn refresh_fixture(&mut self) {
+        if let Some(ticket) = self.refresh.start() {
+            self.remote_result = None;
+            let result = load_fixture_items();
+            if self.refresh.settle(ticket) {
+                let (items, status) = apply_fixture_result(&self.feed_items, result);
+                self.feed_items = items;
+                self.refreshed = matches!(status, FeedStatus::Refreshed);
+                self.status = status;
+                if self.refreshed {
+                    self.source_options = fixture_sources();
+                    if self.selected_source != ALL_SOURCES
+                        && !self
+                            .source_options
+                            .iter()
+                            .any(|source| source.id == self.selected_source)
+                    {
+                        self.selected_source = ALL_SOURCES.to_owned();
+                    }
+                }
+                self.retain_selected_item();
+            }
+        }
+    }
+
+    pub(crate) fn set_waker(&mut self, waker: Waker) {
+        self.remote_waker = Some(waker);
+    }
+
+    pub(crate) fn begin_remote_refresh(&mut self) {
+        self.begin_remote_refresh_with(load_remote_items);
+    }
+
+    pub(crate) fn begin_remote_refresh_with<F>(&mut self, loader: F)
+    where
+        F: FnOnce(&str) -> Result<Vec<FeedItem>, String> + Send + 'static,
+    {
+        self.remote_result = None;
+        let base_url = match validate_remote_base_url(&self.remote_base_url.text) {
+            Ok(url) => url,
+            Err(error) => {
+                self.refresh.cancel();
+                self.status = FeedStatus::RemoteError(error);
+                return;
+            }
+        };
+        let Some(ticket) = self.refresh.start() else {
+            self.status = FeedStatus::RemoteError("refresh sequence exhausted".into());
+            return;
+        };
+        let (sender, receiver) = mpsc::channel();
+        self.remote_result = Some(receiver);
+        self.status = FeedStatus::RemoteLoading;
+        let waker = self.remote_waker.clone();
+        thread::spawn(move || {
+            let result = loader(&base_url);
+            let _ = sender.send((ticket, result));
+            if let Some(waker) = waker {
+                waker();
+            }
+        });
+    }
+
+    pub(crate) fn apply_remote_result(&mut self, result: Result<Vec<FeedItem>, String>) {
+        match result {
+            Ok(items) => {
+                self.feed_items = items;
+                self.source_options = source_options_for_items(&self.feed_items);
+                self.selected_source = ALL_SOURCES.to_owned();
+                self.refreshed = false;
+                self.status = FeedStatus::RemoteRefreshed;
+                self.retain_selected_item();
+            }
+            Err(error) => {
+                self.status = FeedStatus::RemoteError(error);
+            }
+        }
+    }
+
+    pub(crate) fn poll_remote(&mut self) -> bool {
+        let message = self
+            .remote_result
+            .as_ref()
+            .map(|receiver| receiver.try_recv());
+        match message {
+            Some(Ok((ticket, result))) => {
+                self.remote_result = None;
+                if !self.refresh.settle(ticket) {
+                    return false;
+                }
+                self.apply_remote_result(result);
+                true
+            }
+            Some(Err(TryRecvError::Empty)) => false,
+            Some(Err(TryRecvError::Disconnected)) => {
+                self.remote_result = None;
+                false
+            }
+            None => false,
+        }
+    }
+
+    pub(crate) fn selected_source_name(&self) -> &str {
+        if self.selected_source == ALL_SOURCES {
+            return "All sources";
+        }
+        self.source_options
+            .iter()
+            .find(|source| source.id == self.selected_source)
+            .map(|source| source.name.as_str())
+            .unwrap_or(self.selected_source.as_str())
+    }
+
+    fn retain_selected_item(&mut self) {
+        self.selected_item = self
+            .selected_item
+            .take()
+            .filter(|id| self.feed_items.iter().any(|item| item.id == *id));
+    }
+}
+
+pub(crate) fn setup(state: &mut State, waker: Waker) {
+    state.set_waker(waker);
+}
+
+pub(crate) fn poll(state: &mut State, _: f64, _: &mut Tx) -> bool {
+    state.poll_remote()
+}
+
+pub(crate) fn refresh_remote_scene(state: &mut State) {
+    if let Ok(base_url) = std::env::var(crate::feed::REMOTE_BASE_URL_ENV) {
+        state.remote_base_url = TextEdit::new(base_url);
+    }
+    state.begin_remote_refresh();
+}
