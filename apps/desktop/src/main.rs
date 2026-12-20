@@ -2,7 +2,9 @@
 #![forbid(unsafe_code)]
 
 use rune::tok::{self, type_};
-use rune::{AppSpec, Cx, El, ScrollSpec, TextEdit, col, el, row, text, text_input};
+use rune::{
+    AppSpec, Cx, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, el, row, text, text_input,
+};
 use siftivra_api::{
     FixtureTransport, HttpRequest, HttpTransport, RequestId, UreqTransport, decode_batch,
 };
@@ -218,6 +220,7 @@ struct State {
     feed_items: Vec<FeedItem>,
     status: FeedStatus,
     selected_source: String,
+    selected_item: Option<String>,
     filter_text: TextEdit,
     source_options: Vec<SourceOption>,
 }
@@ -230,6 +233,7 @@ impl Default for State {
             feed_items: Vec::new(),
             status: FeedStatus::default(),
             selected_source: ALL_SOURCES.to_owned(),
+            selected_item: None,
             filter_text: TextEdit::default(),
             source_options: fixture_sources(),
         }
@@ -245,6 +249,10 @@ impl State {
                 self.feed_items = items;
                 self.refreshed = matches!(status, FeedStatus::Refreshed);
                 self.status = status;
+                self.selected_item = self
+                    .selected_item
+                    .take()
+                    .filter(|id| self.feed_items.iter().any(|item| item.id == *id));
             }
         }
     }
@@ -280,6 +288,109 @@ fn filtered_items<'a>(
             source_matches && title_matches
         })
         .collect()
+}
+
+/// Allows only the absolute HTTP(S) links that FeedItem validation accepts.
+/// Direct or test-created FeedItem values still pass through this boundary
+/// before they become links in the desktop UI.
+fn safe_external_url(raw: &str) -> Option<&str> {
+    let value = raw.trim();
+    if value.is_empty()
+        || value != raw
+        || value
+            .chars()
+            .any(|character| character.is_whitespace() || character.is_control())
+    {
+        return None;
+    }
+    let (scheme, remainder) = value.split_once("://")?;
+    if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
+        return None;
+    }
+    let authority_end = remainder.find(['/', '?', '#']).unwrap_or(remainder.len());
+    let authority = &remainder[..authority_end];
+    if authority.is_empty() || authority.contains('@') {
+        return None;
+    }
+    if authority.starts_with('[') {
+        let close = authority.find(']')?;
+        let suffix = &authority[close + 1..];
+        if !suffix.is_empty() {
+            let port = suffix.strip_prefix(':')?;
+            if port.is_empty() || port.parse::<u16>().is_err() {
+                return None;
+            }
+        }
+    } else {
+        if authority.matches(':').count() > 1 {
+            return None;
+        }
+        if let Some((host, port)) = authority.rsplit_once(':')
+            && (host.is_empty() || port.is_empty() || port.parse::<u16>().is_err())
+        {
+            return None;
+        }
+    }
+    Some(value)
+}
+
+fn next_selected_item(
+    visible_items: &[&FeedItem],
+    selected_id: Option<&str>,
+    move_down: bool,
+) -> Option<String> {
+    if visible_items.is_empty() {
+        return None;
+    }
+    let current_index =
+        selected_id.and_then(|id| visible_items.iter().position(|item| item.id == id));
+    let index = match (current_index, move_down) {
+        (Some(index), true) => index.saturating_add(1).min(visible_items.len() - 1),
+        (Some(index), false) => index.saturating_sub(1),
+        (None, true) => 0,
+        (None, false) => visible_items.len() - 1,
+    };
+    Some(visible_items[index].id.clone())
+}
+
+fn on_key(state: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
+    let visible_items = filtered_items(
+        &state.feed_items,
+        &state.selected_source,
+        &state.filter_text.text,
+    );
+    match &event.key {
+        Key::Down | Key::Up => {
+            let move_down = matches!(&event.key, Key::Down);
+            state.selected_item =
+                next_selected_item(&visible_items, state.selected_item.as_deref(), move_down);
+            if let Some(item_id) = state.selected_item.as_deref() {
+                tx.scroll_into_view_in("feed-items", format!("item-{item_id}"));
+            }
+            true
+        }
+        Key::Enter => {
+            let Some(selected_id) = state.selected_item.as_deref() else {
+                return false;
+            };
+            let Some(item) = visible_items
+                .into_iter()
+                .find(|item| item.id == selected_id)
+            else {
+                return false;
+            };
+            let Some(url) = safe_external_url(&item.url) else {
+                return true;
+            };
+            let _ = tx.open_url(url);
+            true
+        }
+        Key::Escape if state.selected_item.is_some() => {
+            state.selected_item = None;
+            true
+        }
+        _ => false,
+    }
 }
 
 fn source_button(source: &SourceOption, state: &State, theme: tok::Theme) -> El {
@@ -348,19 +459,31 @@ fn view(state: &State, _: &mut Cx<State>) -> El {
             .map(|source| source_button(source, state, theme)),
     );
     let item_rows = visible_items.iter().map(|item| {
+        let selected = state.selected_item.as_deref() == Some(item.id.as_str());
         let source_names = item
             .source_ids
             .iter()
             .map(String::as_str)
             .collect::<Vec<_>>()
             .join(", ");
-        col()
+        let mut item_row = col()
             .key(format!("item-{}", item.id))
+            .label(format!("Open article {}", item.title))
+            .focusable(true)
+            .focus_selected(selected)
             .w_full()
             .gap(4.0)
             .padding(10.0)
             .radius(6.0)
-            .fill(theme.card)
+            .fill(if selected {
+                tok::accent(0, true)
+            } else {
+                theme.card
+            });
+        if let Some(url) = safe_external_url(&item.url) {
+            item_row = item_row.href(url.to_owned());
+        }
+        item_row
             .child(text(item.title.clone()).color(theme.text))
             .child(
                 text(format!(
@@ -424,6 +547,7 @@ fn view(state: &State, _: &mut Cx<State>) -> El {
 fn main() {
     rune::run(AppSpec::<State> {
         scenes: &[("refreshed", State::refresh_fixture)],
+        on_key: Some(on_key),
         ..AppSpec::new("Siftivra · prototype", (720.0, 480.0), State::default, view)
     });
 }
@@ -555,6 +679,87 @@ mod tests {
 
         assert!(visible.is_empty());
         assert_eq!(visible.len(), 0);
+    }
+
+    #[test]
+    fn keyboard_selection_moves_through_visible_items_and_clamps() {
+        let items = load_fixture_items().expect("fixture should decode and reduce");
+        let visible = filtered_items(&items, ALL_SOURCES, "");
+
+        assert_eq!(
+            next_selected_item(&visible, None, true).as_deref(),
+            Some(visible[0].id.as_str())
+        );
+        assert_eq!(
+            next_selected_item(&visible, Some(visible[0].id.as_str()), true).as_deref(),
+            Some(visible[1].id.as_str())
+        );
+        assert_eq!(
+            next_selected_item(&visible, Some(visible[0].id.as_str()), false).as_deref(),
+            Some(visible[0].id.as_str())
+        );
+        assert_eq!(
+            next_selected_item(&visible, Some(visible[3].id.as_str()), true).as_deref(),
+            Some(visible[3].id.as_str())
+        );
+    }
+
+    #[test]
+    fn keyboard_handler_updates_selection_and_clears_with_escape() {
+        let mut state = State::default();
+        state.refresh_fixture();
+        let mut tx = Tx::default();
+
+        assert!(on_key(&mut state, &KeyEvent::from(Key::Down), &mut tx));
+        assert_eq!(state.selected_item.as_deref(), Some("fixture-rust-offline"));
+        assert!(on_key(&mut state, &KeyEvent::from(Key::Down), &mut tx));
+        assert_eq!(state.selected_item.as_deref(), Some("fixture-cargo-lock"));
+        assert!(on_key(&mut state, &KeyEvent::from(Key::Escape), &mut tx));
+        assert!(state.selected_item.is_none());
+    }
+
+    #[test]
+    fn enter_requests_the_selected_safe_external_url() {
+        let mut state = State::default();
+        state.refresh_fixture();
+        state.selected_item = Some("fixture-rust-offline".to_owned());
+        let mut tx = Tx::default();
+
+        assert!(on_key(&mut state, &KeyEvent::from(Key::Enter), &mut tx));
+        let requests = tx.take_cold(|cold| &mut cold.open_urls);
+        assert_eq!(requests.len(), 1);
+        assert_eq!(
+            requests[0].url,
+            "https://example.test/articles/rust-offline"
+        );
+    }
+
+    #[test]
+    fn safe_external_url_accepts_http_and_https_only() {
+        assert_eq!(
+            safe_external_url("https://example.test/articles/rust"),
+            Some("https://example.test/articles/rust")
+        );
+        assert_eq!(
+            safe_external_url("HTTP://example.test/articles/rust"),
+            Some("HTTP://example.test/articles/rust")
+        );
+        for invalid in [
+            "javascript:alert(1)",
+            "file:///tmp/article",
+            "https:///missing-host",
+            "https://user@example.test/article",
+            "https://example.test:bad/article",
+            "https://example.test:/article",
+            " https://example.test/article",
+            "https://example.test/article\nnext",
+        ] {
+            assert_eq!(
+                safe_external_url(invalid),
+                None,
+                "unexpectedly accepted {invalid:?}"
+            );
+        }
     }
 
     #[test]
