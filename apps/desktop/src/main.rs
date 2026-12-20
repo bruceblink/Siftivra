@@ -3,8 +3,7 @@
 
 use rune::tok::{self, type_};
 use rune::{AppSpec, Cx, El, col, el, text};
-use siftivra_api::{FixtureTransport, HttpRequest, HttpTransport, RequestId};
-use siftivra_contract::SourceBatchResponse;
+use siftivra_api::{FixtureTransport, HttpRequest, HttpTransport, RequestId, decode_batch};
 use siftivra_core::feed::{ApplyOutcome, FeedItem, Reducer, Scope, SourceResult};
 use siftivra_core::refresh::RefreshGate;
 
@@ -57,28 +56,14 @@ impl FeedStatus {
     }
 }
 
-fn wire_value_to_string(value: &serde_json::Value) -> String {
-    match value {
-        serde_json::Value::String(value) => value.clone(),
-        value => value.to_string(),
-    }
-}
-
 fn load_fixture_items() -> Result<Vec<FeedItem>, String> {
     let mut transport = FixtureTransport::new().batch(FIXTURE_BATCH_JSON);
     let request = HttpRequest::post(RequestId::new(1), transport.batch_url(), b"{}");
     let response = transport
         .send(request)
         .map_err(|error| format!("fixture request failed: {error}"))?;
-    if !response.is_success() {
-        return Err(format!("fixture request returned HTTP {}", response.status));
-    }
-
-    let batch = serde_json::from_slice::<SourceBatchResponse>(&response.body)
+    let batch = decode_batch(response)
         .map_err(|error| format!("fixture response decode failed: {error}"))?;
-    batch
-        .validate()
-        .map_err(|error| format!("fixture response invalid: {error:?}"))?;
 
     let items: Vec<_> = batch
         .data
@@ -86,11 +71,20 @@ fn load_fixture_items() -> Result<Vec<FeedItem>, String> {
         .flat_map(|source| {
             let source_id = source.id;
             source.items.into_iter().map(move |item| {
-                let id = wire_value_to_string(&item.id);
+                let id = item
+                    .id
+                    .as_str()
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| item.id.to_string());
                 let published_at = item
                     .pub_date
                     .as_ref()
-                    .map(wire_value_to_string)
+                    .map(|value| {
+                        value
+                            .as_str()
+                            .map(str::to_owned)
+                            .unwrap_or_else(|| value.to_string())
+                    })
                     .unwrap_or_default();
                 FeedItem::new(id, item.title, item.url, published_at, source_id.clone())
             })

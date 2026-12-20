@@ -918,6 +918,10 @@ dependencies = [
 [[package]]
 name = "siftivra-api"
 version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "siftivra-contract",
+]
 
 [[package]]
 name = "siftivra-contract"
@@ -936,9 +940,7 @@ name = "siftivra-desktop"
 version = "0.1.0"
 dependencies = [
  "rune",
- "serde_json",
  "siftivra-api",
- "siftivra-contract",
  "siftivra-core",
 ]
 

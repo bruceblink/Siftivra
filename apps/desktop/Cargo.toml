@@ -10,7 +10,5 @@ publish = false
 
 [dependencies]
 siftivra-api = { path = "../../crates/siftivra-api" }
-serde_json = "1"
 siftivra-core = { path = "../../crates/siftivra-core" }
-siftivra-contract = { path = "../../crates/siftivra-contract" }
 rune = { git = "https://github.com/anomalyco/rune", rev = "32ca207562f0f043d00773373f914f389ac7dc34" }
