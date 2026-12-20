@@ -1,9 +1,11 @@
 use rune::tok::{self, type_};
-use rune::{Cx, El, Key, KeyEvent, ScrollSpec, Tx, col, el, row, text, text_input};
+use std::sync::Arc;
+
+use rune::{Cx, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx, col, el, row, text, text_input};
 use siftivra_core::feed::FeedItem;
 
 use crate::feed::{ALL_SOURCES, DEFAULT_REMOTE_BASE_URL, SourceOption, safe_external_url};
-use crate::state::State;
+use crate::state::{FEED_ROW_HEIGHT, State};
 
 pub(crate) fn filtered_items<'a>(
     items: &'a [FeedItem],
@@ -108,13 +110,56 @@ fn source_button(source: &SourceOption, state: &State, theme: tok::Theme) -> El 
         .child(text(label).color(theme.text))
 }
 
+fn feed_item_row(item: &FeedItem, selected_id: Option<&str>, theme: tok::Theme) -> El {
+    let selected = selected_id == Some(item.id.as_str());
+    let source_names = item
+        .source_ids
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut item_row = col()
+        .key(format!("item-{}", item.id))
+        .label(format!("Open article {}", item.title))
+        .focusable(true)
+        .focus_selected(selected)
+        .w_full()
+        .h(FEED_ROW_HEIGHT as f32)
+        .gap(4.0)
+        .padding(10.0)
+        .radius(6.0)
+        .fill(if selected {
+            tok::accent(0, true)
+        } else {
+            theme.card
+        });
+    if let Some(url) = safe_external_url(&item.url) {
+        item_row = item_row.href(url.to_owned());
+    }
+    item_row
+        .child(text(item.title.clone()).color(theme.text))
+        .child(
+            text(format!(
+                "Source: {source_names} · Time: {}",
+                item.published_at
+            ))
+            .color(theme.text),
+        )
+}
+
 pub(crate) fn view(state: &State, _: &mut Cx<State>) -> El {
     let theme = tok::theme(true);
-    let visible_items = filtered_items(
-        &state.feed_items,
-        &state.selected_source,
-        &state.filter_text.text,
+    let visible_items = Arc::new(
+        filtered_items(
+            &state.feed_items,
+            &state.selected_source,
+            &state.filter_text.text,
+        )
+        .into_iter()
+        .cloned()
+        .collect::<Vec<_>>(),
     );
+    let visible_count = visible_items.len();
     let filter_label = if state.filter_text.text.trim().is_empty() {
         "none"
     } else {
@@ -122,7 +167,7 @@ pub(crate) fn view(state: &State, _: &mut Cx<State>) -> El {
     };
     let filter_status = format!(
         "Showing {} item(s) · Source: {} · Title filter: {filter_label}",
-        visible_items.len(),
+        visible_count,
         state.selected_source_name(),
     );
     let source_buttons = std::iter::once(
@@ -150,41 +195,20 @@ pub(crate) fn view(state: &State, _: &mut Cx<State>) -> El {
             .iter()
             .map(|source| source_button(source, state, theme)),
     );
-    let item_rows = visible_items.iter().map(|item| {
-        let selected = state.selected_item.as_deref() == Some(item.id.as_str());
-        let source_names = item
-            .source_ids
-            .iter()
-            .map(String::as_str)
-            .collect::<Vec<_>>()
-            .join(", ");
-        let mut item_row = col()
-            .key(format!("item-{}", item.id))
-            .label(format!("Open article {}", item.title))
-            .focusable(true)
-            .focus_selected(selected)
-            .w_full()
-            .gap(4.0)
-            .padding(10.0)
-            .radius(6.0)
-            .fill(if selected {
-                tok::accent(0, true)
-            } else {
-                theme.card
-            });
-        if let Some(url) = safe_external_url(&item.url) {
-            item_row = item_row.href(url.to_owned());
-        }
-        item_row
-            .child(text(item.title.clone()).color(theme.text))
-            .child(
-                text(format!(
-                    "Source: {source_names} · Time: {}",
-                    item.published_at
-                ))
-                .color(theme.text),
-            )
-    });
+    let selected_id = state.selected_item.clone();
+    let item_keys = Arc::clone(&visible_items);
+    let item_rows = Arc::clone(&visible_items);
+    let feed_scope = format!("{}|{}", state.selected_source, state.filter_text.text);
+    let feed_rows = col()
+        .key("feed-rows")
+        .w_full()
+        .growth(GrowthSpec::default())
+        .virtual_rows(
+            visible_count,
+            FEED_ROW_HEIGHT as f32,
+            move |_: &State, index| format!("item-{}", item_keys[index].id).into(),
+            move |_: &State, index| feed_item_row(&item_rows[index], selected_id.as_deref(), theme),
+        );
     let empty_state = (visible_items.is_empty()).then(|| {
         text("No items match this source and title filter.")
             .key("empty-state")
@@ -232,7 +256,15 @@ pub(crate) fn view(state: &State, _: &mut Cx<State>) -> El {
         .child(text("Siftivra").font(type_::TITLE).color(theme.text))
         .child(text(state.status.label()).key("status").color(theme.text))
         .child(text("Sources").color(theme.text))
-        .child(row().key("source-picker").gap(8.0).children(source_buttons))
+        .child(
+            row()
+                .key("source-picker")
+                .w_full()
+                .h(44.0)
+                .gap(8.0)
+                .scroll_x()
+                .children(source_buttons),
+        )
         .child(
             text_input(&state.remote_base_url, tok::type_::BODY)
                 .key("remote-base-url")
@@ -265,7 +297,15 @@ pub(crate) fn view(state: &State, _: &mut Cx<State>) -> El {
                 .min_h(0.0)
                 .gap(8.0)
                 .scroll(ScrollSpec::default())
-                .children(item_rows),
+                .on_scroll_offset_state::<State>(move |state, pos, _tx| {
+                    state.record_feed_scroll(
+                        visible_count,
+                        f64::from(pos.offset[1]),
+                        f64::from(pos.viewport[1]),
+                        &feed_scope,
+                    );
+                })
+                .child(feed_rows),
         )
         .children(empty_state)
         .child(

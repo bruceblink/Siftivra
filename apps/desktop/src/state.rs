@@ -4,6 +4,7 @@ use std::thread;
 use rune::{TextEdit, Tx, Waker};
 use siftivra_core::feed::FeedItem;
 use siftivra_core::refresh::{RefreshGate, Ticket};
+use siftivra_core::virtual_feed::{ScrollAnchor, VirtualFeedWindow};
 
 use crate::feed::{
     ALL_SOURCES, DEFAULT_REMOTE_SOURCE_ID, FeedStatus, SourceOption, apply_fixture_result,
@@ -19,6 +20,9 @@ pub(crate) enum RemotePayload {
 type RemoteMessage = (Ticket, RemotePayload);
 type RemoteReceiver = Receiver<RemoteMessage>;
 
+pub(crate) const FEED_ROW_HEIGHT: f64 = 88.0;
+pub(crate) const FEED_OVERSCAN_ROWS: usize = 2;
+
 pub(crate) struct State {
     pub(crate) refresh: RefreshGate,
     pub(crate) refreshed: bool,
@@ -31,6 +35,9 @@ pub(crate) struct State {
     pub(crate) remote_result: Option<RemoteReceiver>,
     pub(crate) remote_waker: Option<Waker>,
     pub(crate) source_options: Vec<crate::feed::SourceOption>,
+    pub(crate) feed_scroll_anchor: Option<ScrollAnchor>,
+    pub(crate) feed_scroll_offset: f64,
+    pub(crate) feed_scroll_scope: String,
 }
 
 impl Default for State {
@@ -47,6 +54,9 @@ impl Default for State {
             remote_result: None,
             remote_waker: None,
             source_options: fixture_sources(),
+            feed_scroll_anchor: None,
+            feed_scroll_offset: 0.0,
+            feed_scroll_scope: String::new(),
         }
     }
 }
@@ -79,6 +89,42 @@ impl State {
 
     pub(crate) fn set_waker(&mut self, waker: Waker) {
         self.remote_waker = Some(waker);
+    }
+
+    /// Records the scroll anchor emitted by the actual Rune feed viewport.
+    /// A changed filter/source scope starts from the top so an old anchor
+    /// cannot place a new result set at an unrelated row.
+    pub(crate) fn record_feed_scroll(
+        &mut self,
+        total_rows: usize,
+        scroll_offset: f64,
+        viewport_height: f64,
+        scope: &str,
+    ) {
+        let scope_changed = !self.feed_scroll_scope.is_empty() && self.feed_scroll_scope != scope;
+        if self.feed_scroll_scope != scope {
+            self.feed_scroll_scope = scope.to_owned();
+            self.feed_scroll_anchor = None;
+            self.feed_scroll_offset = 0.0;
+        }
+        let viewport_height = if viewport_height.is_finite() && viewport_height > 0.0 {
+            viewport_height
+        } else {
+            FEED_ROW_HEIGHT
+        };
+        let Some(window) = VirtualFeedWindow::new(
+            total_rows,
+            FEED_ROW_HEIGHT,
+            viewport_height,
+            if scope_changed { 0.0 } else { scroll_offset },
+            FEED_OVERSCAN_ROWS,
+        ) else {
+            self.feed_scroll_anchor = None;
+            self.feed_scroll_offset = 0.0;
+            return;
+        };
+        self.feed_scroll_offset = window.normalized_scroll_offset();
+        self.feed_scroll_anchor = window.anchor();
     }
 
     pub(crate) fn begin_remote_refresh(&mut self) {

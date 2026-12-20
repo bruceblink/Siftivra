@@ -324,6 +324,31 @@ fn default_state_has_no_remote_work_pending() {
 }
 
 #[test]
+fn feed_scroll_records_a_clamped_virtual_anchor() {
+    let mut state = State::default();
+
+    state.record_feed_scroll(100, 99_999.0, 100.0, "all|");
+
+    assert_eq!(state.feed_scroll_offset, 8_700.0);
+    let anchor = state.feed_scroll_anchor.expect("non-empty feed has anchor");
+    assert_eq!(anchor.row.index(), 98);
+    assert_eq!(anchor.intra_row_offset, 76.0);
+}
+
+#[test]
+fn feed_scroll_scope_change_resets_old_anchor_and_empty_rows() {
+    let mut state = State::default();
+    state.record_feed_scroll(100, 1_000.0, 100.0, "all|");
+    assert!(state.feed_scroll_anchor.is_some());
+
+    state.record_feed_scroll(0, 1_000.0, f64::NAN, "rust-blog|GUI");
+
+    assert_eq!(state.feed_scroll_offset, 0.0);
+    assert!(state.feed_scroll_anchor.is_none());
+    assert_eq!(state.feed_scroll_scope, "rust-blog|GUI");
+}
+
+#[test]
 fn discover_scene_requires_explicit_base_url_and_keeps_default_state_offline() {
     let mut state = State::default();
 
