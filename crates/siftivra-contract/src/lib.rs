@@ -8,6 +8,7 @@ pub mod history;
 mod types;
 mod validation;
 
+pub use history::*;
 pub use types::*;
 
 #[cfg(test)]

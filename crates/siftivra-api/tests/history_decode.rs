@@ -1,0 +1,179 @@
+use std::collections::BTreeMap;
+
+use siftivra_api::{
+    ARTICLE_SEARCH_PATH, DecodeError, EVENTS_PATH, HttpResponse, RequestId, decode_article_event,
+    decode_article_search,
+};
+use siftivra_contract::{
+    ARCHIVE_EVENT_PAGE_LIMIT, ArticleEventRequest, ArticleSearchRequest, HistoryValidationError,
+};
+
+fn response(request_id: u64, status: u16, body: impl AsRef<[u8]>) -> HttpResponse {
+    HttpResponse {
+        request_id: RequestId::new(request_id),
+        status,
+        headers: BTreeMap::new(),
+        body: body.as_ref().to_vec(),
+    }
+}
+
+fn search_request() -> ArticleSearchRequest {
+    ArticleSearchRequest {
+        query: " rust ".into(),
+        source_id: Some("rss".into()),
+        since: None,
+        limit: 20,
+    }
+}
+
+fn item_json(key: &str) -> String {
+    format!(
+        r#"{{
+            "articleKey": "{key}",
+            "canonicalUrl": "https://example.test/{key}",
+            "title": "Rust article",
+            "publishedAt": 1780000000000,
+            "eventId": "event",
+            "sourceIds": ["rss"],
+            "item": {{
+                "id": "{key}",
+                "title": "Rust article",
+                "url": "https://example.test/{key}",
+                "pubDate": 1780000000000
+            }}
+        }}"#
+    )
+}
+
+fn search_body(status: &str, mode: &str, items: &str, item_count: usize) -> String {
+    format!(
+        r#"{{
+            "data": {{
+                "status": "{status}",
+                "searchMode": "{mode}",
+                "query": "rust",
+                "items": [{items}]
+            }},
+            "meta": {{
+                "generatedAt": 1780000000000,
+                "itemCount": {item_count},
+                "sourceId": "rss",
+                "limit": 20
+            }},
+            "errors": []
+        }}"#
+    )
+}
+
+fn event_body(next_cursor: Option<&str>) -> String {
+    let cursor = next_cursor.map_or_else(|| "null".to_owned(), |value| format!(r#""{value}""#));
+    format!(
+        r#"{{
+            "data": {{
+                "eventId": "event",
+                "registeredAt": 1780000000000,
+                "items": [{item}]
+            }},
+            "meta": {{
+                "generatedAt": 1780000000000,
+                "itemCount": 1,
+                "limit": {limit},
+                "nextCursor": {cursor}
+            }},
+            "errors": []
+        }}"#,
+        item = item_json("b"),
+        limit = ARCHIVE_EVENT_PAGE_LIMIT,
+    )
+}
+
+#[test]
+fn history_paths_are_read_only_endpoint_constants() {
+    assert_eq!(ARTICLE_SEARCH_PATH, "/api/v1/articles/search");
+    assert_eq!(EVENTS_PATH, "/api/v1/events");
+}
+
+#[test]
+fn article_search_success_and_unavailable_empty_are_decoded() {
+    let request = search_request();
+    let success = decode_article_search(
+        response(1, 200, search_body("ok", "fts", &item_json("a"), 1)),
+        &request,
+    )
+    .expect("valid article search");
+    assert_eq!(success.data.items.len(), 1);
+
+    let unavailable = decode_article_search(
+        response(2, 200, search_body("unavailable", "unavailable", "", 0)),
+        &request,
+    )
+    .expect("valid unavailable search");
+    assert!(unavailable.data.items.is_empty());
+}
+
+#[test]
+fn article_event_success_is_decoded_with_cursor() {
+    let request = ArticleEventRequest {
+        event_id: "event".into(),
+        after: Some("a".into()),
+        expected_identity: None,
+    };
+    let decoded = decode_article_event(response(3, 200, event_body(Some("d"))), &request)
+        .expect("valid article event page");
+
+    assert_eq!(decoded.data.event_id, "event");
+    assert_eq!(decoded.meta.next_cursor.as_deref(), Some("d"));
+}
+
+#[test]
+fn history_decode_reuses_status_empty_and_json_boundaries() {
+    let request = search_request();
+    assert_eq!(
+        decode_article_search(response(4, 503, b"not-json"), &request),
+        Err(DecodeError::UnexpectedStatus {
+            request_id: RequestId::new(4),
+            status: 503,
+        })
+    );
+    assert_eq!(
+        decode_article_search(response(5, 200, []), &request),
+        Err(DecodeError::EmptyBody {
+            request_id: RequestId::new(5),
+        })
+    );
+    assert!(matches!(
+        decode_article_search(response(6, 200, br#"{"#), &request),
+        Err(DecodeError::InvalidJson { request_id, .. }) if request_id == RequestId::new(6)
+    ));
+}
+
+#[test]
+fn history_contract_failures_are_reported_at_decode_boundary() {
+    let request = ArticleSearchRequest {
+        query: "rust".into(),
+        source_id: Some("rss".into()),
+        since: None,
+        limit: 20,
+    };
+    let invalid = search_body("ok", "unavailable", "", 0);
+    assert_eq!(
+        decode_article_search(response(7, 200, invalid), &request),
+        Err(DecodeError::HistoryContractViolation {
+            request_id: RequestId::new(7),
+            error: HistoryValidationError::InvalidSearchMode,
+        })
+    );
+
+    let stale_request = ArticleEventRequest {
+        event_id: "event".into(),
+        after: Some("d".into()),
+        expected_identity: None,
+    };
+    assert_eq!(
+        decode_article_event(response(8, 200, event_body(Some("d"))), &stale_request),
+        Err(DecodeError::HistoryContractViolation {
+            request_id: RequestId::new(8),
+            error: HistoryValidationError::InvalidCursor,
+        })
+    );
+}

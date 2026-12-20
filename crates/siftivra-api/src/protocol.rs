@@ -7,7 +7,9 @@ use std::fmt;
 use std::time::Duration;
 
 use siftivra_contract::{
-    BatchResponse, NodeResponse, SourceItemsResponse, SourcesResponse, ValidationError,
+    ArticleEventRequest, ArticleEventResponse, ArticleSearchRequest, ArticleSearchResponse,
+    BatchResponse, HistoryValidationError, NodeResponse, SourceItemsResponse, SourcesResponse,
+    ValidationError,
 };
 
 /// The response size limit from the S1 LatestNews contract.
@@ -19,6 +21,8 @@ pub const FIXTURE_BASE_URL: &str = "https://fixture.test";
 pub const NODE_PATH: &str = "/api/v1/node";
 pub const SOURCES_PATH: &str = "/api/v1/sources";
 pub const BATCH_PATH: &str = "/api/v1/sources/batch";
+pub const ARTICLE_SEARCH_PATH: &str = "/api/v1/articles/search";
+pub const EVENTS_PATH: &str = "/api/v1/events";
 
 /// A request identity is carried through the adapter so a caller can fence a
 /// late response before it changes application state.
@@ -145,6 +149,10 @@ pub enum DecodeError {
         request_id: RequestId,
         error: ValidationError,
     },
+    HistoryContractViolation {
+        request_id: RequestId,
+        error: HistoryValidationError,
+    },
 }
 
 impl fmt::Display for DecodeError {
@@ -178,6 +186,10 @@ impl fmt::Display for DecodeError {
             Self::ContractViolation { request_id, error } => write!(
                 formatter,
                 "request {request_id} returned data that violates the wire contract: {error:?}"
+            ),
+            Self::HistoryContractViolation { request_id, error } => write!(
+                formatter,
+                "request {request_id} returned data that violates the history contract: {error:?}"
             ),
         }
     }
@@ -223,6 +235,32 @@ pub fn decode_batch(response: impl Borrow<HttpResponse>) -> Result<BatchResponse
     )
 }
 
+/// Decodes and validates an article search response against the request echo.
+pub fn decode_article_search(
+    response: impl Borrow<HttpResponse>,
+    request: &ArticleSearchRequest,
+) -> Result<ArticleSearchResponse, DecodeError> {
+    decode_response_with(
+        response.borrow(),
+        |body| serde_json::from_slice(body),
+        |value: &ArticleSearchResponse| value.validate(request),
+        |request_id, error| DecodeError::HistoryContractViolation { request_id, error },
+    )
+}
+
+/// Decodes and validates one registered-event page against the request identity.
+pub fn decode_article_event(
+    response: impl Borrow<HttpResponse>,
+    request: &ArticleEventRequest,
+) -> Result<ArticleEventResponse, DecodeError> {
+    decode_response_with(
+        response.borrow(),
+        |body| serde_json::from_slice(body),
+        |value: &ArticleEventResponse| value.validate(request),
+        |request_id, error| DecodeError::HistoryContractViolation { request_id, error },
+    )
+}
+
 fn decode_response<T, Decode, Validate>(
     response: &HttpResponse,
     decode: Decode,
@@ -231,6 +269,22 @@ fn decode_response<T, Decode, Validate>(
 where
     Decode: FnOnce(&[u8]) -> Result<T, serde_json::Error>,
     Validate: FnOnce(&T) -> Result<(), ValidationError>,
+{
+    decode_response_with(response, decode, validate, |request_id, error| {
+        DecodeError::ContractViolation { request_id, error }
+    })
+}
+
+fn decode_response_with<T, Decode, Validate, ContractError, MapError>(
+    response: &HttpResponse,
+    decode: Decode,
+    validate: Validate,
+    map_error: MapError,
+) -> Result<T, DecodeError>
+where
+    Decode: FnOnce(&[u8]) -> Result<T, serde_json::Error>,
+    Validate: FnOnce(&T) -> Result<(), ContractError>,
+    MapError: FnOnce(RequestId, ContractError) -> DecodeError,
 {
     if !response.is_success() {
         return Err(DecodeError::UnexpectedStatus {
@@ -255,9 +309,6 @@ where
         request_id: response.request_id,
         message: error.to_string(),
     })?;
-    validate(&value).map_err(|error| DecodeError::ContractViolation {
-        request_id: response.request_id,
-        error,
-    })?;
+    validate(&value).map_err(|error| map_error(response.request_id, error))?;
     Ok(value)
 }
