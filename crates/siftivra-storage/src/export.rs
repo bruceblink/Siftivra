@@ -17,6 +17,7 @@ pub(crate) const EXPORT_VERSION: u32 = 1;
 const MAX_EXPORT_RECORDS: usize = 100_000;
 
 #[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 struct ExportEnvelope {
     version: u32,
     cache_snapshots: Vec<ExportCacheSnapshot>,
@@ -24,6 +25,7 @@ struct ExportEnvelope {
 }
 
 #[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 struct ExportCacheSnapshot {
     node_scope: String,
     api_scope: String,
@@ -35,6 +37,7 @@ struct ExportCacheSnapshot {
 }
 
 #[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 struct ExportReadingState {
     node_scope: String,
     account_scope: String,
@@ -305,6 +308,36 @@ mod tests {
         assert!(matches!(
             storage.import_snapshot(invalid),
             Err(StorageError::ExportUnsupportedVersion { version: 99 })
+        ));
+        assert_eq!(
+            storage.get_cache_snapshot(&scope).unwrap().unwrap().payload,
+            b"old"
+        );
+    }
+
+    #[test]
+    fn unknown_fields_are_rejected_without_mutation() {
+        let database = TempDatabase::new();
+        let scope = scope("feed");
+        let mut storage = Storage::open(&database.path).unwrap();
+        storage
+            .put_cache_snapshot(&scope, 10, b"old", true)
+            .unwrap();
+        let unknown_envelope =
+            br#"{"version":1,"cache_snapshots":[],"reading_states":[],"future":true}"#;
+        assert!(matches!(
+            storage.import_snapshot(unknown_envelope),
+            Err(StorageError::ExportDecode)
+        ));
+        assert_eq!(
+            storage.get_cache_snapshot(&scope).unwrap().unwrap().payload,
+            b"old"
+        );
+
+        let unknown_record = br#"{"version":1,"cache_snapshots":[{"node_scope":"node","api_scope":"v1","account_scope":"account","query_fingerprint":"feed","fetched_at_ms":1,"payload":[1],"complete":true,"future":true}],"reading_states":[]}"#;
+        assert!(matches!(
+            storage.import_snapshot(unknown_record),
+            Err(StorageError::ExportDecode)
         ));
         assert_eq!(
             storage.get_cache_snapshot(&scope).unwrap().unwrap().payload,
