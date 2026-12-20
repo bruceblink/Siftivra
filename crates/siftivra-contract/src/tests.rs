@@ -424,3 +424,177 @@ fn source_items_filter_uses_extra_date_and_rejects_invalid_since_or_limit() {
         Err(ValidationError::InvalidBatchMeta)
     );
 }
+
+fn envelope_news_item(index: usize) -> NewsItem {
+    NewsItem {
+        id: serde_json::json!(format!("article-{index}")),
+        title: "Article".into(),
+        url: format!("https://example.test/article-{index}"),
+        mobile_url: None,
+        pub_date: Some(serde_json::json!(1_780_000_000_000_u64)),
+        extra: None,
+    }
+}
+
+fn source_items_response_with_count(count: usize) -> SourceItemsResponse {
+    let mut data = valid_source_response("rss");
+    data.items = (0..count).map(envelope_news_item).collect();
+    SourceItemsResponse {
+        data,
+        meta: SourceItemsMeta {
+            generated_at: 1_780_000_000_000.0,
+            source_id: "rss".into(),
+            status: SourceStatus::Success,
+            item_count: count,
+            unfiltered_item_count: count,
+            since: None,
+            limit: Some(100),
+        },
+        errors: Vec::new(),
+    }
+}
+
+fn batch_response_with_count(count: usize) -> BatchResponse {
+    let mut data = valid_source_response("rss");
+    data.items = (0..count).map(envelope_news_item).collect();
+    BatchResponse {
+        data: vec![data],
+        meta: BatchMeta {
+            generated_at: 1_780_000_000_000.0,
+            requested_source_count: 1,
+            resolved_source_count: 1,
+            partial: false,
+            omitted_source_ids: Vec::new(),
+            item_count: count,
+            unfiltered_item_count: count,
+            filters: BatchFilters {
+                source_ids: vec!["rss".into()],
+                columns: Vec::new(),
+                types: Vec::new(),
+                since: None,
+                limit: Some(100),
+            },
+        },
+        errors: Vec::new(),
+    }
+}
+
+#[test]
+fn source_items_envelope_bounds_reject_oversized_counts_and_errors() {
+    assert_eq!(source_items_response_with_count(30).validate(), Ok(()));
+    assert_eq!(
+        source_items_response_with_count(31).validate(),
+        Err(ValidationError::InvalidBatchMeta)
+    );
+
+    let mut too_many_unfiltered = source_items_response_with_count(0);
+    too_many_unfiltered.meta.unfiltered_item_count = 31;
+    assert_eq!(
+        too_many_unfiltered.validate(),
+        Err(ValidationError::InvalidBatchMeta)
+    );
+
+    let mut too_many_errors = source_items_response_with_count(0);
+    too_many_errors.errors = (0..=512)
+        .map(|_| ApiError {
+            code: None,
+            source_id: None,
+            message: "error".into(),
+        })
+        .collect();
+    assert_eq!(
+        too_many_errors.validate(),
+        Err(ValidationError::InvalidBatchMeta)
+    );
+
+    let mut long_error = source_items_response_with_count(0);
+    long_error.errors = vec![ApiError {
+        code: None,
+        source_id: None,
+        message: "😀".repeat(513),
+    }];
+    assert_eq!(
+        long_error.validate(),
+        Err(ValidationError::InvalidBatchMeta)
+    );
+    long_error.errors[0].source_id = Some("x".repeat(161));
+    long_error.errors[0].message = "error".into();
+    assert_eq!(
+        long_error.validate(),
+        Err(ValidationError::InvalidBatchMeta)
+    );
+}
+
+#[test]
+fn batch_envelope_bounds_reject_unfiltered_items_selectors_and_source_items() {
+    assert_eq!(batch_response_with_count(30).validate(), Ok(()));
+    assert_eq!(
+        batch_response_with_count(31).data[0].validate(),
+        Err(ValidationError::InvalidBatchMeta)
+    );
+    assert_eq!(
+        batch_response_with_count(31).validate(),
+        Err(ValidationError::InvalidBatchMeta)
+    );
+
+    let mut too_many_unfiltered = batch_response_with_count(0);
+    too_many_unfiltered.meta.unfiltered_item_count = 3_001;
+    assert_eq!(
+        too_many_unfiltered.validate(),
+        Err(ValidationError::InvalidBatchMeta)
+    );
+
+    let mut too_many_requested = batch_response_with_count(0);
+    too_many_requested.meta.partial = true;
+    too_many_requested.meta.requested_source_count = 513;
+    assert_eq!(
+        too_many_requested.validate(),
+        Err(ValidationError::InvalidBatchMeta)
+    );
+
+    let mut too_many_columns = batch_response_with_count(0);
+    too_many_columns.meta.filters.columns = (0..=100).map(|i| format!("column-{i}")).collect();
+    assert_eq!(
+        too_many_columns.validate(),
+        Err(ValidationError::InvalidBatchMeta)
+    );
+
+    let mut too_many_types = batch_response_with_count(0);
+    too_many_types.meta.filters.types = (0..=100).map(|i| format!("type-{i}")).collect();
+    assert_eq!(
+        too_many_types.validate(),
+        Err(ValidationError::InvalidBatchMeta)
+    );
+
+    let mut too_many_sources = batch_response_with_count(0);
+    too_many_sources.meta.filters.source_ids = (0..=100).map(|i| format!("source-{i}")).collect();
+    assert_eq!(
+        too_many_sources.validate(),
+        Err(ValidationError::InvalidBatchMeta)
+    );
+
+    let mut too_many_omitted = batch_response_with_count(0);
+    too_many_omitted.meta.omitted_source_ids = (0..=100).map(|i| format!("source-{i}")).collect();
+    assert_eq!(
+        too_many_omitted.validate(),
+        Err(ValidationError::InvalidBatchMeta)
+    );
+
+    let mut invalid_column = batch_response_with_count(0);
+    invalid_column.meta.filters.columns = vec!["x".repeat(161)];
+    assert_eq!(
+        invalid_column.validate(),
+        Err(ValidationError::InvalidBatchMeta)
+    );
+
+    let mut invalid_type = batch_response_with_count(0);
+    invalid_type.meta.filters.types = vec!["x".repeat(161)];
+    assert_eq!(
+        invalid_type.validate(),
+        Err(ValidationError::InvalidBatchMeta)
+    );
+
+    let mut whitespace_type = batch_response_with_count(0);
+    whitespace_type.meta.filters.types = vec!["type value".into()];
+    assert_eq!(whitespace_type.validate(), Ok(()));
+}

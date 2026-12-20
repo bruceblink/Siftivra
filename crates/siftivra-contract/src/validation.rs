@@ -3,6 +3,14 @@ use crate::history_since::normalize_history_since;
 
 use super::types::*;
 
+const MAX_SOURCE_ITEMS: usize = 30;
+const MAX_BATCH_ITEMS: usize = 100;
+const MAX_BATCH_UNFILTERED_ITEMS: usize = 3_000;
+const MAX_BATCH_REQUESTED_SOURCES: usize = 512;
+const MAX_BATCH_FILTER_ENTRIES: usize = 100;
+const MAX_ERROR_COUNT: usize = 512;
+const MAX_ERROR_MESSAGE_LENGTH: usize = 1_024;
+
 impl NodeResponse {
     pub fn validate(&self) -> Result<(), ValidationError> {
         if !valid_id(&self.data.node.id) || self.data.node.name.trim().is_empty() {
@@ -50,6 +58,9 @@ impl SourceResponse {
         if !valid_wire_date(&self.updated_time) {
             return Err(ValidationError::InvalidSourceMeta);
         }
+        if self.items.len() > MAX_SOURCE_ITEMS {
+            return Err(ValidationError::InvalidBatchMeta);
+        }
         if matches!(self.status, SourceStatus::Empty) && !self.items.is_empty() {
             return Err(ValidationError::InvalidBatchMeta);
         }
@@ -93,7 +104,9 @@ impl SourceItemsResponse {
             || self.meta.source_id != self.data.id
             || self.meta.status != self.data.status
             || self.meta.item_count != self.data.items.len()
+            || self.data.items.len() > MAX_SOURCE_ITEMS
             || self.meta.unfiltered_item_count < self.meta.item_count
+            || self.meta.unfiltered_item_count > MAX_SOURCE_ITEMS
             || self
                 .meta
                 .limit
@@ -104,6 +117,7 @@ impl SourceItemsResponse {
                 self.meta.since.as_ref(),
                 self.meta.limit,
             )
+            || !valid_errors(&self.errors)
         {
             return Err(ValidationError::InvalidBatchMeta);
         }
@@ -115,7 +129,7 @@ impl SourceBatchResponse {
     pub fn validate(&self) -> Result<(), ValidationError> {
         if !self.meta.generated_at.is_finite()
             || self.meta.generated_at < 0.0
-            || self.data.len() > 100
+            || self.data.len() > MAX_BATCH_ITEMS
             || self.meta.resolved_source_count != self.data.len()
             || self.meta.item_count
                 != self
@@ -137,18 +151,35 @@ impl SourceBatchResponse {
                     self.meta.filters.limit,
                 )
             })
+            || self
+                .data
+                .iter()
+                .any(|source| source.items.len() > MAX_SOURCE_ITEMS)
+            || self.meta.unfiltered_item_count > MAX_BATCH_UNFILTERED_ITEMS
+            || self.meta.requested_source_count > MAX_BATCH_REQUESTED_SOURCES
+            || self.meta.filters.source_ids.len() > MAX_BATCH_FILTER_ENTRIES
+            || self.meta.omitted_source_ids.len() > MAX_BATCH_FILTER_ENTRIES
+            || self.meta.filters.columns.len() > MAX_BATCH_FILTER_ENTRIES
+            || self.meta.filters.types.len() > MAX_BATCH_FILTER_ENTRIES
+            || self
+                .meta
+                .filters
+                .columns
+                .iter()
+                .any(|value| !valid_selector_text(value))
+            || self
+                .meta
+                .filters
+                .types
+                .iter()
+                .any(|value| !valid_selector_text(value))
         {
-            if self.data.len() > 100 {
+            if self.data.len() > MAX_BATCH_ITEMS {
                 return Err(ValidationError::InvalidBatchItemCount);
             }
             return Err(ValidationError::InvalidBatchMeta);
         }
-        if self.errors.len() > 512
-            || self
-                .errors
-                .iter()
-                .any(|error| error.message.chars().count() > 1024)
-        {
+        if !valid_errors(&self.errors) {
             return Err(ValidationError::InvalidBatchMeta);
         }
 
@@ -192,6 +223,21 @@ impl SourceBatchResponse {
         }
         Ok(())
     }
+}
+
+fn valid_errors(errors: &[ApiError]) -> bool {
+    errors.len() <= MAX_ERROR_COUNT
+        && errors.iter().all(|error| {
+            error.message.encode_utf16().count() <= MAX_ERROR_MESSAGE_LENGTH
+                && error
+                    .source_id
+                    .as_ref()
+                    .is_none_or(|source_id| valid_selector_text(source_id))
+        })
+}
+
+fn valid_selector_text(value: &str) -> bool {
+    value.encode_utf16().count() <= MAX_ID_LENGTH
 }
 
 fn valid_filter_since(value: Option<&serde_json::Value>) -> bool {
