@@ -202,7 +202,7 @@ impl ArticleSearchResponse {
             || request
                 .source_id
                 .as_deref()
-                .is_some_and(|source| !valid_id(source))
+                .is_some_and(|source| !valid_source_id(source))
             || request
                 .since
                 .as_ref()
@@ -242,7 +242,7 @@ impl ArticleSearchItem {
             || !valid_http_url(&self.canonical_url)
             || self.source_ids.is_empty()
             || self.source_ids.len() > MAX_SOURCE_IDS
-            || self.source_ids.iter().any(|id| !valid_id(id))
+            || self.source_ids.iter().any(|id| !valid_source_id(id))
             || self
                 .source_ids
                 .iter()
@@ -311,6 +311,18 @@ fn valid_id(value: &str) -> bool {
             .all(|ch| !ch.is_control() && !ch.is_whitespace())
 }
 
+/// Source identifiers are extensible (`ext.<plugin>.<channel>` is valid), but
+/// must start with an ASCII letter or digit so they cannot be confused with a
+/// path, punctuation-only token, or an empty namespace component.
+fn valid_source_id(value: &str) -> bool {
+    let mut characters = value.chars();
+    characters
+        .next()
+        .is_some_and(|first| first.is_ascii_alphanumeric())
+        && value.chars().count() <= 160
+        && characters.all(|character| !character.is_control() && !character.is_whitespace())
+}
+
 fn valid_archive_key(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= MAX_KEY_LENGTH
@@ -349,9 +361,42 @@ fn valid_http_url(value: &str) -> bool {
     let Some((scheme, remainder)) = value.split_once("://") else {
         return false;
     };
-    (scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https"))
-        && !remainder.is_empty()
-        && !remainder.chars().any(char::is_whitespace)
+    if !(scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https"))
+        || remainder.is_empty()
+        || remainder.chars().any(|character| {
+            character.is_whitespace() || character.is_control() || character == '\\'
+        })
+    {
+        return false;
+    }
+    let authority = remainder.split(['/', '?', '#']).next().unwrap_or_default();
+    if authority.is_empty() || authority.contains('@') {
+        return false;
+    }
+    if authority.starts_with('[') {
+        let Some(close) = authority.find(']') else {
+            return false;
+        };
+        let suffix = &authority[close + 1..];
+        if !suffix.is_empty() {
+            let Some(port) = suffix.strip_prefix(':') else {
+                return false;
+            };
+            if port.is_empty() || port.parse::<u16>().is_err() {
+                return false;
+            }
+        }
+    } else {
+        if authority.matches(':').count() > 1 {
+            return false;
+        }
+        if let Some((host, port)) = authority.rsplit_once(':')
+            && (host.is_empty() || port.is_empty() || port.parse::<u16>().is_err())
+        {
+            return false;
+        }
+    }
+    true
 }
 
 #[cfg(test)]
@@ -443,6 +488,109 @@ mod tests {
             Err(HistoryValidationError::InvalidSearchEcho)
         );
         assert!(!valid_query(&"😀".repeat(129)));
+    }
+
+    #[test]
+    fn history_wire_vectors_reject_bad_source_starts_and_url_authorities() {
+        let mut response = search(
+            ArticleSearchStatus::Ok,
+            ArticleSearchMode::Fts,
+            vec![item("a")],
+        );
+        response.meta.item_count = 1;
+        let valid_request = ArticleSearchRequest {
+            query: "rust".into(),
+            source_id: Some("rss".into()),
+            since: None,
+            limit: 20,
+        };
+
+        let mut invalid_request = valid_request.clone();
+        invalid_request.source_id = Some(".rss".into());
+        assert_eq!(
+            response.validate(&invalid_request),
+            Err(HistoryValidationError::InvalidSearchEcho)
+        );
+
+        response.data.items[0].source_ids = vec![".rss".into()];
+        assert_eq!(
+            response.validate(&valid_request),
+            Err(HistoryValidationError::InvalidSearchItem)
+        );
+
+        for url in [
+            "https:///missing-host",
+            "https://user@example.test/article",
+            "https://example.test:bad/article",
+        ] {
+            let mut invalid = item("url");
+            invalid.canonical_url = url.into();
+            invalid.item.url = url.into();
+            response.data.items = vec![invalid];
+            assert_eq!(
+                response.validate(&valid_request),
+                Err(HistoryValidationError::InvalidSearchItem),
+                "URL vector {url:?} must be rejected"
+            );
+        }
+
+        let mut loopback = item("loopback");
+        loopback.canonical_url = "https://127.0.0.1:4444/article".into();
+        loopback.item.url = loopback.canonical_url.clone();
+        response.data.items = vec![loopback];
+        assert_eq!(response.validate(&valid_request), Ok(()));
+    }
+
+    #[test]
+    fn history_wire_vectors_record_time_and_error_compatibility_difference() {
+        // The fixed TS baseline applies articleMilliseconds and an empty errors
+        // tuple to archive envelopes. Rust keeps the older permissive boundary
+        // until an approved contract change chooses to tighten it.
+        let mut search_response = search(
+            ArticleSearchStatus::Ok,
+            ArticleSearchMode::Fts,
+            vec![item("compat")],
+        );
+        search_response.meta.item_count = 1;
+        search_response.meta.generated_at = 0.0;
+        search_response.errors.push(ApiError {
+            code: None,
+            source_id: None,
+            message: "diagnostic".into(),
+        });
+        let request = ArticleSearchRequest {
+            query: "rust".into(),
+            source_id: Some("rss".into()),
+            since: None,
+            limit: 20,
+        };
+        assert_eq!(search_response.validate(&request), Ok(()));
+
+        let event_response = ArticleEventResponse {
+            data: ArticleEventData {
+                event_id: "event".into(),
+                canonical_event_id: None,
+                registered_at: 8_640_000_000_000_001,
+                items: Vec::new(),
+            },
+            meta: ArticleEventMeta {
+                generated_at: 0.0,
+                item_count: 0,
+                limit: ARCHIVE_EVENT_PAGE_LIMIT,
+                next_cursor: None,
+            },
+            errors: vec![ApiError {
+                code: None,
+                source_id: None,
+                message: "diagnostic".into(),
+            }],
+        };
+        let event_request = ArticleEventRequest {
+            event_id: "event".into(),
+            after: None,
+            expected_identity: None,
+        };
+        assert_eq!(event_response.validate(&event_request), Ok(()));
     }
 
     #[test]
