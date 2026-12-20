@@ -97,7 +97,7 @@ fn open_rejects_unsupported_schema_without_mutating_database() {
         connection
             .execute_batch(
                 "CREATE TABLE schema_version (version INTEGER PRIMARY KEY, applied_at_ms INTEGER NOT NULL); \
-                 INSERT INTO schema_version (version, applied_at_ms) VALUES (2, 0);",
+                 INSERT INTO schema_version (version, applied_at_ms) VALUES (3, 0);",
             )
             .unwrap();
     }
@@ -105,7 +105,7 @@ fn open_rejects_unsupported_schema_without_mutating_database() {
     let result = Storage::open(&database.path);
     assert!(matches!(
         result,
-        Err(StorageError::UnsupportedSchemaVersion { version: 2 })
+        Err(StorageError::UnsupportedSchemaVersion { version: 3 })
     ));
     assert_eq!(fs::read(&database.path).unwrap(), before);
 }

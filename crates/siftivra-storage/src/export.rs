@@ -9,11 +9,13 @@ use rusqlite::params;
 use serde::{Deserialize, Serialize};
 
 use super::{
-    MAX_ARTICLE_KEY_LENGTH, MAX_CACHE_PAYLOAD_BYTES, MAX_SCOPE_LENGTH, Storage, StorageError,
+    HistorySearchScope, HistorySearchScopeInput, MAX_ARTICLE_KEY_LENGTH, MAX_CACHE_PAYLOAD_BYTES,
+    MAX_HISTORY_PAYLOAD_BYTES, MAX_HISTORY_SNAPSHOTS, MAX_SCOPE_LENGTH, Storage, StorageError,
     StorageScope, valid_text,
 };
 
-pub(crate) const EXPORT_VERSION: u32 = 1;
+pub(crate) const EXPORT_VERSION: u32 = 2;
+const LEGACY_EXPORT_VERSION: u32 = 1;
 const MAX_EXPORT_RECORDS: usize = 100_000;
 const MAX_EXPORT_BYTES: usize = MAX_EXPORT_RECORDS * 1024;
 
@@ -23,6 +25,8 @@ struct ExportEnvelope {
     version: u32,
     cache_snapshots: Vec<ExportCacheSnapshot>,
     reading_states: Vec<ExportReadingState>,
+    #[serde(default)]
+    history_search_snapshots: Vec<ExportHistorySearchSnapshot>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -46,6 +50,22 @@ struct ExportReadingState {
     article_key: String,
     status: String,
     updated_at_ms: i64,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ExportHistorySearchSnapshot {
+    node_scope: String,
+    api_scope: String,
+    account_scope: String,
+    profile: String,
+    query: String,
+    source_key: String,
+    since_key: String,
+    limit: u32,
+    fetched_at_ms: i64,
+    payload: Vec<u8>,
+    complete: bool,
 }
 
 pub(crate) fn export_snapshot(storage: &Storage) -> Result<Vec<u8>, StorageError> {
@@ -94,10 +114,38 @@ pub(crate) fn export_snapshot(storage: &Storage) -> Result<Vec<u8>, StorageError
     if cache_snapshots.len() > MAX_EXPORT_RECORDS || reading_states.len() > MAX_EXPORT_RECORDS {
         return Err(StorageError::ExportTooLarge);
     }
+    let mut history_search_snapshots = Vec::new();
+    let mut statement = storage.connection.prepare(
+        "SELECT node_scope, api_scope, account_scope, profile, query, source_key, since_key, page_limit, fetched_at_ms, payload, complete \
+         FROM history_search_snapshot ORDER BY node_scope, api_scope, account_scope, profile, query, source_key, since_key, page_limit \
+         LIMIT ?1",
+    )?;
+    let rows = statement.query_map([limit], |row| {
+        Ok(ExportHistorySearchSnapshot {
+            node_scope: row.get(0)?,
+            api_scope: row.get(1)?,
+            account_scope: row.get(2)?,
+            profile: row.get(3)?,
+            query: row.get(4)?,
+            source_key: row.get(5)?,
+            since_key: row.get(6)?,
+            limit: row.get(7)?,
+            fetched_at_ms: row.get(8)?,
+            payload: row.get(9)?,
+            complete: row.get::<_, i64>(10)? != 0,
+        })
+    })?;
+    for row in rows {
+        history_search_snapshots.push(row?);
+    }
+    if history_search_snapshots.len() > MAX_HISTORY_SNAPSHOTS {
+        return Err(StorageError::ExportTooLarge);
+    }
     let envelope = ExportEnvelope {
         version: EXPORT_VERSION,
         cache_snapshots,
         reading_states,
+        history_search_snapshots,
     };
     validate_envelope(&envelope)?;
     let bytes = serde_json::to_vec(&envelope).map_err(|_| StorageError::ExportDecode)?;
@@ -118,6 +166,7 @@ pub(crate) fn import_snapshot(storage: &mut Storage, bytes: &[u8]) -> Result<(),
     storage.write_transaction(|transaction| {
         transaction.execute("DELETE FROM cache_snapshot", [])?;
         transaction.execute("DELETE FROM reading_state", [])?;
+        transaction.execute("DELETE FROM history_search_snapshot", [])?;
         for cache in &envelope.cache_snapshots {
             transaction.execute(
                 "INSERT INTO cache_snapshot (node_scope, api_scope, account_scope, query_fingerprint, fetched_at_ms, payload, complete) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
@@ -145,18 +194,37 @@ pub(crate) fn import_snapshot(storage: &mut Storage, bytes: &[u8]) -> Result<(),
                 ],
             )?;
         }
+        for history in &envelope.history_search_snapshots {
+            transaction.execute(
+                "INSERT INTO history_search_snapshot (node_scope, api_scope, account_scope, profile, query, source_key, since_key, page_limit, fetched_at_ms, payload, complete) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                params![
+                    history.node_scope,
+                    history.api_scope,
+                    history.account_scope,
+                    history.profile,
+                    history.query,
+                    history.source_key,
+                    history.since_key,
+                    i64::from(history.limit),
+                    history.fetched_at_ms,
+                    history.payload,
+                    i64::from(history.complete),
+                ],
+            )?;
+        }
         Ok(())
     })
 }
 
 fn validate_envelope(envelope: &ExportEnvelope) -> Result<(), StorageError> {
-    if envelope.version != EXPORT_VERSION {
+    if envelope.version != EXPORT_VERSION && envelope.version != LEGACY_EXPORT_VERSION {
         return Err(StorageError::ExportUnsupportedVersion {
             version: envelope.version,
         });
     }
     if envelope.cache_snapshots.len() > MAX_EXPORT_RECORDS
         || envelope.reading_states.len() > MAX_EXPORT_RECORDS
+        || envelope.history_search_snapshots.len() > MAX_HISTORY_SNAPSHOTS
     {
         return Err(StorageError::ExportTooLarge);
     }
@@ -203,377 +271,45 @@ fn validate_envelope(envelope: &ExportEnvelope) -> Result<(), StorageError> {
             return Err(StorageError::ExportInvalid);
         }
     }
+    let mut history_keys = BTreeSet::new();
+    for history in &envelope.history_search_snapshots {
+        let source_key = (!history.source_key.is_empty()).then(|| history.source_key.clone());
+        let since_key = (!history.since_key.is_empty()).then(|| history.since_key.clone());
+        let mut input = HistorySearchScopeInput::new(
+            history.node_scope.clone(),
+            history.api_scope.clone(),
+            history.account_scope.clone(),
+            history.profile.clone(),
+            history.query.clone(),
+            history.limit,
+        );
+        if let Some(source_key) = source_key {
+            input = input.with_source_key(source_key);
+        }
+        if let Some(since_key) = since_key {
+            input = input.with_since_key(since_key);
+        }
+        let scope = HistorySearchScope::new(input).map_err(|_| StorageError::ExportInvalid)?;
+        if history.fetched_at_ms < 0
+            || history.payload.len() > MAX_HISTORY_PAYLOAD_BYTES
+            || !history_keys.insert((
+                history.node_scope.as_str(),
+                history.api_scope.as_str(),
+                history.account_scope.as_str(),
+                history.profile.as_str(),
+                history.query.as_str(),
+                history.source_key.as_str(),
+                history.since_key.as_str(),
+                history.limit,
+            ))
+            || scope.query() != history.query
+        {
+            return Err(StorageError::ExportInvalid);
+        }
+    }
     Ok(())
 }
 
 #[cfg(test)]
-mod tests {
-    use super::super::ReadingStatus;
-    use super::*;
-    use std::fs;
-    use std::fs::OpenOptions;
-    use std::path::PathBuf;
-    use std::sync::atomic::{AtomicU64, Ordering};
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    static TEMP_DATABASE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
-
-    struct TempDatabase {
-        path: PathBuf,
-    }
-
-    impl TempDatabase {
-        fn new() -> Self {
-            let timestamp = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .expect("clock after epoch")
-                .as_nanos();
-            let process = std::process::id();
-            loop {
-                let sequence = TEMP_DATABASE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-                let path = std::env::temp_dir().join(format!(
-                    "siftivra-export-{process}-{timestamp}-{sequence}.sqlite"
-                ));
-                match OpenOptions::new().write(true).create_new(true).open(&path) {
-                    Ok(file) => {
-                        drop(file);
-                        return Self { path };
-                    }
-                    Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                    Err(error) => panic!("create temporary export database: {error}"),
-                }
-            }
-        }
-    }
-
-    impl Drop for TempDatabase {
-        fn drop(&mut self) {
-            let _ = fs::remove_file(&self.path);
-            let _ = fs::remove_file(self.path.with_extension("sqlite-wal"));
-            let _ = fs::remove_file(self.path.with_extension("sqlite-shm"));
-        }
-    }
-
-    fn scope(query: &str) -> StorageScope {
-        StorageScope::new("node", "v1", "account", "profile", query).unwrap()
-    }
-
-    #[test]
-    fn export_import_round_trip_is_stable_across_reopen() {
-        let database = TempDatabase::new();
-        let first = scope("feed-a");
-        let second = scope("feed-b");
-        let exported = {
-            let mut storage = Storage::open(&database.path).unwrap();
-            storage
-                .put_cache_snapshot(&first, 10, b"cache-a", true)
-                .unwrap();
-            storage
-                .set_reading_state(&second, "article-b", ReadingStatus::Saved, 20)
-                .unwrap();
-            storage.export_snapshot().unwrap()
-        };
-        let reopened = TempDatabase::new();
-        {
-            let mut target = Storage::open(&reopened.path).unwrap();
-            target.import_snapshot(&exported).unwrap();
-            assert_eq!(
-                target.get_cache_snapshot(&first).unwrap().unwrap().payload,
-                b"cache-a"
-            );
-            assert_eq!(
-                target.get_reading_state(&second, "article-b").unwrap(),
-                ReadingStatus::Saved
-            );
-            assert_eq!(target.export_snapshot().unwrap(), exported);
-        }
-        let reopened_target = Storage::open(&reopened.path).unwrap();
-        assert_eq!(
-            reopened_target
-                .get_cache_snapshot(&first)
-                .unwrap()
-                .unwrap()
-                .payload,
-            b"cache-a"
-        );
-        assert_eq!(
-            reopened_target
-                .get_reading_state(&second, "article-b")
-                .unwrap(),
-            ReadingStatus::Saved
-        );
-        assert_eq!(reopened_target.export_snapshot().unwrap(), exported);
-    }
-
-    #[test]
-    fn import_replacement_is_stable_after_reopen() {
-        let source_database = TempDatabase::new();
-        let target_database = TempDatabase::new();
-        let imported_scope = scope("imported");
-        let old_scope = scope("old");
-        let exported = {
-            let mut source = Storage::open(&source_database.path).unwrap();
-            source
-                .put_cache_snapshot(&imported_scope, 20, b"imported-cache", true)
-                .unwrap();
-            source
-                .set_reading_state(
-                    &imported_scope,
-                    "article-imported",
-                    ReadingStatus::Saved,
-                    20,
-                )
-                .unwrap();
-            source.export_snapshot().unwrap()
-        };
-
-        {
-            let mut target = Storage::open(&target_database.path).unwrap();
-            target
-                .put_cache_snapshot(&old_scope, 10, b"old-cache", true)
-                .unwrap();
-            target
-                .set_reading_state(&old_scope, "article-old", ReadingStatus::Read, 10)
-                .unwrap();
-            target.import_snapshot(&exported).unwrap();
-
-            assert!(target.get_cache_snapshot(&old_scope).unwrap().is_none());
-            assert_eq!(
-                target
-                    .get_cache_snapshot(&imported_scope)
-                    .unwrap()
-                    .unwrap()
-                    .payload,
-                b"imported-cache"
-            );
-            assert_eq!(
-                target.get_reading_state(&old_scope, "article-old").unwrap(),
-                ReadingStatus::Unread
-            );
-            assert_eq!(target.export_snapshot().unwrap(), exported);
-        }
-
-        let reopened = Storage::open(&target_database.path).unwrap();
-        assert!(reopened.get_cache_snapshot(&old_scope).unwrap().is_none());
-        assert_eq!(
-            reopened
-                .get_reading_state(&imported_scope, "article-imported")
-                .unwrap(),
-            ReadingStatus::Saved
-        );
-        assert_eq!(reopened.export_snapshot().unwrap(), exported);
-    }
-
-    #[test]
-    fn invalid_import_preserves_existing_data() {
-        let database = TempDatabase::new();
-        let scope = scope("feed");
-        let mut storage = Storage::open(&database.path).unwrap();
-        storage
-            .put_cache_snapshot(&scope, 10, b"old", true)
-            .unwrap();
-        let invalid = br#"{"version":99,"cache_snapshots":[],"reading_states":[]}"#;
-        assert!(matches!(
-            storage.import_snapshot(invalid),
-            Err(StorageError::ExportUnsupportedVersion { version: 99 })
-        ));
-        assert_eq!(
-            storage.get_cache_snapshot(&scope).unwrap().unwrap().payload,
-            b"old"
-        );
-    }
-
-    #[test]
-    fn export_rejects_an_invalid_persisted_row_before_serializing() {
-        let database = TempDatabase::new();
-        let scope = scope("feed");
-        let mut storage = Storage::open(&database.path).unwrap();
-        storage
-            .set_reading_state(&scope, "article", ReadingStatus::Read, 1)
-            .unwrap();
-        storage
-            .connection
-            .pragma_update(None, "ignore_check_constraints", true)
-            .unwrap();
-        storage
-            .connection
-            .execute("UPDATE reading_state SET status = 'broken'", [])
-            .unwrap();
-
-        assert!(matches!(
-            storage.export_snapshot(),
-            Err(StorageError::ExportInvalid)
-        ));
-    }
-
-    #[test]
-    fn export_rejects_more_than_the_bounded_record_limit() {
-        let database = TempDatabase::new();
-        let scope = scope("feed");
-        let mut storage = Storage::open(&database.path).unwrap();
-        storage
-            .write_transaction(|transaction| {
-                for index in 0..=MAX_EXPORT_RECORDS {
-                    transaction.execute(
-                        "INSERT INTO reading_state (node_scope, account_scope, profile, article_key, status, updated_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                        params![
-                            scope.node_scope,
-                            scope.account_scope,
-                            scope.profile,
-                            format!("article-{index}"),
-                            "read",
-                            1_i64,
-                        ],
-                    )?;
-                }
-                Ok(())
-            })
-            .unwrap();
-
-        assert!(matches!(
-            storage.export_snapshot(),
-            Err(StorageError::ExportTooLarge)
-        ));
-    }
-
-    #[test]
-    fn unknown_fields_are_rejected_without_mutation() {
-        let database = TempDatabase::new();
-        let scope = scope("feed");
-        let mut storage = Storage::open(&database.path).unwrap();
-        storage
-            .put_cache_snapshot(&scope, 10, b"old", true)
-            .unwrap();
-        let unknown_envelope =
-            br#"{"version":1,"cache_snapshots":[],"reading_states":[],"future":true}"#;
-        assert!(matches!(
-            storage.import_snapshot(unknown_envelope),
-            Err(StorageError::ExportDecode)
-        ));
-        assert_eq!(
-            storage.get_cache_snapshot(&scope).unwrap().unwrap().payload,
-            b"old"
-        );
-
-        let unknown_record = br#"{"version":1,"cache_snapshots":[{"node_scope":"node","api_scope":"v1","account_scope":"account","query_fingerprint":"feed","fetched_at_ms":1,"payload":[1],"complete":true,"future":true}],"reading_states":[]}"#;
-        assert!(matches!(
-            storage.import_snapshot(unknown_record),
-            Err(StorageError::ExportDecode)
-        ));
-        assert_eq!(
-            storage.get_cache_snapshot(&scope).unwrap().unwrap().payload,
-            b"old"
-        );
-    }
-
-    #[test]
-    fn duplicate_records_are_rejected_without_mutation() {
-        let database = TempDatabase::new();
-        let scope = scope("feed");
-        let mut storage = Storage::open(&database.path).unwrap();
-        storage
-            .put_cache_snapshot(&scope, 10, b"old", true)
-            .unwrap();
-        let duplicate = br#"{"version":1,"cache_snapshots":[{"node_scope":"node","api_scope":"v1","account_scope":"account","query_fingerprint":"feed","fetched_at_ms":1,"payload":[1],"complete":true},{"node_scope":"node","api_scope":"v1","account_scope":"account","query_fingerprint":"feed","fetched_at_ms":2,"payload":[2],"complete":true}],"reading_states":[]}"#;
-        assert!(matches!(
-            storage.import_snapshot(duplicate),
-            Err(StorageError::ExportInvalid)
-        ));
-        assert_eq!(
-            storage.get_cache_snapshot(&scope).unwrap().unwrap().payload,
-            b"old"
-        );
-    }
-
-    #[test]
-    fn sqlite_failure_during_import_rolls_back_all_tables_after_reopen() {
-        let database = TempDatabase::new();
-        let scope = scope("feed");
-        let mut storage = Storage::open(&database.path).unwrap();
-        storage
-            .put_cache_snapshot(&scope, 10, b"old-cache", true)
-            .unwrap();
-        storage
-            .set_reading_state(&scope, "article-old", ReadingStatus::Read, 10)
-            .unwrap();
-        storage
-            .connection
-            .execute_batch(
-                "CREATE TRIGGER reject_import_reading BEFORE INSERT ON reading_state BEGIN SELECT RAISE(ABORT, 'test import failure'); END;",
-            )
-            .unwrap();
-
-        let imported = br#"{
-            "version":1,
-            "cache_snapshots":[{"node_scope":"node","api_scope":"v1","account_scope":"account","query_fingerprint":"feed","fetched_at_ms":20,"payload":[110,101,119],"complete":true}],
-            "reading_states":[{"node_scope":"node","account_scope":"account","profile":"profile","article_key":"article-new","status":"saved","updated_at_ms":20}]
-        }"#;
-        assert!(matches!(
-            storage.import_snapshot(imported),
-            Err(StorageError::Sqlite(_))
-        ));
-        assert_eq!(
-            storage.get_cache_snapshot(&scope).unwrap().unwrap().payload,
-            b"old-cache"
-        );
-        assert_eq!(
-            storage.get_reading_state(&scope, "article-old").unwrap(),
-            ReadingStatus::Read
-        );
-        assert_eq!(
-            storage.get_reading_state(&scope, "article-new").unwrap(),
-            ReadingStatus::Unread
-        );
-
-        storage
-            .connection
-            .execute_batch("DROP TRIGGER reject_import_reading")
-            .unwrap();
-        drop(storage);
-        let reopened = Storage::open(&database.path).unwrap();
-        assert_eq!(
-            reopened
-                .get_cache_snapshot(&scope)
-                .unwrap()
-                .unwrap()
-                .payload,
-            b"old-cache"
-        );
-        assert_eq!(
-            reopened.get_reading_state(&scope, "article-old").unwrap(),
-            ReadingStatus::Read
-        );
-        assert_eq!(
-            reopened.get_reading_state(&scope, "article-new").unwrap(),
-            ReadingStatus::Unread
-        );
-    }
-
-    #[test]
-    fn invalid_record_and_oversize_imports_are_rejected() {
-        let database = TempDatabase::new();
-        let scope = scope("feed");
-        let mut storage = Storage::open(&database.path).unwrap();
-        storage
-            .put_cache_snapshot(&scope, 10, b"old", true)
-            .unwrap();
-        let invalid = br#"{"version":1,"cache_snapshots":[],"reading_states":[{"node_scope":"node","account_scope":"account","profile":"profile","article_key":"article","status":"unknown","updated_at_ms":1}]}"#;
-        assert!(matches!(
-            storage.import_snapshot(invalid),
-            Err(StorageError::ExportInvalid)
-        ));
-        assert_eq!(
-            storage.get_cache_snapshot(&scope).unwrap().unwrap().payload,
-            b"old"
-        );
-        let oversized = vec![b'['; MAX_EXPORT_RECORDS * 1024 + 1];
-        assert!(matches!(
-            storage.import_snapshot(&oversized),
-            Err(StorageError::ExportTooLarge)
-        ));
-        assert_eq!(
-            storage.get_cache_snapshot(&scope).unwrap().unwrap().payload,
-            b"old"
-        );
-    }
-}
+#[path = "export_tests.rs"]
+mod tests;

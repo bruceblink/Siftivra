@@ -1,23 +1,31 @@
 //! Native SQLite storage primitives for S2.
 //!
 //! The crate owns a bounded schema, one connection, explicit write
-//! transactions, and a versioned JSON export boundary. It rejects schema
-//! versions outside the current implementation and does not claim migration
-//! or crash-recovery guarantees until those layers add their own validation.
+//! transactions, and a versioned JSON export boundary. It migrates the
+//! explicitly supported schema versions and rejects newer or unknown versions.
 #![forbid(unsafe_code)]
 
 mod export;
+mod history;
+
+pub use history::{HistorySearchScope, HistorySearchScopeInput, HistorySearchSnapshot};
 
 use std::path::Path;
 use std::time::Duration;
 
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
+const MIN_SUPPORTED_SCHEMA_VERSION: i64 = 1;
 const MAX_SCOPE_LENGTH: usize = 160;
 const MAX_ARTICLE_KEY_LENGTH: usize = 512;
 const MAX_CACHE_PAYLOAD_BYTES: usize = 25 * 1024 * 1024;
 const MAX_READING_STATES: usize = 100_000;
+const MAX_HISTORY_QUERY_UTF16: usize = 256;
+const MAX_HISTORY_KEY_LENGTH: usize = 256;
+const MAX_HISTORY_PAYLOAD_BYTES: usize = 25 * 1024 * 1024;
+const MAX_HISTORY_SNAPSHOTS: usize = 100_000;
+const MAX_HISTORY_LIMIT: u32 = 100;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
 const SCHEMA_SQL: &str = r#"
@@ -49,6 +57,27 @@ CREATE TABLE IF NOT EXISTS reading_state (
 
 CREATE INDEX IF NOT EXISTS reading_state_scope_idx
     ON reading_state (node_scope, account_scope, profile);
+
+CREATE TABLE IF NOT EXISTS history_search_snapshot (
+    node_scope TEXT NOT NULL,
+    api_scope TEXT NOT NULL,
+    account_scope TEXT NOT NULL,
+    profile TEXT NOT NULL,
+    query TEXT NOT NULL,
+    source_key TEXT NOT NULL,
+    since_key TEXT NOT NULL,
+    page_limit INTEGER NOT NULL CHECK (page_limit BETWEEN 1 AND 100),
+    fetched_at_ms INTEGER NOT NULL CHECK (fetched_at_ms >= 0),
+    payload BLOB NOT NULL,
+    complete INTEGER NOT NULL CHECK (complete IN (0, 1)),
+    PRIMARY KEY (
+        node_scope, api_scope, account_scope, profile,
+        query, source_key, since_key, page_limit
+    )
+);
+
+CREATE INDEX IF NOT EXISTS history_search_snapshot_scope_idx
+    ON history_search_snapshot (node_scope, api_scope, account_scope, profile);
 "#;
 
 /// Errors returned by the storage boundary.
@@ -65,6 +94,10 @@ pub enum StorageError {
     InvalidTimestamp,
     InvalidReadingStatus,
     CachePayloadTooLarge,
+    InvalidHistoryQuery,
+    InvalidHistoryKey,
+    InvalidHistoryLimit,
+    HistoryPayloadTooLarge,
     Aborted,
 }
 
@@ -460,7 +493,7 @@ fn ensure_supported_schema(connection: &Connection) -> Result<(), StorageError> 
             row.get(0)
         })?;
     if let Some(version) = version
-        && version != SCHEMA_VERSION
+        && !(MIN_SUPPORTED_SCHEMA_VERSION..=SCHEMA_VERSION).contains(&version)
     {
         return Err(StorageError::UnsupportedSchemaVersion { version });
     }
@@ -476,5 +509,7 @@ fn valid_text(value: &str, max_length: usize) -> bool {
             .all(|character| !character.is_control() && !character.is_whitespace())
 }
 
+#[cfg(test)]
+mod history_tests;
 #[cfg(test)]
 mod tests;

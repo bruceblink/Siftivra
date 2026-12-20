@@ -1,0 +1,198 @@
+use super::*;
+use std::fs;
+use std::fs::OpenOptions;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+static TEMP_DATABASE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+struct TempDatabase {
+    path: PathBuf,
+}
+
+impl TempDatabase {
+    fn new() -> Self {
+        let timestamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock after epoch")
+            .as_nanos();
+        let process = std::process::id();
+        loop {
+            let sequence = TEMP_DATABASE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+            let path = std::env::temp_dir().join(format!(
+                "siftivra-history-{process}-{timestamp}-{sequence}.sqlite"
+            ));
+            match OpenOptions::new().write(true).create_new(true).open(&path) {
+                Ok(file) => {
+                    drop(file);
+                    return Self { path };
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => panic!("create temporary history database: {error}"),
+            }
+        }
+    }
+}
+
+impl Drop for TempDatabase {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+        let _ = fs::remove_file(self.path.with_extension("sqlite-wal"));
+        let _ = fs::remove_file(self.path.with_extension("sqlite-shm"));
+    }
+}
+
+fn scope(query: &str) -> StorageScope {
+    StorageScope::new("node", "v1", "account", "profile", query).expect("valid scope")
+}
+
+fn history_scope(query: &str) -> HistorySearchScope {
+    HistorySearchScope::new(HistorySearchScopeInput::new(
+        "node",
+        "v1",
+        "account",
+        "profile",
+        query.to_owned(),
+        30,
+    ))
+    .expect("valid history scope")
+}
+
+#[test]
+fn schema_v1_migrates_and_preserves_existing_rows() {
+    let database = TempDatabase::new();
+    let scope = scope("feed");
+    {
+        let connection = rusqlite::Connection::open(&database.path).unwrap();
+        connection
+            .execute_batch(
+                "CREATE TABLE schema_version (version INTEGER PRIMARY KEY, applied_at_ms INTEGER NOT NULL); \
+                 INSERT INTO schema_version (version, applied_at_ms) VALUES (1, 0); \
+                 CREATE TABLE cache_snapshot ( \
+                     node_scope TEXT NOT NULL, api_scope TEXT NOT NULL, account_scope TEXT NOT NULL, \
+                     query_fingerprint TEXT NOT NULL, fetched_at_ms INTEGER NOT NULL, payload BLOB NOT NULL, \
+                     complete INTEGER NOT NULL, PRIMARY KEY (node_scope, api_scope, account_scope, query_fingerprint) \
+                 ); \
+                 CREATE TABLE reading_state ( \
+                     node_scope TEXT NOT NULL, account_scope TEXT NOT NULL, profile TEXT NOT NULL, \
+                     article_key TEXT NOT NULL, status TEXT NOT NULL, updated_at_ms INTEGER NOT NULL, \
+                     PRIMARY KEY (node_scope, account_scope, profile, article_key) \
+                 ); \
+                 INSERT INTO cache_snapshot VALUES ('node', 'v1', 'account', 'feed', 10, X'6F6C64', 1); \
+                 INSERT INTO reading_state VALUES ('node', 'account', 'profile', 'article-old', 'read', 10);",
+            )
+            .unwrap();
+    }
+
+    let storage = Storage::open(&database.path).unwrap();
+    assert_eq!(storage.schema_version().unwrap(), SCHEMA_VERSION);
+    assert_eq!(
+        storage.get_cache_snapshot(&scope).unwrap().unwrap().payload,
+        b"old"
+    );
+    assert_eq!(
+        storage.get_reading_state(&scope, "article-old").unwrap(),
+        ReadingStatus::Read
+    );
+    assert!(
+        storage
+            .get_history_search_snapshot(&history_scope("query"))
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
+fn history_search_snapshots_are_bounded_and_scope_isolated() {
+    let database = TempDatabase::new();
+    let first = history_scope("rust release");
+    let second = HistorySearchScope::new(
+        HistorySearchScopeInput::new(
+            "node",
+            "v1",
+            "account",
+            "profile",
+            "rust release".to_owned(),
+            30,
+        )
+        .with_source_key("rust-blog")
+        .with_since_key("1700000000000"),
+    )
+    .unwrap();
+    let mut storage = Storage::open(&database.path).unwrap();
+    assert_eq!(
+        storage
+            .put_history_search_snapshot(&first, 10, b"complete", true)
+            .unwrap(),
+        CacheWriteOutcome::Replaced
+    );
+    assert_eq!(
+        storage
+            .put_history_search_snapshot(&first, 20, b"partial", false)
+            .unwrap(),
+        CacheWriteOutcome::RetainedComplete
+    );
+    storage
+        .put_history_search_snapshot(&second, 30, b"other", true)
+        .unwrap();
+    assert_eq!(
+        storage
+            .get_history_search_snapshot(&first)
+            .unwrap()
+            .unwrap()
+            .payload,
+        b"complete"
+    );
+    assert_eq!(
+        storage
+            .get_history_search_snapshot(&second)
+            .unwrap()
+            .unwrap()
+            .payload,
+        b"other"
+    );
+    drop(storage);
+    let reopened = Storage::open(&database.path).unwrap();
+    assert_eq!(
+        reopened
+            .get_history_search_snapshot(&first)
+            .unwrap()
+            .unwrap()
+            .payload,
+        b"complete"
+    );
+}
+
+#[test]
+fn history_search_scope_rejects_invalid_identity_and_bounds() {
+    assert!(matches!(
+        HistorySearchScope::new(HistorySearchScopeInput::new(
+            "node",
+            "v1",
+            "account",
+            "profile",
+            " ".to_owned(),
+            30,
+        )),
+        Err(StorageError::InvalidHistoryQuery)
+    ));
+    assert!(matches!(
+        HistorySearchScope::new(HistorySearchScopeInput::new(
+            "node",
+            "v1",
+            "account",
+            "profile",
+            "rust".to_owned(),
+            0,
+        )),
+        Err(StorageError::InvalidHistoryLimit)
+    ));
+    assert!(matches!(
+        HistorySearchScope::new(
+            HistorySearchScopeInput::new("node", "v1", "account", "profile", "rust", 30)
+                .with_source_key("bad\nsource"),
+        ),
+        Err(StorageError::InvalidHistoryKey)
+    ));
+}
