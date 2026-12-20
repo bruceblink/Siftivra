@@ -2,7 +2,7 @@
 
 当前 S2。S1 阶段验收已通过，进入 S2 开发；原项目继续运行。S2 尚未完成，不得提前标记完成。工期为工程量级粗估，不是承诺。
 
-当前远端文档基线为 `3ab550b`（`docs: propose storage encryption ADR`），当前运行时代码基线为 `1500572`（`test(storage): verify legacy export recovery`）。`3ab550b` 只新增待批准的 Storage 本地数据加密方案，不代表运行时 encryption 已实现。`d203437` 是上一项运行时代码切片，增加显式按 scope 的 History snapshot 过期删除边界；`6c11c85` 在此基础上拒绝缺少 `history_search_snapshots` 的 v2 export，并验证 import 事务 `SQLITE_FULL` 失败后的三表回滚和关闭重开；`1500572` 继续验证 legacy v1 import 关闭重开后可重新导出 v2。`d9b5231` 已完成 History archive 的显式 opt-in 桌面接入；`f319b2f` 收紧 export v1/v2 字段边界并补充 schema v1→v2 关闭重开后的幂等迁移回归；`4adbdec` 补充 history 导入写入失败后的三表原子回滚和关闭重开回归；`a44221b` 让 schema 迁移在启用 WAL 前执行，并补充迁移失败时保持数据库字节和旧数据的回归。此前的 `8314cc8` 合并了 PR #1 的 R0 文档研究，只新增 Sip 源码研究、候选来源授权审核、Source Registry 规范和独立实现提案，不改变运行时代码、LatestNews 契约或 S2 验收结论。S2 仍未通过。
+当前远端文档基线为 `3ab550b`（`docs: propose storage encryption ADR`），当前运行时代码基线为 `5c73efa`（`fix(contract): preserve canonical source timestamps`）。`3ab550b` 只新增待批准的 Storage 本地数据加密方案，不代表运行时 encryption 已实现。`d203437` 是上一项运行时代码切片，增加显式按 scope 的 History snapshot 过期删除边界；`6c11c85` 在此基础上拒绝缺少 `history_search_snapshots` 的 v2 export，并验证 import 事务 `SQLITE_FULL` 失败后的三表回滚和关闭重开；`1500572` 继续验证 legacy v1 import 关闭重开后可重新导出 v2；`32d262c` 增加 SourceBatch/SourceItems 响应 meta 的 canonical since/limit 过滤窗口校验；`5c73efa` 保留 response since 的正整数毫秒语义，并接受早期 canonical 毫秒值。`d9b5231` 已完成 History archive 的显式 opt-in 桌面接入；`f319b2f` 收紧 export v1/v2 字段边界并补充 schema v1→v2 关闭重开后的幂等迁移回归；`4adbdec` 补充 history 导入写入失败后的三表原子回滚和关闭重开回归；`a44221b` 让 schema 迁移在启用 WAL 前执行，并补充迁移失败时保持数据库字节和旧数据的回归。此前的 `8314cc8` 合并了 PR #1 的 R0 文档研究，只新增 Sip 源码研究、候选来源授权审核、Source Registry 规范和独立实现提案，不改变运行时代码、LatestNews 契约或 S2 验收结论。S2 仍未通过。
 
 ## S0 独立初始化（1–2 工程日）
 
