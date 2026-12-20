@@ -99,7 +99,7 @@ fn search_echo_validates_normalized_since_value() {
     let request = ArticleSearchRequest {
         query: "rust".into(),
         source_id: Some("rss".into()),
-        since: Some(serde_json::json!("2026-06-20 12:00:00+00:00")),
+        since: Some(serde_json::json!("2026-06-20T12:00:00+00:00")),
         limit: 20,
     };
     assert_eq!(response.validate(&request), Ok(()));

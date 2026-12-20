@@ -37,21 +37,23 @@ fn normalize_string(value: &str) -> Option<u64> {
 }
 
 fn numeric_string(value: &str) -> bool {
-    let mut digits = 0;
-    let mut dots = 0;
+    let mut integer_digits = 0;
+    let mut fractional_digits = 0;
+    let mut dot = false;
     for character in value.chars() {
         if character.is_ascii_digit() {
-            digits += 1;
-        } else if character == '.' {
-            dots += 1;
-            if dots > 1 {
-                return false;
+            if dot {
+                fractional_digits += 1;
+            } else {
+                integer_digits += 1;
             }
+        } else if character == '.' && !dot {
+            dot = true;
         } else {
             return false;
         }
     }
-    digits > 0
+    integer_digits > 0 && (!dot || fractional_digits > 0)
 }
 
 fn normalize_numeric(value: f64) -> Option<u64> {
@@ -85,48 +87,74 @@ fn parse_date(value: &str) -> Option<u64> {
 
 fn normalize_timezone_suffix(value: &str) -> Option<String> {
     let mut normalized = value.trim().to_owned();
-    if normalized.ends_with(" GMT") || normalized.ends_with(" UTC") {
-        normalized.truncate(normalized.len().saturating_sub(4));
-        normalized.push('Z');
+    let has_iso_separator = normalized
+        .as_bytes()
+        .get(10)
+        .is_some_and(|separator| *separator == b'T' || *separator == b't');
+    if normalized.as_bytes().get(10) == Some(&b't') {
+        normalized.replace_range(10..11, "T");
     }
-    if normalized.ends_with('Z') || normalized.ends_with('z') {
-        if !normalized.contains('T') {
+    if has_iso_separator && (normalized.ends_with('Z') || normalized.ends_with('z')) {
+        normalized.replace_range(normalized.len() - 1.., "Z");
+        return Some(normalized);
+    }
+    if has_iso_separator && has_colon_offset(&normalized) {
+        return Some(normalized);
+    }
+    if has_iso_separator && has_compact_offset(&normalized) {
+        let offset_start = normalized.len() - 5;
+        normalized.insert(offset_start + 3, ':');
+        return Some(normalized);
+    }
+    if !has_iso_separator
+        && (ends_with_ascii_case_insensitive(&normalized, " GMT")
+            || ends_with_ascii_case_insensitive(&normalized, " UTC"))
+    {
+        normalized.truncate(normalized.len().saturating_sub(4));
+        normalized = normalized.trim_end().to_owned();
+        normalized.push('Z');
+        if !has_iso_separator {
             normalized = insert_iso_separator(normalized)?;
         }
         return Some(normalized);
     }
-
-    if normalized.len() >= 6 {
-        let offset_start = normalized.len() - 6;
-        let suffix = &normalized[offset_start..];
-        if (suffix.starts_with('+') || suffix.starts_with('-'))
-            && suffix.as_bytes()[1].is_ascii_digit()
-            && suffix.as_bytes()[2].is_ascii_digit()
-            && suffix.as_bytes()[3] == b':'
-            && suffix.as_bytes()[4].is_ascii_digit()
-            && suffix.as_bytes()[5].is_ascii_digit()
-        {
-            if !normalized.contains('T') {
-                normalized = insert_iso_separator(normalized)?;
-            }
-            return Some(normalized);
-        }
-    }
-
-    if normalized.len() >= 5 {
+    if has_compact_offset(&normalized) {
         let offset_start = normalized.len() - 5;
-        let suffix = &normalized[offset_start..];
-        if (suffix.starts_with('+') || suffix.starts_with('-'))
-            && suffix.as_bytes()[1..].iter().all(u8::is_ascii_digit)
-        {
-            normalized.insert(offset_start + 3, ':');
-            if !normalized.contains('T') {
-                normalized = insert_iso_separator(normalized)?;
-            }
-            return Some(normalized);
+        normalized.insert(offset_start + 3, ':');
+        if !has_iso_separator {
+            normalized = insert_iso_separator(normalized)?;
         }
+        return Some(normalized);
     }
     None
+}
+
+fn has_colon_offset(value: &str) -> bool {
+    let Some(suffix) = value.get(value.len().saturating_sub(6)..) else {
+        return false;
+    };
+    let bytes = suffix.as_bytes();
+    bytes.len() == 6
+        && (bytes[0] == b'+' || bytes[0] == b'-')
+        && bytes[1].is_ascii_digit()
+        && bytes[2].is_ascii_digit()
+        && bytes[3] == b':'
+        && bytes[4].is_ascii_digit()
+        && bytes[5].is_ascii_digit()
+}
+
+fn has_compact_offset(value: &str) -> bool {
+    let Some(suffix) = value.get(value.len().saturating_sub(5)..) else {
+        return false;
+    };
+    let bytes = suffix.as_bytes();
+    bytes.len() == 5
+        && (bytes[0] == b'+' || bytes[0] == b'-')
+        && bytes[1..].iter().all(u8::is_ascii_digit)
+}
+
+fn ends_with_ascii_case_insensitive(value: &str, suffix: &str) -> bool {
+    value.len() >= suffix.len() && value[value.len() - suffix.len()..].eq_ignore_ascii_case(suffix)
 }
 
 fn insert_iso_separator(value: String) -> Option<String> {
@@ -177,6 +205,14 @@ mod tests {
             number(&serde_json::json!("2026-06-20 04:00:00 UTC")),
             1_781_928_000_000
         );
+        assert_eq!(
+            number(&serde_json::json!("2026-06-20 04:00:00 GMT")),
+            1_781_928_000_000
+        );
+        assert_eq!(
+            number(&serde_json::json!("2026-06-20T12:00:00+0800")),
+            1_781_928_000_000
+        );
     }
 
     #[test]
@@ -186,6 +222,12 @@ mod tests {
             serde_json::json!(-1),
             serde_json::json!(MAX_ARTICLE_MILLISECONDS + 1),
             serde_json::json!("2026-06-20 12:00:00"),
+            serde_json::json!("2026-06-20T12:00:00"),
+            serde_json::json!("2026-06-20T12:00:00 UTC"),
+            serde_json::json!("2026-06-20T12:00:00 GMT"),
+            serde_json::json!("2026-06-20 12:00:00+00:00"),
+            serde_json::json!("1."),
+            serde_json::json!(".1"),
             serde_json::json!("not-a-date"),
             serde_json::json!(true),
         ] {

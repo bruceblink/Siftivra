@@ -36,7 +36,7 @@ fn search_builder_encodes_string_since_and_source() {
     let request = ArticleSearchRequest {
         query: "a+b?".into(),
         source_id: Some("rss/news".into()),
-        since: Some(serde_json::json!("2026-06-20 12:00:00+00:00")),
+        since: Some(serde_json::json!("2026-06-20T12:00:00+00:00")),
         limit: 1,
     };
     let built = build_article_search_request(RequestId::new(2), "http://localhost:8080", &request)
