@@ -12,6 +12,7 @@ mod history_state;
 pub mod reading_persistence;
 mod reading_persistence_worker;
 mod reading_ui;
+mod remote_feed_result;
 mod state;
 mod ui;
 

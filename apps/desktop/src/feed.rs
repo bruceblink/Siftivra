@@ -5,8 +5,10 @@ use siftivra_api::{
     SourceBatchRequest, UreqTransport, build_source_batch_request, decode_batch,
     decode_batch_for_request, decode_sources,
 };
-use siftivra_contract::{ArticleSearchItem, ArticleSearchResponse, BatchResponse};
+use siftivra_contract::{ArticleSearchItem, ArticleSearchResponse};
 use siftivra_core::feed::{ApplyOutcome, FeedItem, Reducer, Scope, SourceResult};
+
+use crate::remote_feed_result::RemoteFeedResult;
 
 pub(crate) const ALL_SOURCES: &str = "all";
 pub(crate) const DEFAULT_REMOTE_BASE_URL: &str = "https://news.likanug.top";
@@ -200,6 +202,7 @@ pub(crate) enum FeedStatus {
     RemoteLoading,
     RemoteRefreshed,
     RemoteError(String),
+    RemoteDegraded(crate::remote_feed_result::RemoteDegradedState),
     RemoteSourcesLoading,
     RemoteSourcesRefreshed,
     RemoteSourcesError(String),
@@ -217,6 +220,7 @@ impl FeedStatus {
             Self::RemoteLoading => "Connecting to selected real service…".to_owned(),
             Self::RemoteRefreshed => "Remote service refreshed.".to_owned(),
             Self::RemoteError(error) => format!("Remote error: {error}"),
+            Self::RemoteDegraded(degraded) => degraded.label(),
             Self::RemoteSourcesLoading => "Discovering remote sources…".to_owned(),
             Self::RemoteSourcesRefreshed => "Remote source catalog refreshed.".to_owned(),
             Self::RemoteSourcesError(error) => format!("Remote source discovery error: {error}"),
@@ -270,13 +274,16 @@ pub(crate) fn load_fixture_items() -> Result<Vec<FeedItem>, String> {
 /// The desktop defaults to [`load_fixture_items`]. Callers opt into this
 /// helper only when they intentionally provide a remote base URL.
 pub fn load_remote_items(base_url: &str) -> Result<Vec<FeedItem>, String> {
-    load_remote_items_for_source(base_url, DEFAULT_REMOTE_SOURCE_ID)
+    match load_remote_items_for_source(base_url, DEFAULT_REMOTE_SOURCE_ID)? {
+        RemoteFeedResult::Complete(items) => Ok(items),
+        RemoteFeedResult::Degraded(degraded) => Err(degraded.legacy_error()),
+    }
 }
 
 pub(crate) fn load_remote_items_for_source(
     base_url: &str,
     source_id: &str,
-) -> Result<Vec<FeedItem>, String> {
+) -> Result<RemoteFeedResult, String> {
     let mut transport = UreqTransport::new();
     load_remote_items_for_source_with_transport(base_url, source_id, &mut transport)
 }
@@ -285,7 +292,7 @@ pub(crate) fn load_remote_items_for_source_with_transport(
     base_url: &str,
     source_id: &str,
     transport: &mut UreqTransport,
-) -> Result<Vec<FeedItem>, String> {
+) -> Result<RemoteFeedResult, String> {
     let request_context = SourceBatchRequest {
         source_ids: vec![source_id.to_owned()],
         columns: Vec::new(),
@@ -301,10 +308,9 @@ pub(crate) fn load_remote_items_for_source_with_transport(
         .map_err(|error| format!("remote request failed: {error}"))?;
     let batch = decode_batch_for_request(response, &request_context)
         .map_err(|error| format!("remote response decode failed: {error}"))?;
-    if let Some(error) = remote_batch_error(&batch) {
-        return Err(error);
-    }
-
+    let partial = batch.meta.partial;
+    let omitted_source_ids = batch.meta.omitted_source_ids.clone();
+    let errors = batch.errors.clone();
     let items: Vec<_> = batch
         .data
         .into_iter()
@@ -331,30 +337,13 @@ pub(crate) fn load_remote_items_for_source_with_transport(
         })
         .collect();
     let scope = Scope::from("remote");
-    reduce_items(scope, items, "remote")
-}
-
-fn remote_batch_error(batch: &BatchResponse) -> Option<String> {
-    if !batch.meta.partial && batch.errors.is_empty() {
-        return None;
-    }
-    let detail = batch
-        .errors
-        .first()
-        .map(|error| {
-            error
-                .source_id
-                .as_deref()
-                .map(|source_id| format!("{source_id}: {}", error.message))
-                .unwrap_or_else(|| error.message.clone())
-        })
-        .unwrap_or_else(|| "no source detail".to_owned());
-    let kind = if batch.meta.partial {
-        "partial"
-    } else {
-        "error"
-    };
-    Some(format!("remote response {kind}: {detail}"))
+    let items = reduce_items(scope, items, "remote")?;
+    Ok(RemoteFeedResult::from_parts(
+        partial,
+        omitted_source_ids,
+        items,
+        errors,
+    ))
 }
 
 /// Loads a validated history search only after the caller explicitly selects

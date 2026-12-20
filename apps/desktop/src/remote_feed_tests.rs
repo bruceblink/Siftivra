@@ -1,5 +1,6 @@
 use std::io::{Read, Write};
 use std::net::TcpListener;
+use std::sync::Mutex;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -8,6 +9,14 @@ use siftivra_core::feed::FeedItem;
 
 use crate::feed::{FIXTURE_REMOTE_BATCH_JSON, FeedStatus};
 use crate::state::State;
+
+static REMOTE_FEED_FIXTURE_LOCK: Mutex<()> = Mutex::new(());
+
+fn fixture_lock() -> std::sync::MutexGuard<'static, ()> {
+    REMOTE_FEED_FIXTURE_LOCK
+        .lock()
+        .expect("remote feed fixture lock")
+}
 
 fn batch_body(partial: bool, source_id: Option<&str>, message: &str) -> Vec<u8> {
     let mut body: serde_json::Value =
@@ -18,6 +27,19 @@ fn batch_body(partial: bool, source_id: Option<&str>, message: &str) -> Vec<u8> 
         "sourceId": source_id,
         "message": message,
     }]);
+    serde_json::to_vec(&body).expect("remote batch fixture serialization")
+}
+
+fn omitted_body() -> Vec<u8> {
+    let mut body: serde_json::Value =
+        serde_json::from_slice(FIXTURE_REMOTE_BATCH_JSON).expect("remote batch fixture JSON");
+    body["data"] = serde_json::json!([]);
+    body["meta"]["resolvedSourceCount"] = serde_json::json!(0);
+    body["meta"]["partial"] = serde_json::Value::Bool(true);
+    body["meta"]["omittedSourceIds"] = serde_json::json!(["hackernews"]);
+    body["meta"]["itemCount"] = serde_json::json!(0);
+    body["meta"]["unfilteredItemCount"] = serde_json::json!(0);
+    body["errors"] = serde_json::json!([]);
     serde_json::to_vec(&body).expect("remote batch fixture serialization")
 }
 
@@ -65,7 +87,8 @@ fn old_item() -> FeedItem {
     )
 }
 
-fn assert_remote_error(body: Vec<u8>, expected: &str) {
+fn assert_remote_degraded(body: Vec<u8>, expected: &str) {
+    let _fixture_lock = fixture_lock();
     let (base_url, worker) = start_batch_fixture(body);
     let previous_item = old_item();
     let mut state = State {
@@ -83,31 +106,144 @@ fn assert_remote_error(body: Vec<u8>, expected: &str) {
         }
         thread::sleep(Duration::from_millis(10));
     }
-    assert!(changed, "remote worker did not publish an error result");
+    assert!(changed, "remote worker did not publish a degraded result");
     worker.join().expect("batch fixture worker");
 
     match &state.status {
-        FeedStatus::RemoteError(error) => assert!(
-            error.contains(expected),
-            "unexpected remote error: {error}"
-        ),
-        status => panic!("expected RemoteError, got {status:?}"),
+        FeedStatus::RemoteDegraded(degraded) => {
+            assert!(degraded.label().contains("Remote degraded"));
+            assert!(degraded.label().contains("previous Feed retained"));
+            assert!(degraded.label().contains(expected));
+        }
+        status => panic!("expected RemoteDegraded, got {status:?}"),
     }
     assert_eq!(state.feed_items, vec![previous_item]);
 }
 
 #[test]
 fn partial_source_error_is_visible_and_keeps_old_feed() {
-    assert_remote_error(
+    assert_remote_degraded(
         batch_body(true, Some("hackernews"), "source unavailable"),
-        "partial: hackernews: source unavailable",
+        "hackernews [SOURCE_ERROR]: source unavailable",
     );
 }
 
 #[test]
 fn partial_generic_error_is_visible_and_keeps_old_feed() {
-    assert_remote_error(
+    assert_remote_degraded(
         batch_body(true, None, "remote service unavailable"),
-        "partial: remote service unavailable",
+        "remote service [SOURCE_ERROR]: remote service unavailable",
     );
+}
+
+#[test]
+fn public_remote_loader_keeps_partial_error_boundary() {
+    let _fixture_lock = fixture_lock();
+    let (base_url, worker) = start_batch_fixture(batch_body(
+        true,
+        Some("hackernews"),
+        "source unavailable",
+    ));
+
+    let error = crate::load_remote_items(&base_url).expect_err("partial response must not load");
+    worker.join().expect("batch fixture worker");
+
+    assert_eq!(error, "remote response partial: hackernews: source unavailable");
+}
+
+#[test]
+fn partial_items_are_retained_as_diagnostics_and_do_not_replace_old_feed() {
+    let _fixture_lock = fixture_lock();
+    let (base_url, worker) = start_batch_fixture(batch_body(
+        true,
+        Some("hackernews"),
+        "source unavailable",
+    ));
+    let previous_item = old_item();
+    let mut state = State {
+        remote_base_url: TextEdit::new(base_url),
+        feed_items: vec![previous_item.clone()],
+        ..State::default()
+    };
+
+    state.begin_remote_refresh();
+    for _ in 0..100 {
+        if state.poll_remote() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    worker.join().expect("batch fixture worker");
+
+    let FeedStatus::RemoteDegraded(degraded) = &state.status else {
+        panic!("expected degraded remote status, got {:?}", state.status);
+    };
+    assert_eq!(degraded.items.len(), 2);
+    assert_eq!(degraded.errors.len(), 1);
+    assert_eq!(degraded.errors[0].source_id.as_deref(), Some("hackernews"));
+    assert_eq!(state.feed_items, vec![previous_item]);
+    assert!(
+        !state
+            .feed_items
+            .iter()
+            .any(|item| item.id == "fixture-rust-offline")
+    );
+}
+
+#[test]
+fn partial_omitted_source_is_degraded_and_keeps_old_feed() {
+    let _fixture_lock = fixture_lock();
+    let (base_url, worker) = start_batch_fixture(omitted_body());
+    let previous_item = old_item();
+    let mut state = State {
+        remote_base_url: TextEdit::new(base_url),
+        feed_items: vec![previous_item.clone()],
+        ..State::default()
+    };
+
+    state.begin_remote_refresh();
+    for _ in 0..100 {
+        if state.poll_remote() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    worker.join().expect("batch fixture worker");
+
+    let FeedStatus::RemoteDegraded(degraded) = &state.status else {
+        panic!("expected degraded remote status, got {:?}", state.status);
+    };
+    assert!(degraded.items.is_empty());
+    assert!(degraded.errors.is_empty());
+    assert_eq!(degraded.omitted_source_ids, ["hackernews"]);
+    assert_eq!(state.feed_items, vec![previous_item]);
+    assert!(state.status.label().contains("1 source(s) omitted"));
+}
+
+#[test]
+fn non_partial_error_remains_remote_error_and_keeps_old_feed() {
+    let _fixture_lock = fixture_lock();
+    let (base_url, worker) = start_batch_fixture(batch_body(
+        false,
+        Some("hackernews"),
+        "source unavailable",
+    ));
+    let previous_item = old_item();
+    let mut state = State {
+        remote_base_url: TextEdit::new(base_url),
+        feed_items: vec![previous_item.clone()],
+        ..State::default()
+    };
+
+    state.begin_remote_refresh();
+    for _ in 0..100 {
+        if state.poll_remote() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    worker.join().expect("batch fixture worker");
+
+    assert!(matches!(state.status, FeedStatus::RemoteError(_)));
+    assert_eq!(state.feed_items, vec![previous_item]);
 }

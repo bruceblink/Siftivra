@@ -20,10 +20,11 @@ use crate::feed::{
     source_options_for_items, validate_remote_base_url,
 };
 use crate::history_persistence_worker;
+use crate::remote_feed_result::RemoteFeedResult;
 use crate::reading_persistence_worker::{self, STORAGE_PATH_ENV};
 
 pub(crate) enum RemotePayload {
-    Feed(Result<Vec<FeedItem>, String>),
+    Feed(Result<RemoteFeedResult, String>),
     Sources(Result<Vec<SourceOption>, String>),
     History(Result<HistorySearchResult, String>),
 }
@@ -231,7 +232,10 @@ impl State {
     where
         F: FnOnce(&str) -> Result<Vec<FeedItem>, String> + Send + 'static,
     {
-        self.begin_remote_refresh_with_control(loader, None);
+        self.begin_remote_refresh_with_control(
+            move |base_url| loader(base_url).map(RemoteFeedResult::Complete),
+            None,
+        );
     }
 
     fn begin_remote_refresh_with_control<F>(
@@ -239,7 +243,7 @@ impl State {
         loader: F,
         control: Option<RemoteTransportControl>,
     ) where
-        F: FnOnce(&str) -> Result<Vec<FeedItem>, String> + Send + 'static,
+        F: FnOnce(&str) -> Result<RemoteFeedResult, String> + Send + 'static,
     {
         self.cancel_remote_refresh();
         let base_url = match validate_remote_base_url(&self.remote_base_url.text) {
@@ -319,9 +323,9 @@ impl State {
         });
     }
 
-    pub(crate) fn apply_remote_result(&mut self, result: Result<Vec<FeedItem>, String>) {
+    pub(crate) fn apply_remote_result(&mut self, result: Result<RemoteFeedResult, String>) {
         match result {
-            Ok(items) => {
+            Ok(RemoteFeedResult::Complete(items)) => {
                 self.feed_items = items;
                 let previous_sources = self.source_options.clone();
                 let mut source_options = source_options_for_items(&self.feed_items);
@@ -338,6 +342,9 @@ impl State {
                 self.refreshed = false;
                 self.status = FeedStatus::RemoteRefreshed;
                 self.retain_selected_item();
+            }
+            Ok(RemoteFeedResult::Degraded(degraded)) => {
+                self.status = FeedStatus::RemoteDegraded(degraded);
             }
             Err(error) => {
                 self.status = FeedStatus::RemoteError(error);
