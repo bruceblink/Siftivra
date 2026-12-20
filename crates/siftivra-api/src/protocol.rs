@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use siftivra_contract::{
     ArticleEventRequest, ArticleEventResponse, ArticleSearchRequest, ArticleSearchResponse,
-    BatchResponse, HistoryValidationError, NodeResponse, SourceItemsResponse, SourcesResponse,
-    ValidationError,
+    BatchResponse, HistoryValidationError, NodeResponse, SourceBatchRequest, SourceItemsRequest,
+    SourceItemsResponse, SourcesResponse, ValidationError,
 };
 
 /// The response size limit from the S1 LatestNews contract.
@@ -226,12 +226,36 @@ pub fn decode_source_items(
     )
 }
 
+/// Decodes a source-items response and validates its caller-owned echo.
+pub fn decode_source_items_for_request(
+    response: impl Borrow<HttpResponse>,
+    request: &SourceItemsRequest,
+) -> Result<SourceItemsResponse, DecodeError> {
+    decode_response(
+        response.borrow(),
+        |body| serde_json::from_slice(body),
+        |value: &SourceItemsResponse| value.validate_for_request(request),
+    )
+}
+
 /// Decodes and validates the `/api/v1/sources/batch` response.
 pub fn decode_batch(response: impl Borrow<HttpResponse>) -> Result<BatchResponse, DecodeError> {
     decode_response(
         response.borrow(),
         |body| serde_json::from_slice(body),
         BatchResponse::validate,
+    )
+}
+
+/// Decodes a batch response and validates its caller-owned filter echo.
+pub fn decode_batch_for_request(
+    response: impl Borrow<HttpResponse>,
+    request: &SourceBatchRequest,
+) -> Result<BatchResponse, DecodeError> {
+    decode_response(
+        response.borrow(),
+        |body| serde_json::from_slice(body),
+        |value: &BatchResponse| value.validate_for_request(request),
     )
 }
 

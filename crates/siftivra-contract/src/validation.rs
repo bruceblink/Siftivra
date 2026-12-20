@@ -123,6 +123,30 @@ impl SourceItemsResponse {
         }
         Ok(())
     }
+
+    /// Validates the response and the caller-owned path/query echo.
+    pub fn validate_for_request(
+        &self,
+        request: &SourceItemsRequest,
+    ) -> Result<(), ValidationError> {
+        self.validate()?;
+        let expected_source_id = request.expected_source_id.trim();
+        if !valid_id(expected_source_id)
+            || self.data.id != expected_source_id
+            || normalized_filter_since(request.since.as_ref()) != self.meta.since
+            || self.meta.limit != request.limit
+            || request
+                .limit
+                .is_some_and(|limit| !(1..=100).contains(&limit))
+            || request
+                .since
+                .as_ref()
+                .is_some_and(|since| normalize_history_since(since).is_none())
+        {
+            return Err(ValidationError::InvalidBatchMeta);
+        }
+        Ok(())
+    }
 }
 
 impl SourceBatchResponse {
@@ -223,6 +247,37 @@ impl SourceBatchResponse {
         }
         Ok(())
     }
+
+    /// Validates the response and the caller-owned batch filter echo.
+    pub fn validate_for_request(
+        &self,
+        request: &SourceBatchRequest,
+    ) -> Result<(), ValidationError> {
+        self.validate()?;
+        let expected_source_ids = normalize_source_ids(&request.source_ids)?;
+        let returned_source_ids = normalize_source_ids(&self.meta.filters.source_ids)?;
+        let expected_columns = normalize_selector_echo(&request.columns);
+        let returned_columns = normalize_selector_echo(&self.meta.filters.columns);
+        let expected_types = normalize_selector_echo(&request.types);
+        let returned_types = normalize_selector_echo(&self.meta.filters.types);
+        let explicit_source_scope = !request.source_ids.is_empty();
+        if (explicit_source_scope && expected_source_ids != returned_source_ids)
+            || expected_columns != returned_columns
+            || expected_types != returned_types
+            || normalized_filter_since(request.since.as_ref()) != self.meta.filters.since
+            || self.meta.filters.limit != request.limit
+            || request
+                .limit
+                .is_some_and(|limit| !(1..=100).contains(&limit))
+            || request
+                .since
+                .as_ref()
+                .is_some_and(|since| normalize_history_since(since).is_none())
+        {
+            return Err(ValidationError::InvalidBatchMeta);
+        }
+        Ok(())
+    }
 }
 
 fn valid_errors(errors: &[ApiError]) -> bool {
@@ -238,6 +293,32 @@ fn valid_errors(errors: &[ApiError]) -> bool {
 
 fn valid_selector_text(value: &str) -> bool {
     value.encode_utf16().count() <= MAX_ID_LENGTH
+}
+
+fn normalized_filter_since(value: Option<&serde_json::Value>) -> Option<serde_json::Value> {
+    value.and_then(normalize_history_since)
+}
+
+fn normalize_source_ids(
+    values: &[String],
+) -> Result<std::collections::BTreeSet<String>, ValidationError> {
+    let mut normalized = std::collections::BTreeSet::new();
+    for value in values {
+        let value = value.trim();
+        if !valid_id(value) || !normalized.insert(value.to_owned()) {
+            return Err(ValidationError::InvalidBatchMeta);
+        }
+    }
+    Ok(normalized)
+}
+
+fn normalize_selector_echo(values: &[String]) -> Vec<String> {
+    values
+        .iter()
+        .map(|value| value.trim())
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+        .collect()
 }
 
 fn valid_filter_since(value: Option<&serde_json::Value>) -> bool {

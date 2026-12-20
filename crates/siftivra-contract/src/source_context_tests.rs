@@ -1,0 +1,142 @@
+use super::{BatchResponse, SourceBatchRequest, SourceItemsRequest, SourceItemsResponse};
+
+fn source_items_response() -> SourceItemsResponse {
+    serde_json::from_value(serde_json::json!({
+        "data": {
+            "id": "rss",
+            "status": "success",
+            "updatedTime": 1_780_000_000_000_u64,
+            "items": []
+        },
+        "meta": {
+            "generatedAt": 1_780_000_000_000_u64,
+            "sourceId": "rss",
+            "status": "success",
+            "itemCount": 0,
+            "unfilteredItemCount": 0,
+            "since": 1_780_000_000_000_u64,
+            "limit": 20
+        },
+        "errors": []
+    }))
+    .unwrap()
+}
+
+fn batch_response(partial: bool) -> BatchResponse {
+    let (data, resolved, omitted) = if partial {
+        (Vec::new(), 0, vec!["rss"])
+    } else {
+        (
+            vec![serde_json::json!({
+                "id": "rss",
+                "status": "success",
+                "updatedTime": 1_780_000_000_000_u64,
+                "items": []
+            })],
+            1,
+            Vec::new(),
+        )
+    };
+    serde_json::from_value(serde_json::json!({
+        "data": data,
+        "meta": {
+            "generatedAt": 1_780_000_000_000_u64,
+            "requestedSourceCount": 1,
+            "resolvedSourceCount": resolved,
+            "partial": partial,
+            "omittedSourceIds": omitted,
+            "itemCount": 0,
+            "unfilteredItemCount": 0,
+            "filters": {
+                "sourceIds": ["rss"],
+                "columns": ["Technology"],
+                "types": ["normal"],
+                "since": 1_780_000_000_000_u64,
+                "limit": 20
+            }
+        },
+        "errors": []
+    }))
+    .unwrap()
+}
+
+fn source_items_request() -> SourceItemsRequest {
+    SourceItemsRequest {
+        expected_source_id: "rss".into(),
+        since: Some(serde_json::json!(1_780_000_000_000_u64)),
+        limit: Some(20),
+    }
+}
+
+fn batch_request() -> SourceBatchRequest {
+    SourceBatchRequest {
+        source_ids: vec!["rss".into()],
+        columns: vec![" Technology ".into()],
+        types: vec!["normal".into()],
+        since: Some(serde_json::json!(1_780_000_000_000_u64)),
+        limit: Some(20),
+    }
+}
+
+#[test]
+fn source_items_request_context_checks_id_since_and_limit_echo() {
+    let response = source_items_response();
+    assert!(
+        response
+            .validate_for_request(&source_items_request())
+            .is_ok()
+    );
+
+    let mut wrong_id = source_items_request();
+    wrong_id.expected_source_id = "other".into();
+    assert!(response.validate_for_request(&wrong_id).is_err());
+
+    let mut wrong_since = source_items_request();
+    wrong_since.since = Some(serde_json::json!(1_780_000_000_001_u64));
+    assert!(response.validate_for_request(&wrong_since).is_err());
+
+    let mut wrong_limit = source_items_request();
+    wrong_limit.limit = Some(30);
+    assert!(response.validate_for_request(&wrong_limit).is_err());
+}
+
+#[test]
+fn batch_request_context_checks_selector_echo_and_accepts_partial_empty_result() {
+    let response = batch_response(false);
+    assert!(response.validate_for_request(&batch_request()).is_ok());
+
+    let mut selector_only = batch_request();
+    selector_only.source_ids.clear();
+    assert!(response.validate_for_request(&selector_only).is_ok());
+
+    let mut wrong_sources = batch_request();
+    wrong_sources.columns.clear();
+    wrong_sources.types.clear();
+    wrong_sources.source_ids = vec!["other".into()];
+    let mut source_scoped_response = response.clone();
+    source_scoped_response.meta.filters.columns.clear();
+    source_scoped_response.meta.filters.types.clear();
+    assert!(
+        source_scoped_response
+            .validate_for_request(&wrong_sources)
+            .is_err()
+    );
+
+    let mut wrong_columns = batch_request();
+    wrong_columns.columns = vec!["Other".into()];
+    assert!(response.validate_for_request(&wrong_columns).is_err());
+
+    let mut wrong_since = batch_request();
+    wrong_since.since = Some(serde_json::json!(1_780_000_000_001_u64));
+    assert!(response.validate_for_request(&wrong_since).is_err());
+
+    let mut wrong_limit = batch_request();
+    wrong_limit.limit = Some(30);
+    assert!(response.validate_for_request(&wrong_limit).is_err());
+
+    assert!(
+        batch_response(true)
+            .validate_for_request(&batch_request())
+            .is_ok()
+    );
+}

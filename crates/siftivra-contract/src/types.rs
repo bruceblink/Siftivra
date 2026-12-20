@@ -132,6 +132,19 @@ pub struct SourceItemsResponse {
     pub errors: Vec<ApiError>,
 }
 
+/// Caller-owned context for validating one source-items response.
+///
+/// `expected_source_id` is the canonical source selected for the URL path.
+/// `since` and `limit` are the values sent by the caller before response echo
+/// validation. They are kept as wire JSON so the shared since normalizer can
+/// apply the same seconds/date rules used by request construction.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SourceItemsRequest {
+    pub expected_source_id: String,
+    pub since: Option<serde_json::Value>,
+    pub limit: Option<usize>,
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BatchFilters {
@@ -162,6 +175,16 @@ pub struct SourceBatchResponse {
     pub data: Vec<SourceResponse>,
     pub meta: BatchMeta,
     pub errors: Vec<ApiError>,
+}
+
+/// Caller-owned context for validating a batch response echo.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SourceBatchRequest {
+    pub source_ids: Vec<String>,
+    pub columns: Vec<String>,
+    pub types: Vec<String>,
+    pub since: Option<serde_json::Value>,
+    pub limit: Option<usize>,
 }
 
 /// Compatibility name retained for callers of the earlier batch DTO.
