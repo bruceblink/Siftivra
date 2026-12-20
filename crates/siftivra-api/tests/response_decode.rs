@@ -247,6 +247,7 @@ fn request_aware_source_items_decode_checks_expected_source_and_echo() {
         expected_source_id: "rss".into(),
         since: Some(serde_json::json!(1_780_000_000_000_u64)),
         limit: Some(20),
+        latest: false,
     };
     assert!(decode_source_items_for_request(response.clone(), &request).is_ok());
 
@@ -281,6 +282,7 @@ fn request_aware_batch_decode_checks_filter_echo_and_accepts_empty_partial() {
         types: Vec::new(),
         since: Some(serde_json::json!(1_780_000_000_000_u64)),
         limit: Some(20),
+        latest: false,
     };
     assert!(decode_batch_for_request(response.clone(), &request).is_ok());
 

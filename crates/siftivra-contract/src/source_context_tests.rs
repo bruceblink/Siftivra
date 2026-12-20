@@ -65,6 +65,7 @@ fn source_items_request() -> SourceItemsRequest {
         expected_source_id: "rss".into(),
         since: Some(serde_json::json!(1_780_000_000_000_u64)),
         limit: Some(20),
+        latest: false,
     }
 }
 
@@ -75,6 +76,7 @@ fn batch_request() -> SourceBatchRequest {
         types: vec!["normal".into()],
         since: Some(serde_json::json!(1_780_000_000_000_u64)),
         limit: Some(20),
+        latest: false,
     }
 }
 

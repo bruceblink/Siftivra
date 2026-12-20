@@ -143,6 +143,8 @@ pub struct SourceItemsRequest {
     pub expected_source_id: String,
     pub since: Option<serde_json::Value>,
     pub limit: Option<usize>,
+    /// Requests a fresh source read when true. The response does not echo it.
+    pub latest: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -185,6 +187,8 @@ pub struct SourceBatchRequest {
     pub types: Vec<String>,
     pub since: Option<serde_json::Value>,
     pub limit: Option<usize>,
+    /// Requests fresh source reads when true. The response does not echo it.
+    pub latest: bool,
 }
 
 /// Compatibility name retained for callers of the earlier batch DTO.

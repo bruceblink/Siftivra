@@ -11,6 +11,7 @@ mod history_client;
 mod history_request;
 mod native;
 mod protocol;
+mod source_request;
 
 pub use errors::{HttpTransport, NetworkErrorKind, RequestError, ResponseError, TransportError};
 pub use fixture::{FixtureResponse, FixtureTransport};
@@ -28,4 +29,7 @@ pub use protocol::{
 };
 pub use siftivra_contract::{
     ArticleEventRequest, ArticleSearchRequest, SourceBatchRequest, SourceItemsRequest,
+};
+pub use source_request::{
+    SourceRequestError, build_source_batch_request, build_source_items_request,
 };
