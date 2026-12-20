@@ -17,7 +17,7 @@
 
 桌面左栏来源/栏目，中央虚拟化资讯列表，右侧可选信息详情（窄窗口退化为详情导航）。顶部筛选、状态与刷新；条目含标题、可信来源、时间及已读状态，不展示无来源推断。首屏加载保留旧有效数据并显示更新时间；刷新不抢占用户的阅读位置。新条目到达时保留滚动锚点，提示“有新资讯”，点击才回到头部。合法空结果、部分失败、限流、断网与权限错误分别显示。
 
-当前 UI 参考原型位于 `design-prototype/latestnews-reference`。原型复用 LatestNews `/feed` 的工作区导航、scope 切换、状态标签、来源和分类摘要，以及 `/archive` 的检索表单和结果状态。原型已在真实 Chrome 窗口中检查。原型使用合成文章数据，不能证明真实服务联调。`apps/desktop` 的 Rune Feed 已实现工作区外壳、Feed 工具栏、虚拟列表、文章详情、阅读列表和隐藏条目工作区。Feed 行的 Save、Read、Hide/Unhide 操作更新当前 session 的 `ReadingStore`；公开的 `ReadingPersistence` 提供显式 SQLite status/set/export/import adapter，默认 `State` 不打开数据库，也不在 UI 线程执行文件 IO。完整应用接入、跨进程恢复和自动导出仍属于后续 S2 边界。历史档案入口仍保留为规划入口，未伪造对应业务功能。
+当前 UI 参考原型位于 `design-prototype/latestnews-reference`。原型复用 LatestNews `/feed` 的工作区导航、scope 切换、状态标签、来源和分类摘要，以及 `/archive` 的检索表单和结果状态。原型已在真实 Chrome 窗口中检查。原型使用合成文章数据，不能证明真实服务联调。`apps/desktop` 的 Rune Feed 已实现工作区外壳、Feed 工具栏、虚拟列表、文章详情、阅读列表和隐藏条目工作区。Feed 行的 Save、Read、Hide/Unhide 操作更新当前 session 的 `ReadingStore`；公开的 `ReadingPersistence` 提供显式 SQLite status/set/export/import adapter，`SIFTIVRA_STORAGE_PATH` 启用后台 worker 后执行有界 hydration 和 write-through，默认未设置该变量时 `State` 不打开数据库，也不在 UI 线程执行文件 IO。完整迁移、跨进程恢复和自动导出仍属于后续 S2 边界。历史档案入口仍保留为规划入口，未伪造对应业务功能。
 
 移动端采用单栏列表和详情栈、触摸目标至少 44pt/48dp（平台验收时检查）、系统安全区域、返回手势及动态字体。Web 使用同一 Rust 业务及可复用 Rune 视图，浏览器平台适配不可假定与原生完全相同。可访问性：键盘遍历、可见焦点、语义名称、阅读顺序、降低动画、色彩不作为唯一状态标识。中文及中英混排为一等场景。
 
