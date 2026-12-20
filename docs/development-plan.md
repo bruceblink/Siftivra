@@ -12,7 +12,7 @@
 
 ## S2 档案、一致性和本地数据（1–2 周，当前开发目标）
 
-已完成 S2 的前置切片：API/contract 模块拆分、scope/cache TTL 策略、scope 隔离的 reading state、历史搜索和注册事件 DTO/request/decode boundary、只读 HistoryClient 编排、loopback `UreqTransport` 本地 HTTP 集成、显式 opt-in 的桌面 history scene、SQLite/WAL storage foundation、版本化 export/import、受控存储失败后的重开回归、合法空事件页游标推进回归，以及受控异常退出后的数据库重开回归。对应提交为 `736b193`、`9588d18`、`e302e86`、`fcb3140`、`d9ba6d7`、`efad646`、`1723d83`、`6404cb8`、`400a968`、`9584d60`、`53e91b8`、`fca831d`、`2e9e8d1`、`4aa6c54` 和 `d90e15f`；真实 history headless 联调已在 `2e9e8d1` 代码上完成一次低频只读运行，验证记录见 [`docs/s2-acceptance-record.md`](s2-acceptance-record.md)。仍需完成 native desktop history window/系统交互验收、export/import 版本迁移与完整恢复、TS/Rust 差分、内核崩溃/写入中断、磁盘满和其他存储故障测试。退出：无静默丢失、跨 scope/身份错配、重复游标、旧结果写回；恢复校验完整；不声称快照一致性。本节是当前 S2 规划，尚未完成。
+已完成 S2 的前置切片：API/contract 模块拆分、scope/cache TTL 策略、scope 隔离的 reading state、历史搜索和注册事件 DTO/request/decode boundary、只读 HistoryClient 编排、loopback `UreqTransport` 本地 HTTP 集成、显式 opt-in 的桌面 history scene、SQLite/WAL storage foundation、版本化 export/import、受控存储失败后的重开回归、合法空事件页游标推进回归，以及受控异常退出后的数据库重开回归。对应提交为 `736b193`、`9588d18`、`e302e86`、`fcb3140`、`d9ba6d7`、`efad646`、`1723d83`、`6404cb8`、`400a968`、`9584d60`、`53e91b8`、`fca831d`、`2e9e8d1`、`4aa6c54` 和 `d90e15f`；真实 history headless 联调已在 `2e9e8d1` 代码上完成一次低频只读运行，原生窗口已完成启动和加载状态的部分检查，验证记录见 [`docs/s2-acceptance-record.md`](s2-acceptance-record.md)。仍需完成 native desktop history 完成态/系统交互验收、export/import 版本迁移与完整恢复、TS/Rust 差分、内核崩溃/写入中断、磁盘满和其他存储故障测试。退出：无静默丢失、跨 scope/身份错配、重复游标、旧结果写回；恢复校验完整；不声称快照一致性。本节是当前 S2 规划，尚未完成。
 
 ## S3 性能与三桌面平台（1–2 周）
 
