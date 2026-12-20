@@ -278,6 +278,44 @@ fn complete_batch_rejects_omitted_sources_and_errors() {
 }
 
 #[test]
+fn source_and_batch_keep_unknown_error_codes_as_opaque_diagnostics() {
+    let unknown_code = "FUTURE_SOURCE_ERROR";
+    let source_items = SourceItemsResponse {
+        data: valid_source_response("rss"),
+        meta: SourceItemsMeta {
+            generated_at: 1_780_000_000_000.0,
+            source_id: "rss".into(),
+            status: SourceStatus::Success,
+            item_count: 0,
+            unfiltered_item_count: 0,
+            since: None,
+            limit: Some(20),
+        },
+        errors: vec![ApiError {
+            code: Some(unknown_code.into()),
+            source_id: Some("rss".into()),
+            message: "future diagnostic".into(),
+        }],
+    };
+    assert_eq!(source_items.validate(), Ok(()));
+    assert_eq!(source_items.errors[0].code.as_deref(), Some(unknown_code));
+
+    let mut meta = batch_meta(0, 1);
+    meta.partial = true;
+    let batch = BatchResponse {
+        data: vec![valid_source_response("rss")],
+        meta,
+        errors: vec![ApiError {
+            code: Some(unknown_code.into()),
+            source_id: Some("rss".into()),
+            message: "future diagnostic".into(),
+        }],
+    };
+    assert_eq!(batch.validate(), Ok(()));
+    assert_eq!(batch.errors[0].code.as_deref(), Some(unknown_code));
+}
+
+#[test]
 fn batch_rejects_oversized_error_payloads() {
     let mut response = BatchResponse {
         data: vec![valid_source_response("rss")],

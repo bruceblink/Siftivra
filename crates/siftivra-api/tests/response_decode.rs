@@ -60,6 +60,28 @@ fn valid_batch_is_decoded_and_validated_before_return() {
 }
 
 #[test]
+fn batch_decoder_preserves_unknown_error_codes() {
+    let mut body: Value = serde_json::from_slice(valid_batch_body()).expect("batch fixture JSON");
+    body["meta"]["partial"] = Value::Bool(true);
+    body["errors"] = serde_json::json!([{
+        "code": "FUTURE_SOURCE_ERROR",
+        "sourceId": "rss",
+        "message": "future diagnostic"
+    }]);
+
+    let decoded = decode_batch(response(
+        11,
+        200,
+        serde_json::to_vec(&body).expect("encode batch fixture"),
+    ))
+    .expect("unknown error code remains a valid opaque diagnostic");
+    assert_eq!(
+        decoded.errors[0].code.as_deref(),
+        Some("FUTURE_SOURCE_ERROR")
+    );
+}
+
+#[test]
 fn malformed_json_returns_an_invalid_json_decode_error() {
     let error = decode_batch(response(2, 200, br#"{"data":"#)).unwrap_err();
 
