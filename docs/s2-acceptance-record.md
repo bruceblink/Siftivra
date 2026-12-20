@@ -6,10 +6,10 @@
 - 阶段：S2 档案、一致性和本地数据
 - 记录时间：2026-12-20
 - 分支：`main`
-- 当前代码提交：`ff735a5`（`fix: wake scene workers after setup`）
+- 当前代码提交：`755c955`（`test: cover storage open fault boundaries`）
 - Rust 工具链：Rust `1.100.1`，host `aarch64-apple-darwin`
 
-本记录覆盖 S2 的十六个前置切片：API/contract crate 模块拆分、按 scope 隔离的内存缓存 freshness 策略、按 scope 隔离的阅读状态、历史搜索和注册事件的 DTO、请求构造与统一解码边界、只读 HistoryClient 编排、SQLite/WAL 存储基础层、版本化导出/导入、存储恢复回归覆盖、native `UreqTransport` 的本地 HTTP 集成测试、显式 opt-in 的桌面 history scene、scene worker Waker 唤醒修复、合法空事件页游标推进回归，以及受控异常退出后的存储重开回归。真实历史接口已完成一次低频 headless 联调；修复后的 native window 已取得真实 history 完成态和条目渲染证据，但系统交互、完整恢复和存储故障验证仍未完成，因此不代表 S2 阶段已经验收通过。
+本记录覆盖 S2 的十八个前置切片：API/contract crate 模块拆分、按 scope 隔离的内存缓存 freshness 策略、按 scope 隔离的阅读状态、历史搜索和注册事件的 DTO、请求构造与统一解码边界、只读 HistoryClient 编排、SQLite/WAL 存储基础层、版本化导出/导入、存储恢复回归覆盖、native `UreqTransport` 的本地 HTTP 集成测试、显式 opt-in 的桌面 history scene、scene worker Waker 唤醒修复、合法空事件页游标推进回归、受控异常退出后的存储重开回归、导出字段边界和存储打开故障边界。真实历史接口已完成一次低频 headless 联调；修复后的 native window 已取得真实 history 完成态和条目渲染证据，但系统交互、跨版本迁移、完整恢复和存储故障验证仍未完成，因此不代表 S2 阶段已经验收通过。
 
 ## 已完成切片
 
@@ -31,6 +31,8 @@
 | `4aa6c54` | 增加 wire-level 合法空事件页回归。验证事件页在 `items=[]`、`itemCount=0`、`limit=30` 时仍可接受严格前进的 `nextCursor`。 | 新增 1 个 contract history test；contract tests 共 16 个。补足空可见页可以推进分页游标的契约证据，不声称固定历史快照。 |
 | `d90e15f` | 将 storage 单元测试拆到 `src/tests.rs`，保持 `lib.rs` 和测试文件均小于 600 行；增加隔离临时 SQLite 子进程的受控异常退出重开测试。子进程在未提交 cache/reading 事务中调用 `exit(101)`，父进程重开后确认已提交 baseline 不变且新 reading 行不存在。 | storage tests 共 11 个。该测试证明受控异常退出后的 WAL 重开边界，不等同于内核崩溃、磁盘满、写入中断或完整生产恢复验收。 |
 | `ff735a5` | 修复 Rune scene 启动时序导致的 worker 唤醒缺口。`App::try_into_parts` 先应用 scene，再运行 `setup`；worker 可能在安装 Waker 前捕获空值，原生静止窗口收到响应后不能继续 `poll`。现在 `State.remote_waker` 使用共享 `Arc<Mutex<Option<Waker>>>`，Feed、Sources 和 History worker 在完成时读取最新 Waker，`set_waker` 安装后对已有请求立即唤醒。 | 新增 `scene_started_worker_wakes_after_setup_installs_waker` 回归测试；desktop tests 共 33 个。修复后的真实 native history 完成态和条目渲染证据见下文；系统键盘和外链本次未验证。 |
+| `9c17883` | 确认仓库没有真实旧版 export 格式或迁移基线，因此不定义虚构的版本迁移协议；为 export envelope、cache 记录和 reading 记录增加 `serde(deny_unknown_fields)`，让未知字段在版本 1 边界明确失败。 | 新增未知 envelope/record 字段拒绝测试；失败返回 `ExportDecode`，已有 cache 保持不变。该切片强化当前版本边界，不等同跨版本迁移。 |
+| `755c955` | 增加存储打开故障边界测试。目录路径打开失败且目录保持不变；损坏 SQLite 文件打开失败且原始字节保持不变。 | storage tests 共 14 个；未加入跨平台不稳定的只读权限测试。该切片不等同磁盘满、写入中断或内核崩溃恢复。 |
 
 ## 真实 history headless 联调
 
@@ -95,7 +97,7 @@ cargo test --workspace --locked
   - `siftivra-api`：39 个测试通过，其中 20 个既有 API tests、5 个 history decode tests、5 个 history request tests、6 个 history client tests 和 3 个 native history integration tests。
   - `siftivra-contract`：16 个测试通过，其中 11 个既有 contract tests 和 5 个 history tests。
   - `siftivra-core`：41 个测试通过，其中 28 个 unit tests 和 13 个 `crates/siftivra-core/tests/feed.rs` integration tests。
-  - `siftivra-storage`：11 个单元测试通过，覆盖 WAL/schema/reopen、scope 隔离、旧完整缓存保留、reading state 重开、事务回滚后重开、export/import round-trip 后重开、非法导入保留旧数据，以及受控异常退出后的 baseline 保留和新行丢弃。
+  - `siftivra-storage`：14 个单元测试通过，覆盖 WAL/schema/reopen、scope 隔离、旧完整缓存保留、reading state 重开、事务回滚后重开、export/import round-trip 后重开、未知字段/非法导入保留旧数据、受控异常退出后的 baseline 保留和新行丢弃，以及目录/损坏 SQLite 打开故障边界。
   - `apps/desktop`：33 个测试通过，其中 27 个既有 desktop tests 和 6 个 history/Waker tests。
   - 文档测试无失败。
 
@@ -105,17 +107,17 @@ cargo test --workspace --locked
 
 | 项目 | 状态 |
 | --- | --- |
-| SQLite schema、WAL 单写和事务基础 | 已完成前置范围。`siftivra-storage` 已设置 WAL、foreign keys、busy timeout、FULL synchronous，执行幂等 schema version 1 migration，并通过 11 个本地 SQLite/export/recovery tests。完整生产 migrations、内核崩溃注入和恢复策略仍未完成。 |
+| SQLite schema、WAL 单写和事务基础 | 已完成前置范围。`siftivra-storage` 已设置 WAL、foreign keys、busy timeout、FULL synchronous，执行幂等 schema version 1 migration，并通过 14 个本地 SQLite/export/recovery/fault tests。完整生产 migrations、内核崩溃注入和恢复策略仍未完成。 |
 | cache 跨进程恢复和清理 | 未完成。当前只验证 scope、freshness 和旧值保留。 |
-| reading state 持久化 | 部分完成。SQLite 基础层可按完整 scope 写入和重开读取 reading state；版本化 JSON export/import 已完成前置验证，但仍未实现加密、跨版本迁移和完整恢复流程。 |
+| reading state 持久化 | 部分完成。SQLite 基础层可按完整 scope 写入和重开读取 reading state；版本化 JSON export/import 已完成前置验证，未知字段会拒绝且保留旧数据，但仍未实现加密、跨版本迁移和完整恢复流程。 |
 | 历史搜索和事件分页 HTTP 接入 | 部分完成。API 已有 request builders、统一 decode boundary、注入式 `HistoryClient<T>` 编排和 loopback `UreqTransport` 集成 tests；desktop 已有显式 opt-in `history` scene，并完成一次真实 HTTPS headless 搜索。`ff735a5` 修复后的原生窗口已完成真实 history 请求和 16 条结果渲染，系统键盘和外链交互仍未联调。 |
 | TS/Rust 差分 fixtures | 未完成。当前使用自有合成 fixtures，没有完成跨语言差异清单。 |
-| 崩溃重开、磁盘写入中断、磁盘满和完整导出恢复 | 部分完成。已用隔离子进程验证未提交 cache/reading 事务在 `exit(101)` 后重开不发布部分写入；仍未执行内核崩溃、磁盘写入中断、磁盘满、跨版本迁移和完整导出恢复。 |
+| 崩溃重开、磁盘写入中断、磁盘满和完整导出恢复 | 部分完成。已用隔离子进程验证未提交 cache/reading 事务在 `exit(101)` 后重开不发布部分写入，并验证目录/损坏 SQLite 打开失败不替换原数据；仍未执行内核崩溃、磁盘写入中断、磁盘满、跨版本迁移和完整导出恢复。 |
 | S2 阶段验收 | 未通过。完整导出/恢复、真实历史 native window/系统交互、差分、崩溃重开和存储故障验证仍是必要条件。 |
 
 ## 当前结论
 
-`736b193`、`9588d18`、`e302e86`、`fcb3140`、`d9ba6d7`、`efad646`、`1723d83`、`6404cb8`、`400a968`、`9584d60`、`53e91b8`、`fca831d`、`2e9e8d1`、`4aa6c54`、`d90e15f` 和 `ff735a5` 完成了 S2 的前置切片。当前证据证明 scope 隔离、cache freshness、旧值保留、reading state 转移、稳定导出记录、历史输入验证、合法空事件页的游标推进、历史 request/decode boundary、HistoryClient 只读编排、loopback native HTTP adapter 集成、显式 opt-in 桌面 history scene 的后台状态流程和旧结果 fencing、scene worker Waker 唤醒修复、一次真实 HTTPS history headless 搜索、修复后的真实 native history 完成态和 16 条结果渲染、API 模块边界、SQLite/WAL 基础事务、受控失败和受控异常退出后的重开检查、版本化导出/导入在确定性测试或受控联调中成立。证据不证明完整 SQLite 恢复、内核崩溃重开、跨进程一致性、真实历史接口的完整兼容性、系统键盘和外链交互、导出加密/迁移、磁盘故障或完整 S2 产品功能。
+`736b193`、`9588d18`、`e302e86`、`fcb3140`、`d9ba6d7`、`efad646`、`1723d83`、`6404cb8`、`400a968`、`9584d60`、`53e91b8`、`fca831d`、`2e9e8d1`、`4aa6c54`、`d90e15f`、`ff735a5`、`9c17883` 和 `755c955` 完成了 S2 的前置切片。当前证据证明 scope 隔离、cache freshness、旧值保留、reading state 转移、稳定导出记录、历史输入验证、合法空事件页的游标推进、历史 request/decode boundary、HistoryClient 只读编排、loopback native HTTP adapter 集成、显式 opt-in 桌面 history scene 的后台状态流程和旧结果 fencing、scene worker Waker 唤醒修复、一次真实 HTTPS history headless 搜索、修复后的真实 native history 完成态和 16 条结果渲染、API 模块边界、SQLite/WAL 基础事务、受控失败和受控异常退出后的重开检查、未知导出字段拒绝、目录/损坏 SQLite 打开故障边界、版本化导出/导入在确定性测试或受控联调中成立。证据不证明真实跨版本迁移、完整 SQLite 恢复、内核崩溃重开、跨进程一致性、真实历史接口的完整兼容性、系统键盘和外链交互、导出加密、磁盘故障或完整 S2 产品功能。
 
 S2 仍在开发中。下一步应在显式 opt-in 的 native desktop history scene 中完成系统键盘和外链交互验收，完善 export/import 的版本迁移和恢复校验，建立 TS/Rust 差分 fixtures，再执行崩溃重开、写入中断、磁盘满和存储故障测试。未经这些检查，不得标记 S2 通过。
 
