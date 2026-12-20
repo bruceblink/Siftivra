@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 pub mod archive;
+pub mod cache;
 pub mod feed;
 pub mod refresh;
 pub mod virtual_feed;
