@@ -9,6 +9,7 @@
 - 前一项代码提交：`4ad22b7`（`feat: add validated API response decoding`）
 - 更早的 S1 代码提交：`dc0ab4b`（`feat: render desktop fixture feed`）、`541c441`（`fix: align source batch contracts with LatestNews`）、`6fcd3ef`（`feat: add scoped feed reducer`）、`c0fdaf5`（`feat: add deterministic LatestNews fixture transport`）、`566ed7f`（`feat: validate LatestNews batch items`）、`ef251bd`（`feat: add LatestNews discovery contracts`）
 - 分支：`main`。当前 `HEAD` 和 `origin/main` 均为 `c3d73d3`，上述新提交已推送。
+- GitHub Rune macOS workflow：运行 [`50580586955`](https://github.com/bruceblink/Siftivra/actions/runs/50580586955)，macOS job [`156072643170`](https://github.com/bruceblink/Siftivra/actions/runs/50580586955/job/156072643170)，head SHA 为 `c3d73d3`。
 - 根工作区工具链：Rust `1.100.1`，Cargo `1.100.1`，host `aarch64-apple-darwin`
 
 本记录覆盖 S1 的确定性 fixture transport、Feed reducer、LatestNews 来源批量契约、响应解码和 `apps/desktop` 离线 fixture Feed 渲染。桌面通过 `siftivra_api::decode_batch` 使用统一响应解码边界，仍只使用本地 fixture，没有真实窗口证据。S1 阶段尚未验收。
@@ -70,6 +71,10 @@ cargo run --locked -- --snap /tmp/siftivra-desktop-feed.png --scene refreshed
 
 本次桌面切片确认 `apps/desktop` 不再直接依赖 `serde_json` 或 `siftivra-contract`；fixture batch 统一调用 `siftivra_api::decode_batch`。上述格式、Clippy、编译、3 个测试和 snapshot 检查均在 `c3d73d3` 上通过。
 
+### GitHub Rune macOS workflow（`c3d73d3`）
+
+GitHub Actions [运行 `50580586955`](https://github.com/bruceblink/Siftivra/actions/runs/50580586955) 的 macOS job [`156072643170`](https://github.com/bruceblink/Siftivra/actions/runs/50580586955/job/156072643170) 检出 head SHA `c3d73d3`，结果为成功。该 job 的 lock 解析、`cargo fmt -- --check`、`cargo check --locked --all-targets`、`cargo test --locked`、Rune snapshot、PNG 非空检查和 `rune-probe-evidence` artifact 上传全部通过；artifact 包含 `apps/desktop/Cargo.lock` 和 snapshot PNG。该 workflow 提供 macOS 无头检查证据，不等于真实可见窗口 Feed 验收。
+
 ### 既有 S1 代码检查
 
 `ef251bd` 和 `566ed7f` 的验收记录已记载同一组格式、Clippy 和 workspace 测试命令及其通过结果。本次在包含 `c0fdaf5`、`6fcd3ef`、`541c441`、`dc0ab4b`、`4ad22b7` 和 `c3d73d3` 的当前提交上重新执行了上述命令。`4ad22b7` 的 8 个 response decode 测试覆盖成功响应、非 2xx、空响应、超限响应、非法 JSON 和契约违规路径；`c3d73d3` 进一步让桌面使用同一 `decode_batch` 边界。
@@ -110,9 +115,9 @@ curl --fail-with-body --max-time 15 \
 
 ## 当前结论
 
-`541c441` 的 LatestNews 来源批量契约、`c0fdaf5` 的确定性 fixture transport、`6fcd3ef` 的 scoped Feed reducer、`dc0ab4b` 的桌面 fixture Feed、`4ad22b7` 的响应解码和 `c3d73d3` 的桌面统一 `decode_batch` 接入已在当前 `main` 上通过根 workspace 与 `apps/desktop` 的格式检查、严格 Clippy、编译、测试和 snapshot 检查。当前证据包含 13 个 API 测试（5 个 fixture transport + 8 个 response decode）、11 个 contract 测试、17 个 core 测试和 3 个桌面测试。真实服务只读端点检查也已在 2026-12-20 完成，三次请求均返回 HTTP 200，字段和条目数量结果见上表；该检查不证明桌面真实窗口渲染、来源选择交互或完整 S1 阶段验收。
+`541c441` 的 LatestNews 来源批量契约、`c0fdaf5` 的确定性 fixture transport、`6fcd3ef` 的 scoped Feed reducer、`dc0ab4b` 的桌面 fixture Feed、`4ad22b7` 的响应解码和 `c3d73d3` 的桌面统一 `decode_batch` 接入已在当前 `main` 上通过根 workspace 与 `apps/desktop` 的格式检查、严格 Clippy、编译、测试和 snapshot 检查。GitHub Rune macOS workflow 运行 `50580586955`、job `156072643170` 对同一 head SHA `c3d73d3` 也已通过 lock 解析、fmt、check、test、snapshot、PNG 检查和 artifact 上传。当前证据包含 13 个 API 测试（5 个 fixture transport + 8 个 response decode）、11 个 contract 测试、17 个 core 测试和 3 个桌面测试。真实服务只读端点检查也已在 2026-12-20 完成，三次请求均返回 HTTP 200，字段和条目数量结果见上表；该检查不证明桌面真实窗口渲染、来源选择交互或完整 S1 阶段验收。
 
-S1 仍未通过阶段验收。桌面离线 Feed UI、来源选择、外链、虚拟行和滚动锚点，以及真实服务数据接入后的桌面实际渲染仍是阻塞项。
+S1 仍未通过阶段验收。真实窗口 Feed、来源选择、筛选、键盘操作、外链、虚拟行和滚动锚点、真实服务桌面接入仍未完成，相关桌面实际渲染仍是阻塞项。
 
 ## 文档检查
 
