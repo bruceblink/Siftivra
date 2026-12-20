@@ -6,6 +6,8 @@ use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use rusqlite::ErrorCode;
+
 static TEMP_DATABASE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 struct TempDatabase {
@@ -268,6 +270,72 @@ fn failed_write_transaction_rolls_back_prior_statement() {
     assert_eq!(
         storage.get_reading_state(&scope, "article").unwrap(),
         ReadingStatus::Unread
+    );
+}
+
+#[test]
+fn sqlite_full_write_failure_preserves_previous_data_after_reopen() {
+    let database = TempDatabase::new();
+    let existing_scope = scope("node", "existing");
+    let failed_scope = scope("node", "failed");
+    let mut storage = Storage::open(&database.path).unwrap();
+    storage
+        .put_cache_snapshot(&existing_scope, 10, b"before", true)
+        .unwrap();
+    storage
+        .set_reading_state(&existing_scope, "article-before", ReadingStatus::Read, 10)
+        .unwrap();
+    let page_count: i64 = storage
+        .connection
+        .pragma_query_value(None, "page_count", |row| row.get(0))
+        .unwrap();
+    storage
+        .connection
+        .pragma_update(None, "max_page_count", page_count)
+        .unwrap();
+
+    let result = storage.put_cache_snapshot(&failed_scope, 20, &[b'x'; 16 * 1024], true);
+    assert!(matches!(
+        result,
+        Err(StorageError::Sqlite(rusqlite::Error::SqliteFailure(error, _)))
+            if error.code == ErrorCode::DiskFull
+    ));
+    assert_eq!(
+        storage
+            .get_cache_snapshot(&existing_scope)
+            .unwrap()
+            .unwrap()
+            .payload,
+        b"before"
+    );
+    assert_eq!(
+        storage
+            .get_reading_state(&existing_scope, "article-before")
+            .unwrap(),
+        ReadingStatus::Read
+    );
+    drop(storage);
+
+    let reopened = Storage::open(&database.path).unwrap();
+    assert_eq!(
+        reopened
+            .get_cache_snapshot(&existing_scope)
+            .unwrap()
+            .unwrap()
+            .payload,
+        b"before"
+    );
+    assert_eq!(
+        reopened
+            .get_reading_state(&existing_scope, "article-before")
+            .unwrap(),
+        ReadingStatus::Read
+    );
+    assert!(
+        reopened
+            .get_cache_snapshot(&failed_scope)
+            .unwrap()
+            .is_none()
     );
 }
 
