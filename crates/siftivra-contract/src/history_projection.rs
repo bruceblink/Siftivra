@@ -1,0 +1,257 @@
+//! Independent projection for archive rows.
+//!
+//! The normal history decoder keeps a strict page contract: one invalid row
+//! rejects the page. This module provides an explicit, opt-in row projection
+//! for callers that need to retain valid siblings from a degraded page. It
+//! never changes the strict `ArticleSearchResponse::validate` behavior.
+
+use serde_json::Value;
+
+use crate::history::ArticleSearchItem;
+use crate::types::NewsItem;
+
+const MAX_ID_LENGTH: usize = 160;
+const MAX_TITLE_LENGTH: usize = 500;
+const MAX_DATE_LENGTH: usize = 128;
+const MAX_SOURCE_IDS: usize = 512;
+const MAX_URL_LENGTH: usize = 4096;
+
+/// Projects each independently valid archive row and drops malformed rows.
+/// The returned order is the input order.
+pub fn project_article_search_items(values: &[Value]) -> Vec<ArticleSearchItem> {
+    values
+        .iter()
+        .filter_map(project_article_search_item)
+        .collect()
+}
+
+/// Projects one raw archive row without allowing malformed optional values to
+/// enter the typed DTO. Optional `mobileUrl`, `pubDate`, `publishedAt`,
+/// `eventId`, and `score` values are omitted when they fail their own boundary.
+pub fn project_article_search_item(value: &Value) -> Option<ArticleSearchItem> {
+    let object = value.as_object()?;
+    let article_key = object.get("articleKey")?.as_str()?;
+    if !valid_archive_key(article_key) {
+        return None;
+    }
+    let canonical_url = safe_url(object.get("canonicalUrl")?.as_str()?)?;
+    let title = bounded_title(object.get("title")?.as_str()?)?;
+
+    let item = object.get("item")?.as_object()?;
+    let id = project_id(item.get("id")?)?;
+    let item_title = bounded_title(item.get("title")?.as_str()?)?;
+    let item_url = safe_url(item.get("url")?.as_str()?)?;
+    let mobile_url = item
+        .get("mobileUrl")
+        .and_then(Value::as_str)
+        .and_then(safe_url);
+    let pub_date = item.get("pubDate").and_then(project_date);
+
+    let source_ids = project_source_ids(object.get("sourceIds")?)?;
+    let event_id = object
+        .get("eventId")
+        .and_then(Value::as_str)
+        .filter(|value| valid_event_id(value))
+        .map(str::to_owned);
+    let published_at = object.get("publishedAt").and_then(project_date);
+    let score = object
+        .get("score")
+        .and_then(Value::as_f64)
+        .filter(|value| value.is_finite());
+
+    Some(ArticleSearchItem {
+        article_key: article_key.to_owned(),
+        canonical_url,
+        title,
+        published_at,
+        event_id,
+        source_ids,
+        item: NewsItem {
+            id,
+            title: item_title,
+            url: item_url,
+            mobile_url,
+            pub_date,
+            extra: None,
+        },
+        score,
+    })
+}
+
+fn project_source_ids(value: &Value) -> Option<Vec<String>> {
+    let values = value.as_array()?;
+    if values.is_empty() || values.len() > MAX_SOURCE_IDS {
+        return None;
+    }
+    let mut source_ids = Vec::with_capacity(values.len());
+    for value in values {
+        let source_id = value.as_str()?;
+        if !valid_source_id(source_id) || source_ids.iter().any(|id| id == source_id) {
+            if source_ids.iter().any(|id| id == source_id) {
+                continue;
+            }
+            return None;
+        }
+        source_ids.push(source_id.to_owned());
+    }
+    Some(source_ids)
+}
+
+fn project_id(value: &Value) -> Option<Value> {
+    match value {
+        Value::String(value) => {
+            let value = value.trim();
+            (!value.is_empty() && value.chars().count() <= MAX_ID_LENGTH)
+                .then(|| Value::String(value.to_owned()))
+        }
+        Value::Number(value) if value.as_f64().is_some_and(f64::is_finite) => {
+            Some(Value::Number(value.clone()))
+        }
+        _ => None,
+    }
+}
+
+fn project_date(value: &Value) -> Option<Value> {
+    match value {
+        Value::Number(value) if value.as_f64().is_some_and(f64::is_finite) => {
+            Some(Value::Number(value.clone()))
+        }
+        Value::String(value) => {
+            let value = value.trim();
+            (!value.is_empty() && value.chars().count() <= MAX_DATE_LENGTH)
+                .then(|| Value::String(value.to_owned()))
+        }
+        _ => None,
+    }
+}
+
+fn bounded_title(value: &str) -> Option<String> {
+    let value = value.trim();
+    (!value.is_empty() && value.chars().count() <= MAX_TITLE_LENGTH).then(|| value.to_owned())
+}
+
+fn valid_source_id(value: &str) -> bool {
+    let mut chars = value.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    value.chars().count() <= MAX_ID_LENGTH
+        && first.is_ascii_alphanumeric()
+        && chars.all(|character| {
+            character.is_ascii_alphanumeric() || matches!(character, '.' | '_' | '-')
+        })
+}
+
+fn valid_event_id(value: &str) -> bool {
+    valid_archive_key(value) && !value.starts_with("candidate-")
+}
+
+fn valid_archive_key(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 128
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
+}
+
+fn safe_url(value: &str) -> Option<String> {
+    if value.len() > MAX_URL_LENGTH
+        || value
+            .chars()
+            .any(|character| character.is_control() || character == '\\')
+    {
+        return None;
+    }
+    let value = value.trim();
+    let (scheme, remainder) = value.split_once("://")?;
+    if !(scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https"))
+        || remainder.is_empty()
+        || remainder.chars().any(char::is_whitespace)
+    {
+        return None;
+    }
+    let authority = remainder.split(['/', '?', '#']).next().unwrap_or_default();
+    if authority.is_empty() || authority.contains('@') {
+        return None;
+    }
+    if authority.starts_with('[') {
+        let close = authority.find(']')?;
+        let suffix = &authority[close + 1..];
+        if !suffix.is_empty() {
+            let port = suffix.strip_prefix(':')?;
+            if port.is_empty() || port.parse::<u16>().is_err() {
+                return None;
+            }
+        }
+    } else {
+        if authority.matches(':').count() > 1 {
+            return None;
+        }
+        if let Some((host, port)) = authority.rsplit_once(':')
+            && (host.is_empty() || port.is_empty() || port.parse::<u16>().is_err())
+        {
+            return None;
+        }
+    }
+    Some(value.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row() -> Value {
+        serde_json::json!({
+            "articleKey": "article-a",
+            "canonicalUrl": " https://example.test/a ",
+            "title": " Headline ",
+            "sourceIds": ["hackernews", "ext.config.feed", "hackernews"],
+            "publishedAt": {},
+            "eventId": "candidate-unregistered",
+            "item": {
+                "id": " a ",
+                "title": " Headline ",
+                "url": "https://example.test/a",
+                "mobileUrl": "javascript:alert(1)",
+                "pubDate": {}
+            }
+        })
+    }
+
+    #[test]
+    fn projection_keeps_valid_rows_and_deduplicates_sources() {
+        let projected = project_article_search_item(&row()).expect("valid row");
+        assert_eq!(projected.article_key, "article-a");
+        assert_eq!(projected.canonical_url, "https://example.test/a");
+        assert_eq!(projected.title, "Headline");
+        assert_eq!(projected.source_ids, ["hackernews", "ext.config.feed"]);
+        assert_eq!(projected.item.id, serde_json::json!("a"));
+        assert_eq!(projected.item.mobile_url, None);
+        assert_eq!(projected.published_at, None);
+        assert_eq!(projected.event_id, None);
+    }
+
+    #[test]
+    fn projection_drops_malformed_rows_and_keeps_valid_siblings() {
+        let mut invalid = row();
+        invalid["canonicalUrl"] = serde_json::json!("javascript:alert(1)");
+        let projected = project_article_search_items(&[invalid, row()]);
+        assert_eq!(projected.len(), 1);
+        assert_eq!(projected[0].article_key, "article-a");
+    }
+
+    #[test]
+    fn projection_rejects_strict_source_id_and_url_shapes() {
+        let mut invalid_source = row();
+        invalid_source["sourceIds"] = serde_json::json!(["not valid"]);
+        assert!(project_article_search_item(&invalid_source).is_none());
+
+        let mut invalid_url = row();
+        invalid_url["item"]["url"] = serde_json::json!("https:///missing-host");
+        assert!(project_article_search_item(&invalid_url).is_none());
+
+        let mut missing_source = row();
+        missing_source["sourceIds"] = serde_json::json!([]);
+        assert!(project_article_search_item(&missing_source).is_none());
+    }
+}

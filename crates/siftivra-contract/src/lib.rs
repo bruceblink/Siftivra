@@ -5,10 +5,12 @@
 #![forbid(unsafe_code)]
 
 pub mod history;
+pub mod history_projection;
 mod types;
 mod validation;
 
 pub use history::*;
+pub use history_projection::*;
 pub use types::*;
 
 #[cfg(test)]
