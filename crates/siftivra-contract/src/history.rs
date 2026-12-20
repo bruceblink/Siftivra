@@ -246,7 +246,7 @@ impl ArticleSearchItem {
     fn validate(&self) -> Result<(), ()> {
         if !valid_archive_key(&self.article_key)
             || self.title.trim().is_empty()
-            || self.title.chars().count() > MAX_TITLE_LENGTH
+            || self.title.encode_utf16().count() > MAX_TITLE_LENGTH
             || !valid_http_url(&self.canonical_url)
             || self.source_ids.is_empty()
             || self.source_ids.len() > MAX_SOURCE_IDS
@@ -273,7 +273,7 @@ impl ArticleSearchItem {
         }
         if !valid_wire_id(&self.item.id)
             || self.item.title.trim().is_empty()
-            || self.item.title.chars().count() > MAX_TITLE_LENGTH
+            || self.item.title.encode_utf16().count() > MAX_TITLE_LENGTH
             || !valid_http_url(&self.item.url)
         {
             return Err(());

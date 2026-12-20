@@ -127,7 +127,8 @@ fn project_date(value: &Value) -> Option<Value> {
 
 fn bounded_title(value: &str) -> Option<String> {
     let value = value.trim();
-    (!value.is_empty() && value.chars().count() <= MAX_TITLE_LENGTH).then(|| value.to_owned())
+    (!value.is_empty() && value.encode_utf16().count() <= MAX_TITLE_LENGTH)
+        .then(|| value.to_owned())
 }
 
 fn valid_source_id(value: &str) -> bool {
@@ -253,5 +254,20 @@ mod tests {
         let mut missing_source = row();
         missing_source["sourceIds"] = serde_json::json!([]);
         assert!(project_article_search_item(&missing_source).is_none());
+    }
+
+    #[test]
+    fn projection_titles_use_utf16_units_for_the_500_limit() {
+        let mut valid = row();
+        valid["title"] = serde_json::json!("😀".repeat(250));
+        valid["item"]["title"] = serde_json::json!("😀".repeat(250));
+        assert!(project_article_search_item(&valid).is_some());
+
+        valid["title"] = serde_json::json!("😀".repeat(251));
+        assert!(project_article_search_item(&valid).is_none());
+
+        valid["title"] = serde_json::json!("😀".repeat(250));
+        valid["item"]["title"] = serde_json::json!("😀".repeat(251));
+        assert!(project_article_search_item(&valid).is_none());
     }
 }

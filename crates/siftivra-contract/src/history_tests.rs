@@ -88,6 +88,39 @@ fn search_rejects_utf16_overlong_query_and_invalid_mode() {
 }
 
 #[test]
+fn article_titles_use_utf16_units_for_the_500_limit() {
+    let request = ArticleSearchRequest {
+        query: "rust".into(),
+        source_id: Some("rss".into()),
+        since: None,
+        limit: 20,
+    };
+    let mut response = search(
+        ArticleSearchStatus::Ok,
+        ArticleSearchMode::Fts,
+        vec![item("a")],
+    );
+    response.meta.item_count = 1;
+
+    response.data.items[0].title = "😀".repeat(250);
+    response.data.items[0].item.title = "😀".repeat(250);
+    assert_eq!(response.validate(&request), Ok(()));
+
+    response.data.items[0].title = "😀".repeat(251);
+    assert_eq!(
+        response.validate(&request),
+        Err(HistoryValidationError::InvalidSearchItem)
+    );
+
+    response.data.items[0].title = "😀".repeat(250);
+    response.data.items[0].item.title = "😀".repeat(251);
+    assert_eq!(
+        response.validate(&request),
+        Err(HistoryValidationError::InvalidSearchItem)
+    );
+}
+
+#[test]
 fn search_echo_validates_normalized_since_value() {
     let mut response = search(
         ArticleSearchStatus::Ok,

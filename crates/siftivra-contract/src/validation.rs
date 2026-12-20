@@ -51,7 +51,7 @@ impl SourceResponse {
             return Err(ValidationError::InvalidSourceId);
         }
         if let Some(name) = &self.name
-            && (name.trim().is_empty() || name.chars().count() > MAX_NAME_LENGTH)
+            && (name.trim().is_empty() || name.encode_utf16().count() > MAX_NAME_LENGTH)
         {
             return Err(ValidationError::InvalidSourceName);
         }
@@ -76,7 +76,7 @@ impl NewsItem {
         if !valid_wire_id(&self.id) {
             return Err(ValidationError::InvalidItemId);
         }
-        if self.title.trim().is_empty() || self.title.chars().count() > MAX_NAME_LENGTH {
+        if self.title.trim().is_empty() || self.title.encode_utf16().count() > MAX_NAME_LENGTH {
             return Err(ValidationError::InvalidItemTitle);
         }
         if !valid_http_url(&self.url) {
@@ -362,7 +362,7 @@ fn validate_source_items(items: &[SourceMetadataItem]) -> Result<(), ValidationE
                 ValidationError::InvalidSourceId
             });
         }
-        if item.name.trim().is_empty() || item.name.chars().count() > MAX_NAME_LENGTH {
+        if item.name.trim().is_empty() || item.name.encode_utf16().count() > MAX_NAME_LENGTH {
             return Err(ValidationError::InvalidSourceName);
         }
         if !item.interval.is_finite() || item.interval < 0.0 {
