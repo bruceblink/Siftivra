@@ -136,6 +136,19 @@ fn search_source_echo_matches_service_query_limit() {
         response.validate(&invalid_request),
         Err(HistoryValidationError::InvalidSearchEcho)
     );
+
+    let astral_source = format!("a{}", "😀".repeat(64));
+    response.meta.source_id = Some(astral_source.clone());
+    let astral_request = ArticleSearchRequest {
+        query: "rust".into(),
+        source_id: Some(astral_source),
+        since: None,
+        limit: 20,
+    };
+    assert_eq!(
+        response.validate(&astral_request),
+        Err(HistoryValidationError::InvalidSearchEcho)
+    );
 }
 
 #[test]

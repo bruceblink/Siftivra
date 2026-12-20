@@ -151,7 +151,7 @@ fn valid_source_id(value: &str) -> bool {
     characters
         .next()
         .is_some_and(|first| first.is_ascii_alphanumeric())
-        && value.chars().count() <= MAX_ARTICLE_SEARCH_SOURCE_ID_LENGTH
+        && value.encode_utf16().count() <= MAX_ARTICLE_SEARCH_SOURCE_ID_LENGTH
         && characters.all(|character| !character.is_control() && !character.is_whitespace())
 }
 

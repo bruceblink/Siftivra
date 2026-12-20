@@ -87,6 +87,12 @@ fn search_builder_matches_service_source_query_limit() {
         build_article_search_request(RequestId::new(14), "https://news.example.test", &request),
         Err(HistoryRequestError::InvalidSourceId)
     );
+
+    request.source_id = Some(format!("a{}", "😀".repeat(64)));
+    assert_eq!(
+        build_article_search_request(RequestId::new(15), "https://news.example.test", &request),
+        Err(HistoryRequestError::InvalidSourceId)
+    );
 }
 
 #[test]
