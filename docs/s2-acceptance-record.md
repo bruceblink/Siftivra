@@ -7,12 +7,12 @@
 - 记录时间：2026-12-20
 - 分支：`main`
 - 当前远端文档基线：`3ab550b`（`docs: propose storage encryption ADR`；只新增待批准的加密方案，不改变运行时代码）
-- 运行时代码基线：`cae460b`（`fix(storage): bound export serialization growth`；Storage export 使用 `ExportSizeTracker`/`JsonSizeCounter` 按每条 JSON 序列化长度提前限制 `MAX_EXPORT_BYTES`，保留原有格式和最终检查；新增序列化体积超限回归。前置 `96fe1c2` 已对齐无秒 `HH:MM` 时区时间（含时区前可选空格），补齐隐式 `:00` 并新增 contract 回归。）
-- 当前验证计数：API 58、contract 45、storage 36、desktop 65。
+- 运行时代码基线：`02436ac`（`fix(contract): align UTF-16 title bounds`；SourceResponse、SourceMetadataItem、NewsItem 和 History archive item 的 500 字符边界按 UTF-16 code units 对齐；新增 500/501 astral 字符回归。前置 `cae460b` 保持 bounded export serialization。）
+- 当前验证计数：API 58、contract 48、storage 36、desktop 65。
 - 历史运行时代码基线：`dad687d`（`fix(desktop): preserve feed on partial remote responses`；已覆盖 partial/errors fail-visible、旧 Feed 保留和 `remote_feed_tests.rs` 两项回归，desktop tests 达到 58 个；包含前置 `3808b2c` 的 request builder；已推送；新增 `SourceItemsRequest`/`SourceBatchRequest` 和 request-aware `decode_source_items_for_request`/`decode_batch_for_request`，在既有响应校验后检查 expected source ID、`since`、`limit`、显式 source scope 和 selector echo；旧 decoder 保留。contract tests 达到 39 个，API `response_decode` tests 达到 10 个。前置 `3808b2c` 切片未接入 LatestNews 或 desktop，未引入 dedicated error；显式 `null` optional 字段、unknown error code、完整 request echo/完整语义和真实服务兼容性仍未完成。 包含 `5c73efa` 的 canonical source timestamp 语义、`32d262c` 的 SourceBatch/SourceItems 过滤窗口校验、`1500572` 的 legacy v1 export 重开回归、`6c11c85` 的 v2 export fail-closed 和 import `SQLITE_FULL` 回滚、`d203437` 的显式 History snapshot 过期边界、`a44221b` 的 schema 迁移失败保护、`4adbdec` 的 History 导入回滚、`f319b2f` 的 export v1/v2 版本边界、`d9b5231` 的显式 opt-in History worker、`e64d83b` 的 bounded History archive storage foundation、`2cd5c84` 的 Storage export/recovery 边界、`06bff90` 的 Rune 响应式窗口修复、`201afcb` 的 LatestNews UI 对齐、`184377b` 的 hydration override limit、`47151be` 的 opt-in reading persistence worker、`3258faa` 的 query builder 单键边界、`2690333` 的显式 `ReadingPersistence` SQLite adapter、`58e04d5` 的 History archive workspace 和 `e253574` 的 export replacement reopen）。`8314cc8` 保留为 PR #1 的 R0 文档研究历史基线，不改变运行时代码。
 - Rust 工具链：Rust `1.100.1`，host `aarch64-apple-darwin`
 
-本记录覆盖 S2 的六十七个前置切片：API/contract crate 模块拆分、按 scope 隔离的内存缓存 freshness 策略、按 scope 隔离的阅读状态、历史搜索和注册事件的 DTO、请求构造与统一解码边界、只读 HistoryClient 编排、SQLite/WAL 存储基础层、版本化导出/导入、存储恢复回归覆盖、native `UreqTransport` 的本地 HTTP 集成测试、显式 opt-in 的桌面 history scene、scene worker Waker 唤醒修复、合法空事件页游标推进回归、受控异常退出后的存储重开回归、导出字段边界、存储打开故障边界、导入事务原子恢复、独立 archive row projection、history wire 边界对齐、history contract 测试模块拆分、archive envelope 严格时间与空 errors 对齐、`since` 归一化和 LatestNews Date.parse 边界对齐、跨 SQLite 连接和独立进程的 cache 可见性与仅缓存清理回归、搜索 `source` 长度和首尾空白归一化边界、LatestNews 参考 UI 原型、Rune Feed 工作台外壳、bounded SQLite `SQLITE_FULL` 写满模拟、固定 LatestNews revision 的 article search `source` 查询参数修正、Storage schema version fail-closed，以及 `articleTimestamp` 的 RFC/RSS 日期和带空格时区边界、LatestNews `source` 的 UTF-16 长度、SQLite operation interruption rollback/reopen、session-only ReadingList/Hidden 工作区、export replacement reopen、显式 History archive workspace、ReadingPersistence SQLite adapter、query builder 单键边界、`SIFTIVRA_STORAGE_PATH` opt-in reading persistence worker 和 LatestNews 参考结构的 Rune UI 对齐、Rune 窗口最小尺寸与响应式布局、Storage export/recovery bounds、bounded History archive storage foundation、History archive desktop persistence worker、Storage export v1/v2 version boundary hardening、Storage schema migration failure preservation、source builder 的 UTF-16 160 units 上限、desktop remote worker cancel/fence、`RemoteFeedResult` 降级状态和 SourceItems/SourceBatch `effective_limit` wire/echo 边界、无秒 `HH:MM` 时间归一化和 bounded export 序列化大小边界。真实历史接口已完成一次低频 headless 联调；已记录的 native window 已取得真实 history 完成态、条目渲染、系统键盘和安全外链证据。LatestNews 参考原型已在真实 Chrome 窗口中检查，`06bff90` 后的 Rune Feed 已在真实窗口中检查；本轮 ReadingList/Hidden Rune 窗口可见 Save、Read、Hide/Unhide 控件；History archive workspace 的显式 query/base opt-in、空输入不发 IO、旧结果 fencing 和切换取消由 desktop tests 覆盖。完整 AX/点击交互和外链打开未在本轮 UI 对齐中执行。跨版本迁移、完整恢复、完整跨进程恢复、真实主机磁盘满、主机写入中断和内核崩溃验证仍未完成，因此不代表 S2 阶段已经验收通过。
+本记录覆盖 S2 的六十八个前置切片：API/contract crate 模块拆分、按 scope 隔离的内存缓存 freshness 策略、按 scope 隔离的阅读状态、历史搜索和注册事件的 DTO、请求构造与统一解码边界、只读 HistoryClient 编排、SQLite/WAL 存储基础层、版本化导出/导入、存储恢复回归覆盖、native `UreqTransport` 的本地 HTTP 集成测试、显式 opt-in 的桌面 history scene、scene worker Waker 唤醒修复、合法空事件页游标推进回归、受控异常退出后的存储重开回归、导出字段边界、存储打开故障边界、导入事务原子恢复、独立 archive row projection、history wire 边界对齐、history contract 测试模块拆分、archive envelope 严格时间与空 errors 对齐、`since` 归一化和 LatestNews Date.parse 边界对齐、跨 SQLite 连接和独立进程的 cache 可见性与仅缓存清理回归、搜索 `source` 长度和首尾空白归一化边界、LatestNews 参考 UI 原型、Rune Feed 工作台外壳、bounded SQLite `SQLITE_FULL` 写满模拟、固定 LatestNews revision 的 article search `source` 查询参数修正、Storage schema version fail-closed，以及 `articleTimestamp` 的 RFC/RSS 日期和带空格时区边界、LatestNews `source` 的 UTF-16 长度、SQLite operation interruption rollback/reopen、session-only ReadingList/Hidden 工作区、export replacement reopen、显式 History archive workspace、ReadingPersistence SQLite adapter、query builder 单键边界、`SIFTIVRA_STORAGE_PATH` opt-in reading persistence worker 和 LatestNews 参考结构的 Rune UI 对齐、Rune 窗口最小尺寸与响应式布局、Storage export/recovery bounds、bounded History archive storage foundation、History archive desktop persistence worker、Storage export v1/v2 version boundary hardening、Storage schema migration failure preservation、source builder 的 UTF-16 160 units 上限、desktop remote worker cancel/fence、`RemoteFeedResult` 降级状态和 SourceItems/SourceBatch `effective_limit` wire/echo 边界、无秒 `HH:MM` 时间归一化和 bounded export 序列化大小边界、500 UTF-16 code unit 标题和来源名称边界。真实历史接口已完成一次低频 headless 联调；已记录的 native window 已取得真实 history 完成态、条目渲染、系统键盘和安全外链证据。LatestNews 参考原型已在真实 Chrome 窗口中检查，`06bff90` 后的 Rune Feed 已在真实窗口中检查；本轮 ReadingList/Hidden Rune 窗口可见 Save、Read、Hide/Unhide 控件；History archive workspace 的显式 query/base opt-in、空输入不发 IO、旧结果 fencing 和切换取消由 desktop tests 覆盖。完整 AX/点击交互和外链打开未在本轮 UI 对齐中执行。跨版本迁移、完整恢复、完整跨进程恢复、真实主机磁盘满、主机写入中断和内核崩溃验证仍未完成，因此不代表 S2 阶段已经验收通过。
 
 `e64d83b` 增加 bounded History archive storage foundation：schema v1 幂等迁移到 v2 并保留已有 cache/reading；`HistorySearchScopeInput` 经 `HistorySearchScope::new` 形成 scope identity，`HistorySearchSnapshot` 保存已验证 article-search payload 的有界 opaque bytes；`history_search_snapshot` 以 scope、query、source、since、limit 组合键隔离记录。export v2 包含 history snapshot，并显式兼容 v1 import；稳定排序、atomic replacement 和 reopen 回归覆盖旧数据保留及新行恢复。
 
@@ -117,6 +117,7 @@
 | `74cfd81` | 对齐 SourceItems/SourceBatch 的 LatestNews `limit` 语义。`effective_limit` 保留调用方的 raw `limit`；正数大于 `100` 在 wire 请求和 request-aware response echo 中使用 `100`，`0` 与 malformed limit fail-closed。 | builder 使用 `effective_limit` 构造 URL/body，request-aware decoder 使用相同值校验 response echo；API tests 增至 58 个，contract tests 增至 44 个。`clearCache`、unknown error code、完整真实服务兼容性和完整恢复边界仍未完成，S2 仍未通过。 |
 | `96fe1c2` | 对齐固定 LatestNews revision 的无秒时间输入。带时区的 `HH:MM` 时间（含时区前可选空格）补齐隐式 `:00` 后归一化为 UTC 毫秒；无时区、无秒小数和畸形输入继续拒绝。 | contract tests 增至 45 个，覆盖 4 个正向向量和 3 个拒绝/防回归向量。 |
 | `cae460b` | 为 Storage export 增加 `ExportSizeTracker`/`JsonSizeCounter`，按每条 JSON 序列化长度提前累计，超过 `MAX_EXPORT_BYTES` 时返回 `ExportTooLarge`，并保留最终检查及原有导出格式。 | storage tests 增至 36 个，覆盖记录数未超限但序列化体积超限的回归；storage Clippy 无 warning。 |
+| `02436ac` | 对齐固定 LatestNews revision 的 500 UTF-16 code unit 标题和来源名称边界。SourceResponse、SourceMetadataItem、NewsItem、History archive item 和独立 projection 使用 UTF-16 units 校验，保留现有 500 边界。 | 新增 500/501 astral 字符回归，contract tests 增至 48 个；contract fmt、测试和严格 Clippy 通过。 |
 
 ## 真实 LatestNews 单源只读联调（SHA `36a3adc`）
 
@@ -368,7 +369,7 @@ cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -
 
 ## 当前结论
 
-当前运行时代码基线为 `cae460b`；S2 已完成 67 个前置切片，当前计数为 API 58、contract 45、storage 36、desktop 65。`96fe1c2` 对齐固定 LatestNews revision 的无秒 `HH:MM` 时区时间并保留无时区/畸形输入拒绝；`cae460b` 为 export 按每条 JSON 序列化长度提前限制 `MAX_EXPORT_BYTES`，避免在最终检查前继续积累超限记录。2026-12-20 的多源真实服务审查基于审查 SHA `3d4bee0`，包含 node、sources 和两源 batch 的低频只读证据；该证据不代表全部来源或完整服务兼容。`clearCache`、unknown error code contract decision、完整真实服务兼容性、完整 export/import 恢复、retention/encryption、真实主机故障和更广泛 TS/Rust 差分仍未完成，S2 仍未通过。
+当前运行时代码基线为 `02436ac`；S2 已完成 68 个前置切片，当前计数为 API 58、contract 48、storage 36、desktop 65。`02436ac` 对齐固定 LatestNews revision 的 500 UTF-16 code unit 标题和来源名称边界，覆盖 SourceResponse、SourceMetadataItem、NewsItem、History archive item 与独立 projection，并新增 500/501 astral 字符回归。`96fe1c2` 和 `cae460b` 的已完成边界保持不变。2026-12-20 的多源和 selector 真实服务审查仍是低频只读证据，不代表全部来源或完整服务兼容。`clearCache`、unknown error code contract decision、完整真实服务兼容性、完整 export/import 恢复、retention/encryption、真实主机故障和更广泛 TS/Rust 差分仍未完成，S2 仍未通过。
 
 ## 2026-12-20 多源真实服务兼容审查
 
@@ -380,7 +381,20 @@ cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -
 | `GET /api/v1/sources` | HTTP `200`，约 `12,913` bytes；`decode_sources` PASS；`errors=0`；来源 `56` 个，其中 enabled `56`、disabled `0`；columns `7` 个。 |
 | `POST /api/v1/sources/batch` | 从已验证目录选择 `2` 个 enabled source，body 使用 `limit=20`、`latest=false`；HTTP `200`，约 `9,422` bytes；`decode_batch_for_request` PASS；`errors=0`；`requested/resolved=2/2`；返回 `2` 个 source、`40` 条 items、`unfiltered=50`、`partial=false`、`omitted=0`；两个 source 状态均为 `StaleCache`。 |
 
-本次未携带认证头或 Cookie，未调用 refresh、maintenance、force、clearCache 或其他写入接口。该证据扩展到一次两源 batch 读取，但不代表完整来源兼容性；`latest=true`、column/type 选择、partial/error 响应、完整事件/历史接口和全部服务兼容向量仍未验证。S2 仍未通过。
+本次未携带认证头或 Cookie，未调用 refresh、maintenance、force、clearCache 或其他写入接口。该证据扩展到一次两源 batch 读取，但不代表完整来源兼容性；selector-only column/type expansion、显式 source scope 与 selector 同发时的 fail-closed 已在后续 selector 审查中验证，partial/error 响应、完整事件/历史接口和全部服务兼容向量仍未验证。S2 仍未通过。
+
+
+## 2026-12-20 selector 真实服务兼容审查
+
+审查基于 HEAD `a30f7e1`（运行时代码基线 `cae460b`），使用 `UreqTransport`、`build_source_batch_request` 和 `decode_batch_for_request`，全部请求为低频只读。目录审查选择 enabled source `36kr-quick`、column `tech` 和 type `realtime`。响应只在进程内解析，没有保存正文、token、Cookie 或账户数据。
+
+| 请求 | 结果 |
+| --- | --- |
+| explicit source + `latest=true` | HTTP `200`，约 `349` bytes；request-aware decode PASS；`errors=0`；`requested/resolved=1/1`；items/unfiltered `0/0`；`partial=false`；状态 `Empty`。 |
+| explicit source + column/type | HTTP `200`，约 `110,285` bytes；服务把请求扩展为 `23` 个 source，`requested/resolved=23/22`、`partial=true`、`omitted=1`、`errors=5`；request-aware decode 因显式 source scope 与响应 source echo 不一致而 fail-closed。 |
+| selector-only column/type | 不发送 `sources`，只发送 column/type、`limit=20`、`latest=false`；HTTP `200`，约 `109,983` bytes；`decode_batch_for_request` PASS；`errors=1`；`requested/resolved=23/22`；items/unfiltered `387/466`；`partial=true`、`omitted=1`；column/type echo 为 `tech`/`realtime`。 |
+
+该审查证明服务端会按 column/type 展开来源。客户端必须接受 selector-only 的来源扩展并核验 column/type echo，同时拒绝显式 source scope 被扩大后的响应。该证据不代表完整服务兼容性；其他 column/type、完整来源目录、事件/历史接口和全部 partial/error 向量仍未验证。
 
 ## 文档检查
 
