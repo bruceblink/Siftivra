@@ -2,7 +2,7 @@
 
 状态：待用户批准。本文只定义候选方案和验收条件。本文不代表运行时已经加密，也不代表 S2 已通过。
 
-当前基线为 `d203437`。现有 `siftivra-storage` 使用 SQLite/WAL 和版本化 JSON export/import。`Storage::export_snapshot`、`ReadingPersistence` 和 History worker 当前处理明文 bytes。仓库没有加密库、Keychain adapter、密钥版本、解锁流程或密文 envelope。
+远端文档基线为 `3ab550b`，该提交只包含本提案；运行时代码基线仍为 `d203437`。现有 `siftivra-storage` 使用 SQLite/WAL 和版本化 JSON export/import。`Storage::export_snapshot`、`ReadingPersistence` 和 History worker 当前处理明文 bytes。仓库没有加密库、Keychain adapter、密钥版本、解锁流程或密文 envelope。
 
 ## 术语和命名规则
 
@@ -153,4 +153,4 @@
 
 ## 当前结论
 
-本文是待批准的设计提案。基线 `d203437` 没有运行时加密实现。未批准密钥来源、数据保护边界、明文迁移、恢复策略和错误契约前，不应加入加密依赖、修改 export envelope 或声称 encryption 已完成。
+本文是待批准的设计提案。运行时代码基线 `d203437` 没有运行时加密实现；远端文档基线 `3ab550b` 只记录本提案。未批准密钥来源、数据保护边界、明文迁移、恢复策略和错误契约前，不应加入加密依赖、修改 export envelope 或声称 encryption 已完成。

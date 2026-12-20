@@ -2,7 +2,7 @@
 
 当前 S2。S1 阶段验收已通过，进入 S2 开发；原项目继续运行。S2 尚未完成，不得提前标记完成。工期为工程量级粗估，不是承诺。
 
-当前远端和运行时代码基线为 `d203437`（`feat: add explicit history snapshot expiration`）。`d9b5231` 已完成 History archive 的显式 opt-in 桌面接入；`f319b2f` 收紧 export v1/v2 字段边界并补充 schema v1→v2 关闭重开后的幂等迁移回归；`4adbdec` 补充 history 导入写入失败后的三表原子回滚和关闭重开回归；`a44221b` 让 schema 迁移在启用 WAL 前执行，并补充迁移失败时保持数据库字节和旧数据的回归；`d203437` 增加显式按 scope 的 History snapshot 过期删除边界，不设自动 TTL 或默认保留期限。此前的 `8314cc8` 合并了 PR #1 的 R0 文档研究，只新增 Sip 源码研究、候选来源授权审核、Source Registry 规范和独立实现提案，不改变运行时代码、LatestNews 契约或 S2 验收结论。S2 仍未通过。
+当前远端文档基线为 `3ab550b`（`docs: propose storage encryption ADR`），运行时代码基线为 `d203437`（`feat: add explicit history snapshot expiration`）。`3ab550b` 只新增待批准的 Storage 本地数据加密方案，不代表运行时 encryption 已实现。`d9b5231` 已完成 History archive 的显式 opt-in 桌面接入；`f319b2f` 收紧 export v1/v2 字段边界并补充 schema v1→v2 关闭重开后的幂等迁移回归；`4adbdec` 补充 history 导入写入失败后的三表原子回滚和关闭重开回归；`a44221b` 让 schema 迁移在启用 WAL 前执行，并补充迁移失败时保持数据库字节和旧数据的回归；`d203437` 增加显式按 scope 的 History snapshot 过期删除边界，不设自动 TTL 或默认保留期限。此前的 `8314cc8` 合并了 PR #1 的 R0 文档研究，只新增 Sip 源码研究、候选来源授权审核、Source Registry 规范和独立实现提案，不改变运行时代码、LatestNews 契约或 S2 验收结论。S2 仍未通过。
 
 ## S0 独立初始化（1–2 工程日）
 

@@ -1,6 +1,6 @@
 # Siftivra 信息采集与筛选独立实现方案及验收计划
 
-状态：研究提案，未实现、未验收。当前基线 [d203437](https://github.com/bruceblink/Siftivra/commit/d203437) 已包含显式 opt-in History archive 持久化、export v1/v2 边界修复、history 导入原子回滚、schema 迁移失败保护和显式 History snapshot 过期删除边界；`e64d83b` 是其 Storage foundation，`d9b5231` 是 History worker 接入，`f319b2f` 是 export 版本边界修复，`4adbdec` 是 history 导入回滚回归，`a44221b` 是 schema 迁移失败保护，`8314cc8` 是 PR #1 的 R0 文档研究基线。过期删除由调用方提供 cutoff，不设自动 TTL 或默认保留期限。参考 [Sip 源码研究](sip-source-research.md)、[候选目录及授权](source-rights-and-catalog.md)、[Source Registry](source-registry.md)。
+状态：研究提案，未实现、未验收。远端文档基线为 [3ab550b](https://github.com/bruceblink/Siftivra/commit/3ab550b)，该提交只新增 Storage 加密方案提案，不改变运行时代码；运行时代码基线仍为 [d203437](https://github.com/bruceblink/Siftivra/commit/d203437)。`d203437` 已包含显式 opt-in History archive 持久化、export v1/v2 边界修复、history 导入原子回滚、schema 迁移失败保护和显式 History snapshot 过期删除边界；`e64d83b` 是其 Storage foundation，`d9b5231` 是 History worker 接入，`f319b2f` 是 export 版本边界修复，`4adbdec` 是 history 导入回滚回归，`a44221b` 是 schema 迁移失败保护，`8314cc8` 是 PR #1 的 R0 文档研究基线。过期删除由调用方提供 cutoff，不设自动 TTL 或默认保留期限。参考 [Sip 源码研究](sip-source-research.md)、[候选目录及授权](source-rights-and-catalog.md)、[Source Registry](source-registry.md)。
 
 ## 1. 与现有产品和工程的边界
 

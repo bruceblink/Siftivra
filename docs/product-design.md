@@ -2,7 +2,7 @@
 
 状态：初始设计，目标不是当前实现声明。
 
-当前远端和运行时代码基线为 `d203437`（`feat: add explicit history snapshot expiration`）。该提交提供显式按 scope 的 History snapshot 过期删除边界；调用方提供 cutoff，严格删除 `fetched_at_ms < cutoff`，相等时间保留，负 cutoff 拒绝，不设自动 TTL 或默认保留期限。
+当前远端文档基线为 `3ab550b`（`docs: propose storage encryption ADR`），运行时代码基线为 `d203437`（`feat: add explicit history snapshot expiration`）。`3ab550b` 的加密方案仍待批准，不代表运行时 encryption 已实现。`d203437` 提供显式按 scope 的 History snapshot 过期删除边界；调用方提供 cutoff，严格删除 `fetched_at_ms < cutoff`，相等时间保留，负 cutoff 拒绝，不设自动 TTL 或默认保留期限。
 
 ## 用户和价值
 
