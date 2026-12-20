@@ -156,10 +156,10 @@ impl Session {
         }
         self.identity = Some(page.identity);
         for row in page.rows {
-            if let Some(key) = row.key.filter(|key| row.visible && key_valid(key)) {
-                if self.seen.insert(key.clone()) {
-                    self.visible.push(key);
-                }
+            if let Some(key) = row.key.filter(|key| row.visible && key_valid(key))
+                && self.seen.insert(key.clone())
+            {
+                self.visible.push(key);
             }
         }
         self.complete = page.next.is_none();
