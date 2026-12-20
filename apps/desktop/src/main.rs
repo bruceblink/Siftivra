@@ -3,7 +3,9 @@
 
 use rune::tok::{self, type_};
 use rune::{AppSpec, Cx, El, ScrollSpec, TextEdit, col, el, row, text, text_input};
-use siftivra_api::{FixtureTransport, HttpRequest, HttpTransport, RequestId, decode_batch};
+use siftivra_api::{
+    FixtureTransport, HttpRequest, HttpTransport, RequestId, UreqTransport, decode_batch,
+};
 use siftivra_core::feed::{ApplyOutcome, FeedItem, Reducer, Scope, SourceResult};
 use siftivra_core::refresh::RefreshGate;
 
@@ -144,6 +146,60 @@ fn load_fixture_items() -> Result<Vec<FeedItem>, String> {
         .snapshot(scope)
         .map(|snapshot| snapshot.items().to_vec())
         .ok_or_else(|| "fixture feed reducer produced no snapshot".into())
+}
+
+/// Loads a validated feed from an explicitly selected LatestNews base URL.
+///
+/// The desktop defaults to [`load_fixture_items`]. Callers opt into this
+/// helper only when they intentionally provide a remote base URL.
+pub fn load_remote_items(base_url: &str) -> Result<Vec<FeedItem>, String> {
+    let endpoint = format!("{}/api/v1/sources/batch", base_url.trim_end_matches('/'));
+    let mut transport = UreqTransport::new();
+    let request = HttpRequest::post(RequestId::new(1), endpoint, b"{}");
+    let response = transport
+        .send(request)
+        .map_err(|error| format!("remote request failed: {error}"))?;
+    let batch = decode_batch(response)
+        .map_err(|error| format!("remote response decode failed: {error}"))?;
+
+    let items: Vec<_> = batch
+        .data
+        .into_iter()
+        .flat_map(|source| {
+            let source_id = source.id;
+            source.items.into_iter().map(move |item| {
+                let id = item
+                    .id
+                    .as_str()
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| item.id.to_string());
+                let published_at = item
+                    .pub_date
+                    .as_ref()
+                    .map(|value| {
+                        value
+                            .as_str()
+                            .map(str::to_owned)
+                            .unwrap_or_else(|| value.to_string())
+                    })
+                    .unwrap_or_default();
+                FeedItem::new(id, item.title, item.url, published_at, source_id.clone())
+            })
+        })
+        .collect();
+
+    let scope = Scope::from("remote");
+    let mut reducer = Reducer::default();
+    if !matches!(
+        reducer.apply(scope.clone(), SourceResult::complete(items)),
+        ApplyOutcome::Applied
+    ) {
+        return Err("remote feed reducer rejected the validated response".into());
+    }
+    reducer
+        .snapshot(scope)
+        .map(|snapshot| snapshot.items().to_vec())
+        .ok_or_else(|| "remote feed reducer produced no snapshot".into())
 }
 
 fn apply_fixture_result(
@@ -374,7 +430,35 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::thread::{self, JoinHandle};
+
     use super::*;
+
+    fn start_batch_fixture() -> (String, JoinHandle<Vec<u8>>) {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind local batch fixture");
+        let address = listener.local_addr().expect("batch fixture address");
+        let worker = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept batch request");
+            let mut request = vec![0_u8; 8 * 1024];
+            let request_len = stream.read(&mut request).expect("read batch request");
+            request.truncate(request_len);
+
+            let response_headers = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                FIXTURE_BATCH_JSON.len()
+            );
+            stream
+                .write_all(response_headers.as_bytes())
+                .expect("write batch response headers");
+            stream
+                .write_all(FIXTURE_BATCH_JSON)
+                .expect("write batch response body");
+            request
+        });
+        (format!("http://{address}"), worker)
+    }
 
     #[test]
     fn fixture_refresh_changes_state() {
@@ -382,6 +466,34 @@ mod tests {
         assert!(!state.refreshed);
         state.refresh_fixture();
         assert!(state.refreshed);
+    }
+
+    #[test]
+    fn remote_loader_posts_batch_and_maps_feed_items() {
+        let (base_url, worker) = start_batch_fixture();
+
+        let items = load_remote_items(&base_url).expect("local remote fixture should load");
+        let request = String::from_utf8(worker.join().expect("batch fixture worker"))
+            .expect("batch request is valid UTF-8");
+
+        assert!(
+            request.starts_with("POST /api/v1/sources/batch HTTP/1.1"),
+            "unexpected request: {request}"
+        );
+        assert_eq!(items.len(), 4);
+        assert_eq!(items[0].id, "fixture-rust-offline");
+        assert_eq!(items[0].title, "How Rust makes offline apps reliable");
+        assert!(items[0].source_ids.contains("hackernews"));
+    }
+
+    #[test]
+    fn remote_loader_rejects_invalid_base_url_before_network_io() {
+        let error = load_remote_items("file:///tmp/news").expect_err("file URL must be rejected");
+
+        assert!(
+            error.contains("unsupported HTTP URL"),
+            "unexpected error: {error}"
+        );
     }
 
     fn sample_item(id: &str) -> FeedItem {
