@@ -1,10 +1,5 @@
-use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
-};
-use std::thread::{self, JoinHandle};
+use std::net::{SocketAddr, TcpListener};
+use std::thread;
 use std::time::Duration;
 
 use siftivra_api::{
@@ -12,61 +7,9 @@ use siftivra_api::{
     TransportError, UreqTransport,
 };
 
-struct HttpFixture {
-    url: String,
-    accepted: Arc<AtomicBool>,
-    worker: JoinHandle<()>,
-}
+mod support;
 
-impl HttpFixture {
-    fn start(status: u16, body: &'static [u8], delay: Duration) -> Self {
-        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind local fixture");
-        let address = listener.local_addr().expect("fixture address");
-        let accepted = Arc::new(AtomicBool::new(false));
-        let accepted_by_worker = Arc::clone(&accepted);
-        let worker = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().expect("accept fixture request");
-            accepted_by_worker.store(true, Ordering::Release);
-            read_request(&mut stream);
-            thread::sleep(delay);
-            let reason = match status {
-                200 => "OK",
-                503 => "Service Unavailable",
-                _ => "Fixture Response",
-            };
-            let response = format!(
-                "HTTP/1.1 {status} {reason}\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                body.len()
-            );
-            let _ = stream.write_all(response.as_bytes());
-            let _ = stream.write_all(body);
-        });
-        Self {
-            url: format!("http://{address}/fixture"),
-            accepted,
-            worker,
-        }
-    }
-
-    fn wait_until_accepted(&self) {
-        for _ in 0..1_000 {
-            if self.accepted.load(Ordering::Acquire) {
-                return;
-            }
-            thread::sleep(Duration::from_millis(1));
-        }
-        panic!("fixture did not accept a request");
-    }
-
-    fn join(self) {
-        self.worker.join().expect("fixture worker");
-    }
-}
-
-fn read_request(stream: &mut TcpStream) {
-    let mut request = [0_u8; 8 * 1024];
-    let _ = stream.read(&mut request);
-}
+use support::HttpFixture;
 
 fn unused_address() -> SocketAddr {
     let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind unused port");
