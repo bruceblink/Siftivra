@@ -295,3 +295,128 @@ fn batch_rejects_oversized_error_payloads() {
 
     assert_eq!(response.validate(), Err(ValidationError::InvalidBatchMeta));
 }
+
+#[test]
+fn batch_filter_since_rejects_old_items_and_accepts_empty_results() {
+    let mut meta = batch_meta(1, 1);
+    meta.unfiltered_item_count = 2;
+    meta.filters.since = Some(serde_json::json!(1_780_000_000_000_u64));
+    meta.filters.limit = Some(20);
+    let old_item = NewsItem {
+        id: serde_json::json!("old"),
+        title: "Old article".into(),
+        url: "https://example.test/old".into(),
+        mobile_url: None,
+        pub_date: Some(serde_json::json!(1_779_999_999_999_u64)),
+        extra: None,
+    };
+    let response = BatchResponse {
+        data: vec![SourceResponse {
+            items: vec![old_item],
+            ..valid_source_response("rss")
+        }],
+        meta,
+        errors: Vec::new(),
+    };
+    assert_eq!(response.validate(), Err(ValidationError::InvalidBatchMeta));
+
+    let mut empty_meta = batch_meta(0, 1);
+    empty_meta.unfiltered_item_count = 2;
+    empty_meta.filters.since = Some(serde_json::json!(1_780_000_000_000_u64));
+    empty_meta.filters.limit = Some(20);
+    let empty = BatchResponse {
+        data: vec![valid_source_response("rss")],
+        meta: empty_meta,
+        errors: Vec::new(),
+    };
+    assert_eq!(empty.validate(), Ok(()));
+
+    let mut invalid_empty_limit = empty;
+    invalid_empty_limit.meta.filters.limit = Some(0);
+    assert_eq!(
+        invalid_empty_limit.validate(),
+        Err(ValidationError::InvalidBatchMeta)
+    );
+}
+
+#[test]
+fn source_items_filter_uses_extra_date_and_rejects_invalid_since_or_limit() {
+    let response = SourceItemsResponse {
+        data: SourceResponse {
+            id: "rss".into(),
+            status: SourceStatus::Success,
+            name: None,
+            updated_time: serde_json::json!(1_780_000_000_000_u64),
+            items: vec![NewsItem {
+                id: serde_json::json!("article"),
+                title: "Article".into(),
+                url: "https://example.test/article".into(),
+                mobile_url: None,
+                pub_date: None,
+                extra: Some(serde_json::json!({"date": 1_780_000_000_000_u64})),
+            }],
+        },
+        meta: SourceItemsMeta {
+            generated_at: 1_780_000_000_000.0,
+            source_id: "rss".into(),
+            status: SourceStatus::Success,
+            item_count: 1,
+            unfiltered_item_count: 1,
+            since: Some(serde_json::json!(1_780_000_000_000_u64)),
+            limit: Some(1),
+        },
+        errors: Vec::new(),
+    };
+    assert_eq!(response.validate(), Ok(()));
+
+    let mut old = response.clone();
+    old.data.items[0].extra = Some(serde_json::json!({"date": 1_779_999_999_999_u64}));
+    assert_eq!(old.validate(), Err(ValidationError::InvalidBatchMeta));
+
+    let mut invalid_since = response.clone();
+    invalid_since.meta.since = Some(serde_json::json!({"invalid": true}));
+    assert_eq!(
+        invalid_since.validate(),
+        Err(ValidationError::InvalidBatchMeta)
+    );
+
+    let mut noncanonical_since = response.clone();
+    noncanonical_since.meta.since = Some(serde_json::json!("2026-06-20T12:00:00Z"));
+    assert_eq!(
+        noncanonical_since.validate(),
+        Err(ValidationError::InvalidBatchMeta)
+    );
+
+    let mut seconds_since = response.clone();
+    seconds_since.meta.since = Some(serde_json::json!(1_780_000_000_u64));
+    assert_eq!(
+        seconds_since.validate(),
+        Err(ValidationError::InvalidBatchMeta)
+    );
+
+    let mut early_milliseconds = response.clone();
+    // Numeric values below the shared 1e11 threshold are interpreted as
+    // seconds by request normalization, so the response cannot represent
+    // that millisecond instant without an ambiguous echo.
+    early_milliseconds.meta.since = Some(serde_json::json!(1_000_000_u64));
+    assert_eq!(
+        early_milliseconds.validate(),
+        Err(ValidationError::InvalidBatchMeta)
+    );
+
+    let mut over_limit = response;
+    over_limit.meta.limit = Some(0);
+    assert_eq!(
+        over_limit.validate(),
+        Err(ValidationError::InvalidBatchMeta)
+    );
+
+    let mut empty_limit = over_limit;
+    empty_limit.data.items.clear();
+    empty_limit.meta.item_count = 0;
+    empty_limit.meta.unfiltered_item_count = 0;
+    assert_eq!(
+        empty_limit.validate(),
+        Err(ValidationError::InvalidBatchMeta)
+    );
+}

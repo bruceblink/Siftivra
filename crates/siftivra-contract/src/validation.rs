@@ -1,3 +1,6 @@
+use crate::history::MAX_ARTICLE_MILLISECONDS;
+use crate::history_since::normalize_history_since;
+
 use super::types::*;
 
 impl NodeResponse {
@@ -95,6 +98,12 @@ impl SourceItemsResponse {
                 .meta
                 .limit
                 .is_some_and(|limit| self.meta.item_count > limit)
+            || !valid_filter_since(self.meta.since.as_ref())
+            || !validate_item_filter_window(
+                &self.data.items,
+                self.meta.since.as_ref(),
+                self.meta.limit,
+            )
         {
             return Err(ValidationError::InvalidBatchMeta);
         }
@@ -120,6 +129,14 @@ impl SourceBatchResponse {
                 .filters
                 .limit
                 .is_some_and(|limit| self.data.iter().any(|source| source.items.len() > limit))
+            || !valid_filter_since(self.meta.filters.since.as_ref())
+            || !self.data.iter().all(|source| {
+                validate_item_filter_window(
+                    &source.items,
+                    self.meta.filters.since.as_ref(),
+                    self.meta.filters.limit,
+                )
+            })
         {
             if self.data.len() > 100 {
                 return Err(ValidationError::InvalidBatchItemCount);
@@ -175,6 +192,44 @@ impl SourceBatchResponse {
         }
         Ok(())
     }
+}
+
+fn valid_filter_since(value: Option<&serde_json::Value>) -> bool {
+    value.is_none_or(|value| {
+        let Some(milliseconds) = value.as_u64() else {
+            return false;
+        };
+        (1..=MAX_ARTICLE_MILLISECONDS).contains(&milliseconds)
+            && normalize_history_since(value).and_then(|normalized| normalized.as_u64())
+                == Some(milliseconds)
+    })
+}
+
+fn validate_item_filter_window(
+    items: &[NewsItem],
+    since: Option<&serde_json::Value>,
+    limit: Option<usize>,
+) -> bool {
+    if limit.is_some_and(|limit| !(1..=100).contains(&limit) || items.len() > limit) {
+        return false;
+    }
+    let Some(since) = since else {
+        return true;
+    };
+    let Some(since_milliseconds) = normalize_history_since(since).and_then(|value| value.as_u64())
+    else {
+        return false;
+    };
+    items.iter().all(|item| {
+        let timestamp = item
+            .pub_date
+            .as_ref()
+            .or_else(|| item.extra.as_ref().and_then(|extra| extra.get("date")));
+        timestamp
+            .and_then(normalize_history_since)
+            .and_then(|value| value.as_u64())
+            .is_some_and(|timestamp| timestamp >= since_milliseconds)
+    })
 }
 
 fn validate_source_items(items: &[SourceMetadataItem]) -> Result<(), ValidationError> {
