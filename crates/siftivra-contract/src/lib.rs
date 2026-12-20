@@ -6,11 +6,13 @@
 
 pub mod history;
 pub mod history_projection;
+pub mod history_since;
 mod types;
 mod validation;
 
 pub use history::*;
 pub use history_projection::*;
+pub use history_since::*;
 pub use types::*;
 
 #[cfg(test)]

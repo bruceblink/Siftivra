@@ -6,6 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::history_since::normalize_history_since;
 use crate::types::{ApiError, NewsItem};
 
 const MAX_KEY_LENGTH: usize = 128;
@@ -197,7 +198,7 @@ impl ArticleSearchResponse {
         if !valid_query(query)
             || self.data.query != query
             || self.meta.source_id != request.source_id
-            || self.meta.since != request.since
+            || normalized_since(request.since.as_ref()) != self.meta.since
             || self.meta.limit != request.limit
             || !(1..=100).contains(&request.limit)
             || request
@@ -207,7 +208,7 @@ impl ArticleSearchResponse {
             || request
                 .since
                 .as_ref()
-                .is_some_and(|since| !valid_wire_date(since))
+                .is_some_and(|since| normalize_history_since(since).is_none())
         {
             return Err(HistoryValidationError::InvalidSearchEcho);
         }
@@ -235,6 +236,10 @@ impl ArticleSearchResponse {
         }
         Ok(())
     }
+}
+
+fn normalized_since(value: Option<&serde_json::Value>) -> Option<serde_json::Value> {
+    value.and_then(normalize_history_since)
 }
 
 impl ArticleSearchItem {

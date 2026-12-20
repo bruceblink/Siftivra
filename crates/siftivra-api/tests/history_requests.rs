@@ -43,8 +43,22 @@ fn search_builder_encodes_string_since_and_source() {
         .expect("valid string since");
     assert_eq!(
         built.url,
-        "http://localhost:8080/api/v1/articles/search?q=a%2Bb%3F&limit=1&sourceId=rss%2Fnews&since=2026-06-20%2012%3A00%3A00%2B00%3A00"
+        "http://localhost:8080/api/v1/articles/search?q=a%2Bb%3F&limit=1&sourceId=rss%2Fnews&since=1781956800000"
     );
+}
+
+#[test]
+fn search_builder_normalizes_second_since_to_milliseconds() {
+    let request = ArticleSearchRequest {
+        query: "rust".into(),
+        source_id: None,
+        since: Some(serde_json::json!(1_780_000_000_u64)),
+        limit: 20,
+    };
+    let built =
+        build_article_search_request(RequestId::new(10), "https://news.example.test", &request)
+            .expect("valid seconds since");
+    assert!(built.url.ends_with("since=1780000000000"));
 }
 
 #[test]

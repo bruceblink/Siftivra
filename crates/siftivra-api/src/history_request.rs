@@ -7,7 +7,9 @@
 use std::error::Error;
 use std::fmt;
 
-use siftivra_contract::{ARCHIVE_EVENT_PAGE_LIMIT, ArticleEventRequest, ArticleSearchRequest};
+use siftivra_contract::{
+    ARCHIVE_EVENT_PAGE_LIMIT, ArticleEventRequest, ArticleSearchRequest, normalize_history_since,
+};
 
 use super::protocol::{ARTICLE_SEARCH_PATH, EVENTS_PATH, HttpRequest, RequestId};
 
@@ -73,7 +75,9 @@ pub fn build_article_search_request(
         url.push_str(&percent_encode(source_id));
     }
     if let Some(since) = request.since.as_ref() {
-        let since = wire_value(since).ok_or(HistoryRequestError::InvalidSince)?;
+        let since = normalize_history_since(since)
+            .and_then(|value| value.as_number().map(ToString::to_string))
+            .ok_or(HistoryRequestError::InvalidSince)?;
         url.push_str("&since=");
         url.push_str(&percent_encode(&since));
     }
@@ -158,22 +162,6 @@ fn valid_archive_key(value: &str) -> bool {
         && value
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
-}
-
-fn wire_value(value: &serde_json::Value) -> Option<String> {
-    match value {
-        serde_json::Value::Number(number) if number.as_f64().is_some_and(f64::is_finite) => {
-            Some(number.to_string())
-        }
-        serde_json::Value::String(value)
-            if !value.trim().is_empty()
-                && value.chars().count() <= 128
-                && !value.chars().any(char::is_control) =>
-        {
-            Some(value.clone())
-        }
-        _ => None,
-    }
 }
 
 fn percent_encode(value: &str) -> String {

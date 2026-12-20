@@ -88,6 +88,24 @@ fn search_rejects_utf16_overlong_query_and_invalid_mode() {
 }
 
 #[test]
+fn search_echo_validates_normalized_since_value() {
+    let mut response = search(
+        ArticleSearchStatus::Ok,
+        ArticleSearchMode::Fts,
+        vec![item("a")],
+    );
+    response.meta.item_count = 1;
+    response.meta.since = Some(serde_json::json!(1_781_956_800_000_u64));
+    let request = ArticleSearchRequest {
+        query: "rust".into(),
+        source_id: Some("rss".into()),
+        since: Some(serde_json::json!("2026-06-20 12:00:00+00:00")),
+        limit: 20,
+    };
+    assert_eq!(response.validate(&request), Ok(()));
+}
+
+#[test]
 fn history_wire_vectors_reject_bad_source_starts_and_url_authorities() {
     let mut response = search(
         ArticleSearchStatus::Ok,
