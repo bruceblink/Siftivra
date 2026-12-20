@@ -202,7 +202,7 @@ cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -
 - `cargo fmt --all -- --check`：退出码 0。
 - `cargo clippy --workspace --all-targets --locked -- -D warnings`：退出码 0，无 warning。
 - `cargo test --workspace --locked`：退出码 0。
-  - `siftivra-api`：41 个测试通过，其中 20 个既有 API tests、5 个 history decode tests、7 个 history request tests、6 个 history client tests 和 3 个 native history integration tests。
+  - `siftivra-api`：42 个测试通过，其中 20 个既有 API tests、5 个 history decode tests、8 个 history request tests、6 个 history client tests 和 3 个 native history integration tests。
   - `siftivra-contract`：31 个测试通过，包含 history wire、严格时间/errors、`since` 归一化、source query whitespace/echo、projection 和 RFC/RSS `articleTimestamp` 向量。
   - `siftivra-core`：41 个测试通过，其中 28 个 unit tests 和 13 个 `crates/siftivra-core/tests/feed.rs` integration tests。
   - `siftivra-storage`：22 个单元测试通过，覆盖 WAL/schema/reopen、scope 隔离、独立连接与独立进程可见性、旧完整缓存保留、仅缓存清理、bounded `SQLITE_FULL` 写满模拟、unsupported schema version fail-closed、SQLite operation interruption rollback/reopen、export replacement reopen、reading state 重开、事务回滚后重开、export/import round-trip 后重开、未知字段/非法导入保留旧数据、导入 SQL 失败后的两表原子回滚、受控异常退出后的 baseline 保留和新行丢弃，以及目录/损坏 SQLite 打开故障边界。
@@ -224,7 +224,7 @@ cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -
 | cache 跨进程恢复和清理 | 部分完成。`739a446` 使用独立子进程验证已提交 cache/reading 可见、scope 隔离和仅删除 cache；仍未完成完整跨进程恢复、崩溃恢复和完整清理策略。 |
 | reading state 持久化 | 部分完成。SQLite 基础层和公开 `ReadingPersistence` adapter 可按完整 scope 写入、导出和重开读取 reading state；默认 Rune `State` 仍保持 session-only，不自动打开数据库；版本化 JSON export/import 已完成前置验证，未知字段会拒绝且保留旧数据，但仍未实现加密、跨版本迁移和完整恢复流程。 |
 | 历史搜索和事件分页 HTTP 接入 | 部分完成。API 已有 request builders、统一 decode boundary、注入式 `HistoryClient<T>` 编排和 loopback `UreqTransport` 集成 tests；desktop 已有显式 opt-in `history` scene，并在 `8ab282a` 上完成一次严格 archive 边界真实 HTTPS headless 搜索；`b3cef26` 的真实窗口已通过 Down/Down/Escape 选择流程和 Down+Enter 安全外链打开，Escape 后无选中 Enter 不打开链接；`d23564d` 已验证 source query trim 和 response echo；`708844a` 已将固定 LatestNews revision 的 article search 请求从原 `sourceId` 修正为 `source`；`79c2cb0` 已把 Feed 工作台结构映射到 Rune；`8fac00d` 已实现 session-only ReadingList/Hidden 与 Save/Read/Hide/Unhide；`58e04d5` 已增加显式 History archive workspace，要求 query/base opt-in、拒绝空输入并保留旧结果 fencing，SQLite 持久化仍未接入。History archive 的完整持久化业务仍未实现。 |
-| TS/Rust 差分 fixtures | 部分完成。固定 revision 的 6 个 Vitest 文件、64 个测试已通过；projection、source ID 起始、URL authority、搜索 `source` 长度、首尾 trim 和 echo 行为已对齐；本轮新增 Rust `articleTimestamp` 的空格时区、`UTC/GMT`、RFC/RSS 日期、weekday、两位年份和偏移向量，并将 `source` 长度按 UTF-16 units 对齐 astral 字符边界；首字符规则是 Rust 的既有安全边界；archive errors、articleMilliseconds 和选定的 `since` 规则已对齐。更广泛的兼容向量仍未完成，不能声称 100% 差分。 |
+| TS/Rust 差分 fixtures | 部分完成。固定 revision 的 6 个 Vitest 文件、64 个测试已通过；projection、source ID 起始、URL authority、搜索 `source` 长度、首尾 trim 和 echo 行为已对齐；本轮新增 Rust `articleTimestamp` 的空格时区、`UTC/GMT`、RFC/RSS 日期、weekday、两位年份和偏移向量，并将 `source` 长度按 UTF-16 units 对齐 astral 字符边界；`3258faa` 锁定 request builder 对 `q`、`limit`、`source`、`since` 各生成一次，LatestNews 服务端重复 query key 的 400 解析边界未由客户端模拟；首字符规则是 Rust 的既有安全边界；archive errors、articleMilliseconds 和选定的 `since` 规则已对齐。更广泛的兼容向量仍未完成，不能声称 100% 差分。 |
 | 崩溃重开、磁盘写入中断、磁盘满和完整导出恢复 | 部分完成。已用隔离子进程验证未提交 cache/reading 事务在 `exit(101)` 后重开不发布部分写入，使用 SQLite `PRAGMA max_page_count` 完成 bounded `SQLITE_FULL` 写满模拟，验证导入 SQL 失败的两表原子回滚，并验证 SQLite operation interruption rollback/reopen、export replacement reopen、目录/损坏 SQLite 打开失败不替换原数据；仍未执行真实主机磁盘满、主机磁盘写入中断、内核崩溃、跨版本迁移和完整导出恢复。 |
 | S2 阶段验收 | 未通过。完整导出/恢复、跨版本差分、崩溃重开和存储故障验证仍是必要条件。 |
 
