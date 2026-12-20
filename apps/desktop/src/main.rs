@@ -22,6 +22,8 @@ mod reading_persistence_worker_tests;
 mod reading_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod window_tests;
 
 use rune::AppSpec;
 use state::{
@@ -30,6 +32,12 @@ use state::{
 use ui::{on_key, view};
 
 pub use feed::load_remote_items;
+
+/// Minimum content size for the three-column desktop workbench. Rune applies
+/// this bound to native resizing; smaller headless sizes remain useful as
+/// responsive-layout diagnostics only.
+pub(crate) const WINDOW_MIN_SIZE: (f32, f32) = (1200.0, 820.0);
+pub(crate) const WINDOW_INITIAL_SIZE: (f32, f32) = (1280.0, 860.0);
 
 fn main() {
     rune::run(AppSpec::<State> {
@@ -42,6 +50,12 @@ fn main() {
         setup: Some(setup),
         poll: Some(poll),
         on_key: Some(on_key),
-        ..AppSpec::new("Siftivra · prototype", (720.0, 480.0), State::default, view)
+        min_size: Some(WINDOW_MIN_SIZE),
+        ..AppSpec::new(
+            "Siftivra · prototype",
+            WINDOW_INITIAL_SIZE,
+            State::default,
+            view,
+        )
     });
 }
