@@ -16,4 +16,6 @@ pub use history_since::*;
 pub use types::*;
 
 #[cfg(test)]
+mod required_fields_tests;
+#[cfg(test)]
 mod tests;

@@ -129,18 +129,14 @@ pub struct SourceItemsMeta {
 pub struct SourceItemsResponse {
     pub data: SourceResponse,
     pub meta: SourceItemsMeta,
-    #[serde(default)]
     pub errors: Vec<ApiError>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BatchFilters {
-    #[serde(default)]
     pub source_ids: Vec<String>,
-    #[serde(default)]
     pub columns: Vec<String>,
-    #[serde(default)]
     pub types: Vec<String>,
     #[serde(default)]
     pub since: Option<serde_json::Value>,
@@ -155,7 +151,6 @@ pub struct BatchMeta {
     pub requested_source_count: usize,
     pub resolved_source_count: usize,
     pub partial: bool,
-    #[serde(default)]
     pub omitted_source_ids: Vec<String>,
     pub item_count: usize,
     pub unfiltered_item_count: usize,
@@ -166,7 +161,6 @@ pub struct BatchMeta {
 pub struct SourceBatchResponse {
     pub data: Vec<SourceResponse>,
     pub meta: BatchMeta,
-    #[serde(default)]
     pub errors: Vec<ApiError>,
 }
 
