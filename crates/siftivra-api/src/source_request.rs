@@ -42,7 +42,7 @@ impl fmt::Display for SourceRequestError {
             Self::InvalidSelector => "source selector is invalid",
             Self::InvalidSelectorCount => "source selector count is over the limit",
             Self::MissingSelector => "at least one source selector is required",
-            Self::InvalidLimit => "source request limit must be between 1 and 100",
+            Self::InvalidLimit => "source request limit must be a positive integer",
             Self::InvalidSince => "source request since value is invalid",
             Self::BodyTooLarge => "source batch request body is over the limit",
             Self::Encode => "source batch request could not be encoded",
@@ -61,7 +61,8 @@ pub fn build_source_items_request(
     valid_request_id(request_id)?;
     let base_url = normalize_base_url(base_url).map_err(|_| SourceRequestError::InvalidBaseUrl)?;
     let source_id = normalize_source_id(&request.expected_source_id)?;
-    let limit = normalize_limit(request.limit)?;
+    validate_limit(request.limit)?;
+    let limit = request.effective_limit();
     let since = normalize_since(request.since.as_ref())?;
 
     let mut query = Vec::new();
@@ -99,7 +100,8 @@ pub fn build_source_batch_request(
     if source_ids.is_empty() && columns.is_empty() && types.is_empty() {
         return Err(SourceRequestError::MissingSelector);
     }
-    let limit = normalize_limit(request.limit)?;
+    validate_limit(request.limit)?;
+    let limit = request.effective_limit();
     let since = normalize_since(request.since.as_ref())?;
 
     let mut payload = Map::new();
@@ -191,15 +193,11 @@ fn normalize_selectors(values: &[String]) -> Result<Vec<String>, SourceRequestEr
     Ok(normalized)
 }
 
-fn normalize_limit(limit: Option<usize>) -> Result<Option<usize>, SourceRequestError> {
-    limit
-        .map(|limit| {
-            (1..=100)
-                .contains(&limit)
-                .then_some(limit)
-                .ok_or(SourceRequestError::InvalidLimit)
-        })
-        .transpose()
+fn validate_limit(limit: Option<usize>) -> Result<(), SourceRequestError> {
+    if limit.is_some_and(|limit| limit == 0) {
+        return Err(SourceRequestError::InvalidLimit);
+    }
+    Ok(())
 }
 
 fn normalize_since(since: Option<&Value>) -> Result<Option<u64>, SourceRequestError> {

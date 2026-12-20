@@ -103,6 +103,47 @@ fn source_items_request_context_checks_id_since_and_limit_echo() {
 }
 
 #[test]
+fn source_request_context_uses_effective_limit_for_single_and_batch_echo() {
+    for (requested, effective) in [(1, 1), (100, 100), (101, 100), (1000, 100)] {
+        let mut source_request = source_items_request();
+        source_request.limit = Some(requested);
+        assert_eq!(source_request.limit, Some(requested));
+        assert_eq!(source_request.effective_limit(), Some(effective));
+        let mut source_response = source_items_response();
+        source_response.meta.limit = Some(effective);
+        assert!(
+            source_response
+                .validate_for_request(&source_request)
+                .is_ok()
+        );
+
+        let mut batch_request = batch_request();
+        batch_request.limit = Some(requested);
+        assert_eq!(batch_request.limit, Some(requested));
+        assert_eq!(batch_request.effective_limit(), Some(effective));
+        let mut batch_response = batch_response(false);
+        batch_response.meta.filters.limit = Some(effective);
+        assert!(batch_response.validate_for_request(&batch_request).is_ok());
+    }
+
+    let mut source_request = source_items_request();
+    source_request.limit = Some(0);
+    assert!(
+        source_items_response()
+            .validate_for_request(&source_request)
+            .is_err()
+    );
+
+    let mut batch_request = batch_request();
+    batch_request.limit = Some(0);
+    assert!(
+        batch_response(false)
+            .validate_for_request(&batch_request)
+            .is_err()
+    );
+}
+
+#[test]
 fn batch_request_context_checks_selector_echo_and_accepts_partial_empty_result() {
     let response = batch_response(false);
     assert!(response.validate_for_request(&batch_request()).is_ok());

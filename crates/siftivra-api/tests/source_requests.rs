@@ -46,6 +46,52 @@ fn source_items_builder_omits_optional_query_values() {
 }
 
 #[test]
+fn source_builders_use_effective_server_limit_without_mutating_request_value() {
+    for (index, (requested, effective)) in [(1, 1), (100, 100), (101, 100), (1000, 100)]
+        .into_iter()
+        .enumerate()
+    {
+        let request = SourceItemsRequest {
+            expected_source_id: "rss".into(),
+            since: None,
+            limit: Some(requested),
+            latest: false,
+        };
+        let built = build_source_items_request(
+            RequestId::new(20 + index as u64),
+            "https://news.example.test",
+            &request,
+        )
+        .expect("positive source-items limit");
+        assert_eq!(request.limit, Some(requested));
+        assert_eq!(request.effective_limit(), Some(effective));
+        assert_eq!(
+            built.url,
+            format!("https://news.example.test/api/v1/sources/rss/items?limit={effective}")
+        );
+
+        let batch = SourceBatchRequest {
+            source_ids: vec!["rss".into()],
+            columns: Vec::new(),
+            types: Vec::new(),
+            since: None,
+            limit: Some(requested),
+            latest: false,
+        };
+        let built = build_source_batch_request(
+            RequestId::new(30 + index as u64),
+            "https://news.example.test",
+            &batch,
+        )
+        .expect("positive source-batch limit");
+        assert_eq!(batch.limit, Some(requested));
+        assert_eq!(batch.effective_limit(), Some(effective));
+        let body: serde_json::Value = serde_json::from_slice(&built.body).expect("JSON body");
+        assert_eq!(body["limit"], serde_json::json!(effective));
+    }
+}
+
+#[test]
 fn source_batch_builder_uses_latestnews_wire_keys_and_json_body() {
     let request = SourceBatchRequest {
         source_ids: vec!["rss".into()],
@@ -95,28 +141,34 @@ fn source_builders_reject_invalid_bounds_and_missing_selector() {
         build_source_items_request(RequestId::new(5), "https://news.example.test", &items),
         Err(SourceRequestError::InvalidSourceId)
     );
+    items.expected_source_id = "rss".into();
+    items.limit = Some(0);
+    assert_eq!(
+        build_source_items_request(RequestId::new(6), "https://news.example.test", &items),
+        Err(SourceRequestError::InvalidLimit)
+    );
 
     let mut batch = SourceBatchRequest {
         source_ids: vec!["rss".into()],
         columns: Vec::new(),
         types: Vec::new(),
         since: None,
-        limit: Some(101),
+        limit: Some(0),
         latest: false,
     };
     assert_eq!(
-        build_source_batch_request(RequestId::new(6), "https://news.example.test", &batch),
+        build_source_batch_request(RequestId::new(7), "https://news.example.test", &batch),
         Err(SourceRequestError::InvalidLimit)
     );
     batch.limit = None;
     batch.source_ids.clear();
     assert_eq!(
-        build_source_batch_request(RequestId::new(7), "https://news.example.test", &batch),
+        build_source_batch_request(RequestId::new(8), "https://news.example.test", &batch),
         Err(SourceRequestError::MissingSelector)
     );
     batch.columns = vec!["x".repeat(161)];
     assert_eq!(
-        build_source_batch_request(RequestId::new(8), "https://news.example.test", &batch),
+        build_source_batch_request(RequestId::new(9), "https://news.example.test", &batch),
         Err(SourceRequestError::InvalidSelector)
     );
 }

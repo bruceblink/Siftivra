@@ -41,6 +41,9 @@ where
 pub(crate) const MAX_ID_LENGTH: usize = 160;
 pub(crate) const MAX_NAME_LENGTH: usize = 500;
 
+/// LatestNews source endpoints clamp positive item limits to this value.
+pub const MAX_SOURCE_ITEMS_LIMIT: usize = 100;
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ApiError {
@@ -180,9 +183,20 @@ pub struct SourceItemsResponse {
 pub struct SourceItemsRequest {
     pub expected_source_id: String,
     pub since: Option<serde_json::Value>,
+    /// The caller's requested limit. Values greater than
+    /// [`MAX_SOURCE_ITEMS_LIMIT`] remain visible here and are clamped only by
+    /// [`Self::effective_limit`] when constructing or validating the request.
     pub limit: Option<usize>,
     /// Requests a fresh source read when true. The response does not echo it.
     pub latest: bool,
+}
+
+impl SourceItemsRequest {
+    /// Returns the limit used on the LatestNews wire and in response echo
+    /// validation without changing the caller's requested value.
+    pub fn effective_limit(&self) -> Option<usize> {
+        self.limit.map(|limit| limit.min(MAX_SOURCE_ITEMS_LIMIT))
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -227,6 +241,14 @@ pub struct SourceBatchRequest {
     pub limit: Option<usize>,
     /// Requests fresh source reads when true. The response does not echo it.
     pub latest: bool,
+}
+
+impl SourceBatchRequest {
+    /// Returns the limit used on the LatestNews wire and in response echo
+    /// validation without changing the caller's requested value.
+    pub fn effective_limit(&self) -> Option<usize> {
+        self.limit.map(|limit| limit.min(MAX_SOURCE_ITEMS_LIMIT))
+    }
 }
 
 /// Compatibility name retained for callers of the earlier batch DTO.

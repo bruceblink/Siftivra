@@ -134,10 +134,8 @@ impl SourceItemsResponse {
         if !valid_id(expected_source_id)
             || self.data.id != expected_source_id
             || normalized_filter_since(request.since.as_ref()) != self.meta.since
-            || self.meta.limit != request.limit
-            || request
-                .limit
-                .is_some_and(|limit| !(1..=100).contains(&limit))
+            || self.meta.limit != request.effective_limit()
+            || request.limit.is_some_and(|limit| limit == 0)
             || request
                 .since
                 .as_ref()
@@ -265,10 +263,8 @@ impl SourceBatchResponse {
             || expected_columns != returned_columns
             || expected_types != returned_types
             || normalized_filter_since(request.since.as_ref()) != self.meta.filters.since
-            || self.meta.filters.limit != request.limit
-            || request
-                .limit
-                .is_some_and(|limit| !(1..=100).contains(&limit))
+            || self.meta.filters.limit != request.effective_limit()
+            || request.limit.is_some_and(|limit| limit == 0)
             || request
                 .since
                 .as_ref()

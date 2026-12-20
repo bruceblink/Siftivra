@@ -459,6 +459,115 @@ fn request_aware_source_items_decode_checks_expected_source_and_echo() {
 }
 
 #[test]
+fn request_aware_decoders_accept_latestnews_effective_clamped_limits() {
+    for (index, (requested, effective)) in [(1, 1), (100, 100), (101, 100), (1000, 100)]
+        .into_iter()
+        .enumerate()
+    {
+        let mut source = source_items_echo_value();
+        source["meta"]["limit"] = serde_json::json!(effective);
+        let source_request = SourceItemsRequest {
+            expected_source_id: "rss".into(),
+            since: Some(serde_json::json!(1_780_000_000_000_u64)),
+            limit: Some(requested),
+            latest: false,
+        };
+        assert!(
+            decode_source_items_for_request(
+                response(
+                    21 + index as u64,
+                    200,
+                    serde_json::to_vec(&source).expect("encode source-items fixture")
+                ),
+                &source_request,
+            )
+            .is_ok()
+        );
+
+        let mut batch = batch_echo_value();
+        batch["meta"]["filters"]["limit"] = serde_json::json!(effective);
+        let batch_request = SourceBatchRequest {
+            source_ids: vec!["rss".into()],
+            columns: Vec::new(),
+            types: Vec::new(),
+            since: Some(serde_json::json!(1_780_000_000_000_u64)),
+            limit: Some(requested),
+            latest: false,
+        };
+        assert!(
+            decode_batch_for_request(
+                response(
+                    31 + index as u64,
+                    200,
+                    serde_json::to_vec(&batch).expect("encode batch fixture")
+                ),
+                &batch_request,
+            )
+            .is_ok()
+        );
+    }
+}
+
+#[test]
+fn source_limit_decoders_reject_zero_and_malformed_values() {
+    for (index, (bad, invalid_json)) in [
+        (serde_json::json!(0), false),
+        (serde_json::json!(-1), true),
+        (serde_json::json!(1.5), true),
+        (serde_json::json!("bad"), true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut source = source_items_echo_value();
+        source["meta"]["limit"] = bad.clone();
+        let source_request_id = 41 + index as u64;
+        let source_error = decode_source_items(response(
+            source_request_id,
+            200,
+            serde_json::to_vec(&source).expect("encode source-items fixture"),
+        ))
+        .unwrap_err();
+        if invalid_json {
+            assert!(matches!(
+                source_error,
+                DecodeError::InvalidJson { request_id, .. }
+                    if request_id == RequestId::new(source_request_id)
+            ));
+        } else {
+            assert!(matches!(
+                source_error,
+                DecodeError::ContractViolation { request_id, .. }
+                    if request_id == RequestId::new(source_request_id)
+            ));
+        }
+
+        let mut batch = batch_echo_value();
+        batch["meta"]["filters"]["limit"] = bad;
+        let batch_request_id = 51 + index as u64;
+        let batch_error = decode_batch(response(
+            batch_request_id,
+            200,
+            serde_json::to_vec(&batch).expect("encode batch fixture"),
+        ))
+        .unwrap_err();
+        if invalid_json {
+            assert!(matches!(
+                batch_error,
+                DecodeError::InvalidJson { request_id, .. }
+                    if request_id == RequestId::new(batch_request_id)
+            ));
+        } else {
+            assert!(matches!(
+                batch_error,
+                DecodeError::ContractViolation { request_id, .. }
+                    if request_id == RequestId::new(batch_request_id)
+            ));
+        }
+    }
+}
+
+#[test]
 fn request_aware_batch_decode_checks_filter_echo_and_accepts_empty_partial() {
     let body = br#"{
         "data": [],
