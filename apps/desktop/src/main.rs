@@ -13,7 +13,7 @@ mod ui;
 mod tests;
 
 use rune::AppSpec;
-use state::{State, poll, refresh_remote_scene, setup};
+use state::{State, discover_remote_sources_scene, poll, refresh_remote_scene, setup};
 use ui::{on_key, view};
 
 pub use feed::load_remote_items;
@@ -23,6 +23,7 @@ fn main() {
         scenes: &[
             ("refreshed", State::refresh_fixture),
             ("remote", refresh_remote_scene),
+            ("discover", discover_remote_sources_scene),
         ],
         setup: Some(setup),
         poll: Some(poll),

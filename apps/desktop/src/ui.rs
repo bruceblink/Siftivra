@@ -201,12 +201,23 @@ pub(crate) fn view(state: &State, _: &mut Cx<State>) -> El {
         .fill(tok::accent(0, true))
         .on_press(|state: &mut State| state.refresh_fixture())
         .child(text("Refresh fixture"));
+    let discover_button = el()
+        .key("remote-discover")
+        .role("button")
+        .label("Discover remote sources (explicit opt-in)")
+        .focusable(true)
+        .size(210.0, 44.0)
+        .radius(8.0)
+        .center()
+        .fill(theme.card)
+        .on_press(|state: &mut State| state.begin_source_discovery())
+        .child(text("Discover sources (opt-in)"));
     let remote_button = el()
         .key("remote-refresh")
         .role("button")
         .label("Connect to real service (explicit opt-in)")
         .focusable(true)
-        .size(260.0, 44.0)
+        .size(240.0, 44.0)
         .radius(8.0)
         .center()
         .fill(theme.card)
@@ -257,5 +268,9 @@ pub(crate) fn view(state: &State, _: &mut Cx<State>) -> El {
                 .children(item_rows),
         )
         .children(empty_state)
-        .child(row().gap(8.0).children([fixture_button, remote_button]))
+        .child(
+            row()
+                .gap(8.0)
+                .children([discover_button, fixture_button, remote_button]),
+        )
 }

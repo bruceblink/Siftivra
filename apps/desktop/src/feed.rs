@@ -2,13 +2,14 @@ use std::collections::BTreeSet;
 
 use siftivra_api::{
     FixtureTransport, HttpRequest, HttpTransport, RequestId, UreqTransport, decode_batch,
+    decode_sources,
 };
 use siftivra_core::feed::{ApplyOutcome, FeedItem, Reducer, Scope, SourceResult};
 
 pub(crate) const ALL_SOURCES: &str = "all";
 pub(crate) const DEFAULT_REMOTE_BASE_URL: &str = "https://news.likanug.top";
 pub(crate) const REMOTE_BASE_URL_ENV: &str = "SIFTIVRA_REMOTE_BASE_URL";
-const REMOTE_BATCH_REQUEST_JSON: &[u8] = br#"{"sources":["hackernews"],"limit":20}"#;
+pub(crate) const DEFAULT_REMOTE_SOURCE_ID: &str = "hackernews";
 
 pub(crate) const FIXTURE_BATCH_JSON: &[u8] = br#"{
     "data": [{
@@ -62,6 +63,50 @@ pub(crate) const FIXTURE_BATCH_JSON: &[u8] = br#"{
     "errors": []
 }"#;
 
+#[cfg(test)]
+pub(crate) const FIXTURE_SOURCES_JSON: &[u8] = br#"{
+    "data": {
+        "sources": [{
+            "id": "hackernews",
+            "name": "Hacker News",
+            "interval": 300,
+            "color": "blue",
+            "type": "rss",
+            "disabled": false,
+            "column": null,
+            "columnName": null,
+            "title": "Hacker News",
+            "description": null,
+            "home": "https://news.ycombinator.com",
+            "redirectTo": null,
+            "disableReason": null
+        }, {
+            "id": "disabled-source",
+            "name": "Disabled source",
+            "interval": 300,
+            "color": "gray",
+            "type": "rss",
+            "disabled": true,
+            "column": null,
+            "columnName": null,
+            "title": "Disabled source",
+            "description": null,
+            "home": "https://example.test/disabled",
+            "redirectTo": null,
+            "disableReason": "maintenance"
+        }],
+        "columns": []
+    },
+    "meta": {
+        "generatedAt": 1797735600000,
+        "sourceCount": 2,
+        "redirectCount": 0,
+        "disabledCount": 1,
+        "columnCount": 0
+    },
+    "errors": []
+}"#;
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct SourceOption {
     pub(crate) id: String,
@@ -90,6 +135,9 @@ pub(crate) enum FeedStatus {
     RemoteLoading,
     RemoteRefreshed,
     RemoteError(String),
+    RemoteSourcesLoading,
+    RemoteSourcesRefreshed,
+    RemoteSourcesError(String),
 }
 
 impl FeedStatus {
@@ -101,6 +149,9 @@ impl FeedStatus {
             Self::RemoteLoading => "Connecting to selected real service…".to_owned(),
             Self::RemoteRefreshed => "Remote service refreshed.".to_owned(),
             Self::RemoteError(error) => format!("Remote error: {error}"),
+            Self::RemoteSourcesLoading => "Discovering remote sources…".to_owned(),
+            Self::RemoteSourcesRefreshed => "Remote source catalog refreshed.".to_owned(),
+            Self::RemoteSourcesError(error) => format!("Remote source discovery error: {error}"),
         }
     }
 }
@@ -148,9 +199,17 @@ pub(crate) fn load_fixture_items() -> Result<Vec<FeedItem>, String> {
 /// The desktop defaults to [`load_fixture_items`]. Callers opt into this
 /// helper only when they intentionally provide a remote base URL.
 pub fn load_remote_items(base_url: &str) -> Result<Vec<FeedItem>, String> {
+    load_remote_items_for_source(base_url, DEFAULT_REMOTE_SOURCE_ID)
+}
+
+pub(crate) fn load_remote_items_for_source(
+    base_url: &str,
+    source_id: &str,
+) -> Result<Vec<FeedItem>, String> {
     let endpoint = format!("{}/api/v1/sources/batch", base_url.trim_end_matches('/'));
     let mut transport = UreqTransport::new();
-    let request = HttpRequest::post(RequestId::new(1), endpoint, REMOTE_BATCH_REQUEST_JSON);
+    let body = batch_request_body(source_id);
+    let request = HttpRequest::post(RequestId::new(1), endpoint, body);
     let response = transport
         .send(request)
         .map_err(|error| format!("remote request failed: {error}"))?;
@@ -200,6 +259,61 @@ fn reduce_items(scope: Scope, items: Vec<FeedItem>, label: &str) -> Result<Vec<F
         .snapshot(scope)
         .map(|snapshot| snapshot.items().to_vec())
         .ok_or_else(|| format!("{label} feed reducer produced no snapshot"))
+}
+
+pub(crate) fn load_remote_sources(base_url: &str) -> Result<Vec<SourceOption>, String> {
+    let endpoint = format!("{}/api/v1/sources", base_url.trim_end_matches('/'));
+    let mut transport = UreqTransport::new();
+    let request = HttpRequest::get(RequestId::new(2), endpoint);
+    let response = transport
+        .send(request)
+        .map_err(|error| format!("remote sources request failed: {error}"))?;
+    let sources = decode_sources(response)
+        .map_err(|error| format!("remote sources response decode failed: {error}"))?;
+    Ok(sources
+        .data
+        .sources
+        .into_iter()
+        .filter(|source| !source.disabled)
+        .map(|source| {
+            let name = source
+                .title
+                .filter(|title| !title.trim().is_empty())
+                .unwrap_or(source.name);
+            SourceOption {
+                id: source.id,
+                name,
+            }
+        })
+        .collect())
+}
+
+pub(crate) fn batch_request_body(source_id: &str) -> Vec<u8> {
+    format!(
+        "{{\"sources\":[\"{}\"],\"limit\":20}}",
+        escape_json_string(source_id)
+    )
+    .into_bytes()
+}
+
+fn escape_json_string(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len());
+    for character in value.chars() {
+        match character {
+            '"' => escaped.push_str("\\\""),
+            '\\' => escaped.push_str("\\\\"),
+            '\u{08}' => escaped.push_str("\\b"),
+            '\u{0c}' => escaped.push_str("\\f"),
+            '\n' => escaped.push_str("\\n"),
+            '\r' => escaped.push_str("\\r"),
+            '\t' => escaped.push_str("\\t"),
+            character if character.is_control() => {
+                escaped.push_str(&format!("\\u{:04x}", character as u32));
+            }
+            character => escaped.push(character),
+        }
+    }
+    escaped
 }
 
 pub(crate) fn validate_remote_base_url(raw: &str) -> Result<String, String> {

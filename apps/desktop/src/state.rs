@@ -6,11 +6,17 @@ use siftivra_core::feed::FeedItem;
 use siftivra_core::refresh::{RefreshGate, Ticket};
 
 use crate::feed::{
-    ALL_SOURCES, FeedStatus, apply_fixture_result, fixture_sources, load_fixture_items,
-    load_remote_items, source_options_for_items, validate_remote_base_url,
+    ALL_SOURCES, DEFAULT_REMOTE_SOURCE_ID, FeedStatus, SourceOption, apply_fixture_result,
+    fixture_sources, load_fixture_items, load_remote_items_for_source, load_remote_sources,
+    source_options_for_items, validate_remote_base_url,
 };
 
-type RemoteMessage = (Ticket, Result<Vec<FeedItem>, String>);
+pub(crate) enum RemotePayload {
+    Feed(Result<Vec<FeedItem>, String>),
+    Sources(Result<Vec<SourceOption>, String>),
+}
+
+type RemoteMessage = (Ticket, RemotePayload);
 type RemoteReceiver = Receiver<RemoteMessage>;
 
 pub(crate) struct State {
@@ -76,7 +82,14 @@ impl State {
     }
 
     pub(crate) fn begin_remote_refresh(&mut self) {
-        self.begin_remote_refresh_with(load_remote_items);
+        let source_id = if self.selected_source == ALL_SOURCES {
+            DEFAULT_REMOTE_SOURCE_ID.to_owned()
+        } else {
+            self.selected_source.clone()
+        };
+        self.begin_remote_refresh_with(move |base_url| {
+            load_remote_items_for_source(base_url, &source_id)
+        });
     }
 
     pub(crate) fn begin_remote_refresh_with<F>(&mut self, loader: F)
@@ -102,7 +115,41 @@ impl State {
         let waker = self.remote_waker.clone();
         thread::spawn(move || {
             let result = loader(&base_url);
-            let _ = sender.send((ticket, result));
+            let _ = sender.send((ticket, RemotePayload::Feed(result)));
+            if let Some(waker) = waker {
+                waker();
+            }
+        });
+    }
+
+    pub(crate) fn begin_source_discovery(&mut self) {
+        self.begin_source_discovery_with(load_remote_sources);
+    }
+
+    pub(crate) fn begin_source_discovery_with<F>(&mut self, loader: F)
+    where
+        F: FnOnce(&str) -> Result<Vec<SourceOption>, String> + Send + 'static,
+    {
+        self.remote_result = None;
+        let base_url = match validate_remote_base_url(&self.remote_base_url.text) {
+            Ok(url) => url,
+            Err(error) => {
+                self.refresh.cancel();
+                self.status = FeedStatus::RemoteSourcesError(error);
+                return;
+            }
+        };
+        let Some(ticket) = self.refresh.start() else {
+            self.status = FeedStatus::RemoteSourcesError("refresh sequence exhausted".into());
+            return;
+        };
+        let (sender, receiver) = mpsc::channel();
+        self.remote_result = Some(receiver);
+        self.status = FeedStatus::RemoteSourcesLoading;
+        let waker = self.remote_waker.clone();
+        thread::spawn(move || {
+            let result = loader(&base_url);
+            let _ = sender.send((ticket, RemotePayload::Sources(result)));
             if let Some(waker) = waker {
                 waker();
             }
@@ -113,7 +160,17 @@ impl State {
         match result {
             Ok(items) => {
                 self.feed_items = items;
-                self.source_options = source_options_for_items(&self.feed_items);
+                let previous_sources = self.source_options.clone();
+                let mut source_options = source_options_for_items(&self.feed_items);
+                for source in &mut source_options {
+                    if let Some(previous) = previous_sources
+                        .iter()
+                        .find(|previous| previous.id == source.id)
+                    {
+                        source.name = previous.name.clone();
+                    }
+                }
+                self.source_options = source_options;
                 self.selected_source = ALL_SOURCES.to_owned();
                 self.refreshed = false;
                 self.status = FeedStatus::RemoteRefreshed;
@@ -125,18 +182,41 @@ impl State {
         }
     }
 
+    pub(crate) fn apply_remote_sources(&mut self, result: Result<Vec<SourceOption>, String>) {
+        match result {
+            Ok(source_options) => {
+                let previous_selection = self.selected_source.clone();
+                self.source_options = source_options;
+                self.selected_source = self
+                    .source_options
+                    .iter()
+                    .find(|source| source.id == previous_selection)
+                    .map(|source| source.id.clone())
+                    .or_else(|| self.source_options.first().map(|source| source.id.clone()))
+                    .unwrap_or_else(|| ALL_SOURCES.to_owned());
+                self.status = FeedStatus::RemoteSourcesRefreshed;
+            }
+            Err(error) => {
+                self.status = FeedStatus::RemoteSourcesError(error);
+            }
+        }
+    }
+
     pub(crate) fn poll_remote(&mut self) -> bool {
         let message = self
             .remote_result
             .as_ref()
             .map(|receiver| receiver.try_recv());
         match message {
-            Some(Ok((ticket, result))) => {
+            Some(Ok((ticket, payload))) => {
                 self.remote_result = None;
                 if !self.refresh.settle(ticket) {
                     return false;
                 }
-                self.apply_remote_result(result);
+                match payload {
+                    RemotePayload::Feed(result) => self.apply_remote_result(result),
+                    RemotePayload::Sources(result) => self.apply_remote_sources(result),
+                }
                 true
             }
             Some(Err(TryRecvError::Empty)) => false,
@@ -180,4 +260,23 @@ pub(crate) fn refresh_remote_scene(state: &mut State) {
         state.remote_base_url = TextEdit::new(base_url);
     }
     state.begin_remote_refresh();
+}
+
+pub(crate) fn discover_remote_sources_scene(state: &mut State) {
+    let _ = discover_remote_sources_with_base_url(
+        state,
+        std::env::var(crate::feed::REMOTE_BASE_URL_ENV).ok(),
+    );
+}
+
+pub(crate) fn discover_remote_sources_with_base_url(
+    state: &mut State,
+    base_url: Option<String>,
+) -> bool {
+    let Some(base_url) = base_url else {
+        return false;
+    };
+    state.remote_base_url = TextEdit::new(base_url);
+    state.begin_source_discovery();
+    true
 }

@@ -1,5 +1,5 @@
 use std::io::{Read, Write};
-use std::net::TcpListener;
+use std::net::{TcpListener, TcpStream};
 use std::sync::Mutex;
 use std::thread::{self, JoinHandle};
 
@@ -7,23 +7,51 @@ use rune::{Key, KeyEvent, TextEdit, Tx};
 use siftivra_core::feed::FeedItem;
 
 use crate::feed::{
-    ALL_SOURCES, FIXTURE_BATCH_JSON, FeedStatus, apply_fixture_result, load_fixture_items,
+    ALL_SOURCES, FIXTURE_BATCH_JSON, FIXTURE_SOURCES_JSON, FeedStatus, SourceOption,
+    apply_fixture_result, batch_request_body, load_fixture_items, load_remote_sources,
     safe_external_url, validate_remote_base_url,
 };
 use crate::load_remote_items;
-use crate::state::State;
+use crate::state::{State, discover_remote_sources_with_base_url};
 use crate::ui::{filtered_items, next_selected_item, on_key};
 
 static BATCH_FIXTURE_LOCK: Mutex<()> = Mutex::new(());
+
+fn read_http_request(stream: &mut TcpStream) -> Vec<u8> {
+    let mut request = Vec::new();
+    let mut chunk = [0_u8; 4 * 1024];
+    loop {
+        let count = stream.read(&mut chunk).expect("read HTTP request");
+        if count == 0 {
+            break;
+        }
+        request.extend_from_slice(&chunk[..count]);
+        let Some(headers_end) = request.windows(4).position(|window| window == b"\r\n\r\n") else {
+            continue;
+        };
+        let headers = String::from_utf8_lossy(&request[..headers_end]);
+        let content_length = headers.lines().find_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            name.eq_ignore_ascii_case("content-length")
+                .then(|| value.trim().parse::<usize>().ok())
+                .flatten()
+        });
+        let Some(content_length) = content_length else {
+            break;
+        };
+        if request.len() >= headers_end + 4 + content_length {
+            break;
+        }
+    }
+    request
+}
 
 fn start_batch_fixture() -> (String, JoinHandle<Vec<u8>>) {
     let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind local batch fixture");
     let address = listener.local_addr().expect("batch fixture address");
     let worker = thread::spawn(move || {
         let (mut stream, _) = listener.accept().expect("accept batch request");
-        let mut request = vec![0_u8; 8 * 1024];
-        let request_len = stream.read(&mut request).expect("read batch request");
-        request.truncate(request_len);
+        let request = read_http_request(&mut stream);
 
         let response_headers = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -35,6 +63,28 @@ fn start_batch_fixture() -> (String, JoinHandle<Vec<u8>>) {
         stream
             .write_all(FIXTURE_BATCH_JSON)
             .expect("write batch response body");
+        request
+    });
+    (format!("http://{address}"), worker)
+}
+
+fn start_sources_fixture() -> (String, JoinHandle<Vec<u8>>) {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind local sources fixture");
+    let address = listener.local_addr().expect("sources fixture address");
+    let worker = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("accept sources request");
+        let request = read_http_request(&mut stream);
+
+        let response_headers = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            FIXTURE_SOURCES_JSON.len()
+        );
+        stream
+            .write_all(response_headers.as_bytes())
+            .expect("write sources response headers");
+        stream
+            .write_all(FIXTURE_SOURCES_JSON)
+            .expect("write sources response body");
         request
     });
     (format!("http://{address}"), worker)
@@ -86,6 +136,36 @@ fn remote_loader_rejects_invalid_base_url_before_network_io() {
 }
 
 #[test]
+fn remote_source_discovery_gets_validated_enabled_sources() {
+    let _fixture_lock = BATCH_FIXTURE_LOCK.lock().expect("sources fixture lock");
+    let (base_url, worker) = start_sources_fixture();
+
+    let sources = load_remote_sources(&base_url).expect("local sources fixture should decode");
+    let request = String::from_utf8(worker.join().expect("sources fixture worker"))
+        .expect("sources request is valid UTF-8");
+
+    assert!(
+        request.starts_with("GET /api/v1/sources HTTP/1.1"),
+        "unexpected request: {request}"
+    );
+    assert_eq!(
+        sources,
+        vec![SourceOption {
+            id: "hackernews".into(),
+            name: "Hacker News".into(),
+        }]
+    );
+}
+
+#[test]
+fn batch_request_body_escapes_selected_source_id() {
+    assert_eq!(
+        String::from_utf8(batch_request_body("source\"\\id")).expect("request body is UTF-8"),
+        r#"{"sources":["source\"\\id"],"limit":20}"#
+    );
+}
+
+#[test]
 fn remote_base_url_validation_requires_explicit_http_url() {
     assert_eq!(
         validate_remote_base_url("https://news.example.test/"),
@@ -133,6 +213,123 @@ fn remote_refresh_runs_off_ui_thread_and_replaces_feed_after_poll() {
             .iter()
             .any(|source| source.id == "hackernews")
     );
+}
+
+#[test]
+fn selected_remote_source_is_used_for_batch_request() {
+    let _fixture_lock = BATCH_FIXTURE_LOCK.lock().expect("batch fixture lock");
+    let (base_url, worker) = start_batch_fixture();
+    let mut state = State {
+        remote_base_url: TextEdit::new(base_url),
+        selected_source: "rust-blog".into(),
+        ..State::default()
+    };
+
+    state.begin_remote_refresh();
+    for _ in 0..100 {
+        if state.poll_remote() {
+            break;
+        }
+        thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let request = String::from_utf8(worker.join().expect("batch fixture worker"))
+        .expect("batch request is valid UTF-8");
+    assert!(
+        request.contains(r#""sources":["rust-blog"]"#),
+        "unexpected request: {request}"
+    );
+}
+
+#[test]
+fn source_discovery_worker_updates_sources_without_replacing_feed() {
+    let mut state = State::default();
+    state.refresh_fixture();
+    let previous_items = state.feed_items.clone();
+    state.begin_source_discovery_with(|_| {
+        Ok(vec![SourceOption {
+            id: "remote-source".into(),
+            name: "Remote source".into(),
+        }])
+    });
+
+    for _ in 0..100 {
+        if state.poll_remote() {
+            break;
+        }
+        thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(state.status, FeedStatus::RemoteSourcesRefreshed);
+    assert_eq!(state.feed_items, previous_items);
+    assert_eq!(state.selected_source, "remote-source");
+    assert_eq!(state.source_options.len(), 1);
+}
+
+#[test]
+fn remote_refresh_preserves_discovered_source_names() {
+    let mut state = State {
+        source_options: vec![SourceOption {
+            id: "hackernews".into(),
+            name: "Discovered Hacker News".into(),
+        }],
+        ..State::default()
+    };
+    state.begin_remote_refresh_with(|_| load_fixture_items());
+
+    for _ in 0..100 {
+        if state.poll_remote() {
+            break;
+        }
+        thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(state.status, FeedStatus::RemoteRefreshed);
+    assert_eq!(state.selected_source, ALL_SOURCES);
+    assert_eq!(
+        state
+            .source_options
+            .iter()
+            .find(|source| source.id == "hackernews")
+            .map(|source| source.name.as_str()),
+        Some("Discovered Hacker News")
+    );
+}
+
+#[test]
+fn source_discovery_failure_keeps_existing_sources_and_feed() {
+    let mut state = State::default();
+    state.refresh_fixture();
+    let previous_items = state.feed_items.clone();
+    let previous_sources = state.source_options.clone();
+    state.begin_source_discovery_with(|_| Err("sources unavailable".into()));
+
+    for _ in 0..100 {
+        if state.poll_remote() {
+            break;
+        }
+        thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(
+        state.status,
+        FeedStatus::RemoteSourcesError("sources unavailable".into())
+    );
+    assert_eq!(state.feed_items, previous_items);
+    assert_eq!(state.source_options, previous_sources);
+}
+
+#[test]
+fn default_state_has_no_remote_work_pending() {
+    let state = State::default();
+
+    assert_eq!(state.status, FeedStatus::Idle);
+    assert!(state.remote_result.is_none());
+}
+
+#[test]
+fn discover_scene_requires_explicit_base_url_and_keeps_default_state_offline() {
+    let mut state = State::default();
+
+    assert!(!discover_remote_sources_with_base_url(&mut state, None));
+    assert_eq!(state.status, FeedStatus::Idle);
+    assert!(state.remote_result.is_none());
 }
 
 #[test]
