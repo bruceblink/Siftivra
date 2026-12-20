@@ -5,13 +5,13 @@
 - 项目：Siftivra
 - 阶段：S1 macOS 远端真实 Feed
 - 记录时间：2026-12-20
-- 代码验证提交：`dc0ab4b`（`feat: render desktop fixture feed`）
-- 前一项代码提交：`541c441`（`fix: align source batch contracts with LatestNews`）
-- 更早的 S1 代码提交：`6fcd3ef`（`feat: add scoped feed reducer`）、`c0fdaf5`（`feat: add deterministic LatestNews fixture transport`）、`566ed7f`（`feat: validate LatestNews batch items`）、`ef251bd`（`feat: add LatestNews discovery contracts`）
-- 分支：`main`。当前 `HEAD` 和 `origin/main` 均为 `dc0ab4b`，上述新提交已推送。
+- 代码验证提交：`4ad22b7`（`feat: add validated API response decoding`）
+- 前一项代码提交：`dc0ab4b`（`feat: render desktop fixture feed`）
+- 更早的 S1 代码提交：`541c441`（`fix: align source batch contracts with LatestNews`）、`6fcd3ef`（`feat: add scoped feed reducer`）、`c0fdaf5`（`feat: add deterministic LatestNews fixture transport`）、`566ed7f`（`feat: validate LatestNews batch items`）、`ef251bd`（`feat: add LatestNews discovery contracts`）
+- 分支：`main`。当前 `HEAD` 和 `origin/main` 均为 `4ad22b7`，上述新提交已推送。
 - 根工作区工具链：Rust `1.100.1`，Cargo `1.100.1`，host `aarch64-apple-darwin`
 
-本记录覆盖 S1 的确定性 fixture transport、Feed reducer、LatestNews 来源批量契约和 `apps/desktop` 离线 fixture Feed 渲染。桌面实现仍只使用本地 fixture，没有真实 LatestNews 服务或真实窗口证据。S1 阶段尚未验收。
+本记录覆盖 S1 的确定性 fixture transport、Feed reducer、LatestNews 来源批量契约、响应解码和 `apps/desktop` 离线 fixture Feed 渲染。桌面实现仍只使用本地 fixture，没有真实窗口证据。S1 阶段尚未验收。
 
 ## 已完成切片
 
@@ -23,10 +23,11 @@
 | `6fcd3ef` | 新增按 `Scope` 隔离的 Feed reducer。对 HTTP(S) URL 做规范化，按规范 URL 去重并合并来源 ID，保持稳定排序；合法空结果可替换快照，partial/failure 和全为非法行的结果保留旧快照。 | 已提交并推送。7 个 Feed reducer 测试通过。 |
 | `541c441` | 将来源批量响应契约对齐 LatestNews。新增来源状态、来源响应、来源条目响应、批量筛选和批量响应 DTO，支持字符串或数字形式的条目 ID 和时间，并更新契约验证。 | 已提交并推送。 |
 | `dc0ab4b` | 在 `apps/desktop` 接入 `FixtureTransport`、`SourceBatchResponse` 和 Feed reducer，渲染离线 fixture 的标题、来源、更新时间和刷新状态；失败结果保留旧条目。 | 已提交并推送。3 个桌面单元测试通过。 |
+| `4ad22b7` | 增加 `decode_node`、`decode_sources`、`decode_source_items` 和 `decode_batch`。在响应进入应用层前统一检查 HTTP 状态、空响应、25 MiB 上限、JSON 解码和 DTO 契约验证。 | 已提交并推送。8 个 API decode 测试通过。 |
 
 ## 已执行检查
 
-### 当前代码验证（`dc0ab4b`）
+### 当前代码验证（`4ad22b7`）
 
 验证环境为仓库锁定的 Rust `1.100.1`，host `aarch64-apple-darwin`。根 workspace 的测试范围包含 `siftivra-api`、`siftivra-contract` 和 `siftivra-core`。
 
@@ -42,7 +43,7 @@ cargo test --workspace --locked
 - `cargo fmt --all -- --check`：退出码 0。
 - `cargo clippy --workspace --all-targets --locked -- -D warnings`：退出码 0，`Finished dev profile`，无 warning。
 - `cargo test --workspace --locked`：退出码 0。
-  - `siftivra-api`：5 个 fixture transport 测试通过，0 失败。
+  - `siftivra-api`：13 个测试通过，0 失败（5 个 fixture transport 测试 + 8 个 response decode 测试）。
   - `siftivra-contract`：11 个单元测试通过，0 失败。
   - `siftivra-core`：17 个单元测试通过，0 失败。其中 10 个为既有 archive/refresh 测试，7 个为 Feed reducer 测试。
   - 三个 crate 的文档测试均为 0 个失败。
@@ -68,26 +69,47 @@ cargo run --locked -- --snap /tmp/siftivra-desktop-feed.png --scene refreshed
 
 ### 既有 S1 代码检查
 
-`ef251bd` 和 `566ed7f` 的验收记录已记载同一组格式、Clippy 和 workspace 测试命令及其通过结果。本次在包含 `c0fdaf5`、`6fcd3ef`、`541c441` 和 `dc0ab4b` 的当前提交上重新执行了上述命令。
+`ef251bd` 和 `566ed7f` 的验收记录已记载同一组格式、Clippy 和 workspace 测试命令及其通过结果。本次在包含 `c0fdaf5`、`6fcd3ef`、`541c441`、`dc0ab4b` 和 `4ad22b7` 的当前提交上重新执行了上述命令。`4ad22b7` 的 8 个 response decode 测试覆盖成功响应、非 2xx、空响应、超限响应、非法 JSON 和契约违规路径。
+
+### 真实 LatestNews 只读端点检查（2026-12-20 UTC）
+
+本次按低频顺序只读请求真实服务。没有发送认证头，没有使用 Cookie，没有调用 refresh、maintenance、force 或其他写入接口。每个响应只在进程内解析，未保存完整响应正文、标题、URL、条目 ID、token 或用户数据。
+
+执行命令（来源 ID 在记录中脱敏）：
+
+```sh
+curl --fail-with-body --max-time 15 https://news.likanug.top/api/v1/node
+curl --fail-with-body --max-time 15 https://news.likanug.top/api/v1/sources
+curl --fail-with-body --max-time 15 \
+  'https://news.likanug.top/api/v1/sources/<selected-source-id>/items?limit=20'
+```
+
+| 请求 | HTTP / curl | 耗时 | 响应字段和验证结果 |
+| --- | --- | ---: | --- |
+| `/api/v1/node` | HTTP `200`，exit `0` | `1.038127 s` | `application/json;charset=UTF-8`；顶层为对象，包含 `data`、`meta`、`errors`；`errors` 为数组且数量为 `0`；`meta.generatedAt` 存在；`data` 包含 `apiBasePath`、`columns`、`connections`、`endpoints`、`health`、`node`、`sources`、`summary`。`data.node` 字段存在，但具体身份和版本值未保留。可选 federation/capabilities 字段未返回，未将可选字段缺失判为失败。 |
+| `/api/v1/sources` | HTTP `200`，exit `0` | `1.094988 s` | `application/json;charset=UTF-8`；顶层包含 `data`、`meta`，无 `errors`；`data.sources` 返回 `56` 个来源，来源项包含 `id`、`name`、`title`、`type`、`column`、`columnName`、`home`、`interval`、`disabled`、`color`；`meta` 包含 `columnCount`、`disabledCount`、`generatedAt`、`redirectCount`、`sourceCount`。本次只保留字段类型和列表数量，未把元数据计数值写入记录。 |
+| `/api/v1/sources/{selected-id}/items?limit=20` | HTTP `200`，exit `0` | `2.689599 s` | `application/json;charset=UTF-8`；顶层包含 `data`、`meta`、`errors`；`errors` 数量为 `0`；`data` 包含 `id`、`items`、`name`、`status`、`updatedTime`；返回 `20` 条。每条包含 `id`、`pubDate`、`title`、`url`、`extra`；`id`、`title`、`url` 三项在 `20/20` 条中存在，标题非空 `20/20`，HTTP(S) URL `20/20`。`meta` 包含 `generatedAt`、`itemCount`、`limit`、`sourceId`、`status`、`unfilteredItemCount`。来源 ID 仅保留长度 `10` 和 SHA-256 前 16 位 `a25ae9f320afa969`。 |
+
+脱敏与保存计数：完整响应正文 `3` 份均未写入文件；来源 ID `1` 个只保留长度和哈希前缀；条目标题、URL、ID 和 `extra` 内容均未保存。请求期间未发现或保存 token、Cookie 或真实用户数据。请求成功说明真实只读端点在本次检查时可达，不等于桌面真实窗口渲染或完整 S1 阶段验收通过。
 
 ## 未完成或未执行
 
 | 项目 | 状态 |
 | --- | --- |
 | Feed reducer 接入应用流程 | 部分完成。纯 Rust reducer 已实现并通过 7 个测试，已接入 `apps/desktop` 的离线 fixture Feed flow；尚未接入真实 HTTP adapter 或真实服务刷新调度。 |
-| 本地 fixture transport | 已完成确定性内存路由和 5 个 API 测试。它不是实际网络服务，不证明真实 HTTP 连接或线上响应。 |
+| 本地 fixture transport 和响应解码 | 已完成确定性内存路由及响应解码。`siftivra-api` 共 13 个测试通过，其中 5 个 fixture transport 测试和 8 个 response decode 测试。它们不是实际网络服务，不证明真实 HTTP 连接或线上响应。 |
 | 取消和请求 fencing 的 Feed 接入 | 部分完成。fixture transport 可记录取消和 fencing；尚未证明 Feed 应用流程在取消或旧响应返回时不会更新桌面状态。 |
 | 桌面离线 Feed UI | 部分完成。fixture UI 已实现并通过无头 snapshot；真实窗口证据未执行。 |
 | 来源选择、标题/来源/更新时间、刷新、筛选、键盘操作和外链 | 部分完成。fixture snapshot 已显示标题、来源、更新时间和刷新状态；来源选择、筛选、键盘操作和外链仍未完成。 |
-| 真实 LatestNews 服务联调 | 未执行。没有发起 `https://news.likanug.top` 的 `node`、`sources` 或条目读取请求。 |
+| 真实 LatestNews 服务联调 | 已完成一次低频只读检查。`node`、`sources` 和一个目录来源的 `items?limit=20` 均返回 HTTP 200；没有执行桌面真实服务刷新、写入接口或高频请求。 |
 | 桌面真实窗口 Feed 渲染 | 未执行。S0 的窗口证据只覆盖离线探针状态，不证明 Feed UI 或真实服务渲染。 |
 | 虚拟行和滚动锚点 | 未完成。 |
 
 ## 当前结论
 
-`541c441` 的 LatestNews 来源批量契约、`c0fdaf5` 的确定性 fixture transport、`6fcd3ef` 的 scoped Feed reducer 和 `dc0ab4b` 的桌面 fixture Feed 已在当前 `main` 上通过根 workspace 与 `apps/desktop` 的格式检查、严格 Clippy、编译、测试和 snapshot 检查。当前证据包含 5 个 API 测试、11 个 contract 测试、17 个 core 测试和 3 个桌面测试。该结果只证明纯 Rust 代码、离线 fixture 行为和无头 snapshot；不证明真实 LatestNews 服务联调或桌面真实窗口渲染。
+`541c441` 的 LatestNews 来源批量契约、`c0fdaf5` 的确定性 fixture transport、`6fcd3ef` 的 scoped Feed reducer、`dc0ab4b` 的桌面 fixture Feed 和 `4ad22b7` 的响应解码已在当前 `main` 上通过根 workspace 与 `apps/desktop` 的格式检查、严格 Clippy、编译、测试和 snapshot 检查。当前证据包含 13 个 API 测试（5 个 fixture transport + 8 个 response decode）、11 个 contract 测试、17 个 core 测试和 3 个桌面测试。真实服务只读端点检查也已在 2026-12-20 完成，三次请求均返回 HTTP 200，字段和条目数量结果见上表；该检查不证明桌面真实窗口渲染、来源选择交互或完整 S1 阶段验收。
 
-S1 仍未通过阶段验收。桌面离线 Feed UI、来源选择、外链、虚拟行和滚动锚点，以及真实服务小规模只读联调仍是阻塞项。
+S1 仍未通过阶段验收。桌面离线 Feed UI、来源选择、外链、虚拟行和滚动锚点，以及真实服务数据接入后的桌面实际渲染仍是阻塞项。
 
 ## 文档检查
 
