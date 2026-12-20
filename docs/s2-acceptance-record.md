@@ -127,6 +127,27 @@ pnpm exec vitest run --config vitest.config.ts \
 
 本次对齐已消除 archive `errors`、`articleMilliseconds` 和上述 `since` 边界差异。更广泛的 TS 兼容向量仍未全部核对，当前仍不声称 TS/Rust 100% 匹配。
 
+## LatestNews 参考原型真实浏览器验收
+
+本次检查基于提交 `9869a81`，环境为 macOS arm64。启动命令为：
+
+```sh
+cd design-prototype/latestnews-reference
+npm run dev -- --host 127.0.0.1
+```
+
+实际 Chrome 窗口打开 `http://127.0.0.1:5173/`。窗口显示 Feed 工作台、左侧工作区导航、顶部搜索、scope 和筛选控件、文章列表、文章详情栏、来源分布和分类分布。原型使用合成文章数据，未连接 LatestNews 服务，也没有把原型结果当作真实服务兼容证据。`npm run build` 通过，`npm run test:sites` 的 4 个检查通过。
+
+## LatestNews 参考结构的 Rune 窗口验收
+
+本次检查基于提交 `79c2cb0`，环境为 macOS arm64、Rust `1.100.1`。使用：
+
+```sh
+cargo run --manifest-path apps/desktop/Cargo.toml --locked -- --scene refreshed
+```
+
+实际 Rune 窗口显示左侧工作区、Feed active 状态、来源列表、Feed 工具栏、远端 opt-in 控件、虚拟 Feed 列表、文章详情栏和来源分布。发送 Down 后，首条文章高亮，详情栏显示标题、来源、时间和安全打开文章按钮。历史档案和阅读列表入口显示为规划入口，没有执行未实现的业务操作。窗口检查结束后已停止进程并清理临时截图。
+
 ## S2 系统键盘和外链验收
 
 本次检查基于当前提交 `b3cef26`，环境为 macOS arm64、Rust `1.100.1`。Computer Use 和 Quartz connector 不可用，因此使用 CoreGraphics/screencapture fallback 操作一个真实可见窗口。窗口 PID 为 `17775`，window id 为 `40008`，逻辑尺寸为 `720x480`。窗口显示 `Remote history search refreshed.`、真实 URL 和 `Showing 16 item(s)`。
@@ -172,7 +193,7 @@ cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -
 | SQLite schema、WAL 单写和事务基础 | 已完成前置范围。`siftivra-storage` 已设置 WAL、foreign keys、busy timeout、FULL synchronous，执行幂等 schema version 1 migration，并通过 18 个本地 SQLite/export/recovery/fault tests。完整生产 migrations、内核崩溃注入和恢复策略仍未完成。 |
 | cache 跨进程恢复和清理 | 部分完成。`739a446` 使用独立子进程验证已提交 cache/reading 可见、scope 隔离和仅删除 cache；仍未完成完整跨进程恢复、崩溃恢复和完整清理策略。 |
 | reading state 持久化 | 部分完成。SQLite 基础层可按完整 scope 写入和重开读取 reading state；版本化 JSON export/import 已完成前置验证，未知字段会拒绝且保留旧数据，但仍未实现加密、跨版本迁移和完整恢复流程。 |
-| 历史搜索和事件分页 HTTP 接入 | 部分完成。API 已有 request builders、统一 decode boundary、注入式 `HistoryClient<T>` 编排和 loopback `UreqTransport` 集成 tests；desktop 已有显式 opt-in `history` scene，并在 `8ab282a` 上完成一次严格 archive 边界真实 HTTPS headless 搜索；`b3cef26` 的真实窗口已通过 Down/Down/Escape 选择流程和 Down+Enter 安全外链打开，Escape 后无选中 Enter 不打开链接；`d23564d` 已验证 source query trim 和 response echo。 |
+| 历史搜索和事件分页 HTTP 接入 | 部分完成。API 已有 request builders、统一 decode boundary、注入式 `HistoryClient<T>` 编排和 loopback `UreqTransport` 集成 tests；desktop 已有显式 opt-in `history` scene，并在 `8ab282a` 上完成一次严格 archive 边界真实 HTTPS headless 搜索；`b3cef26` 的真实窗口已通过 Down/Down/Escape 选择流程和 Down+Enter 安全外链打开，Escape 后无选中 Enter 不打开链接；`d23564d` 已验证 source query trim 和 response echo；`79c2cb0` 已把 Feed 工作台结构映射到 Rune。历史档案和阅读列表业务仍未实现。 |
 | TS/Rust 差分 fixtures | 部分完成。固定 revision 的 6 个 Vitest 文件、64 个测试已通过；projection、source ID 起始、URL authority、搜索 `source` 长度、首尾 trim 和 echo 行为已对齐；首字符规则是 Rust 的既有安全边界；archive errors、articleMilliseconds 和选定的 `since` 规则已对齐。更广泛的兼容向量仍未完成，不能声称 100% 差分。 |
 | 崩溃重开、磁盘写入中断、磁盘满和完整导出恢复 | 部分完成。已用隔离子进程验证未提交 cache/reading 事务在 `exit(101)` 后重开不发布部分写入，验证导入 SQL 失败的两表原子回滚，并验证目录/损坏 SQLite 打开失败不替换原数据；仍未执行内核崩溃、磁盘写入中断、磁盘满、跨版本迁移和完整导出恢复。 |
 | S2 阶段验收 | 未通过。完整导出/恢复、跨版本差分、崩溃重开和存储故障验证仍是必要条件。 |
