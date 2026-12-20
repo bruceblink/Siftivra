@@ -197,16 +197,14 @@ impl ArticleEventResponse {
 impl ArticleSearchResponse {
     pub fn validate(&self, request: &ArticleSearchRequest) -> Result<(), HistoryValidationError> {
         let query = request.query.trim();
+        let source_id = request.source_id.as_deref().map(str::trim);
         if !valid_query(query)
             || self.data.query != query
-            || self.meta.source_id != request.source_id
+            || self.meta.source_id.as_deref() != source_id
             || normalized_since(request.since.as_ref()) != self.meta.since
             || self.meta.limit != request.limit
             || !(1..=100).contains(&request.limit)
-            || request
-                .source_id
-                .as_deref()
-                .is_some_and(|source| !valid_search_source_id(source))
+            || source_id.is_some_and(|source| !valid_search_source_id(source))
             || request
                 .since
                 .as_ref()

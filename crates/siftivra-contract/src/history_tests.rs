@@ -139,6 +139,38 @@ fn search_source_echo_matches_service_query_limit() {
 }
 
 #[test]
+fn search_source_echo_trims_service_query_value_before_validation() {
+    let mut response = search(
+        ArticleSearchStatus::Ok,
+        ArticleSearchMode::Fts,
+        vec![item("a")],
+    );
+    response.meta.item_count = 1;
+    response.meta.source_id = Some("rss".into());
+
+    let trimmed_request = ArticleSearchRequest {
+        query: "rust".into(),
+        source_id: Some("  rss  ".into()),
+        since: None,
+        limit: 20,
+    };
+    assert_eq!(response.validate(&trimmed_request), Ok(()));
+
+    for source in ["   ", "r ss", ".rss"] {
+        response.meta.source_id = Some(source.trim().into());
+        let invalid_request = ArticleSearchRequest {
+            source_id: Some(source.into()),
+            ..trimmed_request.clone()
+        };
+        assert_eq!(
+            response.validate(&invalid_request),
+            Err(HistoryValidationError::InvalidSearchEcho),
+            "invalid source query {source:?} must be rejected"
+        );
+    }
+}
+
+#[test]
 fn history_wire_vectors_reject_bad_source_starts_and_url_authorities() {
     let mut response = search(
         ArticleSearchStatus::Ok,

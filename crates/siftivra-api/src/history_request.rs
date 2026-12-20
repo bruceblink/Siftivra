@@ -69,6 +69,7 @@ pub fn build_article_search_request(
         request.limit
     );
     if let Some(source_id) = request.source_id.as_deref() {
+        let source_id = source_id.trim();
         if !valid_source_id(source_id) {
             return Err(HistoryRequestError::InvalidSourceId);
         }

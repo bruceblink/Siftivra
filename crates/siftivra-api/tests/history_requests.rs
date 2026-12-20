@@ -64,21 +64,27 @@ fn search_builder_normalizes_second_since_to_milliseconds() {
 #[test]
 fn search_builder_matches_service_source_query_limit() {
     let mut request = search_request();
+    request.source_id = Some("  rss  ".into());
+    let trimmed =
+        build_article_search_request(RequestId::new(11), "https://news.example.test", &request)
+            .expect("trimmed source id is accepted");
+    assert!(trimmed.url.contains("&sourceId=rss&"));
+
     request.source_id = Some("a".repeat(128));
     assert!(
-        build_article_search_request(RequestId::new(11), "https://news.example.test", &request)
+        build_article_search_request(RequestId::new(12), "https://news.example.test", &request)
             .is_ok()
     );
 
     request.source_id = Some("a".repeat(129));
     assert_eq!(
-        build_article_search_request(RequestId::new(12), "https://news.example.test", &request),
+        build_article_search_request(RequestId::new(13), "https://news.example.test", &request),
         Err(HistoryRequestError::InvalidSourceId)
     );
 
     request.source_id = Some(".rss".into());
     assert_eq!(
-        build_article_search_request(RequestId::new(13), "https://news.example.test", &request),
+        build_article_search_request(RequestId::new(14), "https://news.example.test", &request),
         Err(HistoryRequestError::InvalidSourceId)
     );
 }
