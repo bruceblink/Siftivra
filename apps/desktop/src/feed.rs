@@ -5,7 +5,7 @@ use siftivra_api::{
     SourceBatchRequest, UreqTransport, build_source_batch_request, decode_batch,
     decode_batch_for_request, decode_sources,
 };
-use siftivra_contract::{ArticleSearchItem, ArticleSearchResponse};
+use siftivra_contract::{ArticleSearchItem, ArticleSearchResponse, BatchResponse};
 use siftivra_core::feed::{ApplyOutcome, FeedItem, Reducer, Scope, SourceResult};
 
 pub(crate) const ALL_SOURCES: &str = "all";
@@ -295,6 +295,9 @@ pub(crate) fn load_remote_items_for_source(
         .map_err(|error| format!("remote request failed: {error}"))?;
     let batch = decode_batch_for_request(response, &request_context)
         .map_err(|error| format!("remote response decode failed: {error}"))?;
+    if let Some(error) = remote_batch_error(&batch) {
+        return Err(error);
+    }
 
     let items: Vec<_> = batch
         .data
@@ -323,6 +326,25 @@ pub(crate) fn load_remote_items_for_source(
         .collect();
     let scope = Scope::from("remote");
     reduce_items(scope, items, "remote")
+}
+
+fn remote_batch_error(batch: &BatchResponse) -> Option<String> {
+    if !batch.meta.partial && batch.errors.is_empty() {
+        return None;
+    }
+    let detail = batch
+        .errors
+        .first()
+        .map(|error| {
+            error
+                .source_id
+                .as_deref()
+                .map(|source_id| format!("{source_id}: {}", error.message))
+                .unwrap_or_else(|| error.message.clone())
+        })
+        .unwrap_or_else(|| "no source detail".to_owned());
+    let kind = if batch.meta.partial { "partial" } else { "error" };
+    Some(format!("remote response {kind}: {detail}"))
 }
 
 /// Loads a validated history search only after the caller explicitly selects
