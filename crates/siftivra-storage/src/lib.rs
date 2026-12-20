@@ -5,6 +5,8 @@
 //! until those layers add their own validation and failure tests.
 #![forbid(unsafe_code)]
 
+mod export;
+
 use std::path::Path;
 use std::time::Duration;
 
@@ -51,6 +53,10 @@ CREATE INDEX IF NOT EXISTS reading_state_scope_idx
 #[derive(Debug)]
 pub enum StorageError {
     Sqlite(rusqlite::Error),
+    ExportDecode,
+    ExportUnsupportedVersion { version: u32 },
+    ExportInvalid,
+    ExportTooLarge,
     InvalidScope,
     InvalidArticleKey,
     InvalidTimestamp,
@@ -170,6 +176,20 @@ impl Storage {
         configure_connection(&connection)?;
         migrate(&mut connection)?;
         Ok(Self { connection })
+    }
+
+    /// Exports a versioned, deterministic JSON snapshot. The format is a
+    /// portable S2 pre-layer; it is not encrypted and does not claim migration
+    /// or crash-recovery guarantees.
+    pub fn export_snapshot(&self) -> Result<Vec<u8>, StorageError> {
+        export::export_snapshot(self)
+    }
+
+    /// Validates and atomically replaces cache and reading tables from a
+    /// versioned JSON snapshot. Invalid input leaves the current database
+    /// unchanged.
+    pub fn import_snapshot(&mut self, bytes: &[u8]) -> Result<(), StorageError> {
+        export::import_snapshot(self, bytes)
     }
 
     pub fn journal_mode(&self) -> Result<String, StorageError> {
@@ -373,8 +393,12 @@ fn valid_text(value: &str, max_length: usize) -> bool {
 mod tests {
     use super::*;
     use std::fs;
+    use std::fs::OpenOptions;
     use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    static TEMP_DATABASE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
     struct TempDatabase {
         path: PathBuf,
@@ -382,12 +406,25 @@ mod tests {
 
     impl TempDatabase {
         fn new() -> Self {
-            let suffix = SystemTime::now()
+            let timestamp = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .expect("clock after epoch")
                 .as_nanos();
-            let path = std::env::temp_dir().join(format!("siftivra-storage-{suffix}.sqlite"));
-            Self { path }
+            let process = std::process::id();
+            loop {
+                let sequence = TEMP_DATABASE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+                let path = std::env::temp_dir().join(format!(
+                    "siftivra-storage-{process}-{timestamp}-{sequence}.sqlite"
+                ));
+                match OpenOptions::new().write(true).create_new(true).open(&path) {
+                    Ok(file) => {
+                        drop(file);
+                        return Self { path };
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                    Err(error) => panic!("create temporary database: {error}"),
+                }
+            }
         }
     }
 
