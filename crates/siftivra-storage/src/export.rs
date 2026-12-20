@@ -4,6 +4,7 @@
 //! database mutation, then imported with one SQLite transaction.
 
 use std::collections::BTreeSet;
+use std::io::{self, Write};
 
 use rusqlite::params;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -78,6 +79,7 @@ struct ExportHistorySearchSnapshot {
 }
 
 pub(crate) fn export_snapshot(storage: &Storage) -> Result<Vec<u8>, StorageError> {
+    let mut size_tracker = ExportSizeTracker::new()?;
     let mut cache_snapshots = Vec::new();
     let mut statement = storage.connection.prepare(
         "SELECT node_scope, api_scope, account_scope, query_fingerprint, fetched_at_ms, payload, complete \
@@ -97,7 +99,9 @@ pub(crate) fn export_snapshot(storage: &Storage) -> Result<Vec<u8>, StorageError
         })
     })?;
     for row in rows {
-        cache_snapshots.push(row?);
+        let row = row?;
+        size_tracker.account(0, &row)?;
+        cache_snapshots.push(row);
     }
 
     let mut reading_states = Vec::new();
@@ -117,7 +121,9 @@ pub(crate) fn export_snapshot(storage: &Storage) -> Result<Vec<u8>, StorageError
         })
     })?;
     for row in rows {
-        reading_states.push(row?);
+        let row = row?;
+        size_tracker.account(1, &row)?;
+        reading_states.push(row);
     }
 
     if cache_snapshots.len() > MAX_EXPORT_RECORDS || reading_states.len() > MAX_EXPORT_RECORDS {
@@ -145,7 +151,9 @@ pub(crate) fn export_snapshot(storage: &Storage) -> Result<Vec<u8>, StorageError
         })
     })?;
     for row in rows {
-        history_search_snapshots.push(row?);
+        let row = row?;
+        size_tracker.account(2, &row)?;
+        history_search_snapshots.push(row);
     }
     if history_search_snapshots.len() > MAX_HISTORY_SNAPSHOTS {
         return Err(StorageError::ExportTooLarge);
@@ -162,6 +170,91 @@ pub(crate) fn export_snapshot(storage: &Storage) -> Result<Vec<u8>, StorageError
         return Err(StorageError::ExportTooLarge);
     }
     Ok(bytes)
+}
+
+/// Counts each serialized row before retaining it in the export envelope.
+///
+/// A payload is stored as a JSON byte array, so its serialized size can be
+/// much larger than the SQLite BLOB. Tracking the exact row encoding while
+/// rows are read prevents a large set of valid rows from being accumulated
+/// before the final `MAX_EXPORT_BYTES` check.
+struct ExportSizeTracker {
+    bytes: usize,
+    array_counts: [usize; 3],
+}
+
+impl ExportSizeTracker {
+    fn new() -> Result<Self, StorageError> {
+        let empty = ExportEnvelope {
+            version: EXPORT_VERSION,
+            cache_snapshots: Vec::new(),
+            reading_states: Vec::new(),
+            history_search_snapshots: Some(Vec::new()),
+        };
+        let bytes = serde_json::to_vec(&empty)
+            .map_err(|_| StorageError::ExportDecode)?
+            .len();
+        Ok(Self {
+            bytes,
+            array_counts: [0; 3],
+        })
+    }
+
+    fn account<T: Serialize>(&mut self, array: usize, value: &T) -> Result<(), StorageError> {
+        let mut counter = JsonSizeCounter {
+            bytes: 0,
+            remaining: MAX_EXPORT_BYTES.saturating_sub(self.bytes),
+            exceeded: false,
+        };
+        if serde_json::to_writer(&mut counter, value).is_err() {
+            return if counter.exceeded {
+                Err(StorageError::ExportTooLarge)
+            } else {
+                Err(StorageError::ExportDecode)
+            };
+        }
+        let comma = usize::from(self.array_counts[array] > 0);
+        let addition = counter
+            .bytes
+            .checked_add(comma)
+            .ok_or(StorageError::ExportTooLarge)?;
+        self.bytes = self
+            .bytes
+            .checked_add(addition)
+            .ok_or(StorageError::ExportTooLarge)?;
+        if self.bytes > MAX_EXPORT_BYTES {
+            return Err(StorageError::ExportTooLarge);
+        }
+        self.array_counts[array] = self.array_counts[array]
+            .checked_add(1)
+            .ok_or(StorageError::ExportTooLarge)?;
+        Ok(())
+    }
+}
+
+struct JsonSizeCounter {
+    bytes: usize,
+    remaining: usize,
+    exceeded: bool,
+}
+
+impl Write for JsonSizeCounter {
+    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+        if buffer.len() > self.remaining {
+            self.exceeded = true;
+            return Err(io::Error::new(
+                io::ErrorKind::WriteZero,
+                "serialized export exceeds the configured byte bound",
+            ));
+        }
+        self.bytes += buffer.len();
+        self.remaining -= buffer.len();
+        Ok(buffer.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 pub(crate) fn import_snapshot(storage: &mut Storage, bytes: &[u8]) -> Result<(), StorageError> {

@@ -337,6 +337,22 @@ fn export_rejects_more_than_the_bounded_record_limit() {
 }
 
 #[test]
+fn export_rejects_serialized_size_before_record_limit() {
+    let database = TempDatabase::new();
+    let scope = scope("large-payload");
+    let mut storage = Storage::open(&database.path).unwrap();
+    let payload = vec![255; MAX_CACHE_PAYLOAD_BYTES];
+    storage
+        .put_cache_snapshot(&scope, 1, &payload, true)
+        .unwrap();
+
+    assert!(matches!(
+        storage.export_snapshot(),
+        Err(StorageError::ExportTooLarge)
+    ));
+}
+
+#[test]
 fn unknown_fields_are_rejected_without_mutation() {
     let database = TempDatabase::new();
     let scope = scope("feed");
