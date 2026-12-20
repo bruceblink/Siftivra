@@ -6,7 +6,7 @@
 //! and response echo validation use the same rule.
 
 use serde_json::Value;
-use time::{Date, OffsetDateTime, PrimitiveDateTime, Time, format_description};
+use time::{Date, Month, OffsetDateTime, PrimitiveDateTime, Time, UtcOffset, format_description};
 
 use crate::history::MAX_ARTICLE_MILLISECONDS;
 
@@ -79,10 +79,13 @@ fn parse_date(value: &str) -> Option<u64> {
         return timestamp_milliseconds(PrimitiveDateTime::new(date, Time::MIDNIGHT).assume_utc());
     }
 
-    let normalized = normalize_timezone_suffix(value)?;
-    let timestamp =
-        OffsetDateTime::parse(&normalized, &format_description::well_known::Rfc3339).ok()?;
-    timestamp_milliseconds(timestamp)
+    if let Some(normalized) = normalize_timezone_suffix(value)
+        && let Ok(timestamp) =
+            OffsetDateTime::parse(&normalized, &format_description::well_known::Rfc3339)
+    {
+        return timestamp_milliseconds(timestamp);
+    }
+    parse_rss_date(value)
 }
 
 fn normalize_timezone_suffix(value: &str) -> Option<String> {
@@ -106,16 +109,29 @@ fn normalize_timezone_suffix(value: &str) -> Option<String> {
         normalized.insert(offset_start + 3, ':');
         return Some(normalized);
     }
-    if !has_iso_separator
-        && (ends_with_ascii_case_insensitive(&normalized, " GMT")
-            || ends_with_ascii_case_insensitive(&normalized, " UTC"))
+    let named_zone_length = if ends_with_ascii_case_insensitive(&normalized, " GMT")
+        || ends_with_ascii_case_insensitive(&normalized, " UTC")
     {
-        normalized.truncate(normalized.len().saturating_sub(4));
+        Some(4)
+    } else if has_iso_separator
+        && (ends_with_ascii_case_insensitive(&normalized, "GMT")
+            || ends_with_ascii_case_insensitive(&normalized, "UTC"))
+    {
+        Some(3)
+    } else {
+        None
+    };
+    if let Some(zone_length) = named_zone_length {
+        normalized.truncate(normalized.len().saturating_sub(zone_length));
         normalized = normalized.trim_end().to_owned();
         normalized.push('Z');
         if !has_iso_separator {
             normalized = insert_iso_separator(normalized)?;
         }
+        return Some(normalized);
+    }
+    if !has_iso_separator && has_colon_offset(&normalized) {
+        normalized = insert_iso_separator(normalized)?;
         return Some(normalized);
     }
     if has_compact_offset(&normalized) {
@@ -127,6 +143,152 @@ fn normalize_timezone_suffix(value: &str) -> Option<String> {
         return Some(normalized);
     }
     None
+}
+
+fn parse_rss_date(value: &str) -> Option<u64> {
+    let mut fields = value.split_whitespace().collect::<Vec<_>>();
+    if fields.len() == 6 && is_weekday(fields[0]) {
+        fields.remove(0);
+    }
+    if fields.len() != 5 {
+        return None;
+    }
+    let day = parse_fixed_digits(fields[0], 1, 2)?;
+    let month = parse_rss_month(fields[1])?;
+    let year = parse_rss_year(fields[2])?;
+    let (hour, minute, second, fraction) = parse_rss_clock(fields[3])?;
+    let zone = normalize_rss_zone(fields[4])?;
+    timestamp_from_components(TimestampComponents {
+        year,
+        month,
+        day,
+        hour,
+        minute,
+        second,
+        millisecond: fraction,
+        offset_seconds: zone,
+    })
+}
+
+struct TimestampComponents {
+    year: i32,
+    month: u8,
+    day: u8,
+    hour: u8,
+    minute: u8,
+    second: u8,
+    millisecond: u16,
+    offset_seconds: i32,
+}
+
+fn is_weekday(value: &str) -> bool {
+    let value = value.strip_suffix(',').unwrap_or(value);
+    matches!(
+        value.to_ascii_lowercase().as_str(),
+        "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun"
+    )
+}
+
+fn parse_rss_month(value: &str) -> Option<u8> {
+    match value.to_ascii_lowercase().as_str() {
+        "jan" => Some(1),
+        "feb" => Some(2),
+        "mar" => Some(3),
+        "apr" => Some(4),
+        "may" => Some(5),
+        "jun" => Some(6),
+        "jul" => Some(7),
+        "aug" => Some(8),
+        "sep" => Some(9),
+        "oct" => Some(10),
+        "nov" => Some(11),
+        "dec" => Some(12),
+        _ => None,
+    }
+}
+
+fn parse_rss_year(value: &str) -> Option<i32> {
+    if !matches!(value.len(), 2 | 4) || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let year = value.parse::<i32>().ok()?;
+    match value.len() {
+        2 => Some(if year < 50 { year + 2000 } else { year + 1900 }),
+        4 => Some(year),
+        _ => None,
+    }
+}
+
+fn parse_rss_clock(value: &str) -> Option<(u8, u8, u8, u16)> {
+    let parts = value.split(':').collect::<Vec<_>>();
+    if !(2..=3).contains(&parts.len()) {
+        return None;
+    }
+    let hour = parse_fixed_digits(parts[0], 2, 2)?;
+    let minute = parse_fixed_digits(parts[1], 2, 2)?;
+    let (second, fraction) = match parts.get(2) {
+        None => (0, 0),
+        Some(value) => {
+            let (second, fraction) = value.split_once('.').unwrap_or((value, ""));
+            let second = parse_fixed_digits(second, 2, 2)?;
+            if value.ends_with('.') {
+                return None;
+            }
+            (second, parse_fraction(fraction)?)
+        }
+    };
+    Some((hour, minute, second, fraction))
+}
+
+fn parse_fraction(value: &str) -> Option<u16> {
+    if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return if value.is_empty() { Some(0) } else { None };
+    }
+    value
+        .chars()
+        .take(3)
+        .collect::<String>()
+        .parse::<u16>()
+        .ok()
+        .map(|fraction| fraction * 10_u16.pow(3_u32.saturating_sub(value.len().min(3) as u32)))
+}
+
+fn normalize_rss_zone(value: &str) -> Option<i32> {
+    if value.eq_ignore_ascii_case("GMT") || value.eq_ignore_ascii_case("UTC") {
+        return Some(0);
+    }
+    if value.len() != 5 || !matches!(value.as_bytes()[0], b'+' | b'-') {
+        return None;
+    }
+    let hours = parse_fixed_digits(&value[1..3], 2, 2)? as i32;
+    let minutes = parse_fixed_digits(&value[3..5], 2, 2)? as i32;
+    (hours <= 23 && minutes <= 59)
+        .then_some((hours * 60 + minutes) * 60 * if value.as_bytes()[0] == b'-' { -1 } else { 1 })
+}
+
+fn parse_fixed_digits(value: &str, min: usize, max: usize) -> Option<u8> {
+    if !(min..=max).contains(&value.len()) || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    value.parse().ok()
+}
+
+fn timestamp_from_components(components: TimestampComponents) -> Option<u64> {
+    let date = Date::from_calendar_date(
+        components.year,
+        Month::try_from(components.month).ok()?,
+        components.day,
+    )
+    .ok()?;
+    let time = Time::from_hms_milli(
+        components.hour,
+        components.minute,
+        components.second,
+        components.millisecond,
+    )
+    .ok()?;
+    let offset = UtcOffset::from_whole_seconds(components.offset_seconds).ok()?;
+    timestamp_milliseconds(PrimitiveDateTime::new(date, time).assume_offset(offset))
 }
 
 fn has_colon_offset(value: &str) -> bool {
@@ -213,6 +375,34 @@ mod tests {
             number(&serde_json::json!("2026-06-20T12:00:00+0800")),
             1_781_928_000_000
         );
+        assert_eq!(
+            number(&serde_json::json!("2026-06-20 12:00:00+08:00")),
+            1_781_928_000_000
+        );
+        assert_eq!(
+            number(&serde_json::json!("2026-06-20T12:00:00 UTC")),
+            1_781_956_800_000
+        );
+        assert_eq!(
+            number(&serde_json::json!("2026-06-20T12:00:00UTC")),
+            1_781_956_800_000
+        );
+        assert_eq!(
+            number(&serde_json::json!("Thu, 26 Nov 2026 07:53:35 GMT")),
+            1_795_679_615_000
+        );
+    }
+
+    #[test]
+    fn normalizes_latestnews_rss_dates_with_two_digit_years_and_offsets() {
+        assert_eq!(
+            number(&serde_json::json!("26 Nov 26 09:53:35 +0200")),
+            1_795_679_615_000
+        );
+        assert_eq!(
+            number(&serde_json::json!("26 Nov 2026 07:53 GMT")),
+            1_795_679_580_000
+        );
     }
 
     #[test]
@@ -221,11 +411,12 @@ mod tests {
             serde_json::json!(0),
             serde_json::json!(-1),
             serde_json::json!(MAX_ARTICLE_MILLISECONDS + 1),
+            serde_json::json!("2026-02-30"),
+            serde_json::json!("Mon, 30 Feb 2026 12:00:00 GMT"),
+            serde_json::json!("31 Apr 2026 12:00:00 +0800"),
             serde_json::json!("2026-06-20 12:00:00"),
             serde_json::json!("2026-06-20T12:00:00"),
-            serde_json::json!("2026-06-20T12:00:00 UTC"),
-            serde_json::json!("2026-06-20T12:00:00 GMT"),
-            serde_json::json!("2026-06-20 12:00:00+00:00"),
+            serde_json::json!("26 Nov 2026 07:53:35 +2460"),
             serde_json::json!("1."),
             serde_json::json!(".1"),
             serde_json::json!("not-a-date"),
