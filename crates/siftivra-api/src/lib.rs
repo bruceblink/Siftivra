@@ -25,3 +25,4 @@ pub use protocol::{
     RequestId, SOURCES_PATH, decode_article_event, decode_article_search, decode_batch,
     decode_node, decode_source_items, decode_sources,
 };
+pub use siftivra_contract::{ArticleEventRequest, ArticleSearchRequest};

@@ -7,14 +7,16 @@ use siftivra_core::refresh::{RefreshGate, Ticket};
 use siftivra_core::virtual_feed::{ScrollAnchor, VirtualFeedWindow};
 
 use crate::feed::{
-    ALL_SOURCES, DEFAULT_REMOTE_SOURCE_ID, FeedStatus, SourceOption, apply_fixture_result,
-    fixture_sources, load_fixture_items, load_remote_items_for_source, load_remote_sources,
+    ALL_SOURCES, DEFAULT_HISTORY_QUERY, DEFAULT_REMOTE_SOURCE_ID, FeedStatus, HISTORY_QUERY_ENV,
+    REMOTE_BASE_URL_ENV, SourceOption, apply_fixture_result, fixture_sources, load_fixture_items,
+    load_remote_history, load_remote_items_for_source, load_remote_sources,
     source_options_for_items, validate_remote_base_url,
 };
 
 pub(crate) enum RemotePayload {
     Feed(Result<Vec<FeedItem>, String>),
     Sources(Result<Vec<SourceOption>, String>),
+    History(Result<Vec<FeedItem>, String>),
 }
 
 type RemoteMessage = (Ticket, RemotePayload);
@@ -172,6 +174,43 @@ impl State {
         self.begin_source_discovery_with(load_remote_sources);
     }
 
+    pub(crate) fn begin_history_refresh_with<F>(&mut self, query: impl Into<String>, loader: F)
+    where
+        F: FnOnce(&str, &str) -> Result<Vec<FeedItem>, String> + Send + 'static,
+    {
+        self.remote_result = None;
+        let base_url = match validate_remote_base_url(&self.remote_base_url.text) {
+            Ok(url) => url,
+            Err(error) => {
+                self.refresh.cancel();
+                self.status = FeedStatus::HistoryError(error);
+                return;
+            }
+        };
+        let query = query.into();
+        if query.trim().is_empty() {
+            self.refresh.cancel();
+            self.status = FeedStatus::HistoryError("history query must not be empty".into());
+            return;
+        }
+        let query = query.trim().to_owned();
+        let Some(ticket) = self.refresh.start() else {
+            self.status = FeedStatus::HistoryError("refresh sequence exhausted".into());
+            return;
+        };
+        let (sender, receiver) = mpsc::channel();
+        self.remote_result = Some(receiver);
+        self.status = FeedStatus::HistoryLoading;
+        let waker = self.remote_waker.clone();
+        thread::spawn(move || {
+            let result = loader(&base_url, &query);
+            let _ = sender.send((ticket, RemotePayload::History(result)));
+            if let Some(waker) = waker {
+                waker();
+            }
+        });
+    }
+
     pub(crate) fn begin_source_discovery_with<F>(&mut self, loader: F)
     where
         F: FnOnce(&str) -> Result<Vec<SourceOption>, String> + Send + 'static,
@@ -248,6 +287,22 @@ impl State {
         }
     }
 
+    pub(crate) fn apply_history_result(&mut self, result: Result<Vec<FeedItem>, String>) {
+        match result {
+            Ok(items) => {
+                self.feed_items = items;
+                self.source_options = source_options_for_items(&self.feed_items);
+                self.selected_source = ALL_SOURCES.to_owned();
+                self.refreshed = false;
+                self.status = FeedStatus::HistoryRefreshed;
+                self.retain_selected_item();
+            }
+            Err(error) => {
+                self.status = FeedStatus::HistoryError(error);
+            }
+        }
+    }
+
     pub(crate) fn poll_remote(&mut self) -> bool {
         let message = self
             .remote_result
@@ -262,6 +317,7 @@ impl State {
                 match payload {
                     RemotePayload::Feed(result) => self.apply_remote_result(result),
                     RemotePayload::Sources(result) => self.apply_remote_sources(result),
+                    RemotePayload::History(result) => self.apply_history_result(result),
                 }
                 true
             }
@@ -309,10 +365,37 @@ pub(crate) fn refresh_remote_scene(state: &mut State) {
 }
 
 pub(crate) fn discover_remote_sources_scene(state: &mut State) {
-    let _ = discover_remote_sources_with_base_url(
+    let _ = discover_remote_sources_with_base_url(state, std::env::var(REMOTE_BASE_URL_ENV).ok());
+}
+
+pub(crate) fn history_scene(state: &mut State) {
+    let _ = history_scene_with_inputs(
         state,
-        std::env::var(crate::feed::REMOTE_BASE_URL_ENV).ok(),
+        std::env::var(REMOTE_BASE_URL_ENV).ok(),
+        std::env::var(HISTORY_QUERY_ENV).ok(),
     );
+}
+
+pub(crate) fn history_scene_with_inputs(
+    state: &mut State,
+    base_url: Option<String>,
+    query: Option<String>,
+) -> bool {
+    let Some(base_url) = base_url else {
+        state.refresh.cancel();
+        state.status =
+            FeedStatus::HistoryError("history scene requires SIFTIVRA_REMOTE_BASE_URL".into());
+        return false;
+    };
+    let query = query.unwrap_or_else(|| DEFAULT_HISTORY_QUERY.to_owned());
+    if query.trim().is_empty() {
+        state.refresh.cancel();
+        state.status = FeedStatus::HistoryError("history query must not be empty".into());
+        return false;
+    }
+    state.remote_base_url = TextEdit::new(base_url);
+    state.begin_history_refresh_with(query, load_remote_history);
+    state.remote_result.is_some()
 }
 
 pub(crate) fn discover_remote_sources_with_base_url(

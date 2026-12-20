@@ -1,14 +1,16 @@
 use std::collections::BTreeSet;
 
 use siftivra_api::{
-    FixtureTransport, HttpRequest, HttpTransport, RequestId, UreqTransport, decode_batch,
-    decode_sources,
+    ArticleSearchRequest, FixtureTransport, HistoryClient, HttpRequest, HttpTransport, RequestId,
+    UreqTransport, decode_batch, decode_sources,
 };
 use siftivra_core::feed::{ApplyOutcome, FeedItem, Reducer, Scope, SourceResult};
 
 pub(crate) const ALL_SOURCES: &str = "all";
 pub(crate) const DEFAULT_REMOTE_BASE_URL: &str = "https://news.likanug.top";
 pub(crate) const REMOTE_BASE_URL_ENV: &str = "SIFTIVRA_REMOTE_BASE_URL";
+pub(crate) const HISTORY_QUERY_ENV: &str = "SIFTIVRA_HISTORY_QUERY";
+pub(crate) const DEFAULT_HISTORY_QUERY: &str = "rust";
 pub(crate) const DEFAULT_REMOTE_SOURCE_ID: &str = "hackernews";
 
 pub(crate) const FIXTURE_BATCH_JSON: &[u8] = br#"{
@@ -138,6 +140,9 @@ pub(crate) enum FeedStatus {
     RemoteSourcesLoading,
     RemoteSourcesRefreshed,
     RemoteSourcesError(String),
+    HistoryLoading,
+    HistoryRefreshed,
+    HistoryError(String),
 }
 
 impl FeedStatus {
@@ -152,6 +157,9 @@ impl FeedStatus {
             Self::RemoteSourcesLoading => "Discovering remote sources…".to_owned(),
             Self::RemoteSourcesRefreshed => "Remote source catalog refreshed.".to_owned(),
             Self::RemoteSourcesError(error) => format!("Remote source discovery error: {error}"),
+            Self::HistoryLoading => "Searching remote history…".to_owned(),
+            Self::HistoryRefreshed => "Remote history search refreshed.".to_owned(),
+            Self::HistoryError(error) => format!("Remote history error: {error}"),
         }
     }
 }
@@ -243,6 +251,56 @@ pub(crate) fn load_remote_items_for_source(
         .collect();
     let scope = Scope::from("remote");
     reduce_items(scope, items, "remote")
+}
+
+/// Loads a validated history search only after the caller explicitly selects
+/// the history scene. The request is read-only and uses the same bounded
+/// native transport and contract decode boundary as the other remote paths.
+pub(crate) fn load_remote_history(base_url: &str, query: &str) -> Result<Vec<FeedItem>, String> {
+    let query = query.trim();
+    if query.is_empty() {
+        return Err("history query must not be empty".into());
+    }
+    let request = ArticleSearchRequest {
+        query: query.to_owned(),
+        source_id: None,
+        since: None,
+        limit: 20,
+    };
+    let mut client = HistoryClient::new(base_url, UreqTransport::new())
+        .map_err(|error| format!("history client setup failed: {error}"))?;
+    let response = client
+        .search(RequestId::new(3), &request)
+        .map_err(|error| format!("history request failed: {error}"))?;
+    let items = response
+        .data
+        .items
+        .into_iter()
+        .map(|item| {
+            let source_id = item
+                .source_ids
+                .first()
+                .cloned()
+                .unwrap_or_else(|| "history".to_owned());
+            let published_at = item
+                .published_at
+                .map(|value| {
+                    value
+                        .as_str()
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| value.to_string())
+                })
+                .unwrap_or_else(|| "unknown".to_owned());
+            FeedItem::new(
+                item.article_key,
+                item.title,
+                item.canonical_url,
+                published_at,
+                source_id,
+            )
+        })
+        .collect::<Vec<_>>();
+    reduce_items(Scope::from("remote-history"), items, "remote history")
 }
 
 fn reduce_items(scope: Scope, items: Vec<FeedItem>, label: &str) -> Result<Vec<FeedItem>, String> {

@@ -10,10 +10,14 @@ mod state;
 mod ui;
 
 #[cfg(test)]
+mod history_tests;
+#[cfg(test)]
 mod tests;
 
 use rune::AppSpec;
-use state::{State, discover_remote_sources_scene, poll, refresh_remote_scene, setup};
+use state::{
+    State, discover_remote_sources_scene, history_scene, poll, refresh_remote_scene, setup,
+};
 use ui::{on_key, view};
 
 pub use feed::load_remote_items;
@@ -24,6 +28,7 @@ fn main() {
             ("refreshed", State::refresh_fixture),
             ("remote", refresh_remote_scene),
             ("discover", discover_remote_sources_scene),
+            ("history", history_scene),
         ],
         setup: Some(setup),
         poll: Some(poll),
