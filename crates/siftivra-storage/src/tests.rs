@@ -173,6 +173,57 @@ fn independent_connections_share_committed_cache_without_clearing_reading_state(
 }
 
 #[test]
+fn independent_process_commits_are_visible_without_clearing_reading_state() {
+    let database = TempDatabase::new();
+    let process_scope = scope("node-process", "feed");
+    let other_scope = scope("node-other", "feed");
+    let mut parent = Storage::open(&database.path).unwrap();
+    parent
+        .put_cache_snapshot(&other_scope, 5, b"other", true)
+        .unwrap();
+
+    let status = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "tests::committed_probe_child", "--nocapture"])
+        .env("SIFTIVRA_STORAGE_COMMITTED_PROBE", &database.path)
+        .status()
+        .expect("start committed storage probe child");
+    assert!(status.success(), "committed storage probe must succeed");
+
+    assert_eq!(
+        parent
+            .get_cache_snapshot(&process_scope)
+            .unwrap()
+            .unwrap()
+            .payload,
+        b"child"
+    );
+    assert_eq!(
+        parent
+            .get_reading_state(&process_scope, "article-child")
+            .unwrap(),
+        ReadingStatus::Saved
+    );
+    assert_eq!(
+        parent
+            .get_cache_snapshot(&other_scope)
+            .unwrap()
+            .unwrap()
+            .payload,
+        b"other"
+    );
+
+    assert!(parent.remove_cache_snapshot(&process_scope).unwrap());
+    assert!(parent.get_cache_snapshot(&process_scope).unwrap().is_none());
+    assert_eq!(
+        parent
+            .get_reading_state(&process_scope, "article-child")
+            .unwrap(),
+        ReadingStatus::Saved
+    );
+    assert!(parent.get_cache_snapshot(&other_scope).unwrap().is_some());
+}
+
+#[test]
 fn reading_state_persists_across_reopen_and_scope_isolation_holds() {
     let database = TempDatabase::new();
     let first = scope("node", "feed");
@@ -307,4 +358,19 @@ fn crash_probe_child() {
             std::process::exit(101);
         });
     let _ = result;
+}
+
+#[test]
+fn committed_probe_child() {
+    let Some(path) = std::env::var_os("SIFTIVRA_STORAGE_COMMITTED_PROBE") else {
+        return;
+    };
+    let process_scope = scope("node-process", "feed");
+    let mut storage = Storage::open(path).unwrap();
+    storage
+        .put_cache_snapshot(&process_scope, 20, b"child", true)
+        .unwrap();
+    storage
+        .set_reading_state(&process_scope, "article-child", ReadingStatus::Saved, 20)
+        .unwrap();
 }
