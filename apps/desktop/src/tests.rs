@@ -1,6 +1,6 @@
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::Mutex;
+use std::sync::{Mutex, mpsc};
 use std::thread::{self, JoinHandle};
 
 use rune::{Key, KeyEvent, TextEdit, Tx};
@@ -213,6 +213,58 @@ fn remote_refresh_runs_off_ui_thread_and_replaces_feed_after_poll() {
             .iter()
             .any(|source| source.id == "hackernews")
     );
+}
+
+#[test]
+fn late_remote_result_cannot_replace_newer_feed() {
+    let (old_started_tx, old_started_rx) = mpsc::channel();
+    let (old_release_tx, old_release_rx) = mpsc::channel();
+    let (old_done_tx, old_done_rx) = mpsc::channel();
+    let (new_done_tx, new_done_rx) = mpsc::channel();
+    let old_item = sample_item("old-remote");
+    let new_item = sample_item("new-remote");
+    let mut state = State {
+        remote_base_url: TextEdit::new("https://fixture.test"),
+        ..State::default()
+    };
+
+    let old_item_for_loader = old_item.clone();
+    state.begin_remote_refresh_with(move |_| {
+        old_started_tx.send(()).expect("old loader start receiver");
+        old_release_rx.recv().expect("old loader release signal");
+        old_done_tx
+            .send(())
+            .expect("old loader completion receiver");
+        Ok(vec![old_item_for_loader])
+    });
+    old_started_rx.recv().expect("old loader started");
+
+    let new_item_for_loader = new_item.clone();
+    state.begin_remote_refresh_with(move |_| {
+        new_done_tx
+            .send(())
+            .expect("new loader completion receiver");
+        Ok(vec![new_item_for_loader])
+    });
+    new_done_rx.recv().expect("new loader completed");
+
+    for _ in 0..100 {
+        if state.poll_remote() {
+            break;
+        }
+        thread::yield_now();
+    }
+
+    old_release_tx.send(()).expect("release old loader");
+    old_done_rx.recv().expect("old loader completed");
+    for _ in 0..100 {
+        state.poll_remote();
+        thread::yield_now();
+    }
+
+    assert_eq!(state.status, FeedStatus::RemoteRefreshed);
+    assert_eq!(state.feed_items, vec![new_item]);
+    assert_ne!(state.feed_items, vec![old_item]);
 }
 
 #[test]
