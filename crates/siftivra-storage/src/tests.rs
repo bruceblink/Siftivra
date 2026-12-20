@@ -62,6 +62,31 @@ fn wal_schema_and_reopen_are_idempotent() {
 }
 
 #[test]
+fn open_rejects_directory_path_without_mutating_it() {
+    let database = TempDatabase::new();
+    fs::remove_file(&database.path).unwrap();
+    fs::create_dir(&database.path).unwrap();
+
+    let result = Storage::open(&database.path);
+
+    assert!(matches!(result, Err(StorageError::Sqlite(_))));
+    assert!(database.path.is_dir());
+    fs::remove_dir(&database.path).unwrap();
+}
+
+#[test]
+fn open_rejects_corrupt_database_without_replacing_bytes() {
+    let database = TempDatabase::new();
+    let corrupt = b"not a sqlite database";
+    fs::write(&database.path, corrupt).unwrap();
+
+    let result = Storage::open(&database.path);
+
+    assert!(matches!(result, Err(StorageError::Sqlite(_))));
+    assert_eq!(fs::read(&database.path).unwrap(), corrupt);
+}
+
+#[test]
 fn cache_scope_isolation_and_incomplete_retention() {
     let database = TempDatabase::new();
     let mut storage = Storage::open(&database.path).unwrap();
