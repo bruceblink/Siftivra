@@ -2,7 +2,7 @@
 
 Discover what matters. 面向实时资讯聚合、筛选、阅读与知识发现的独立 Rust 应用。
 
-**状态：S2 开发中；S1 已通过验收，S2 尚未通过。** 现有代码包含离线状态机、显式 opt-in 的 LatestNews 读取路径和 Rune 桌面工作台；History archive 持久化与完整恢复仍在开发。LatestNews 原项目与服务独立运行，不需要修改、替换或停机。
+**状态：S2 开发中；S1 已通过验收，S2 尚未通过。** 现有代码包含离线状态机、显式 opt-in 的 LatestNews 读取路径、Rune 桌面工作台和 `SIFTIVRA_STORAGE_PATH` 显式 opt-in History archive worker；完整恢复仍在开发。LatestNews 原项目与服务独立运行，不需要修改、替换或停机。
 
 ## 运行
 
@@ -25,7 +25,7 @@ cargo run --locked
 cargo run --locked -- --snap probe.png --scene refreshed
 ```
 
-首个真正的联调数据源为 [LatestNews Web 服务](https://news.likanug.top)，经现有 /api/v1 读取接口获取真实资讯。当前探针只有离线示例，尚未接入 HTTP。实时服务不是 CI 的必需依赖；不在正式服务上做压力测试。
+首个真正的联调数据源为 [LatestNews Web 服务](https://news.likanug.top)，经现有 /api/v1 读取接口获取真实资讯。默认启动仍为离线 fixture；远端读取和 History archive 持久化均需要显式 opt-in，不在 UI 线程执行 IO。实时服务不是 CI 的必需依赖；不在正式服务上做压力测试。
 
 ## 文档
 
@@ -42,4 +42,4 @@ cargo run --locked -- --snap probe.png --scene refreshed
 - [Source Registry 数据规范](docs/source-registry.md)
 - [信息采集与筛选独立实现及验收计划](docs/information-pipeline-plan.md)
 
-S2 仍不声明完整 History archive 恢复、跨版本迁移、真实存储故障或完整原生交互已通过。S6/R0 文档研究已合并，但不代表运行时信息源或采集能力已实现。核心检查与 macOS 桌面验收分别运行，结果以开发计划和 S2 验收记录为准。
+S2 仍不声明完整 History archive 恢复、export/import 迁移、retention/TTL、encryption、真实存储故障、动态事件页持久化或完整原生交互已通过。S6/R0 文档研究已合并，但不代表运行时信息源或采集能力已实现。核心检查与 macOS 桌面验收分别运行，结果以开发计划和 S2 验收记录为准。
