@@ -1,6 +1,10 @@
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::mpsc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
 use std::thread;
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -162,6 +166,44 @@ fn history_loader_maps_validated_rows_to_feed_items() {
     assert_eq!(items[0].url, "https://example.test/history-1");
     assert_eq!(items[0].published_at, "unknown");
     assert!(items[0].source_ids.contains("history-source"));
+}
+
+#[test]
+fn scene_started_worker_wakes_after_setup_installs_waker() {
+    let (started_tx, started_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let (done_tx, done_rx) = mpsc::channel();
+    let wake_count = Arc::new(AtomicUsize::new(0));
+    let wake_count_for_waker = Arc::clone(&wake_count);
+    let mut state = State {
+        remote_base_url: TextEdit::new("https://fixture.test"),
+        ..State::default()
+    };
+
+    state.begin_history_refresh_with("rust", move |_, _| {
+        started_tx.send(()).expect("history worker started");
+        release_rx.recv().expect("history worker release signal");
+        done_tx.send(()).expect("history worker completed");
+        Ok(vec![history_item("history-setup")])
+    });
+    started_rx.recv().expect("history worker started");
+
+    state.set_waker(Arc::new(move || {
+        wake_count_for_waker.fetch_add(1, Ordering::SeqCst);
+    }));
+    assert_eq!(wake_count.load(Ordering::SeqCst), 1);
+
+    release_tx.send(()).expect("release history worker");
+    done_rx.recv().expect("history worker completed");
+    for _ in 0..100 {
+        if wake_count.load(Ordering::SeqCst) >= 2 {
+            break;
+        }
+        thread::yield_now();
+    }
+    assert!(wake_count.load(Ordering::SeqCst) >= 2);
+    assert!(state.poll_remote());
+    assert_eq!(state.status, FeedStatus::HistoryRefreshed);
 }
 
 #[test]

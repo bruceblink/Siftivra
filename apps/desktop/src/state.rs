@@ -1,4 +1,5 @@
 use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 
 use rune::{TextEdit, Tx, Waker};
@@ -21,6 +22,7 @@ pub(crate) enum RemotePayload {
 
 type RemoteMessage = (Ticket, RemotePayload);
 type RemoteReceiver = Receiver<RemoteMessage>;
+type SharedWaker = Arc<Mutex<Option<Waker>>>;
 
 pub(crate) const FEED_ROW_HEIGHT: f64 = 88.0;
 pub(crate) const FEED_OVERSCAN_ROWS: usize = 2;
@@ -35,7 +37,7 @@ pub(crate) struct State {
     pub(crate) filter_text: TextEdit,
     pub(crate) remote_base_url: TextEdit,
     pub(crate) remote_result: Option<RemoteReceiver>,
-    pub(crate) remote_waker: Option<Waker>,
+    pub(crate) remote_waker: SharedWaker,
     pub(crate) source_options: Vec<crate::feed::SourceOption>,
     pub(crate) feed_scroll_anchor: Option<ScrollAnchor>,
     pub(crate) feed_scroll_offset: f64,
@@ -54,7 +56,7 @@ impl Default for State {
             filter_text: TextEdit::default(),
             remote_base_url: TextEdit::new(crate::feed::DEFAULT_REMOTE_BASE_URL),
             remote_result: None,
-            remote_waker: None,
+            remote_waker: Arc::new(Mutex::new(None)),
             source_options: fixture_sources(),
             feed_scroll_anchor: None,
             feed_scroll_offset: 0.0,
@@ -90,7 +92,13 @@ impl State {
     }
 
     pub(crate) fn set_waker(&mut self, waker: Waker) {
-        self.remote_waker = Some(waker);
+        *self
+            .remote_waker
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(waker.clone());
+        if self.remote_result.is_some() {
+            waker();
+        }
     }
 
     /// Records the scroll anchor emitted by the actual Rune feed viewport.
@@ -160,11 +168,11 @@ impl State {
         let (sender, receiver) = mpsc::channel();
         self.remote_result = Some(receiver);
         self.status = FeedStatus::RemoteLoading;
-        let waker = self.remote_waker.clone();
+        let waker = Arc::clone(&self.remote_waker);
         thread::spawn(move || {
             let result = loader(&base_url);
             let _ = sender.send((ticket, RemotePayload::Feed(result)));
-            if let Some(waker) = waker {
+            if let Some(waker) = waker.lock().unwrap_or_else(PoisonError::into_inner).clone() {
                 waker();
             }
         });
@@ -201,11 +209,11 @@ impl State {
         let (sender, receiver) = mpsc::channel();
         self.remote_result = Some(receiver);
         self.status = FeedStatus::HistoryLoading;
-        let waker = self.remote_waker.clone();
+        let waker = Arc::clone(&self.remote_waker);
         thread::spawn(move || {
             let result = loader(&base_url, &query);
             let _ = sender.send((ticket, RemotePayload::History(result)));
-            if let Some(waker) = waker {
+            if let Some(waker) = waker.lock().unwrap_or_else(PoisonError::into_inner).clone() {
                 waker();
             }
         });
@@ -231,11 +239,11 @@ impl State {
         let (sender, receiver) = mpsc::channel();
         self.remote_result = Some(receiver);
         self.status = FeedStatus::RemoteSourcesLoading;
-        let waker = self.remote_waker.clone();
+        let waker = Arc::clone(&self.remote_waker);
         thread::spawn(move || {
             let result = loader(&base_url);
             let _ = sender.send((ticket, RemotePayload::Sources(result)));
-            if let Some(waker) = waker {
+            if let Some(waker) = waker.lock().unwrap_or_else(PoisonError::into_inner).clone() {
                 waker();
             }
         });
