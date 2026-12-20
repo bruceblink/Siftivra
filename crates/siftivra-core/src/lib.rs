@@ -1,0 +1,6 @@
+//! Framework-independent, deterministic bootstrap state machines.
+//! These are semantic building blocks, not a full LatestNews wire decoder.
+#![forbid(unsafe_code)]
+
+pub mod archive;
+pub mod refresh;

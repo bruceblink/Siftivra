@@ -1,0 +1,13 @@
+[workspace]
+resolver = "3"
+
+[package]
+name = "siftivra-desktop"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99.1"
+publish = false
+
+[dependencies]
+siftivra-core = { path = "../../crates/siftivra-core" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "32ca207562f0f043d00773373f914f389ac7dc34" }

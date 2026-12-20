@@ -1,0 +1,39 @@
+name: Rune macOS capability probe
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ["apps/desktop/**", "crates/**", ".github/workflows/rune-probe.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: rune-probe-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show
+      - name: Resolve initial probe lock (not release acceptance)
+        run: |
+          if test -f Cargo.lock; then
+            cargo metadata --locked --format-version 1 > /dev/null
+          else
+            cargo generate-lockfile
+          fi
+      - run: cargo fmt -- --check
+      - run: cargo check --locked --all-targets
+      - run: cargo test --locked
+      - run: cargo run --locked -- --snap "$RUNNER_TEMP/siftivra.png" --scene refreshed
+      - run: test -s "$RUNNER_TEMP/siftivra.png"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rune-probe-evidence
+          path: |
+            apps/desktop/Cargo.lock
+            ${{ runner.temp }}/siftivra.png
+          if-no-files-found: error
