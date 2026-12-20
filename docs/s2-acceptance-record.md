@@ -6,10 +6,10 @@
 - 阶段：S2 档案、一致性和本地数据
 - 记录时间：2026-12-20
 - 分支：`main`
-- 当前代码提交：`755c955`（`test: cover storage open fault boundaries`）
+- 当前代码提交：`982c86e`（`fix: align history wire boundaries`）
 - Rust 工具链：Rust `1.100.1`，host `aarch64-apple-darwin`
 
-本记录覆盖 S2 的十八个前置切片：API/contract crate 模块拆分、按 scope 隔离的内存缓存 freshness 策略、按 scope 隔离的阅读状态、历史搜索和注册事件的 DTO、请求构造与统一解码边界、只读 HistoryClient 编排、SQLite/WAL 存储基础层、版本化导出/导入、存储恢复回归覆盖、native `UreqTransport` 的本地 HTTP 集成测试、显式 opt-in 的桌面 history scene、scene worker Waker 唤醒修复、合法空事件页游标推进回归、受控异常退出后的存储重开回归、导出字段边界和存储打开故障边界。真实历史接口已完成一次低频 headless 联调；修复后的 native window 已取得真实 history 完成态和条目渲染证据，但系统交互、跨版本迁移、完整恢复和存储故障验证仍未完成，因此不代表 S2 阶段已经验收通过。
+本记录覆盖 S2 的二十一个前置切片：API/contract crate 模块拆分、按 scope 隔离的内存缓存 freshness 策略、按 scope 隔离的阅读状态、历史搜索和注册事件的 DTO、请求构造与统一解码边界、只读 HistoryClient 编排、SQLite/WAL 存储基础层、版本化导出/导入、存储恢复回归覆盖、native `UreqTransport` 的本地 HTTP 集成测试、显式 opt-in 的桌面 history scene、scene worker Waker 唤醒修复、合法空事件页游标推进回归、受控异常退出后的存储重开回归、导出字段边界、存储打开故障边界、导入事务原子恢复、独立 archive row projection 和 history wire 边界对齐。真实历史接口已完成一次低频 headless 联调；修复后的 native window 已取得真实 history 完成态和条目渲染证据，但系统交互、跨版本迁移、完整恢复和存储故障验证仍未完成，因此不代表 S2 阶段已经验收通过。
 
 ## 已完成切片
 
@@ -33,6 +33,9 @@
 | `ff735a5` | 修复 Rune scene 启动时序导致的 worker 唤醒缺口。`App::try_into_parts` 先应用 scene，再运行 `setup`；worker 可能在安装 Waker 前捕获空值，原生静止窗口收到响应后不能继续 `poll`。现在 `State.remote_waker` 使用共享 `Arc<Mutex<Option<Waker>>>`，Feed、Sources 和 History worker 在完成时读取最新 Waker，`set_waker` 安装后对已有请求立即唤醒。 | 新增 `scene_started_worker_wakes_after_setup_installs_waker` 回归测试；desktop tests 共 33 个。修复后的真实 native history 完成态和条目渲染证据见下文；系统键盘和外链本次未验证。 |
 | `9c17883` | 确认仓库没有真实旧版 export 格式或迁移基线，因此不定义虚构的版本迁移协议；为 export envelope、cache 记录和 reading 记录增加 `serde(deny_unknown_fields)`，让未知字段在版本 1 边界明确失败。 | 新增未知 envelope/record 字段拒绝测试；失败返回 `ExportDecode`，已有 cache 保持不变。该切片强化当前版本边界，不等同跨版本迁移。 |
 | `755c955` | 增加存储打开故障边界测试。目录路径打开失败且目录保持不变；损坏 SQLite 文件打开失败且原始字节保持不变。 | storage tests 共 14 个；未加入跨平台不稳定的只读权限测试。该切片不等同磁盘满、写入中断或内核崩溃恢复。 |
+| `48fff7f` | 增加导入事务原子恢复回归。测试专用 SQLite trigger 在 reading 写入阶段注入 SQL abort，确认 cache、reading 旧数据在当前连接和关闭重开后均保持不变。 | storage tests 共 15 个；未改变生产接口，也不伪造磁盘满或内核崩溃证据。 |
+| `b03d3e1` | 增加独立 `history_projection`。严格 history page decoder 保持不变；显式调用的 row projection 会丢弃损坏行、保留合法兄弟、去重 sourceIds，并省略损坏 optional mobileUrl/pubDate/publishedAt/eventId/score。 | contract tests 共 19 个；新增 3 个 projection tests。该 API 是降级投影边界，不等同严格页验证通过。 |
+| `982c86e` | 对齐 history wire 的明确安全边界：source ID 首字符必须为 ASCII 字母或数字；HTTP(S) URL 必须包含安全 authority、拒绝 userinfo、坏端口和缺失主机。另以回归向量记录 TS 的空 errors/time 边界与 Rust 现有宽松兼容差异。 | contract tests 共 21 个，API tests 仍为 39 个。没有声称 errors 空 tuple 或 articleMilliseconds 时间边界已经完全对齐。 |
 
 ## 真实 history headless 联调
 
@@ -80,6 +83,32 @@ SIFTIVRA_REMOTE_BASE_URL=https://news.likanug.top SIFTIVRA_HISTORY_QUERY=rust \
 
 该证据证明 `ff735a5` 修复后的真实 native history 请求完成，并且窗口显示了 16 条历史结果。系统键盘和外链本次未验证；headless 结果仍不能替代系统交互验收。
 
+## TS/Rust 差分基线与当前差异
+
+差分审计使用固定 LatestNews revision `de296df70c427be159539793e03f533a9208a96a` 的临时只读 clone。执行了以下 Vitest 对照命令：
+
+```sh
+pnpm exec vitest run --config vitest.config.ts \
+  test/article-archive.test.ts \
+  test/feed-history.test.ts \
+  test/offline-feed-snapshot.test.ts \
+  test/unified-feed.test.ts \
+  shared/article-archive-validation.test.ts \
+  shared/source-response-schema.test.ts
+```
+
+6 个文件、64 个测试通过，退出码为 `0`。本次没有修改 `/Users/bruceblink/Project/LatestNews`，没有复制上游测试源码或素材。
+
+当前已对齐的行为包括：独立 archive row projection、损坏行丢弃并保留合法兄弟、`sourceIds` 去重、source ID 起始字符边界和 URL authority 边界。Rust 的严格 page decoder 仍拒绝整页中的坏行；降级 projection 必须由调用方显式选择。
+
+仍有两个已确认的兼容差异：TS archive envelope 要求 `errors` 为空 tuple，Rust 仍允许不超过 512 个诊断错误；TS 使用 `articleMilliseconds` 校验 `generatedAt/registeredAt`，Rust 当前保留较宽的 finite/nonnegative 边界。这些差异需要单独 ADR 或获批契约变更，当前不能声称 TS/Rust 100% 匹配。
+
+## S2 系统键盘和外链验收尝试
+
+本轮使用 CoreGraphics/screencapture fallback 取得实际离线窗口，窗口尺寸为 `720x480`。尝试通过 Swift `CGEvent` 和 System Events 发送点击、Down、Up、Escape 时，Chrome 保持 frontmost，System Events 点击被 macOS 辅助访问权限拒绝；没有取得可靠的按键状态或外链打开证据。临时截图和脚本已清理，没有残留 Siftivra/Cargo 进程。
+
+S1 验收记录中的真实 Down/Down/Escape/Enter fixture 证据仍然有效。本轮不把 S2 history 系统交互标记为通过。
+
 ## 已执行检查
 
 ```sh
@@ -95,13 +124,13 @@ cargo test --workspace --locked
 - `cargo clippy --workspace --all-targets --locked -- -D warnings`：退出码 0，无 warning。
 - `cargo test --workspace --locked`：退出码 0。
   - `siftivra-api`：39 个测试通过，其中 20 个既有 API tests、5 个 history decode tests、5 个 history request tests、6 个 history client tests 和 3 个 native history integration tests。
-  - `siftivra-contract`：16 个测试通过，其中 11 个既有 contract tests 和 5 个 history tests。
+  - `siftivra-contract`：21 个测试通过，其中 11 个既有 contract tests、5 个 history tests 和 5 个 projection/wire tests。
   - `siftivra-core`：41 个测试通过，其中 28 个 unit tests 和 13 个 `crates/siftivra-core/tests/feed.rs` integration tests。
-  - `siftivra-storage`：14 个单元测试通过，覆盖 WAL/schema/reopen、scope 隔离、旧完整缓存保留、reading state 重开、事务回滚后重开、export/import round-trip 后重开、未知字段/非法导入保留旧数据、受控异常退出后的 baseline 保留和新行丢弃，以及目录/损坏 SQLite 打开故障边界。
+  - `siftivra-storage`：15 个单元测试通过，覆盖 WAL/schema/reopen、scope 隔离、旧完整缓存保留、reading state 重开、事务回滚后重开、export/import round-trip 后重开、未知字段/非法导入保留旧数据、导入 SQL 失败后的两表原子回滚、受控异常退出后的 baseline 保留和新行丢弃，以及目录/损坏 SQLite 打开故障边界。
   - `apps/desktop`：33 个测试通过，其中 27 个既有 desktop tests 和 6 个 history/Waker tests。
   - 文档测试无失败。
 
-最新存储边界切片另执行了 `cargo test -p siftivra-storage --locked -- --test-threads=1` 和 `cargo clippy -p siftivra-storage --all-targets --locked -- -D warnings`；14 个 storage tests 全部通过，Clippy 无 warning。该次 targeted 检查覆盖 `9c17883` 和 `755c955` 的新增测试。
+最新存储边界切片另执行了 `cargo test -p siftivra-storage --locked -- --test-threads=1` 和 `cargo clippy -p siftivra-storage --all-targets --locked -- -D warnings`；15 个 storage tests 全部通过，Clippy 无 warning。该次 targeted 检查覆盖 `9c17883`、`755c955` 和 `48fff7f` 的新增测试。
 
 本轮真实联调只访问一次真实服务，没有保存 token、Cookie、响应正文或真实账户数据。新增和拆分后的 Rust 源文件均小于 600 行。API、contract 和 core 的模块拆分均保持 crate-root 公开导入兼容。
 
@@ -109,17 +138,17 @@ cargo test --workspace --locked
 
 | 项目 | 状态 |
 | --- | --- |
-| SQLite schema、WAL 单写和事务基础 | 已完成前置范围。`siftivra-storage` 已设置 WAL、foreign keys、busy timeout、FULL synchronous，执行幂等 schema version 1 migration，并通过 14 个本地 SQLite/export/recovery/fault tests。完整生产 migrations、内核崩溃注入和恢复策略仍未完成。 |
+| SQLite schema、WAL 单写和事务基础 | 已完成前置范围。`siftivra-storage` 已设置 WAL、foreign keys、busy timeout、FULL synchronous，执行幂等 schema version 1 migration，并通过 15 个本地 SQLite/export/recovery/fault tests。完整生产 migrations、内核崩溃注入和恢复策略仍未完成。 |
 | cache 跨进程恢复和清理 | 未完成。当前只验证 scope、freshness 和旧值保留。 |
 | reading state 持久化 | 部分完成。SQLite 基础层可按完整 scope 写入和重开读取 reading state；版本化 JSON export/import 已完成前置验证，未知字段会拒绝且保留旧数据，但仍未实现加密、跨版本迁移和完整恢复流程。 |
 | 历史搜索和事件分页 HTTP 接入 | 部分完成。API 已有 request builders、统一 decode boundary、注入式 `HistoryClient<T>` 编排和 loopback `UreqTransport` 集成 tests；desktop 已有显式 opt-in `history` scene，并完成一次真实 HTTPS headless 搜索。`ff735a5` 修复后的原生窗口已完成真实 history 请求和 16 条结果渲染，系统键盘和外链交互仍未联调。 |
-| TS/Rust 差分 fixtures | 未完成。当前使用自有合成 fixtures，没有完成跨语言差异清单。 |
-| 崩溃重开、磁盘写入中断、磁盘满和完整导出恢复 | 部分完成。已用隔离子进程验证未提交 cache/reading 事务在 `exit(101)` 后重开不发布部分写入，并验证目录/损坏 SQLite 打开失败不替换原数据；仍未执行内核崩溃、磁盘写入中断、磁盘满、跨版本迁移和完整导出恢复。 |
+| TS/Rust 差分 fixtures | 部分完成。固定 revision 的 6 个 Vitest 文件、64 个测试已通过；projection、source ID 起始和 URL authority 已对齐。`errors` 空 tuple、articleMilliseconds 时间边界仍有明确差异，尚未完成获批 ADR/100% 差分。 |
+| 崩溃重开、磁盘写入中断、磁盘满和完整导出恢复 | 部分完成。已用隔离子进程验证未提交 cache/reading 事务在 `exit(101)` 后重开不发布部分写入，验证导入 SQL 失败的两表原子回滚，并验证目录/损坏 SQLite 打开失败不替换原数据；仍未执行内核崩溃、磁盘写入中断、磁盘满、跨版本迁移和完整导出恢复。 |
 | S2 阶段验收 | 未通过。完整导出/恢复、真实历史 native window/系统交互、差分、崩溃重开和存储故障验证仍是必要条件。 |
 
 ## 当前结论
 
-`736b193`、`9588d18`、`e302e86`、`fcb3140`、`d9ba6d7`、`efad646`、`1723d83`、`6404cb8`、`400a968`、`9584d60`、`53e91b8`、`fca831d`、`2e9e8d1`、`4aa6c54`、`d90e15f`、`ff735a5`、`9c17883` 和 `755c955` 完成了 S2 的前置切片。当前证据证明 scope 隔离、cache freshness、旧值保留、reading state 转移、稳定导出记录、历史输入验证、合法空事件页的游标推进、历史 request/decode boundary、HistoryClient 只读编排、loopback native HTTP adapter 集成、显式 opt-in 桌面 history scene 的后台状态流程和旧结果 fencing、scene worker Waker 唤醒修复、一次真实 HTTPS history headless 搜索、修复后的真实 native history 完成态和 16 条结果渲染、API 模块边界、SQLite/WAL 基础事务、受控失败和受控异常退出后的重开检查、未知导出字段拒绝、目录/损坏 SQLite 打开故障边界、版本化导出/导入在确定性测试或受控联调中成立。证据不证明真实跨版本迁移、完整 SQLite 恢复、内核崩溃重开、跨进程一致性、真实历史接口的完整兼容性、系统键盘和外链交互、导出加密、磁盘故障或完整 S2 产品功能。
+`736b193`、`9588d18`、`e302e86`、`fcb3140`、`d9ba6d7`、`efad646`、`1723d83`、`6404cb8`、`400a968`、`9584d60`、`53e91b8`、`fca831d`、`2e9e8d1`、`4aa6c54`、`d90e15f`、`ff735a5`、`9c17883`、`755c955`、`48fff7f`、`b03d3e1` 和 `982c86e` 完成了 S2 的前置切片。当前证据证明 scope 隔离、cache freshness、旧值保留、reading state 转移、稳定导出记录、历史输入验证、独立 archive projection、合法空事件页的游标推进、history source ID/URL 边界、历史 request/decode boundary、HistoryClient 只读编排、loopback native HTTP adapter 集成、显式 opt-in 桌面 history scene 的后台状态流程和旧结果 fencing、scene worker Waker 唤醒修复、一次真实 HTTPS history headless 搜索、修复后的真实 native history 完成态和 16 条结果渲染、API 模块边界、SQLite/WAL 基础事务、受控失败和受控异常退出后的重开检查、未知导出字段拒绝、导入 SQL 失败后的原子恢复、目录/损坏 SQLite 打开故障边界、版本化导出/导入、固定 revision 的 TS Vitest 对照在确定性测试或受控联调中成立。证据不证明真实跨版本迁移、完整 SQLite 恢复、内核崩溃重开、跨进程一致性、`errors`/articleMilliseconds 完全差分、真实历史接口的完整兼容性、系统键盘和外链交互、导出加密、磁盘故障或完整 S2 产品功能。
 
 S2 仍在开发中。下一步应在显式 opt-in 的 native desktop history scene 中完成系统键盘和外链交互验收，完善 export/import 的版本迁移和恢复校验，建立 TS/Rust 差分 fixtures，再执行崩溃重开、写入中断、磁盘满和存储故障测试。未经这些检查，不得标记 S2 通过。
 
