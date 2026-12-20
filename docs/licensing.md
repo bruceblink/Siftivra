@@ -12,6 +12,25 @@ Siftivra 的原创代码使用 GNU Affero General Public License Version 3，仅
 - `Rune` 上游使用 MIT 许可证。Siftivra 使用其依赖时保留 Rune 的原有许可证和版权声明。
 - 第三方文章、图片和其他上游数据不随 Siftivra 授权。分发或展示这些内容时，必须按照内容提供者的许可和适用法律处理。
 
+## 已锁定的构建依赖许可证
+
+Siftivra 的 `siftivra-storage` 使用 `rusqlite 0.44.0` 的
+`bundled-sqlcipher-vendored-openssl` 构建特性。该特性会把 SQLCipher 和
+OpenSSL 源码编译进构建产物。它们的许可证不替代 Siftivra 的
+`AGPL-3.0-only`，发布时必须随二进制提供对应的第三方 notices、版权声明和
+许可证文本。
+
+| 依赖 | 锁定版本 | 许可证 | 当前用途 |
+| --- | --- | --- | --- |
+| `rusqlite` | `0.44.0` | MIT | SQLite Rust 接口；当前启用 SQLCipher vendored build 特性 |
+| `sqlcipher-src` | `4.21.0` / `4.22.0` 源包版本 | MIT AND BSD-3-Clause AND blessing AND WTFPL | SQLCipher vendored 源码；两个版本由当前锁文件的依赖图同时记录 |
+| `openssl-src` | `3.6.3` | MIT / Apache-2.0 | SQLCipher vendored OpenSSL 构建源码 |
+| `zeroize` | `1.9.2` | MIT OR Apache-2.0 | 清除 `StorageKey` 的密钥字节 |
+
+在正式发布前，必须从锁定依赖的发布包核对许可证和版权文件，并更新第三方
+notices 与源码提供说明。当前 SQLCipher、Keychain、明文一次性迁移和加密
+export 尚未完成；本节只记录已引入的构建依赖，不代表加密功能已经验收。
+
 ## 历史背景和维护要求
 
 仓库初始阶段只包含独立工程骨架，曾记录 LatestNews 与 Rune 的上游许可边界，并明确不复制上游实现。当前许可证决定已经确认：Siftivra 原创代码按 `AGPL-3.0-only` 发布。
