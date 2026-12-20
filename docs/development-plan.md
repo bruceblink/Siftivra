@@ -12,7 +12,7 @@
 
 ## S2 档案、一致性和本地数据（1–2 周，当前开发目标）
 
-已完成 S2 的前置切片：API/contract 模块拆分、scope/cache TTL 策略、scope 隔离的 reading state、历史搜索和注册事件 DTO/统一解码边界、SQLite/WAL storage foundation，以及版本化 export/import。对应提交为 `736b193`、`9588d18`、`e302e86`、`fcb3140`、`d9ba6d7`、`efad646`、`1723d83` 和 `6404cb8`；验证记录见 [`docs/s2-acceptance-record.md`](s2-acceptance-record.md)。仍需完成真实历史 HTTP 接入、export/import 版本迁移与恢复、TS/Rust 差分、乱序/取消模拟、动态成员变更、崩溃重开、写入中断、磁盘满和存储故障测试。退出：无静默丢失、跨 scope/身份错配、重复游标、旧结果写回；崩溃重开与导出校验完整；不声称快照一致性。本节是当前 S2 规划，尚未完成。
+已完成 S2 的前置切片：API/contract 模块拆分、scope/cache TTL 策略、scope 隔离的 reading state、历史搜索和注册事件 DTO/request/decode boundary、SQLite/WAL storage foundation，以及版本化 export/import。对应提交为 `736b193`、`9588d18`、`e302e86`、`fcb3140`、`d9ba6d7`、`efad646`、`1723d83`、`6404cb8` 和 `400a968`；验证记录见 [`docs/s2-acceptance-record.md`](s2-acceptance-record.md)。仍需完成真实历史 HTTP 编排与联调、export/import 版本迁移与恢复、TS/Rust 差分、乱序/取消模拟、动态成员变更、崩溃重开、写入中断、磁盘满和存储故障测试。退出：无静默丢失、跨 scope/身份错配、重复游标、旧结果写回；崩溃重开与导出校验完整；不声称快照一致性。本节是当前 S2 规划，尚未完成。
 
 ## S3 性能与三桌面平台（1–2 周）
 
