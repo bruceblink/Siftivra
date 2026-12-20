@@ -6,11 +6,14 @@
 #![cfg_attr(target_os = "macos", allow(linker_messages))]
 
 mod feed;
+mod reading_ui;
 mod state;
 mod ui;
 
 #[cfg(test)]
 mod history_tests;
+#[cfg(test)]
+mod reading_tests;
 #[cfg(test)]
 mod tests;
 

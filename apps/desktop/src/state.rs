@@ -4,6 +4,7 @@ use std::thread;
 
 use rune::{TextEdit, Tx, Waker};
 use siftivra_core::feed::FeedItem;
+use siftivra_core::reading::{ArticleKey, ReadingScope, ReadingStatus, ReadingStore};
 use siftivra_core::refresh::{RefreshGate, Ticket};
 use siftivra_core::virtual_feed::{ScrollAnchor, VirtualFeedWindow};
 
@@ -27,6 +28,13 @@ type SharedWaker = Arc<Mutex<Option<Waker>>>;
 pub(crate) const FEED_ROW_HEIGHT: f64 = 88.0;
 pub(crate) const FEED_OVERSCAN_ROWS: usize = 2;
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Workspace {
+    Feed,
+    ReadingList,
+    Hidden,
+}
+
 pub(crate) struct State {
     pub(crate) refresh: RefreshGate,
     pub(crate) refreshed: bool,
@@ -42,10 +50,16 @@ pub(crate) struct State {
     pub(crate) feed_scroll_anchor: Option<ScrollAnchor>,
     pub(crate) feed_scroll_offset: f64,
     pub(crate) feed_scroll_scope: String,
+    pub(crate) workspace: Workspace,
+    /// Session-only reading state. SQLite persistence is a later integration boundary.
+    pub(crate) reading_scope: ReadingScope,
+    pub(crate) reading_store: ReadingStore,
 }
 
 impl Default for State {
     fn default() -> Self {
+        let reading_scope = ReadingScope::new("desktop", "local", "default")
+            .expect("desktop reading scope is valid");
         Self {
             refresh: RefreshGate::default(),
             refreshed: false,
@@ -61,6 +75,9 @@ impl Default for State {
             feed_scroll_anchor: None,
             feed_scroll_offset: 0.0,
             feed_scroll_scope: String::new(),
+            workspace: Workspace::Feed,
+            reading_scope,
+            reading_store: ReadingStore::default(),
         }
     }
 }
@@ -347,6 +364,40 @@ impl State {
             .find(|source| source.id == self.selected_source)
             .map(|source| source.name.as_str())
             .unwrap_or(self.selected_source.as_str())
+    }
+
+    pub(crate) fn set_workspace(&mut self, workspace: Workspace) {
+        if self.workspace != workspace {
+            self.workspace = workspace;
+            self.selected_item = None;
+            self.feed_scroll_anchor = None;
+            self.feed_scroll_offset = 0.0;
+            self.feed_scroll_scope.clear();
+        }
+    }
+
+    pub(crate) fn reading_status(&self, article_id: &str) -> ReadingStatus {
+        let Some(article) = ArticleKey::new(article_id.to_owned()) else {
+            return ReadingStatus::Unread;
+        };
+        self.reading_store.status(&self.reading_scope, &article)
+    }
+
+    pub(crate) fn set_reading_status(&mut self, article_id: &str, status: ReadingStatus) -> bool {
+        let Some(article) = ArticleKey::new(article_id.to_owned()) else {
+            return false;
+        };
+        self.reading_store
+            .set(self.reading_scope.clone(), article, status);
+        true
+    }
+
+    pub(crate) fn saved_count(&self) -> usize {
+        self.reading_store
+            .export()
+            .into_iter()
+            .filter(|record| record.status == ReadingStatus::Saved)
+            .count()
     }
 
     fn retain_selected_item(&mut self) {

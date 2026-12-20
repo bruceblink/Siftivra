@@ -5,9 +5,11 @@ use std::sync::Arc;
 
 use rune::{Cx, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx, col, el, row, text, text_input};
 use siftivra_core::feed::FeedItem;
+use siftivra_core::reading::ReadingStatus;
 
 use crate::feed::{ALL_SOURCES, DEFAULT_REMOTE_BASE_URL, SourceOption, safe_external_url};
-use crate::state::{FEED_ROW_HEIGHT, State};
+use crate::reading_ui::feed_item_row;
+use crate::state::{FEED_ROW_HEIGHT, State, Workspace};
 
 pub(crate) fn filtered_items<'a>(
     items: &'a [FeedItem],
@@ -30,6 +32,24 @@ pub(crate) fn filtered_items<'a>(
         .collect()
 }
 
+pub(crate) fn filtered_items_for_state(state: &State) -> Vec<&FeedItem> {
+    filtered_items(
+        &state.feed_items,
+        &state.selected_source,
+        &state.filter_text.text,
+    )
+    .into_iter()
+    .filter(|item| {
+        let status = state.reading_status(&item.id);
+        match state.workspace {
+            Workspace::Feed => status != ReadingStatus::Hidden,
+            Workspace::ReadingList => status == ReadingStatus::Saved,
+            Workspace::Hidden => status == ReadingStatus::Hidden,
+        }
+    })
+    .collect()
+}
+
 pub(crate) fn next_selected_item(
     visible_items: &[&FeedItem],
     selected_id: Option<&str>,
@@ -50,11 +70,7 @@ pub(crate) fn next_selected_item(
 }
 
 pub(crate) fn on_key(state: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
-    let visible_items = filtered_items(
-        &state.feed_items,
-        &state.selected_source,
-        &state.filter_text.text,
-    );
+    let visible_items = filtered_items_for_state(state);
     match &event.key {
         Key::Down | Key::Up => {
             let move_down = matches!(&event.key, Key::Down);
@@ -110,43 +126,6 @@ fn source_button(source: &SourceOption, state: &State, theme: tok::Theme) -> El 
         })
         .on_press(move |state: &mut State| state.selected_source = source_id.clone())
         .child(text(label).color(theme.text))
-}
-
-fn feed_item_row(item: &FeedItem, selected_id: Option<&str>, theme: tok::Theme) -> El {
-    let selected = selected_id == Some(item.id.as_str());
-    let source_names = item
-        .source_ids
-        .iter()
-        .map(String::as_str)
-        .collect::<Vec<_>>()
-        .join(", ");
-    let mut item_row = col()
-        .key(format!("item-{}", item.id))
-        .label(format!("Open article {}", item.title))
-        .focusable(true)
-        .focus_selected(selected)
-        .w_full()
-        .h(FEED_ROW_HEIGHT as f32)
-        .gap(4.0)
-        .padding(10.0)
-        .radius(6.0)
-        .fill(if selected {
-            tok::accent(0, true)
-        } else {
-            theme.card
-        });
-    if let Some(url) = safe_external_url(&item.url) {
-        item_row = item_row.href(url.to_owned());
-    }
-    item_row
-        .child(text(item.title.clone()).color(theme.text))
-        .child(
-            text(format!(
-                "Source: {source_names} · Time: {}",
-                item.published_at
-            ))
-            .color(theme.text),
-        )
 }
 
 fn workspace_nav_button(label: &str, active: bool, theme: tok::Theme) -> El {
@@ -257,11 +236,7 @@ fn summary_panel(items: &[FeedItem], theme: tok::Theme) -> El {
 pub(crate) fn view(state: &State, _: &mut Cx<State>) -> El {
     let theme = tok::theme(true);
     let visible_items = Arc::new(
-        filtered_items(
-            &state.feed_items,
-            &state.selected_source,
-            &state.filter_text.text,
-        )
+        filtered_items_for_state(state)
         .into_iter()
         .cloned()
         .collect::<Vec<_>>(),
@@ -273,9 +248,10 @@ pub(crate) fn view(state: &State, _: &mut Cx<State>) -> El {
         state.filter_text.text.trim()
     };
     let filter_status = format!(
-        "Showing {} item(s) · Source: {} · Title filter: {filter_label}",
+        "Showing {} item(s) · Source: {} · Title filter: {filter_label} · Saved: {}",
         visible_count,
-        state.selected_source_name()
+        state.selected_source_name(),
+        state.saved_count(),
     );
     let source_buttons = std::iter::once(
         row()
@@ -306,7 +282,10 @@ pub(crate) fn view(state: &State, _: &mut Cx<State>) -> El {
     let selected_id = state.selected_item.clone();
     let item_keys = Arc::clone(&visible_items);
     let item_rows = Arc::clone(&visible_items);
-    let feed_scope = format!("{}|{}", state.selected_source, state.filter_text.text);
+    let feed_scope = format!(
+        "{:?}|{}|{}",
+        state.workspace, state.selected_source, state.filter_text.text
+    );
     let feed_rows = col()
         .key("feed-rows")
         .w_full()
@@ -315,10 +294,17 @@ pub(crate) fn view(state: &State, _: &mut Cx<State>) -> El {
             visible_count,
             FEED_ROW_HEIGHT as f32,
             move |_: &State, index| format!("item-{}", item_keys[index].id).into(),
-            move |_: &State, index| feed_item_row(&item_rows[index], selected_id.as_deref(), theme),
+            move |state: &State, index| {
+                feed_item_row(&item_rows[index], selected_id.as_deref(), state, theme)
+            },
         );
+    let empty_label = match state.workspace {
+        Workspace::ReadingList => "No saved items yet. Use Save on a Feed row to build this list.",
+        Workspace::Hidden => "No hidden items. Hidden rows can be restored from this workspace.",
+        Workspace::Feed => "No items match this source and title filter.",
+    };
     let empty_state = (visible_items.is_empty()).then(|| {
-        text("No items match this source and title filter.")
+        text(empty_label)
             .key("empty-state")
             .color(theme.text_secondary)
     });
@@ -359,6 +345,20 @@ pub(crate) fn view(state: &State, _: &mut Cx<State>) -> El {
         .selected_item
         .as_deref()
         .and_then(|id| visible_items.iter().find(|item| item.id == id));
+    let feed_nav = workspace_nav_button("Feed", state.workspace == Workspace::Feed, theme)
+        .on_press(|state: &mut State| state.set_workspace(Workspace::Feed));
+    let reading_nav = workspace_nav_button(
+        "Reading list",
+        state.workspace == Workspace::ReadingList,
+        theme,
+    )
+    .on_press(|state: &mut State| state.set_workspace(Workspace::ReadingList));
+    let hidden_nav = workspace_nav_button(
+        "Hidden",
+        state.workspace == Workspace::Hidden,
+        theme,
+    )
+    .on_press(|state: &mut State| state.set_workspace(Workspace::Hidden));
     let sidebar = col()
         .key("workspace-sidebar")
         .w(168.0)
@@ -371,9 +371,10 @@ pub(crate) fn view(state: &State, _: &mut Cx<State>) -> El {
         .child(text("Siftivra").font(type_::TITLE).color(theme.text))
         .child(text("Discover what matters").color(theme.text_secondary))
         .child(text("WORKSPACE").color(theme.text_secondary))
-        .child(workspace_nav_button("Feed", true, theme))
+        .child(feed_nav)
         .child(workspace_nav_button("History archive", false, theme).opacity(0.55))
-        .child(workspace_nav_button("Reading list", false, theme).opacity(0.55))
+        .child(reading_nav)
+        .child(hidden_nav)
         .child(text("SOURCES").color(theme.text_secondary))
         .child(
             col()
@@ -396,7 +397,13 @@ pub(crate) fn view(state: &State, _: &mut Cx<State>) -> El {
         .fill(theme.card)
         .child(
             row().w_full().gap(8.0).children([
-                text("Unified Feed").font(type_::TITLE).color(theme.text),
+                text(match state.workspace {
+                    Workspace::Feed => "Unified Feed",
+                    Workspace::ReadingList => "Reading list",
+                    Workspace::Hidden => "Hidden items",
+                })
+                .font(type_::TITLE)
+                .color(theme.text),
                 text(state.status.label())
                     .key("status")
                     .color(theme.text_secondary),
