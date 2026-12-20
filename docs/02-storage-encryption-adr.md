@@ -1,0 +1,156 @@
+# ADR：Storage 本地数据加密方案（提案）
+
+状态：待用户批准。本文只定义候选方案和验收条件。本文不代表运行时已经加密，也不代表 S2 已通过。
+
+当前基线为 `d203437`。现有 `siftivra-storage` 使用 SQLite/WAL 和版本化 JSON export/import。`Storage::export_snapshot`、`ReadingPersistence` 和 History worker 当前处理明文 bytes。仓库没有加密库、Keychain adapter、密钥版本、解锁流程或密文 envelope。
+
+## 术语和命名规则
+
+| 术语 | 英文标识 | 职责 | 不包含的职责 |
+| --- | --- | --- | --- |
+| 密钥提供者 | `KeyProvider` | 获取、创建、轮换和删除应用密钥，并返回不透明的 `key_id` | 不保存文章内容，不决定 profile 或 account 权限 |
+| 密钥标识 | `key_id` | 标识某个密钥版本，供解密和轮换选择 | 不是密钥本身，不是用户密码 |
+| 密钥链 | Keychain | macOS 等平台提供的受保护密钥存储 | 不自动定义应用的导出、恢复和删除语义 |
+| 口令密钥派生 | KDF | 从用户口令和随机 salt 派生加密密钥 | 不保存用户口令，不替代认证标签 |
+| 密文信封 | ciphertext envelope | 保存格式版本、算法、nonce、密文、认证标签及必要参数 | 不包含明文 fallback，不绕过 `Storage` 校验 |
+| 关联数据 | associated data | 绑定 schema、profile、account、scope、格式版本等不可加密但必须校验的身份 | 不把查询内容当作密钥 |
+| 加密状态 | encryption state | 表示未配置、已解锁、已锁定、密钥不可用或迁移中 | 不表示用户已经完成账号认证 |
+
+后文使用 `profile`、`account_scope`、`node_scope` 和 `api_scope` 表示现有 Storage 身份字段。`key_id`、密钥材料和口令永远不写入日志、普通导出或仓库。
+
+## 背景和约束
+
+- `d203437` 只提供显式 scope 的 History snapshot 过期删除。它不提供自动 TTL、加密或完整恢复。
+- 当前 export v1/v2 是明文 JSON。v1 缺少 `history_search_snapshots` 时可以兼容；显式字段、`null` 和未知版本有 fail-closed 回归。
+- 当前 SQLite payload、History payload 和 Reading state 由 BLOB/JSON bytes 保存。`SIFTIVRA_STORAGE_PATH` 只是数据库路径，不能作为密钥来源。
+- 默认启动保持离线和 session-only。IO 在后台 worker 执行。加密实现必须保留有界队列、取消、原子写入和错误可见性。
+- 项目优先 macOS，但后续计划包含 Windows、Linux、移动端和 Web。平台差异必须通过 `KeyProvider` 接口隔离。
+- 不复制第三方实现、密钥、测试或素材。加密依赖、许可证、平台安全存储和发布签名需要独立审核。
+
+## 目标和排除项
+
+目标：
+
+1. 保护本地敏感数据和显式导出的数据，检测篡改、截断、错误密钥和错误版本。
+2. 保持 profile/account/scope 隔离，绑定密钥和 associated data。
+3. 在密钥不可用、认证失败、迁移失败或恢复失败时保留旧数据，返回结构化错误，不静默降级。
+4. 支持可审计的首次创建、解锁、锁定、重启、轮换、备份、恢复和删除流程。
+
+排除项：
+
+- 本 ADR 不决定第三方服务端加密，不改变 LatestNews 接口。
+- 本 ADR 不把本地缓存称为安全存档，不承诺防止已解锁进程或宿主操作系统读取内存。
+- 本 ADR 不自动选择默认密钥、硬编码密钥、环境变量密钥或由查询/account 字段派生的密钥。
+
+## 方案 A：macOS Keychain 加可移植 `KeyProvider`
+
+### 结构
+
+- 首个平台实现使用 macOS Keychain 保存应用生成的随机数据密钥和 `key_id` 映射。
+- Storage 只依赖抽象接口，例如 `get_or_create(profile, account_scope) -> KeyHandle`、`unlock`、`rotate` 和 `delete`。SQLite、export 和 desktop worker 不直接调用 Keychain API。
+- 未来平台通过独立 adapter 接入 Windows Credential Manager、Linux Secret Service、iOS Keychain 等。没有适配器的平台保持“加密不可用”状态，不自动保存明文密钥。
+- Keychain 项目名称、访问组、可用性、锁定行为和删除行为必须在平台 ADR 中固定。`profile` 和 `account_scope` 不能共享不透明密钥，除非用户明确选择共享策略。
+
+### 生命周期
+
+- 首次启用：后台 worker 请求 `KeyProvider` 创建密钥，写入密钥版本和加密状态；数据库迁移在加密成功且可读回后才替换旧状态。
+- 解锁：应用启动或用户显式解锁时获取密钥。未解锁时不读取密文，不把密钥传给 UI 文本状态。
+- 锁定：清除 worker 可访问的临时 key handle，停止依赖解锁状态的读写；旧数据库保持不变。
+- 重启：重新通过 Keychain 获取密钥，不从数据库、环境变量或 export 读取密钥材料。
+- 轮换：创建新 key 版本，按有界批次重新加密，所有批次成功并校验后原子切换；失败时保留旧 key 和旧数据。
+- 删除：先显式删除数据库和导出副本，再删除 Keychain key；顺序和失败恢复必须记录为操作结果。删除密钥后不保证数据可恢复。
+
+### 优点和限制
+
+优点：macOS 用户无需把口令写入应用；密钥由操作系统保护；适合 macOS-first 交付和系统锁定生命周期。
+
+限制：跨设备恢复需要导入密钥或重新建立恢复流程；无 Keychain 的平台不能复用实现；CI 不能只用内存 mock 声称真实 Keychain 通过。
+
+## 方案 B：用户口令加 KDF
+
+### 结构
+
+- 用户口令只在解锁操作的短时内存中存在，不写入 SQLite、Keychain、日志或 export。
+- 使用经过批准的 KDF（候选为 Argon2id；精确版本、内存、迭代和并行参数必须固定）从随机 salt 派生 key-encryption key。
+- 通过该 key 解封应用生成的数据密钥。KDF 参数、salt、key version 和算法标识写入密文信封的公开部分，不写入口令。
+- 多 profile/account 使用不同的 key record 或不同的 associated data。不能用查询文本、用户名或 `account_scope` 直接作密钥。
+
+### 生命周期
+
+- 首次创建：随机生成 salt 和数据密钥，验证派生 key 可以解封并读回测试数据，再原子写入元数据。
+- 解锁：执行有界 KDF，成功后仅在 worker 生命周期内保留 key handle；失败返回 `WrongKey` 或 `AuthenticationFailed`，不修改数据库。
+- 锁定/重启：清除内存 key handle；重启必须重新输入口令。不能自动从环境变量恢复。
+- 口令变更：用旧口令解封数据密钥，用新口令重新封装；旧口令失败时不改变任何数据。
+- 丢失口令：没有恢复密钥时数据不可恢复。这个后果必须在启用前明确展示并进入验收记录。
+
+### 优点和限制
+
+优点：不依赖平台 Keychain，跨平台恢复规则更统一；加密导出可以携带 KDF 参数和密文数据。
+
+限制：需要设计密码输入、暴力尝试限制、口令变更和恢复体验；KDF 参数不当会形成安全或性能风险；用户忘记口令时没有安全回退。
+
+## 推荐方向和待批准决策
+
+推荐先采用方案 A：macOS Keychain 作为首个平台密钥来源，公共 `KeyProvider` 作为跨平台边界。方案 B 可以作为没有平台密钥存储时的后续 adapter，但不能在未评审 KDF 和口令生命周期前加入运行时。
+
+用户必须批准以下决策后，才能实现运行时加密：
+
+1. 选择方案 A、方案 B，或要求同时支持两种方式。
+2. 选择数据保护边界：整库加密、payload/敏感列加密，还是二者组合。只加密 payload 会留下 scope、时间和记录数量等元数据。
+3. 选择明文 v1/v2 的处理：保持只读导入、显式一次性迁移，或禁止在加密模式导入明文。不得静默 re-encrypt 或静默明文 fallback。
+4. 选择跨设备恢复：仅保留平台密钥、使用用户恢复口令、导出独立恢复包，或明确禁止恢复。恢复包不能包含未保护的密钥。
+5. 选择锁定、Keychain 不可用、口令丢失、删除和轮换失败时的用户可见状态与回滚行为。
+
+## 密文信封建议
+
+实现前应冻结独立格式版本。建议字段如下：
+
+| 字段 | 作用 | 约束 |
+| --- | --- | --- |
+| `envelope_version` | 密文格式版本 | 未知主版本 fail-closed |
+| `key_id` | 不透明密钥版本标识 | 不含密钥材料，不跨 profile 复用 |
+| `algorithm` | 固定 AEAD 套件标识 | 不接受调用方任意算法字符串 |
+| `nonce` | 每次加密的随机 nonce | 长度和唯一性必须测试 |
+| `ciphertext` | 加密后的 payload 或数据密钥 | 有界，不能直接当明文 bytes |
+| `authentication_tag` | 完整性标签（如算法不内置） | 缺失或不匹配返回认证错误 |
+| `kdf` | KDF 名称、版本、salt、参数 | 只允许审核过的参数范围 |
+| `associated_data` | schema、export 版本、profile/account/scope、数据类型 | 解密前必须逐字段比较 |
+| `created_at_ms`、`rotated_at_ms` | 审计和轮换识别 | 不作为密钥，不信任为权限判断 |
+
+`ciphertext`、nonce、tag、salt 和 KDF 参数都必须有长度上限。明文 JSON v1/v2 不应伪装成密文 envelope。未知字段、未知版本、错误 profile、错误 associated data、错误 tag 和截断输入必须 fail-closed。
+
+## 明文迁移、导出和恢复
+
+当前明文 export v1/v2 不能直接声明为加密格式。建议流程：
+
+1. 在加密未启用时，继续按现有 v1/v2 规则读取和验证明文 export。
+2. 用户显式启用加密后，先创建密钥并在临时目标中完成有界 re-encrypt、解密回读和完整校验。
+3. 只有目标校验成功后，才原子替换数据库或生成加密 export。旧明文副本的保留、删除和失败恢复需要用户选择。
+4. 加密模式默认拒绝明文 import；若批准一次性迁移，必须在 UI 明确显示并把失败结果保留在旧数据库。
+5. 任何 export/import 失败都不能删除旧数据、覆盖旧 key、留下未保护的临时密文或把认证错误降级成空结果。
+
+## 错误和日志边界
+
+建议引入结构化错误类型：`KeyUnavailable`、`KeychainLocked`、`WrongKey`、`AuthenticationFailed`、`UnsupportedEnvelopeVersion`、`UnsupportedAlgorithm`、`InvalidKdfParameters`、`CorruptCiphertext`、`AssociatedDataMismatch`、`ReencryptionFailed` 和 `RecoveryUnavailable`。用户界面显示可操作的短消息；日志只记录非敏感错误类别、`profile`/`key_id` 的脱敏标识和操作状态，绝不记录口令、密钥、nonce 与明文 payload。
+
+## 验收矩阵
+
+### 确定性测试
+
+- 固定算法和 KDF 参数的合法向量、随机 nonce 唯一性与长度边界。
+- 错误 key、错误 `key_id`、错误 tag、错误 associated data、截断和未知 envelope 版本均拒绝。
+- profile/account/scope 交叉读取均拒绝；旧密文不会被新 key 静默覆盖。
+- 首次创建、解锁、锁定、重启、口令变更或 key rotation、删除和失败回滚。
+- 明文 v1/v2 显式迁移、加密 export/import、重复导入、旧数据保留和关闭重开。
+- 临时文件、队列满、取消、SQLite 写失败和受控重开不留下未保护数据。
+
+### 平台测试
+
+- macOS：真实 Keychain 解锁、系统锁定/解锁、权限拒绝、Keychain 删除和应用重启。
+- 无 Keychain 的 CI：只验证 `KeyProvider` 合约和测试 adapter，不把 mock 结果标为系统 Keychain 通过。
+- Windows/Linux/移动/Web：每个平台独立选择 adapter 和生命周期，不假设 macOS 行为自动成立。
+- 发布测试：依赖许可证、签名、日志脱敏、导出文件权限、升级/回滚和恢复说明分别验收。
+
+## 当前结论
+
+本文是待批准的设计提案。基线 `d203437` 没有运行时加密实现。未批准密钥来源、数据保护边界、明文迁移、恢复策略和错误契约前，不应加入加密依赖、修改 export envelope 或声称 encryption 已完成。

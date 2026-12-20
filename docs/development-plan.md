@@ -31,7 +31,7 @@
 
 `d203437` 增加显式按 scope 的 History snapshot 过期删除边界：调用方传入 cutoff，删除 `fetched_at_ms < cutoff`，相等时间保留，负 cutoff 拒绝；该切片不设置自动 TTL 或默认保留期限。
 
-当前执行顺序保持为：在 `f319b2f` 的 export 版本边界和 `d203437` 的显式过期删除边界基础上，补齐完整 export/import 迁移和恢复校验，评审完整 retention policy，再完成 encryption、真实主机故障以及更广泛的 TS/Rust 差分检查。只有这些检查完成后，才可以重新评估 S2 退出条件。S6 的 R0 研究文档已在历史基线 `8314cc8` 合并，但 R1–R6 仍是候选路线；不得在 S2 未通过前启动第三方采集、Source Registry 运行时实现或其他 S6 功能。
+当前执行顺序保持为：在 `f319b2f` 的 export 版本边界和 `d203437` 的显式过期删除边界基础上，补齐完整 export/import 迁移和恢复校验，评审完整 retention policy，再按 [Storage 本地数据加密方案（待批准提案）](02-storage-encryption-adr.md) 确定密钥来源、加密边界和恢复语义后实现 encryption，随后完成真实主机故障以及更广泛的 TS/Rust 差分检查。该 ADR 只描述候选方案，不代表运行时加密已实现。只有这些检查完成后，才可以重新评估 S2 退出条件。S6 的 R0 研究文档已在历史基线 `8314cc8` 合并，但 R1–R6 仍是候选路线；不得在 S2 未通过前启动第三方采集、Source Registry 运行时实现或其他 S6 功能。
 
 ## S3 性能与三桌面平台（1–2 周）
 
