@@ -13,7 +13,7 @@ use rune::TextEdit;
 use siftivra_core::feed::FeedItem;
 
 use crate::feed::{FeedStatus, load_remote_history};
-use crate::state::{State, history_scene_with_inputs};
+use crate::state::{State, Workspace, history_scene_with_inputs};
 
 const HISTORY_SEARCH_JSON: &[u8] = br#"{
     "data": {
@@ -128,6 +128,62 @@ fn history_scene_requires_explicit_base_and_nonempty_query() {
     ));
     assert!(state.remote_result.is_none());
     assert!(matches!(state.status, FeedStatus::HistoryError(_)));
+}
+
+#[test]
+fn history_workspace_rejects_missing_base_or_empty_query_without_starting_io() {
+    let mut state = State::default();
+    state.set_workspace(Workspace::History);
+    state.remote_base_url = TextEdit::new("");
+    state.begin_history_refresh_with("rust", |_, _| panic!("invalid base must not start IO"));
+    assert!(state.remote_result.is_none());
+    assert!(matches!(state.status, FeedStatus::HistoryError(_)));
+
+    state.remote_base_url = TextEdit::new("https://fixture.test");
+    state.begin_history_refresh_with("  ", |_, _| panic!("empty query must not start IO"));
+    assert!(state.remote_result.is_none());
+    assert!(matches!(state.status, FeedStatus::HistoryError(_)));
+}
+
+#[test]
+fn history_workspace_search_updates_results_and_query_state() {
+    let mut state = State {
+        remote_base_url: TextEdit::new("https://fixture.test"),
+        ..State::default()
+    };
+    state.set_workspace(Workspace::History);
+    state.begin_history_refresh_with(" rust ", |base_url, query| {
+        assert_eq!(base_url, "https://fixture.test");
+        assert_eq!(query, "rust");
+        Ok(vec![history_item("history-workspace")])
+    });
+    assert_eq!(state.status, FeedStatus::HistoryLoading);
+
+    wait_for_poll(&mut state);
+
+    assert_eq!(state.workspace, Workspace::History);
+    assert_eq!(state.history_query.text, "rust");
+    assert_eq!(state.status, FeedStatus::HistoryRefreshed);
+    assert_eq!(state.feed_items, [history_item("history-workspace")]);
+}
+
+#[test]
+fn switching_workspace_cancels_pending_history_result() {
+    let mut state = State {
+        remote_base_url: TextEdit::new("https://fixture.test"),
+        ..State::default()
+    };
+    state.set_workspace(Workspace::History);
+    state.begin_history_refresh_with("rust", |_, _| {
+        thread::sleep(Duration::from_millis(20));
+        Ok(vec![history_item("history-cancelled")])
+    });
+    assert!(state.remote_result.is_some());
+
+    state.set_workspace(Workspace::Feed);
+
+    assert_eq!(state.workspace, Workspace::Feed);
+    assert!(state.remote_result.is_none());
 }
 
 #[test]

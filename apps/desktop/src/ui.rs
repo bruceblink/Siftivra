@@ -7,7 +7,9 @@ use rune::{Cx, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx, col, el, row, text
 use siftivra_core::feed::FeedItem;
 use siftivra_core::reading::ReadingStatus;
 
-use crate::feed::{ALL_SOURCES, DEFAULT_REMOTE_BASE_URL, SourceOption, safe_external_url};
+use crate::feed::{
+    ALL_SOURCES, DEFAULT_REMOTE_BASE_URL, SourceOption, load_remote_history, safe_external_url,
+};
 use crate::reading_ui::feed_item_row;
 use crate::state::{FEED_ROW_HEIGHT, State, Workspace};
 
@@ -43,6 +45,7 @@ pub(crate) fn filtered_items_for_state(state: &State) -> Vec<&FeedItem> {
         let status = state.reading_status(&item.id);
         match state.workspace {
             Workspace::Feed => status != ReadingStatus::Hidden,
+            Workspace::History => status != ReadingStatus::Hidden,
             Workspace::ReadingList => status == ReadingStatus::Saved,
             Workspace::Hidden => status == ReadingStatus::Hidden,
         }
@@ -299,6 +302,9 @@ pub(crate) fn view(state: &State, _: &mut Cx<State>) -> El {
             },
         );
     let empty_label = match state.workspace {
+        Workspace::History => {
+            "No history results yet. Enter a query and search the selected service."
+        }
         Workspace::ReadingList => "No saved items yet. Use Save on a Feed row to build this list.",
         Workspace::Hidden => "No hidden items. Hidden rows can be restored from this workspace.",
         Workspace::Feed => "No items match this source and title filter.",
@@ -341,12 +347,32 @@ pub(crate) fn view(state: &State, _: &mut Cx<State>) -> El {
         .fill(theme.card)
         .on_press(|state: &mut State| state.begin_remote_refresh())
         .child(text("Connect service").color(theme.text));
+    let history_button = el()
+        .key("history-search")
+        .role("button")
+        .label("Search remote history (explicit opt-in)")
+        .focusable(true)
+        .size(190.0, 36.0)
+        .radius(6.0)
+        .center()
+        .fill(tok::accent(0, true))
+        .on_press(|state: &mut State| {
+            let query = state.history_query.text.clone();
+            state.begin_history_refresh_with(query, load_remote_history);
+        })
+        .child(text("Search history").color(theme.text));
     let selected_item = state
         .selected_item
         .as_deref()
         .and_then(|id| visible_items.iter().find(|item| item.id == id));
     let feed_nav = workspace_nav_button("Feed", state.workspace == Workspace::Feed, theme)
         .on_press(|state: &mut State| state.set_workspace(Workspace::Feed));
+    let history_nav = workspace_nav_button(
+        "History archive",
+        state.workspace == Workspace::History,
+        theme,
+    )
+    .on_press(|state: &mut State| state.set_workspace(Workspace::History));
     let reading_nav = workspace_nav_button(
         "Reading list",
         state.workspace == Workspace::ReadingList,
@@ -359,6 +385,21 @@ pub(crate) fn view(state: &State, _: &mut Cx<State>) -> El {
         theme,
     )
     .on_press(|state: &mut State| state.set_workspace(Workspace::Hidden));
+    let history_query_input = (state.workspace == Workspace::History).then(|| {
+        text_input(&state.history_query, tok::type_::BODY)
+            .key("history-query")
+            .label("History query (explicit opt-in)")
+            .placeholder("Search remote history", theme.text_secondary)
+            .single_line()
+            .w_full()
+            .h(36.0)
+            .on_edit(|state: &mut State| &mut state.history_query)
+    });
+    let action_buttons = if state.workspace == Workspace::History {
+        vec![history_button]
+    } else {
+        vec![discover_button, fixture_button, remote_button]
+    };
     let sidebar = col()
         .key("workspace-sidebar")
         .w(168.0)
@@ -372,7 +413,7 @@ pub(crate) fn view(state: &State, _: &mut Cx<State>) -> El {
         .child(text("Discover what matters").color(theme.text_secondary))
         .child(text("WORKSPACE").color(theme.text_secondary))
         .child(feed_nav)
-        .child(workspace_nav_button("History archive", false, theme).opacity(0.55))
+        .child(history_nav)
         .child(reading_nav)
         .child(hidden_nav)
         .child(text("SOURCES").color(theme.text_secondary))
@@ -399,6 +440,7 @@ pub(crate) fn view(state: &State, _: &mut Cx<State>) -> El {
             row().w_full().gap(8.0).children([
                 text(match state.workspace {
                     Workspace::Feed => "Unified Feed",
+                    Workspace::History => "History archive",
                     Workspace::ReadingList => "Reading list",
                     Workspace::Hidden => "Hidden items",
                 })
@@ -432,10 +474,11 @@ pub(crate) fn view(state: &State, _: &mut Cx<State>) -> El {
                 .h(36.0)
                 .on_edit(|state: &mut State| &mut state.filter_text),
         )
+        .children(history_query_input)
         .child(
             row()
                 .gap(8.0)
-                .children([discover_button, fixture_button, remote_button]),
+                .children(action_buttons),
         );
     let feed_panel = col()
         .key("feed-panel")

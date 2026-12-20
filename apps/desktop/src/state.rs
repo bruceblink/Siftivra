@@ -31,6 +31,7 @@ pub(crate) const FEED_OVERSCAN_ROWS: usize = 2;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Workspace {
     Feed,
+    History,
     ReadingList,
     Hidden,
 }
@@ -43,6 +44,7 @@ pub(crate) struct State {
     pub(crate) selected_source: String,
     pub(crate) selected_item: Option<String>,
     pub(crate) filter_text: TextEdit,
+    pub(crate) history_query: TextEdit,
     pub(crate) remote_base_url: TextEdit,
     pub(crate) remote_result: Option<RemoteReceiver>,
     pub(crate) remote_waker: SharedWaker,
@@ -68,6 +70,7 @@ impl Default for State {
             selected_source: ALL_SOURCES.to_owned(),
             selected_item: None,
             filter_text: TextEdit::default(),
+            history_query: TextEdit::new(DEFAULT_HISTORY_QUERY),
             remote_base_url: TextEdit::new(crate::feed::DEFAULT_REMOTE_BASE_URL),
             remote_result: None,
             remote_waker: Arc::new(Mutex::new(None)),
@@ -219,6 +222,7 @@ impl State {
             return;
         }
         let query = query.trim().to_owned();
+        self.history_query = TextEdit::new(query.clone());
         let Some(ticket) = self.refresh.start() else {
             self.status = FeedStatus::HistoryError("refresh sequence exhausted".into());
             return;
@@ -368,6 +372,8 @@ impl State {
 
     pub(crate) fn set_workspace(&mut self, workspace: Workspace) {
         if self.workspace != workspace {
+            self.refresh.cancel();
+            self.remote_result = None;
             self.workspace = workspace;
             self.selected_item = None;
             self.feed_scroll_anchor = None;
