@@ -39,3 +39,7 @@
 ## 变更控制
 
 每阶段独立 PR、CI 必须绿、审查与变基合并；采用固定 rev + lock，更新 Rune 必须先跑上游相关回归及自身平台矩阵。不能运行/真实环境不可用要明确记为未验收。保存证据中的 commit、设备、工具链、运行命令、样本、失败/跳过原因和回退方案。每次只推进已完成门禁后的下一项，不跨越失败项。
+
+## 信息源与筛选能力扩展（S6 独立提案）
+
+基于 Sip 固定源码研究制定 [独立实现与阶段验收](information-pipeline-plan.md)、[Source Registry 规范](source-registry.md)、[候选来源目录与授权审核](source-rights-and-catalog.md) 和 [源码证据](sip-source-research.md)。R0 为文档研究，R1–R6 是 S6 的候选子路线，必须等待现有门禁及独立 ADR 批准，不改变当前 S2 状态、Rune 锁定版本、LatestNews 远端契约或正式发布条件，不启动任何第三方采集。
