@@ -5,9 +5,14 @@
 //! offline development use [`FixtureTransport`] with preconfigured responses.
 #![forbid(unsafe_code)]
 
+use std::borrow::Borrow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fmt;
+
+use siftivra_contract::{
+    BatchResponse, NodeResponse, SourceItemsResponse, SourcesResponse, ValidationError,
+};
 
 /// The response size limit from the S1 LatestNews contract.
 pub const DEFAULT_RESPONSE_BODY_LIMIT: usize = 25 * 1024 * 1024;
@@ -113,6 +118,150 @@ impl HttpResponse {
     pub fn is_success(&self) -> bool {
         (200..300).contains(&self.status)
     }
+}
+
+/// Errors returned when a transport response cannot become a validated DTO.
+///
+/// The response body is parsed and validated in one boundary. Callers only
+/// receive a contract DTO after both checks succeed, so malformed or
+/// semantically invalid wire data cannot be passed to the application layer.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum DecodeError {
+    UnexpectedStatus {
+        request_id: RequestId,
+        status: u16,
+    },
+    EmptyBody {
+        request_id: RequestId,
+    },
+    BodyTooLarge {
+        request_id: RequestId,
+        limit: usize,
+        actual: usize,
+    },
+    InvalidJson {
+        request_id: RequestId,
+        message: String,
+    },
+    ContractViolation {
+        request_id: RequestId,
+        error: ValidationError,
+    },
+}
+
+impl fmt::Display for DecodeError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnexpectedStatus { request_id, status } => write!(
+                formatter,
+                "request {request_id} returned HTTP {status}; expected a 2xx response"
+            ),
+            Self::EmptyBody { request_id } => {
+                write!(
+                    formatter,
+                    "request {request_id} returned an empty response body"
+                )
+            }
+            Self::BodyTooLarge {
+                request_id,
+                limit,
+                actual,
+            } => write!(
+                formatter,
+                "request {request_id} response is {actual} bytes, over the {limit}-byte decode limit"
+            ),
+            Self::InvalidJson {
+                request_id,
+                message,
+            } => write!(
+                formatter,
+                "request {request_id} returned invalid JSON: {message}"
+            ),
+            Self::ContractViolation { request_id, error } => write!(
+                formatter,
+                "request {request_id} returned data that violates the wire contract: {error:?}"
+            ),
+        }
+    }
+}
+
+impl Error for DecodeError {}
+
+/// Decodes and validates the `/api/v1/node` response.
+pub fn decode_node(response: impl Borrow<HttpResponse>) -> Result<NodeResponse, DecodeError> {
+    decode_response(
+        response.borrow(),
+        |body| serde_json::from_slice(body),
+        NodeResponse::validate,
+    )
+}
+
+/// Decodes and validates the `/api/v1/sources` response.
+pub fn decode_sources(response: impl Borrow<HttpResponse>) -> Result<SourcesResponse, DecodeError> {
+    decode_response(
+        response.borrow(),
+        |body| serde_json::from_slice(body),
+        SourcesResponse::validate,
+    )
+}
+
+/// Decodes and validates one `/api/v1/sources/{id}/items` response.
+pub fn decode_source_items(
+    response: impl Borrow<HttpResponse>,
+) -> Result<SourceItemsResponse, DecodeError> {
+    decode_response(
+        response.borrow(),
+        |body| serde_json::from_slice(body),
+        SourceItemsResponse::validate,
+    )
+}
+
+/// Decodes and validates the `/api/v1/sources/batch` response.
+pub fn decode_batch(response: impl Borrow<HttpResponse>) -> Result<BatchResponse, DecodeError> {
+    decode_response(
+        response.borrow(),
+        |body| serde_json::from_slice(body),
+        BatchResponse::validate,
+    )
+}
+
+fn decode_response<T, Decode, Validate>(
+    response: &HttpResponse,
+    decode: Decode,
+    validate: Validate,
+) -> Result<T, DecodeError>
+where
+    Decode: FnOnce(&[u8]) -> Result<T, serde_json::Error>,
+    Validate: FnOnce(&T) -> Result<(), ValidationError>,
+{
+    if !response.is_success() {
+        return Err(DecodeError::UnexpectedStatus {
+            request_id: response.request_id,
+            status: response.status,
+        });
+    }
+    if response.body.is_empty() {
+        return Err(DecodeError::EmptyBody {
+            request_id: response.request_id,
+        });
+    }
+    if response.body.len() > DEFAULT_RESPONSE_BODY_LIMIT {
+        return Err(DecodeError::BodyTooLarge {
+            request_id: response.request_id,
+            limit: DEFAULT_RESPONSE_BODY_LIMIT,
+            actual: response.body.len(),
+        });
+    }
+
+    let value = decode(&response.body).map_err(|error| DecodeError::InvalidJson {
+        request_id: response.request_id,
+        message: error.to_string(),
+    })?;
+    validate(&value).map_err(|error| DecodeError::ContractViolation {
+        request_id: response.request_id,
+        error,
+    })?;
+    Ok(value)
 }
 
 /// A response stored in a fixture route before the request id is attached.

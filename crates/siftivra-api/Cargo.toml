@@ -5,3 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[dependencies]
+serde_json = "1"
+siftivra-contract = { path = "../siftivra-contract" }
+
