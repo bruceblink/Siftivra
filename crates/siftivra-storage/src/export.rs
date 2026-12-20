@@ -365,6 +365,70 @@ mod tests {
     }
 
     #[test]
+    fn sqlite_failure_during_import_rolls_back_all_tables_after_reopen() {
+        let database = TempDatabase::new();
+        let scope = scope("feed");
+        let mut storage = Storage::open(&database.path).unwrap();
+        storage
+            .put_cache_snapshot(&scope, 10, b"old-cache", true)
+            .unwrap();
+        storage
+            .set_reading_state(&scope, "article-old", ReadingStatus::Read, 10)
+            .unwrap();
+        storage
+            .connection
+            .execute_batch(
+                "CREATE TRIGGER reject_import_reading BEFORE INSERT ON reading_state BEGIN SELECT RAISE(ABORT, 'test import failure'); END;",
+            )
+            .unwrap();
+
+        let imported = br#"{
+            "version":1,
+            "cache_snapshots":[{"node_scope":"node","api_scope":"v1","account_scope":"account","query_fingerprint":"feed","fetched_at_ms":20,"payload":[110,101,119],"complete":true}],
+            "reading_states":[{"node_scope":"node","account_scope":"account","profile":"profile","article_key":"article-new","status":"saved","updated_at_ms":20}]
+        }"#;
+        assert!(matches!(
+            storage.import_snapshot(imported),
+            Err(StorageError::Sqlite(_))
+        ));
+        assert_eq!(
+            storage.get_cache_snapshot(&scope).unwrap().unwrap().payload,
+            b"old-cache"
+        );
+        assert_eq!(
+            storage.get_reading_state(&scope, "article-old").unwrap(),
+            ReadingStatus::Read
+        );
+        assert_eq!(
+            storage.get_reading_state(&scope, "article-new").unwrap(),
+            ReadingStatus::Unread
+        );
+
+        storage
+            .connection
+            .execute_batch("DROP TRIGGER reject_import_reading")
+            .unwrap();
+        drop(storage);
+        let reopened = Storage::open(&database.path).unwrap();
+        assert_eq!(
+            reopened
+                .get_cache_snapshot(&scope)
+                .unwrap()
+                .unwrap()
+                .payload,
+            b"old-cache"
+        );
+        assert_eq!(
+            reopened.get_reading_state(&scope, "article-old").unwrap(),
+            ReadingStatus::Read
+        );
+        assert_eq!(
+            reopened.get_reading_state(&scope, "article-new").unwrap(),
+            ReadingStatus::Unread
+        );
+    }
+
+    #[test]
     fn invalid_record_and_oversize_imports_are_rejected() {
         let database = TempDatabase::new();
         let scope = scope("feed");
