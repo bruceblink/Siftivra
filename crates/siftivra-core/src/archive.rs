@@ -147,7 +147,11 @@ impl Session {
         {
             return Err(PageError::Invalid);
         }
-        if self.identity.as_ref().is_some_and(|id| id != &page.identity) {
+        if self
+            .identity
+            .as_ref()
+            .is_some_and(|id| id != &page.identity)
+        {
             return Err(PageError::IdentityChanged);
         }
         self.identity = Some(page.identity);
