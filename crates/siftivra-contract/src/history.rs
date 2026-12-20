@@ -375,7 +375,8 @@ fn valid_wire_id(value: &serde_json::Value) -> bool {
 fn valid_wire_date(value: &serde_json::Value) -> bool {
     match value {
         serde_json::Value::String(value) => {
-            !value.trim().is_empty() && value.encode_utf16().count() <= 128
+            let trimmed = value.trim();
+            !trimmed.is_empty() && trimmed.encode_utf16().count() <= 128
         }
         serde_json::Value::Number(value) => value.as_f64().is_some_and(|value| value.is_finite()),
         _ => false,
