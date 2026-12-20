@@ -1,0 +1,128 @@
+use siftivra_api::{
+    HistoryRequestError, HttpMethod, RequestId, build_article_event_request,
+    build_article_search_request,
+};
+use siftivra_contract::{ArticleEventRequest, ArticleSearchRequest};
+
+fn search_request() -> ArticleSearchRequest {
+    ArticleSearchRequest {
+        query: "  rust async  ".into(),
+        source_id: Some("hacker/news".into()),
+        since: Some(serde_json::json!(1_780_000_000_000_u64)),
+        limit: 20,
+    }
+}
+
+#[test]
+fn search_builder_constructs_encoded_read_only_get() {
+    let built = build_article_search_request(
+        RequestId::new(1),
+        "https://news.example.test/",
+        &search_request(),
+    )
+    .expect("valid search request");
+
+    assert_eq!(built.request_id, RequestId::new(1));
+    assert_eq!(built.method, HttpMethod::Get);
+    assert_eq!(
+        built.url,
+        "https://news.example.test/api/v1/articles/search?q=rust%20async&limit=20&sourceId=hacker%2Fnews&since=1780000000000"
+    );
+    assert!(built.body.is_empty());
+}
+
+#[test]
+fn search_builder_encodes_string_since_and_source() {
+    let request = ArticleSearchRequest {
+        query: "a+b?".into(),
+        source_id: Some("rss/news".into()),
+        since: Some(serde_json::json!("2026-06-20 12:00:00+00:00")),
+        limit: 1,
+    };
+    let built = build_article_search_request(RequestId::new(2), "http://localhost:8080", &request)
+        .expect("valid string since");
+    assert_eq!(
+        built.url,
+        "http://localhost:8080/api/v1/articles/search?q=a%2Bb%3F&limit=1&sourceId=rss%2Fnews&since=2026-06-20%2012%3A00%3A00%2B00%3A00"
+    );
+}
+
+#[test]
+fn event_builder_uses_fixed_page_limit_and_cursor() {
+    let request = ArticleEventRequest {
+        event_id: "event-1".into(),
+        after: Some("cursor_2".into()),
+        expected_identity: None,
+    };
+    let built =
+        build_article_event_request(RequestId::new(3), "https://news.example.test////", &request)
+            .expect("valid event request");
+    assert_eq!(built.method, HttpMethod::Get);
+    assert_eq!(
+        built.url,
+        "https://news.example.test/api/v1/events/event-1?limit=30&after=cursor_2"
+    );
+    assert!(built.body.is_empty());
+}
+
+#[test]
+fn builders_reject_invalid_base_and_reserved_request_id() {
+    let request = search_request();
+    assert_eq!(
+        build_article_search_request(RequestId::new(4), "file:///tmp/news", &request),
+        Err(HistoryRequestError::InvalidBaseUrl)
+    );
+    assert_eq!(
+        build_article_search_request(RequestId::new(0), "https://news.example.test", &request),
+        Err(HistoryRequestError::InvalidRequestId)
+    );
+    assert_eq!(
+        build_article_search_request(
+            RequestId::new(5),
+            "https://user:secret@news.example.test",
+            &request
+        ),
+        Err(HistoryRequestError::InvalidBaseUrl)
+    );
+}
+
+#[test]
+fn builders_reject_invalid_history_keys_and_since_values() {
+    let mut search = search_request();
+    search.query = "\u{0000}".into();
+    assert_eq!(
+        build_article_search_request(RequestId::new(6), "https://news.example.test", &search),
+        Err(HistoryRequestError::InvalidQuery)
+    );
+
+    search.query = "rust".into();
+    search.since = Some(serde_json::json!({"secret": "body"}));
+    assert_eq!(
+        build_article_search_request(RequestId::new(7), "https://news.example.test", &search),
+        Err(HistoryRequestError::InvalidSince)
+    );
+
+    let candidate = ArticleEventRequest {
+        event_id: "candidate-event".into(),
+        after: None,
+        expected_identity: None,
+    };
+    assert_eq!(
+        build_article_event_request(RequestId::new(8), "https://news.example.test", &candidate),
+        Err(HistoryRequestError::InvalidEventId)
+    );
+
+    let invalid_cursor = ArticleEventRequest {
+        event_id: "event".into(),
+        after: Some("cursor value".into()),
+        expected_identity: None,
+    };
+    assert_eq!(
+        build_article_event_request(
+            RequestId::new(9),
+            "https://news.example.test",
+            &invalid_cursor
+        ),
+        Err(HistoryRequestError::InvalidCursor)
+    );
+}

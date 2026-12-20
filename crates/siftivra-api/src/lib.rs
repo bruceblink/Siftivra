@@ -7,11 +7,15 @@
 
 mod errors;
 mod fixture;
+mod history_request;
 mod native;
 mod protocol;
 
 pub use errors::{HttpTransport, NetworkErrorKind, RequestError, ResponseError, TransportError};
 pub use fixture::{FixtureResponse, FixtureTransport};
+pub use history_request::{
+    HistoryRequestError, build_article_event_request, build_article_search_request,
+};
 pub use native::UreqTransport;
 pub use protocol::{
     ARTICLE_SEARCH_PATH, BATCH_PATH, DEFAULT_REQUEST_TIMEOUT, DEFAULT_RESPONSE_BODY_LIMIT,
