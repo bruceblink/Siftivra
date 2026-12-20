@@ -3,4 +3,5 @@
 #![forbid(unsafe_code)]
 
 pub mod archive;
+pub mod feed;
 pub mod refresh;
