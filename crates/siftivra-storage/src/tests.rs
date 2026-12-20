@@ -3,6 +3,7 @@ use std::fs;
 use std::fs::OpenOptions;
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -107,6 +108,87 @@ fn open_rejects_unsupported_schema_without_mutating_database() {
         Err(StorageError::UnsupportedSchemaVersion { version: 2 })
     ));
     assert_eq!(fs::read(&database.path).unwrap(), before);
+}
+
+#[test]
+fn interrupted_write_transaction_rolls_back_and_reopens_cleanly() {
+    let database = TempDatabase::new();
+    let cache_scope = scope("node", "feed");
+    let mut storage = Storage::open(&database.path).unwrap();
+    storage
+        .put_cache_snapshot(&cache_scope, 10, b"baseline", true)
+        .unwrap();
+    storage
+        .set_reading_state(&cache_scope, "article-before", ReadingStatus::Read, 10)
+        .unwrap();
+
+    let progress_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let handler_calls = Arc::clone(&progress_calls);
+    storage
+        .connection
+        .progress_handler(
+            1,
+            Some(move || handler_calls.fetch_add(1, Ordering::Relaxed) >= 1_000),
+        )
+        .unwrap();
+    let interrupted = storage.write_transaction(|transaction| {
+        transaction.execute(
+            "WITH RECURSIVE numbers(value) AS (SELECT 1 UNION ALL SELECT value + 1 FROM numbers WHERE value < 1000) INSERT INTO cache_snapshot (node_scope, api_scope, account_scope, query_fingerprint, fetched_at_ms, payload, complete) SELECT 'node', 'v1', 'account', printf('interrupted-%d-%d', first.value, second.value), 20, randomblob(8), 1 FROM numbers AS first CROSS JOIN numbers AS second",
+            [],
+        )?;
+        Ok(())
+    });
+    storage
+        .connection
+        .progress_handler(0, None::<fn() -> bool>)
+        .unwrap();
+
+    assert!(progress_calls.load(Ordering::Relaxed) >= 1_000);
+    assert!(matches!(
+        interrupted,
+        Err(StorageError::Sqlite(rusqlite::Error::SqliteFailure(error, _)))
+            if error.code == ErrorCode::OperationInterrupted
+    ));
+    assert_eq!(
+        storage
+            .get_cache_snapshot(&cache_scope)
+            .unwrap()
+            .unwrap()
+            .payload,
+        b"baseline"
+    );
+    assert_eq!(
+        storage
+            .get_reading_state(&cache_scope, "article-before")
+            .unwrap(),
+        ReadingStatus::Read
+    );
+    drop(storage);
+
+    let reopened = Storage::open(&database.path).unwrap();
+    assert_eq!(
+        reopened
+            .get_cache_snapshot(&cache_scope)
+            .unwrap()
+            .unwrap()
+            .payload,
+        b"baseline"
+    );
+    assert_eq!(
+        reopened
+            .get_reading_state(&cache_scope, "article-before")
+            .unwrap(),
+        ReadingStatus::Read
+    );
+    let interrupted_count: i64 = reopened
+        .connection
+        .query_row(
+            "SELECT COUNT(*) FROM cache_snapshot WHERE query_fingerprint LIKE 'interrupted-%'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(interrupted_count, 0);
 }
 
 #[test]
