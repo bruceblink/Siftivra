@@ -114,9 +114,92 @@ fn source_builders_reject_invalid_bounds_and_missing_selector() {
         build_source_batch_request(RequestId::new(7), "https://news.example.test", &batch),
         Err(SourceRequestError::MissingSelector)
     );
-    batch.columns = vec!["x".repeat(129)];
+    batch.columns = vec!["x".repeat(161)];
     assert_eq!(
         build_source_batch_request(RequestId::new(8), "https://news.example.test", &batch),
+        Err(SourceRequestError::InvalidSelector)
+    );
+}
+
+#[test]
+fn source_builders_match_utf16_selector_bounds_and_keep_safe_source_prefix() {
+    let mut items = source_items_request();
+    items.expected_source_id = "a".repeat(160);
+    assert!(
+        build_source_items_request(RequestId::new(11), "https://news.example.test", &items).is_ok()
+    );
+
+    items.expected_source_id = "a".repeat(161);
+    assert_eq!(
+        build_source_items_request(RequestId::new(12), "https://news.example.test", &items),
+        Err(SourceRequestError::InvalidSourceId)
+    );
+
+    items.expected_source_id = format!("a{}x", "😀".repeat(79));
+    assert!(
+        build_source_items_request(RequestId::new(13), "https://news.example.test", &items).is_ok()
+    );
+    items.expected_source_id = format!("a{}", "😀".repeat(80));
+    assert_eq!(
+        build_source_items_request(RequestId::new(14), "https://news.example.test", &items),
+        Err(SourceRequestError::InvalidSourceId)
+    );
+
+    items.expected_source_id = ".rss".into();
+    assert_eq!(
+        build_source_items_request(RequestId::new(15), "https://news.example.test", &items),
+        Err(SourceRequestError::InvalidSourceId)
+    );
+
+    let mut batch = SourceBatchRequest {
+        source_ids: vec!["s".repeat(160)],
+        columns: vec!["c".repeat(160)],
+        types: vec!["t".repeat(160)],
+        since: None,
+        limit: None,
+        latest: false,
+    };
+    assert!(
+        build_source_batch_request(RequestId::new(16), "https://news.example.test", &batch).is_ok()
+    );
+
+    batch.source_ids[0] = "s".repeat(161);
+    assert_eq!(
+        build_source_batch_request(RequestId::new(17), "https://news.example.test", &batch),
+        Err(SourceRequestError::InvalidSourceId)
+    );
+    batch.source_ids[0] = "s".repeat(160);
+    batch.columns[0] = "c".repeat(161);
+    assert_eq!(
+        build_source_batch_request(RequestId::new(18), "https://news.example.test", &batch),
+        Err(SourceRequestError::InvalidSelector)
+    );
+    batch.columns[0] = "c".repeat(160);
+    batch.types[0] = "t".repeat(161);
+    assert_eq!(
+        build_source_batch_request(RequestId::new(19), "https://news.example.test", &batch),
+        Err(SourceRequestError::InvalidSelector)
+    );
+    batch.types[0] = "t".repeat(160);
+
+    batch.columns[0] = format!("c{}x", "😀".repeat(79));
+    assert!(
+        build_source_batch_request(RequestId::new(20), "https://news.example.test", &batch).is_ok()
+    );
+    batch.columns[0] = format!("c{}", "😀".repeat(80));
+    assert_eq!(
+        build_source_batch_request(RequestId::new(21), "https://news.example.test", &batch),
+        Err(SourceRequestError::InvalidSelector)
+    );
+    batch.columns[0] = "c".repeat(160);
+
+    batch.types[0] = format!("t{}x", "😀".repeat(79));
+    assert!(
+        build_source_batch_request(RequestId::new(22), "https://news.example.test", &batch).is_ok()
+    );
+    batch.types[0] = format!("t{}", "😀".repeat(80));
+    assert_eq!(
+        build_source_batch_request(RequestId::new(23), "https://news.example.test", &batch),
         Err(SourceRequestError::InvalidSelector)
     );
 }

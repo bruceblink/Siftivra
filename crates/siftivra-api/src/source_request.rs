@@ -14,7 +14,7 @@ use siftivra_contract::{SourceBatchRequest, SourceItemsRequest, normalize_histor
 use crate::history_request::{normalize_base_url, percent_encode};
 use crate::protocol::{BATCH_PATH, HttpRequest, RequestId, SOURCES_PATH};
 
-const MAX_SOURCE_SELECTOR_LENGTH: usize = 128;
+const MAX_SOURCE_SELECTOR_LENGTH: usize = 160;
 const MAX_SOURCE_SELECTOR_COUNT: usize = 100;
 const MAX_SOURCE_BATCH_BODY_BYTES: usize = 512 * 1024;
 
