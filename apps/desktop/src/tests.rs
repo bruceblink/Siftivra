@@ -7,8 +7,8 @@ use rune::{Key, KeyEvent, TextEdit, Tx};
 use siftivra_core::feed::FeedItem;
 
 use crate::feed::{
-    ALL_SOURCES, FIXTURE_BATCH_JSON, FIXTURE_SOURCES_JSON, FeedStatus, SourceOption,
-    apply_fixture_result, batch_request_body, load_fixture_items, load_remote_sources,
+    ALL_SOURCES, FIXTURE_REMOTE_BATCH_JSON, FIXTURE_SOURCES_JSON, FeedStatus, SourceOption,
+    apply_fixture_result, load_fixture_items, load_remote_sources,
     safe_external_url, validate_remote_base_url,
 };
 use crate::load_remote_items;
@@ -46,22 +46,32 @@ fn read_http_request(stream: &mut TcpStream) -> Vec<u8> {
     request
 }
 
-fn start_batch_fixture() -> (String, JoinHandle<Vec<u8>>) {
+fn remote_batch_body_for_source(source_id: &str) -> Vec<u8> {
+    let mut body: serde_json::Value =
+        serde_json::from_slice(FIXTURE_REMOTE_BATCH_JSON).expect("remote batch fixture JSON");
+    body["data"][0]["id"] = serde_json::Value::String(source_id.to_owned());
+    body["meta"]["filters"]["sourceIds"] =
+        serde_json::json!([source_id]);
+    serde_json::to_vec(&body).expect("remote batch fixture serialization")
+}
+
+fn start_batch_fixture(source_id: &str) -> (String, JoinHandle<Vec<u8>>) {
     let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind local batch fixture");
     let address = listener.local_addr().expect("batch fixture address");
+    let response_body = remote_batch_body_for_source(source_id);
     let worker = thread::spawn(move || {
         let (mut stream, _) = listener.accept().expect("accept batch request");
         let request = read_http_request(&mut stream);
 
         let response_headers = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-            FIXTURE_BATCH_JSON.len()
+            response_body.len()
         );
         stream
             .write_all(response_headers.as_bytes())
             .expect("write batch response headers");
         stream
-            .write_all(FIXTURE_BATCH_JSON)
+            .write_all(&response_body)
             .expect("write batch response body");
         request
     });
@@ -101,7 +111,7 @@ fn fixture_refresh_changes_state() {
 #[test]
 fn remote_loader_posts_batch_and_maps_feed_items() {
     let _fixture_lock = BATCH_FIXTURE_LOCK.lock().expect("batch fixture lock");
-    let (base_url, worker) = start_batch_fixture();
+    let (base_url, worker) = start_batch_fixture("hackernews");
 
     let items = load_remote_items(&base_url).expect("local remote fixture should load");
     let request = String::from_utf8(worker.join().expect("batch fixture worker"))
@@ -119,7 +129,7 @@ fn remote_loader_posts_batch_and_maps_feed_items() {
         request.contains("limit"),
         "unexpected request body: {request}"
     );
-    assert_eq!(items.len(), 4);
+    assert_eq!(items.len(), 2);
     assert_eq!(items[0].id, "fixture-rust-offline");
     assert_eq!(items[0].title, "How Rust makes offline apps reliable");
     assert!(items[0].source_ids.contains("hackernews"));
@@ -129,10 +139,7 @@ fn remote_loader_posts_batch_and_maps_feed_items() {
 fn remote_loader_rejects_invalid_base_url_before_network_io() {
     let error = load_remote_items("file:///tmp/news").expect_err("file URL must be rejected");
 
-    assert!(
-        error.contains("unsupported HTTP URL"),
-        "unexpected error: {error}"
-    );
+    assert!(error.contains("source base URL"), "unexpected error: {error}");
 }
 
 #[test]
@@ -154,14 +161,6 @@ fn remote_source_discovery_gets_validated_enabled_sources() {
             id: "hackernews".into(),
             name: "Hacker News".into(),
         }]
-    );
-}
-
-#[test]
-fn batch_request_body_escapes_selected_source_id() {
-    assert_eq!(
-        String::from_utf8(batch_request_body("source\"\\id")).expect("request body is UTF-8"),
-        r#"{"sources":["source\"\\id"],"limit":20}"#
     );
 }
 
@@ -270,7 +269,7 @@ fn late_remote_result_cannot_replace_newer_feed() {
 #[test]
 fn selected_remote_source_is_used_for_batch_request() {
     let _fixture_lock = BATCH_FIXTURE_LOCK.lock().expect("batch fixture lock");
-    let (base_url, worker) = start_batch_fixture();
+    let (base_url, worker) = start_batch_fixture("rust-blog");
     let mut state = State {
         remote_base_url: TextEdit::new(base_url),
         selected_source: "rust-blog".into(),
@@ -278,12 +277,16 @@ fn selected_remote_source_is_used_for_batch_request() {
     };
 
     state.begin_remote_refresh();
+    let mut changed = false;
     for _ in 0..100 {
         if state.poll_remote() {
+            changed = true;
             break;
         }
         thread::sleep(std::time::Duration::from_millis(10));
     }
+    assert!(changed, "remote worker did not publish selected source result");
+    assert_eq!(state.status, FeedStatus::RemoteRefreshed);
     let request = String::from_utf8(worker.join().expect("batch fixture worker"))
         .expect("batch request is valid UTF-8");
     assert!(

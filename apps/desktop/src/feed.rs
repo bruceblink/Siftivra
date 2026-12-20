@@ -2,7 +2,8 @@ use std::collections::BTreeSet;
 
 use siftivra_api::{
     ArticleSearchRequest, FixtureTransport, HistoryClient, HttpRequest, HttpTransport, RequestId,
-    UreqTransport, decode_batch, decode_sources,
+    SourceBatchRequest, UreqTransport, build_source_batch_request, decode_batch,
+    decode_batch_for_request, decode_sources,
 };
 use siftivra_contract::{ArticleSearchItem, ArticleSearchResponse};
 use siftivra_core::feed::{ApplyOutcome, FeedItem, Reducer, Scope, SourceResult};
@@ -80,6 +81,43 @@ pub(crate) const FIXTURE_BATCH_JSON: &[u8] = br#"{
         "unfilteredItemCount": 4,
         "filters": {
             "sourceIds": ["hackernews", "rust-blog"],
+            "columns": [],
+            "types": [],
+            "limit": 20
+        }
+    },
+    "errors": []
+}"#;
+
+#[cfg(test)]
+pub(crate) const FIXTURE_REMOTE_BATCH_JSON: &[u8] = br#"{
+    "data": [{
+        "id": "hackernews",
+        "status": "success",
+        "name": "Hacker News",
+        "updatedTime": "2026-12-20T03:00:00Z",
+        "items": [{
+            "id": "fixture-rust-offline",
+            "title": "How Rust makes offline apps reliable",
+            "url": "https://example.test/articles/rust-offline",
+            "pubDate": "2026-12-20T02:45:00Z"
+        }, {
+            "id": "fixture-cargo-lock",
+            "title": "Cargo lockfiles keep fixture tests deterministic",
+            "url": "https://example.test/articles/cargo-lock",
+            "pubDate": "2026-12-20T02:30:00Z"
+        }]
+    }],
+    "meta": {
+        "generatedAt": 1797735600000,
+        "requestedSourceCount": 1,
+        "resolvedSourceCount": 1,
+        "partial": false,
+        "omittedSourceIds": [],
+        "itemCount": 2,
+        "unfilteredItemCount": 2,
+        "filters": {
+            "sourceIds": ["hackernews"],
             "columns": [],
             "types": [],
             "limit": 20
@@ -237,14 +275,25 @@ pub(crate) fn load_remote_items_for_source(
     base_url: &str,
     source_id: &str,
 ) -> Result<Vec<FeedItem>, String> {
-    let endpoint = format!("{}/api/v1/sources/batch", base_url.trim_end_matches('/'));
     let mut transport = UreqTransport::new();
-    let body = batch_request_body(source_id);
-    let request = HttpRequest::post(RequestId::new(1), endpoint, body);
+    let request_context = SourceBatchRequest {
+        source_ids: vec![source_id.to_owned()],
+        columns: Vec::new(),
+        types: Vec::new(),
+        since: None,
+        limit: Some(20),
+        latest: false,
+    };
+    let request = build_source_batch_request(
+        RequestId::new(1),
+        base_url,
+        &request_context,
+    )
+    .map_err(|error| format!("remote request build failed: {error}"))?;
     let response = transport
         .send(request)
         .map_err(|error| format!("remote request failed: {error}"))?;
-    let batch = decode_batch(response)
+    let batch = decode_batch_for_request(response, &request_context)
         .map_err(|error| format!("remote response decode failed: {error}"))?;
 
     let items: Vec<_> = batch
@@ -409,34 +458,6 @@ pub(crate) fn load_remote_sources(base_url: &str) -> Result<Vec<SourceOption>, S
             }
         })
         .collect())
-}
-
-pub(crate) fn batch_request_body(source_id: &str) -> Vec<u8> {
-    format!(
-        "{{\"sources\":[\"{}\"],\"limit\":20}}",
-        escape_json_string(source_id)
-    )
-    .into_bytes()
-}
-
-fn escape_json_string(value: &str) -> String {
-    let mut escaped = String::with_capacity(value.len());
-    for character in value.chars() {
-        match character {
-            '"' => escaped.push_str("\\\""),
-            '\\' => escaped.push_str("\\\\"),
-            '\u{08}' => escaped.push_str("\\b"),
-            '\u{0c}' => escaped.push_str("\\f"),
-            '\n' => escaped.push_str("\\n"),
-            '\r' => escaped.push_str("\\r"),
-            '\t' => escaped.push_str("\\t"),
-            character if character.is_control() => {
-                escaped.push_str(&format!("\\u{:04x}", character as u32));
-            }
-            character => escaped.push(character),
-        }
-    }
-    escaped
 }
 
 pub(crate) fn validate_remote_base_url(raw: &str) -> Result<String, String> {
