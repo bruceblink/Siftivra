@@ -139,58 +139,6 @@ fn history_wire_vectors_reject_bad_source_starts_and_url_authorities() {
 }
 
 #[test]
-fn history_wire_vectors_record_time_and_error_compatibility_difference() {
-    // The fixed TS baseline applies articleMilliseconds and an empty errors
-    // tuple to archive envelopes. Rust keeps the older permissive boundary
-    // until an approved contract change chooses to tighten it.
-    let mut search_response = search(
-        ArticleSearchStatus::Ok,
-        ArticleSearchMode::Fts,
-        vec![item("compat")],
-    );
-    search_response.meta.item_count = 1;
-    search_response.meta.generated_at = 0.0;
-    search_response.errors.push(ApiError {
-        code: None,
-        source_id: None,
-        message: "diagnostic".into(),
-    });
-    let request = ArticleSearchRequest {
-        query: "rust".into(),
-        source_id: Some("rss".into()),
-        since: None,
-        limit: 20,
-    };
-    assert_eq!(search_response.validate(&request), Ok(()));
-
-    let event_response = ArticleEventResponse {
-        data: ArticleEventData {
-            event_id: "event".into(),
-            canonical_event_id: None,
-            registered_at: 8_640_000_000_000_001,
-            items: Vec::new(),
-        },
-        meta: ArticleEventMeta {
-            generated_at: 0.0,
-            item_count: 0,
-            limit: ARCHIVE_EVENT_PAGE_LIMIT,
-            next_cursor: None,
-        },
-        errors: vec![ApiError {
-            code: None,
-            source_id: None,
-            message: "diagnostic".into(),
-        }],
-    };
-    let event_request = ArticleEventRequest {
-        event_id: "event".into(),
-        after: None,
-        expected_identity: None,
-    };
-    assert_eq!(event_response.validate(&event_request), Ok(()));
-}
-
-#[test]
 fn event_validates_identity_limit_and_cursor_progress() {
     let response = ArticleEventResponse {
         data: ArticleEventData {

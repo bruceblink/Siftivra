@@ -11,6 +11,8 @@ use crate::types::{ApiError, NewsItem};
 const MAX_KEY_LENGTH: usize = 128;
 const MAX_TITLE_LENGTH: usize = 500;
 const MAX_SOURCE_IDS: usize = 512;
+/// The LatestNews archive envelope timestamp bound in milliseconds.
+pub const MAX_ARTICLE_MILLISECONDS: u64 = 8_640_000_000_000_000;
 pub const ARCHIVE_EVENT_PAGE_LIMIT: usize = 30;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -130,19 +132,18 @@ impl ArticleEventResponse {
             .canonical_event_id
             .as_deref()
             .unwrap_or(self.data.event_id.as_str());
-        (valid_event_key(canonical_event_id) && self.data.registered_at > 0).then(|| {
-            ArticleEventIdentity {
+        (valid_event_key(canonical_event_id) && valid_article_milliseconds(self.data.registered_at))
+            .then(|| ArticleEventIdentity {
                 canonical_event_id: canonical_event_id.to_owned(),
                 registered_at: self.data.registered_at,
-            }
-        })
+            })
     }
 
     pub fn validate(&self, request: &ArticleEventRequest) -> Result<(), HistoryValidationError> {
         if !valid_event_key(&request.event_id)
             || request.event_id != self.data.event_id
             || !valid_event_key(&self.data.event_id)
-            || self.data.registered_at == 0
+            || !valid_article_milliseconds(self.data.registered_at)
             || request
                 .after
                 .as_deref()
@@ -165,8 +166,8 @@ impl ArticleEventResponse {
         {
             return Err(HistoryValidationError::InvalidEventMeta);
         }
-        if self.errors.len() > 512 {
-            return Err(HistoryValidationError::InvalidErrors);
+        if !self.errors.is_empty() {
+            return Err(HistoryValidationError::InvalidHistoryErrors);
         }
         if let Some(cursor) = &self.meta.next_cursor
             && (!valid_archive_key(cursor)
@@ -213,9 +214,11 @@ impl ArticleSearchResponse {
         if !valid_generated_at(self.meta.generated_at)
             || self.meta.item_count != self.data.items.len()
             || self.meta.item_count > self.meta.limit
-            || self.errors.len() > 512
         {
             return Err(HistoryValidationError::InvalidSearchMeta);
+        }
+        if !self.errors.is_empty() {
+            return Err(HistoryValidationError::InvalidHistoryErrors);
         }
         if self.data.status == ArticleSearchStatus::Unavailable {
             if self.data.search_mode != ArticleSearchMode::Unavailable
@@ -295,7 +298,7 @@ pub enum HistoryValidationError {
     InvalidEventMeta,
     InvalidEventRow,
     InvalidCursor,
-    InvalidErrors,
+    InvalidHistoryErrors,
 }
 
 fn valid_query(value: &str) -> bool {
@@ -336,7 +339,14 @@ fn valid_event_key(value: &str) -> bool {
 }
 
 fn valid_generated_at(value: f64) -> bool {
-    value.is_finite() && value >= 0.0
+    value.is_finite()
+        && value.fract() == 0.0
+        && value > 0.0
+        && value <= MAX_ARTICLE_MILLISECONDS as f64
+}
+
+fn valid_article_milliseconds(value: u64) -> bool {
+    (1..=MAX_ARTICLE_MILLISECONDS).contains(&value)
 }
 
 fn valid_wire_id(value: &serde_json::Value) -> bool {
@@ -402,3 +412,7 @@ fn valid_http_url(value: &str) -> bool {
 #[cfg(test)]
 #[path = "history_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "history_timestamp_tests.rs"]
+mod timestamp_tests;
