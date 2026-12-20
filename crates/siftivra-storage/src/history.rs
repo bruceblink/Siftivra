@@ -266,6 +266,46 @@ impl Storage {
         )?;
         Ok(changed == 1)
     }
+
+    /// Removes this scope's snapshot only when its fetch time is older than
+    /// `cutoff_fetched_at_ms`.
+    ///
+    /// The caller supplies the cutoff so this boundary does not select a
+    /// product retention period or read a clock. A fetch time equal to the
+    /// cutoff is retained. The operation is scoped to one validated search
+    /// identity and runs in the same bounded write transaction as other
+    /// storage mutations.
+    pub fn expire_history_search_snapshot(
+        &mut self,
+        scope: &HistorySearchScope,
+        cutoff_fetched_at_ms: i64,
+    ) -> Result<bool, StorageError> {
+        if !scope.valid() {
+            return Err(StorageError::InvalidScope);
+        }
+        if cutoff_fetched_at_ms < 0 {
+            return Err(StorageError::InvalidTimestamp);
+        }
+        let source_key = scope.source_key.as_deref().unwrap_or_default();
+        let since_key = scope.since_key.as_deref().unwrap_or_default();
+        self.write_transaction(|transaction| {
+            let changed = transaction.execute(
+                "DELETE FROM history_search_snapshot WHERE node_scope = ?1 AND api_scope = ?2 AND account_scope = ?3 AND profile = ?4 AND query = ?5 AND source_key = ?6 AND since_key = ?7 AND page_limit = ?8 AND fetched_at_ms < ?9",
+                params![
+                    scope.node_scope,
+                    scope.api_scope,
+                    scope.account_scope,
+                    scope.profile,
+                    scope.query,
+                    source_key,
+                    since_key,
+                    i64::from(scope.limit),
+                    cutoff_fetched_at_ms,
+                ],
+            )?;
+            Ok(changed == 1)
+        })
+    }
 }
 
 fn valid_history_query(value: &str) -> bool {

@@ -298,3 +298,77 @@ fn history_search_scope_rejects_invalid_identity_and_bounds() {
         Err(StorageError::InvalidHistoryKey)
     ));
 }
+
+#[test]
+fn history_search_snapshot_expiration_is_scoped_and_reopen_stable() {
+    let database = TempDatabase::new();
+    let expired = history_scope("expired");
+    let equal = history_scope("equal");
+    let fresh = history_scope("fresh");
+    let mut storage = Storage::open(&database.path).unwrap();
+    storage
+        .put_history_search_snapshot(&expired, 10, b"expired", true)
+        .unwrap();
+    storage
+        .put_history_search_snapshot(&equal, 20, b"equal", true)
+        .unwrap();
+    storage
+        .put_history_search_snapshot(&fresh, 30, b"fresh", true)
+        .unwrap();
+
+    assert!(
+        storage
+            .expire_history_search_snapshot(&expired, 20)
+            .unwrap()
+    );
+    assert!(!storage.expire_history_search_snapshot(&equal, 20).unwrap());
+    assert!(storage.expire_history_search_snapshot(&fresh, 31).unwrap());
+    assert!(
+        storage
+            .get_history_search_snapshot(&expired)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        storage
+            .get_history_search_snapshot(&equal)
+            .unwrap()
+            .unwrap()
+            .payload,
+        b"equal"
+    );
+    assert!(
+        storage
+            .get_history_search_snapshot(&fresh)
+            .unwrap()
+            .is_none()
+    );
+
+    assert!(matches!(
+        storage.expire_history_search_snapshot(&equal, -1),
+        Err(StorageError::InvalidTimestamp)
+    ));
+    drop(storage);
+
+    let reopened = Storage::open(&database.path).unwrap();
+    assert!(
+        reopened
+            .get_history_search_snapshot(&expired)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        reopened
+            .get_history_search_snapshot(&equal)
+            .unwrap()
+            .unwrap()
+            .payload,
+        b"equal"
+    );
+    assert!(
+        reopened
+            .get_history_search_snapshot(&fresh)
+            .unwrap()
+            .is_none()
+    );
+}
