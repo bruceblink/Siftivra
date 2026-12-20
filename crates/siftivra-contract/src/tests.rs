@@ -367,11 +367,19 @@ fn source_items_filter_uses_extra_date_and_rejects_invalid_since_or_limit() {
         },
         errors: Vec::new(),
     };
+    // The item timestamp equals the response since boundary and is accepted.
     assert_eq!(response.validate(), Ok(()));
 
     let mut old = response.clone();
     old.data.items[0].extra = Some(serde_json::json!({"date": 1_779_999_999_999_u64}));
     assert_eq!(old.validate(), Err(ValidationError::InvalidBatchMeta));
+
+    let mut missing_timestamp = response.clone();
+    missing_timestamp.data.items[0].extra = None;
+    assert_eq!(
+        missing_timestamp.validate(),
+        Err(ValidationError::InvalidBatchMeta)
+    );
 
     let mut invalid_since = response.clone();
     invalid_since.meta.since = Some(serde_json::json!({"invalid": true}));
@@ -389,23 +397,19 @@ fn source_items_filter_uses_extra_date_and_rejects_invalid_since_or_limit() {
 
     let mut seconds_since = response.clone();
     seconds_since.meta.since = Some(serde_json::json!(1_780_000_000_u64));
-    assert_eq!(
-        seconds_since.validate(),
-        Err(ValidationError::InvalidBatchMeta)
-    );
+    assert_eq!(seconds_since.validate(), Ok(()));
 
     let mut early_milliseconds = response.clone();
-    // Numeric values below the shared 1e11 threshold are interpreted as
-    // seconds by request normalization, so the response cannot represent
-    // that millisecond instant without an ambiguous echo.
     early_milliseconds.meta.since = Some(serde_json::json!(1_000_000_u64));
-    assert_eq!(
-        early_milliseconds.validate(),
-        Err(ValidationError::InvalidBatchMeta)
-    );
+    early_milliseconds.data.items[0].extra = Some(serde_json::json!({"date": 1_000_000_u64}));
+    assert_eq!(early_milliseconds.validate(), Ok(()));
 
-    let mut over_limit = response;
-    over_limit.meta.limit = Some(0);
+    let mut max_limit = response.clone();
+    max_limit.meta.limit = Some(100);
+    assert_eq!(max_limit.validate(), Ok(()));
+
+    let mut over_limit = response.clone();
+    over_limit.meta.limit = Some(101);
     assert_eq!(
         over_limit.validate(),
         Err(ValidationError::InvalidBatchMeta)

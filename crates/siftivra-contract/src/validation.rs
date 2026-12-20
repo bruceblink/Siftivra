@@ -200,8 +200,6 @@ fn valid_filter_since(value: Option<&serde_json::Value>) -> bool {
             return false;
         };
         (1..=MAX_ARTICLE_MILLISECONDS).contains(&milliseconds)
-            && normalize_history_since(value).and_then(|normalized| normalized.as_u64())
-                == Some(milliseconds)
     })
 }
 
@@ -216,8 +214,7 @@ fn validate_item_filter_window(
     let Some(since) = since else {
         return true;
     };
-    let Some(since_milliseconds) = normalize_history_since(since).and_then(|value| value.as_u64())
-    else {
+    let Some(since_milliseconds) = since.as_u64() else {
         return false;
     };
     items.iter().all(|item| {
