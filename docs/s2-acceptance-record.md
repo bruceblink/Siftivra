@@ -6,10 +6,10 @@
 - 阶段：S2 档案、一致性和本地数据
 - 记录时间：2026-12-20
 - 分支：`main`
-- 当前代码提交：`2e9e8d1`（`feat: add opt-in desktop history scene`）
+- 当前代码提交：`d90e15f`（`test: verify storage recovery after abrupt exit`）
 - Rust 工具链：Rust `1.100.1`，host `aarch64-apple-darwin`
 
-本记录覆盖 S2 的十三个前置切片：API/contract crate 模块拆分、按 scope 隔离的内存缓存 freshness 策略、按 scope 隔离的阅读状态、历史搜索和注册事件的 DTO、请求构造与统一解码边界、只读 HistoryClient 编排、SQLite/WAL 存储基础层、版本化导出/导入、存储恢复回归覆盖、native `UreqTransport` 的本地 HTTP 集成测试，以及显式 opt-in 的桌面 history scene。真实历史接口已完成一次低频 headless 联调；native window、完整恢复和崩溃故障验证仍未完成，因此不代表 S2 阶段已经验收通过。
+本记录覆盖 S2 的十五个前置切片：API/contract crate 模块拆分、按 scope 隔离的内存缓存 freshness 策略、按 scope 隔离的阅读状态、历史搜索和注册事件的 DTO、请求构造与统一解码边界、只读 HistoryClient 编排、SQLite/WAL 存储基础层、版本化导出/导入、存储恢复回归覆盖、native `UreqTransport` 的本地 HTTP 集成测试、显式 opt-in 的桌面 history scene、合法空事件页游标推进回归，以及受控异常退出后的存储重开回归。真实历史接口已完成一次低频 headless 联调；native window、完整恢复和存储故障验证仍未完成，因此不代表 S2 阶段已经验收通过。
 
 ## 已完成切片
 
@@ -28,6 +28,8 @@
 | `53e91b8` | 增加 SQLite 存储恢复回归覆盖。验证失败写事务关闭并重开后没有部分 `reading_state`，导入后关闭并重开仍保持 cache、reading 和稳定 export，非法状态或超大导入失败时保留旧 cache。 | `siftivra-storage` tests 共 9 个；覆盖受控事务回滚、导入重开和旧数据保留。该切片不等同于崩溃注入、磁盘满或生产恢复验收。 |
 | `fca831d` | 为 `HistoryClient<UreqTransport>` 增加 loopback 本地 HTTP 集成测试。抽取有界的单请求 `HttpFixture`，记录请求并限制读取大小与超时；覆盖文章搜索 GET、事件 cursor GET 和 503 非 2xx 错误隐私边界，并复用原 `ureq_transport` 测试。 | 新增 3 个 API native history tests；API tests 共 39 个。该切片只证明确定性本地 HTTP adapter 行为，不证明 LatestNews 真实服务兼容或 native desktop UI 证据。 |
 | `2e9e8d1` | 增加显式 opt-in 的桌面 `history` scene。场景要求 `SIFTIVRA_REMOTE_BASE_URL`，可由 `SIFTIVRA_HISTORY_QUERY` 提供查询；显式场景缺少查询时使用 `rust`，空查询拒绝。后台通过 `HistoryClient<UreqTransport>` 执行只读搜索，复用统一 decode、`RefreshGate`、`Waker`/`poll` 和旧结果 fencing，再把验证后的条目映射到现有 `FeedItem`。默认启动、fixture scene 和既有 remote feed scene 保持离线行为。 | 新增 5 个桌面 history tests，desktop tests 共 32 个；覆盖默认无任务、缺少 base/空查询、成功状态、loopback loader 映射和旧历史结果不能覆盖新结果。真实 history headless 联调证据见下文，原生窗口和系统交互仍未验收。 |
+| `4aa6c54` | 增加 wire-level 合法空事件页回归。验证事件页在 `items=[]`、`itemCount=0`、`limit=30` 时仍可接受严格前进的 `nextCursor`。 | 新增 1 个 contract history test；contract tests 共 16 个。补足空可见页可以推进分页游标的契约证据，不声称固定历史快照。 |
+| `d90e15f` | 将 storage 单元测试拆到 `src/tests.rs`，保持 `lib.rs` 和测试文件均小于 600 行；增加隔离临时 SQLite 子进程的受控异常退出重开测试。子进程在未提交 cache/reading 事务中调用 `exit(101)`，父进程重开后确认已提交 baseline 不变且新 reading 行不存在。 | storage tests 共 11 个。该测试证明受控异常退出后的 WAL 重开边界，不等同于内核崩溃、磁盘满、写入中断或完整生产恢复验收。 |
 
 ## 真实 history headless 联调
 
@@ -60,9 +62,9 @@ cargo test --workspace --locked
 - `cargo clippy --workspace --all-targets --locked -- -D warnings`：退出码 0，无 warning。
 - `cargo test --workspace --locked`：退出码 0。
   - `siftivra-api`：39 个测试通过，其中 20 个既有 API tests、5 个 history decode tests、5 个 history request tests、6 个 history client tests 和 3 个 native history integration tests。
-  - `siftivra-contract`：15 个测试通过，其中 11 个既有 contract tests 和 4 个 history tests。
+  - `siftivra-contract`：16 个测试通过，其中 11 个既有 contract tests 和 5 个 history tests。
   - `siftivra-core`：41 个测试通过，其中 28 个 unit tests 和 13 个 `crates/siftivra-core/tests/feed.rs` integration tests。
-  - `siftivra-storage`：9 个单元测试通过，覆盖 WAL/schema/reopen、scope 隔离、旧完整缓存保留、reading state 重开、事务回滚后重开、export/import round-trip 后重开和非法导入保留旧数据。
+  - `siftivra-storage`：11 个单元测试通过，覆盖 WAL/schema/reopen、scope 隔离、旧完整缓存保留、reading state 重开、事务回滚后重开、export/import round-trip 后重开、非法导入保留旧数据，以及受控异常退出后的 baseline 保留和新行丢弃。
   - `apps/desktop`：32 个测试通过，其中 27 个既有 desktop tests 和 5 个 history scene tests。
   - 文档测试无失败。
 
@@ -72,17 +74,17 @@ cargo test --workspace --locked
 
 | 项目 | 状态 |
 | --- | --- |
-| SQLite schema、WAL 单写和事务基础 | 已完成前置范围。`siftivra-storage` 已设置 WAL、foreign keys、busy timeout、FULL synchronous，执行幂等 schema version 1 migration，并通过 9 个本地 SQLite/export/recovery tests。完整生产 migrations、崩溃注入和恢复策略仍未完成。 |
+| SQLite schema、WAL 单写和事务基础 | 已完成前置范围。`siftivra-storage` 已设置 WAL、foreign keys、busy timeout、FULL synchronous，执行幂等 schema version 1 migration，并通过 11 个本地 SQLite/export/recovery tests。完整生产 migrations、内核崩溃注入和恢复策略仍未完成。 |
 | cache 跨进程恢复和清理 | 未完成。当前只验证 scope、freshness 和旧值保留。 |
 | reading state 持久化 | 部分完成。SQLite 基础层可按完整 scope 写入和重开读取 reading state；版本化 JSON export/import 已完成前置验证，但仍未实现加密、跨版本迁移和完整恢复流程。 |
 | 历史搜索和事件分页 HTTP 接入 | 部分完成。API 已有 request builders、统一 decode boundary、注入式 `HistoryClient<T>` 编排和 loopback `UreqTransport` 集成 tests；desktop 已有显式 opt-in `history` scene，并完成一次真实 HTTPS headless 搜索，尚未完成原生窗口和系统交互联调。 |
 | TS/Rust 差分 fixtures | 未完成。当前使用自有合成 fixtures，没有完成跨语言差异清单。 |
-| 崩溃重开、磁盘写入中断、磁盘满和完整导出恢复 | 未执行。当前只验证受控事务回滚、失败事务关闭/重开后无部分写入，以及导入后的关闭/重开 round-trip。 |
+| 崩溃重开、磁盘写入中断、磁盘满和完整导出恢复 | 部分完成。已用隔离子进程验证未提交 cache/reading 事务在 `exit(101)` 后重开不发布部分写入；仍未执行内核崩溃、磁盘写入中断、磁盘满、跨版本迁移和完整导出恢复。 |
 | S2 阶段验收 | 未通过。完整导出/恢复、真实历史 native window/系统交互、差分、崩溃重开和存储故障验证仍是必要条件。 |
 
 ## 当前结论
 
-`736b193`、`9588d18`、`e302e86`、`fcb3140`、`d9ba6d7`、`efad646`、`1723d83`、`6404cb8`、`400a968`、`9584d60`、`53e91b8`、`fca831d` 和 `2e9e8d1` 完成了 S2 的前置切片。当前证据证明 scope 隔离、cache freshness、旧值保留、reading state 转移、稳定导出记录、历史输入验证、历史 request/decode boundary、HistoryClient 只读编排、loopback native HTTP adapter 集成、显式 opt-in 桌面 history scene 的后台状态流程和旧结果 fencing、一次真实 HTTPS history headless 搜索、API 模块边界、SQLite/WAL 基础事务、受控失败后的重开检查和版本化导出/导入在确定性测试或受控联调中成立。证据不证明完整 SQLite 恢复、崩溃重开、跨进程一致性、真实历史接口的完整兼容性、native window、系统交互、导出加密/迁移或完整 S2 产品功能。
+`736b193`、`9588d18`、`e302e86`、`fcb3140`、`d9ba6d7`、`efad646`、`1723d83`、`6404cb8`、`400a968`、`9584d60`、`53e91b8`、`fca831d`、`2e9e8d1`、`4aa6c54` 和 `d90e15f` 完成了 S2 的前置切片。当前证据证明 scope 隔离、cache freshness、旧值保留、reading state 转移、稳定导出记录、历史输入验证、合法空事件页的游标推进、历史 request/decode boundary、HistoryClient 只读编排、loopback native HTTP adapter 集成、显式 opt-in 桌面 history scene 的后台状态流程和旧结果 fencing、一次真实 HTTPS history headless 搜索、API 模块边界、SQLite/WAL 基础事务、受控失败和受控异常退出后的重开检查、版本化导出/导入在确定性测试或受控联调中成立。证据不证明完整 SQLite 恢复、内核崩溃重开、跨进程一致性、真实历史接口的完整兼容性、native window、系统交互、导出加密/迁移、磁盘故障或完整 S2 产品功能。
 
 S2 仍在开发中。下一步应在显式 opt-in 的 native desktop history scene 中完成真实窗口和系统交互验收，完善 export/import 的版本迁移和恢复校验，建立 TS/Rust 差分 fixtures，再执行崩溃重开、写入中断、磁盘满和存储故障测试。未经这些检查，不得标记 S2 通过。
 
