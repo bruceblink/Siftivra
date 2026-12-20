@@ -15,6 +15,7 @@ use super::{
 
 pub(crate) const EXPORT_VERSION: u32 = 1;
 const MAX_EXPORT_RECORDS: usize = 100_000;
+const MAX_EXPORT_BYTES: usize = MAX_EXPORT_RECORDS * 1024;
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -51,9 +52,11 @@ pub(crate) fn export_snapshot(storage: &Storage) -> Result<Vec<u8>, StorageError
     let mut cache_snapshots = Vec::new();
     let mut statement = storage.connection.prepare(
         "SELECT node_scope, api_scope, account_scope, query_fingerprint, fetched_at_ms, payload, complete \
-         FROM cache_snapshot ORDER BY node_scope, api_scope, account_scope, query_fingerprint",
+         FROM cache_snapshot ORDER BY node_scope, api_scope, account_scope, query_fingerprint \
+         LIMIT ?1",
     )?;
-    let rows = statement.query_map([], |row| {
+    let limit = i64::try_from(MAX_EXPORT_RECORDS + 1).expect("export record bound fits SQLite");
+    let rows = statement.query_map([limit], |row| {
         Ok(ExportCacheSnapshot {
             node_scope: row.get(0)?,
             api_scope: row.get(1)?,
@@ -71,9 +74,10 @@ pub(crate) fn export_snapshot(storage: &Storage) -> Result<Vec<u8>, StorageError
     let mut reading_states = Vec::new();
     let mut statement = storage.connection.prepare(
         "SELECT node_scope, account_scope, profile, article_key, status, updated_at_ms \
-         FROM reading_state ORDER BY node_scope, account_scope, profile, article_key",
+         FROM reading_state ORDER BY node_scope, account_scope, profile, article_key \
+         LIMIT ?1",
     )?;
-    let rows = statement.query_map([], |row| {
+    let rows = statement.query_map([limit], |row| {
         Ok(ExportReadingState {
             node_scope: row.get(0)?,
             account_scope: row.get(1)?,
@@ -90,16 +94,21 @@ pub(crate) fn export_snapshot(storage: &Storage) -> Result<Vec<u8>, StorageError
     if cache_snapshots.len() > MAX_EXPORT_RECORDS || reading_states.len() > MAX_EXPORT_RECORDS {
         return Err(StorageError::ExportTooLarge);
     }
-    serde_json::to_vec(&ExportEnvelope {
+    let envelope = ExportEnvelope {
         version: EXPORT_VERSION,
         cache_snapshots,
         reading_states,
-    })
-    .map_err(|_| StorageError::ExportDecode)
+    };
+    validate_envelope(&envelope)?;
+    let bytes = serde_json::to_vec(&envelope).map_err(|_| StorageError::ExportDecode)?;
+    if bytes.len() > MAX_EXPORT_BYTES {
+        return Err(StorageError::ExportTooLarge);
+    }
+    Ok(bytes)
 }
 
 pub(crate) fn import_snapshot(storage: &mut Storage, bytes: &[u8]) -> Result<(), StorageError> {
-    if bytes.len() > MAX_EXPORT_RECORDS * 1024 {
+    if bytes.len() > MAX_EXPORT_BYTES {
         return Err(StorageError::ExportTooLarge);
     }
     let envelope: ExportEnvelope =
@@ -372,6 +381,59 @@ mod tests {
             storage.get_cache_snapshot(&scope).unwrap().unwrap().payload,
             b"old"
         );
+    }
+
+    #[test]
+    fn export_rejects_an_invalid_persisted_row_before_serializing() {
+        let database = TempDatabase::new();
+        let scope = scope("feed");
+        let mut storage = Storage::open(&database.path).unwrap();
+        storage
+            .set_reading_state(&scope, "article", ReadingStatus::Read, 1)
+            .unwrap();
+        storage
+            .connection
+            .pragma_update(None, "ignore_check_constraints", true)
+            .unwrap();
+        storage
+            .connection
+            .execute("UPDATE reading_state SET status = 'broken'", [])
+            .unwrap();
+
+        assert!(matches!(
+            storage.export_snapshot(),
+            Err(StorageError::ExportInvalid)
+        ));
+    }
+
+    #[test]
+    fn export_rejects_more_than_the_bounded_record_limit() {
+        let database = TempDatabase::new();
+        let scope = scope("feed");
+        let mut storage = Storage::open(&database.path).unwrap();
+        storage
+            .write_transaction(|transaction| {
+                for index in 0..=MAX_EXPORT_RECORDS {
+                    transaction.execute(
+                        "INSERT INTO reading_state (node_scope, account_scope, profile, article_key, status, updated_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                        params![
+                            scope.node_scope,
+                            scope.account_scope,
+                            scope.profile,
+                            format!("article-{index}"),
+                            "read",
+                            1_i64,
+                        ],
+                    )?;
+                }
+                Ok(())
+            })
+            .unwrap();
+
+        assert!(matches!(
+            storage.export_snapshot(),
+            Err(StorageError::ExportTooLarge)
+        ));
     }
 
     #[test]
