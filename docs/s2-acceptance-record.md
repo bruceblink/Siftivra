@@ -6,10 +6,10 @@
 - 阶段：S2 档案、一致性和本地数据
 - 记录时间：2026-12-20
 - 分支：`main`
-- 当前代码提交：`2690333`（显式 `ReadingPersistence` SQLite adapter，包含 `58e04d5` 的 History archive workspace 和 `e253574` 的 export replacement reopen）
+- 当前代码提交：`3258faa`（`test: lock history query key uniqueness`，包含 `2690333` 的显式 `ReadingPersistence` SQLite adapter、`58e04d5` 的 History archive workspace 和 `e253574` 的 export replacement reopen）
 - Rust 工具链：Rust `1.100.1`，host `aarch64-apple-darwin`
 
-本记录覆盖 S2 的四十三个前置切片：API/contract crate 模块拆分、按 scope 隔离的内存缓存 freshness 策略、按 scope 隔离的阅读状态、历史搜索和注册事件的 DTO、请求构造与统一解码边界、只读 HistoryClient 编排、SQLite/WAL 存储基础层、版本化导出/导入、存储恢复回归覆盖、native `UreqTransport` 的本地 HTTP 集成测试、显式 opt-in 的桌面 history scene、scene worker Waker 唤醒修复、合法空事件页游标推进回归、受控异常退出后的存储重开回归、导出字段边界、存储打开故障边界、导入事务原子恢复、独立 archive row projection、history wire 边界对齐、history contract 测试模块拆分、archive envelope 严格时间与空 errors 对齐、`since` 归一化和 LatestNews Date.parse 边界对齐、跨 SQLite 连接和独立进程的 cache 可见性与仅缓存清理回归、搜索 `source` 长度和首尾空白归一化边界、LatestNews 参考 UI 原型、Rune Feed 工作台外壳、bounded SQLite `SQLITE_FULL` 写满模拟、固定 LatestNews revision 的 article search `source` 查询参数修正、Storage schema version fail-closed，以及 `articleTimestamp` 的 RFC/RSS 日期和带空格时区边界、LatestNews `source` 的 UTF-16 长度、SQLite operation interruption rollback/reopen、session-only ReadingList/Hidden 工作区、export replacement reopen 和显式 History archive workspace 和 ReadingPersistence SQLite adapter 边界对齐。真实历史接口已完成一次低频 headless 联调；已记录的 native window 已取得真实 history 完成态、条目渲染、系统键盘和安全外链证据。LatestNews 参考原型已在真实 Chrome 窗口中检查，Rune Feed 工作台已在真实窗口中检查；本轮 ReadingList/Hidden Rune 窗口可见 Save、Read、Hide/Unhide 控件；History archive workspace 的显式 query/base opt-in、空输入不发 IO、旧结果 fencing 和切换取消由 desktop tests 覆盖。AX/系统交互不可用，交互行为未记为通过。跨版本迁移、完整恢复、完整跨进程恢复、真实主机磁盘满、主机写入中断和内核崩溃验证仍未完成，因此不代表 S2 阶段已经验收通过。
+本记录覆盖 S2 的四十四个前置切片：API/contract crate 模块拆分、按 scope 隔离的内存缓存 freshness 策略、按 scope 隔离的阅读状态、历史搜索和注册事件的 DTO、请求构造与统一解码边界、只读 HistoryClient 编排、SQLite/WAL 存储基础层、版本化导出/导入、存储恢复回归覆盖、native `UreqTransport` 的本地 HTTP 集成测试、显式 opt-in 的桌面 history scene、scene worker Waker 唤醒修复、合法空事件页游标推进回归、受控异常退出后的存储重开回归、导出字段边界、存储打开故障边界、导入事务原子恢复、独立 archive row projection、history wire 边界对齐、history contract 测试模块拆分、archive envelope 严格时间与空 errors 对齐、`since` 归一化和 LatestNews Date.parse 边界对齐、跨 SQLite 连接和独立进程的 cache 可见性与仅缓存清理回归、搜索 `source` 长度和首尾空白归一化边界、LatestNews 参考 UI 原型、Rune Feed 工作台外壳、bounded SQLite `SQLITE_FULL` 写满模拟、固定 LatestNews revision 的 article search `source` 查询参数修正、Storage schema version fail-closed，以及 `articleTimestamp` 的 RFC/RSS 日期和带空格时区边界、LatestNews `source` 的 UTF-16 长度、SQLite operation interruption rollback/reopen、session-only ReadingList/Hidden 工作区、export replacement reopen、显式 History archive workspace、ReadingPersistence SQLite adapter 和 query builder 单键边界对齐。真实历史接口已完成一次低频 headless 联调；已记录的 native window 已取得真实 history 完成态、条目渲染、系统键盘和安全外链证据。LatestNews 参考原型已在真实 Chrome 窗口中检查，Rune Feed 工作台已在真实窗口中检查；本轮 ReadingList/Hidden Rune 窗口可见 Save、Read、Hide/Unhide 控件；History archive workspace 的显式 query/base opt-in、空输入不发 IO、旧结果 fencing 和切换取消由 desktop tests 覆盖。AX/系统交互不可用，交互行为未记为通过。跨版本迁移、完整恢复、完整跨进程恢复、真实主机磁盘满、主机写入中断和内核崩溃验证仍未完成，因此不代表 S2 阶段已经验收通过。
 
 ## 已完成切片
 
@@ -57,6 +57,7 @@
 | `e253574` | 增加 export replacement reopen 回归。导出替换后关闭并重新打开 SQLite，验证 cache/reading 的新快照完整保留，旧记录没有残留。 | storage tests 增至 22 个；通过 targeted fmt、storage tests 和严格 Clippy。该切片不实现跨版本迁移或完整恢复。 |
 | `58e04d5` | 增加显式 History archive workspace。入口要求显式 `SIFTIVRA_REMOTE_BASE_URL` 和非空 query，空输入在发起网络请求前拒绝；workspace 切换会取消旧请求，旧结果不能覆盖新 query，复用 HistoryClient 和旧结果 fencing。 | desktop tests 增至 39 个；workspace/desktop fmt、测试和严格 Clippy 通过。History archive 的真实 AX/系统交互仍未验收。 |
 | `2690333` | 增加公开 `ReadingPersistence` SQLite adapter。调用方显式提供数据库路径和 `StorageScope`；adapter 提供 reading status/set 与 versioned export/import。默认 Rune `State` 仍使用 session-only `ReadingStore`，不在启动或 UI 线程打开 SQLite。 | 新增 3 个 desktop adapter recovery tests；desktop tests 增至 42 个，覆盖 status 重开、import replacement 重开和结构化非法 key 错误。该切片不等同默认应用已完成持久化。 |
+| `3258faa` | 锁定 article search request builder 的单值 query 边界。结构化 builder 对 `q`、`limit`、`source`、`since` 各生成一次；固定 LatestNews 服务端对重复 `q` 返回 400 的原始 query 解析行为不由客户端模拟。 | API tests 增至 42 个；新增 query key 顺序和每个键恰好一次的回归，API fmt、测试和严格 Clippy 通过。 |
 
 ## 真实 history headless 联调
 
@@ -134,7 +135,7 @@ pnpm exec vitest run --config vitest.config.ts \
 
 6 个文件、64 个测试通过，退出码为 `0`。本次没有修改 `/Users/bruceblink/Project/LatestNews`，没有复制上游测试源码或素材。
 
-当前已对齐的行为包括：独立 archive row projection、损坏行丢弃并保留合法兄弟、`sourceIds` 去重、source ID 起始字符边界、URL authority 边界、archive `generatedAt`/`registeredAt` 的 `articleMilliseconds` 范围和空 `errors` 数组，以及选定的 `since` 数字、数字字符串、日期、GMT/UTC、显式时区和 RFC/RSS 日期边界。固定 LatestNews revision 的 article search 使用 `source` 查询参数，`708844a` 已让 Siftivra request builder 使用该参数并移除原 `sourceId` 写法；本轮差分切片补充了 `articleTimestamp` 的空格时区、命名时区、weekday、两位年份和 `+HHMM` 向量。Rust 的严格 page decoder 仍拒绝整页中的坏行；降级 projection 必须由调用方显式选择。
+当前已对齐的行为包括：独立 archive row projection、损坏行丢弃并保留合法兄弟、`sourceIds` 去重、source ID 起始字符边界、URL authority 边界、archive `generatedAt`/`registeredAt` 的 `articleMilliseconds` 范围和空 `errors` 数组，以及选定的 `since` 数字、数字字符串、日期、GMT/UTC、显式时区和 RFC/RSS 日期边界。固定 LatestNews revision 的 article search 使用 `source` 查询参数，`708844a` 已让 Siftivra request builder 使用该参数并移除原 `sourceId` 写法；本轮差分切片补充了 `articleTimestamp` 的空格时区、命名时区、weekday、两位年份和 `+HHMM` 向量。`3258faa` 锁定 request builder 对 `q`、`limit`、`source`、`since` 各生成一次；LatestNews 服务端对重复 query key 的 400 解析行为没有在客户端模拟。Rust 的严格 page decoder 仍拒绝整页中的坏行；降级 projection 必须由调用方显式选择。
 
 本次对齐已消除 archive `errors`、`articleMilliseconds` 和上述 `since` 边界差异。更广泛的 TS 兼容向量仍未全部核对，当前仍不声称 TS/Rust 100% 匹配。
 
