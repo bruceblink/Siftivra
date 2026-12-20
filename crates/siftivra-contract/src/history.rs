@@ -472,6 +472,32 @@ mod tests {
     }
 
     #[test]
+    fn event_accepts_empty_page_with_an_advancing_cursor() {
+        let response = ArticleEventResponse {
+            data: ArticleEventData {
+                event_id: "event".into(),
+                canonical_event_id: None,
+                registered_at: 1_780_000_000_000,
+                items: Vec::new(),
+            },
+            meta: ArticleEventMeta {
+                generated_at: 1_780_000_000_000.0,
+                item_count: 0,
+                limit: ARCHIVE_EVENT_PAGE_LIMIT,
+                next_cursor: Some("d".into()),
+            },
+            errors: Vec::new(),
+        };
+        let request = ArticleEventRequest {
+            event_id: "event".into(),
+            after: Some("b".into()),
+            expected_identity: None,
+        };
+
+        assert_eq!(response.validate(&request), Ok(()));
+    }
+
+    #[test]
     fn event_rejects_candidate_identity_stale_cursor_and_changed_identity() {
         let mut response = ArticleEventResponse {
             data: ArticleEventData {
