@@ -6,10 +6,10 @@
 - 阶段：S2 档案、一致性和本地数据
 - 记录时间：2026-12-20
 - 分支：`main`
-- 当前代码提交：`d23564d`（`fix: normalize history source query whitespace`，包含 `739a446` 的跨进程 storage 回归）
+- 当前代码提交：`79c2cb0`（`feat: align rune desktop feed with latestnews shell`，包含 `9869a81` 的 UI 参考原型）
 - Rust 工具链：Rust `1.100.1`，host `aarch64-apple-darwin`
 
-本记录覆盖 S2 的二十九个前置切片：API/contract crate 模块拆分、按 scope 隔离的内存缓存 freshness 策略、按 scope 隔离的阅读状态、历史搜索和注册事件的 DTO、请求构造与统一解码边界、只读 HistoryClient 编排、SQLite/WAL 存储基础层、版本化导出/导入、存储恢复回归覆盖、native `UreqTransport` 的本地 HTTP 集成测试、显式 opt-in 的桌面 history scene、scene worker Waker 唤醒修复、合法空事件页游标推进回归、受控异常退出后的存储重开回归、导出字段边界、存储打开故障边界、导入事务原子恢复、独立 archive row projection、history wire 边界对齐、history contract 测试模块拆分、archive envelope 严格时间与空 errors 对齐、`since` 归一化和 LatestNews Date.parse 边界对齐、跨 SQLite 连接和独立进程的 cache 可见性与仅缓存清理回归，以及搜索 `source` 长度、首尾空白归一化和 echo 校验边界对齐。真实历史接口已完成一次低频 headless 联调；当前提交的 native window 已取得真实 history 完成态、条目渲染、系统键盘和安全外链证据，但跨版本迁移、完整恢复、完整跨进程恢复和存储故障验证仍未完成，因此不代表 S2 阶段已经验收通过。
+本记录覆盖 S2 的三十一个前置切片：API/contract crate 模块拆分、按 scope 隔离的内存缓存 freshness 策略、按 scope 隔离的阅读状态、历史搜索和注册事件的 DTO、请求构造与统一解码边界、只读 HistoryClient 编排、SQLite/WAL 存储基础层、版本化导出/导入、存储恢复回归覆盖、native `UreqTransport` 的本地 HTTP 集成测试、显式 opt-in 的桌面 history scene、scene worker Waker 唤醒修复、合法空事件页游标推进回归、受控异常退出后的存储重开回归、导出字段边界、存储打开故障边界、导入事务原子恢复、独立 archive row projection、history wire 边界对齐、history contract 测试模块拆分、archive envelope 严格时间与空 errors 对齐、`since` 归一化和 LatestNews Date.parse 边界对齐、跨 SQLite 连接和独立进程的 cache 可见性与仅缓存清理回归、搜索 `source` 长度和首尾空白归一化边界、LatestNews 参考 UI 原型，以及 Rune Feed 工作台外壳。真实历史接口已完成一次低频 headless 联调；当前提交的 native window 已取得真实 history 完成态、条目渲染、系统键盘和安全外链证据。LatestNews 参考原型已在真实 Chrome 窗口中检查，Rune Feed 工作台已在真实窗口中检查。跨版本迁移、完整恢复、完整跨进程恢复和存储故障验证仍未完成，因此不代表 S2 阶段已经验收通过。
 
 ## 已完成切片
 
@@ -44,6 +44,8 @@
 | `b3cef26` | 对齐 LatestNews article search 的 `source` 长度边界：搜索请求最大 128 个字符；Rust 保留既有 source ID 首字符 ASCII 字母/数字的安全边界，archive item `sourceIds` 的 160 字符边界保持不变。 | contract tests 增至 29 个，API tests 为 41 个；覆盖 128/129 字符和 `.rss` 拒绝向量，workspace/desktop 验证通过。 |
 | `739a446` | 增加独立进程提交可见性回归。子进程在真实临时 SQLite 文件中提交 cache 和 reading state，父进程随后读取并确认另一 scope 保持不变；父进程删除 cache 后 reading state 和其他 scope 仍保留。 | storage tests 增至 18 个；该切片证明已提交跨进程可见性与仅缓存清理，不等同完整跨进程恢复或崩溃恢复。 |
 | `d23564d` | 对齐搜索 `source` 的空白行为：request builder trim 首尾空白后构造 URL，contract validator 使用 trim 后值校验 response echo；空白值、内部空格和不安全首字符拒绝。 | contract tests 增至 30 个，API tests 保持 41 个；覆盖 trim、echo、空白和内部空格向量，workspace/desktop 验证通过。 |
+| `9869a81` | 增加独立 LatestNews 参考 UI 原型。原型使用 Vite/React，包含 Feed、历史档案、阅读列表、scope/source/category/time/query 筛选、文章详情、已读/收藏/隐藏、刷新加载、错误和空结果状态、主题切换、方向键选择及窄窗口布局。 | `npm run build` 通过，`npm run test:sites` 的 4 个检查通过。真实 Chrome 窗口检查了 Feed 工作台、左侧导航、顶部搜索、筛选、文章列表、详情栏、来源和分类统计。原型使用合成数据，不连接 LatestNews 服务。 |
+| `79c2cb0` | 将 LatestNews 参考结构映射到 Rune Feed 桌面窗口。增加左侧工作区、Feed active 状态、历史档案和阅读列表规划入口、Feed 工具栏、状态/搜索/remote opt-in 控件、右侧文章详情、安全打开文章按钮和来源分布摘要。保留现有 virtual rows、scroll anchor、键盘选择、外链和旧响应 fencing。 | desktop tests 增至 34 个，workspace/desktop fmt、测试和严格 Clippy 通过。真实 Rune 窗口检查了 Feed、左侧工作区、工具栏、虚拟列表、Down 选中后的详情栏和来源摘要。历史档案和阅读列表入口保持规划状态。 |
 
 ## 真实 history headless 联调
 
@@ -153,10 +155,10 @@ cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -
   - `siftivra-contract`：30 个测试通过，包含 history wire、严格时间/errors、`since` 归一化、source query whitespace/echo 和 projection 向量。
   - `siftivra-core`：41 个测试通过，其中 28 个 unit tests 和 13 个 `crates/siftivra-core/tests/feed.rs` integration tests。
   - `siftivra-storage`：18 个单元测试通过，覆盖 WAL/schema/reopen、scope 隔离、独立连接与独立进程可见性、旧完整缓存保留、仅缓存清理、reading state 重开、事务回滚后重开、export/import round-trip 后重开、未知字段/非法导入保留旧数据、导入 SQL 失败后的两表原子回滚、受控异常退出后的 baseline 保留和新行丢弃，以及目录/损坏 SQLite 打开故障边界。
-  - `apps/desktop`：33 个测试通过，其中 27 个既有 desktop tests 和 6 个 history/Waker tests；独立 lockfile 已包含 `time 0.3.55` 及其依赖。
+  - `apps/desktop`：34 个测试通过，其中包含 Rune UI source summary 回归和 history/Waker tests；独立 lockfile 已包含 `time 0.3.55` 及其依赖。
   - 文档测试无失败。
 
-- `cargo test --manifest-path apps/desktop/Cargo.toml --locked`：退出码 0，33 个测试通过。
+- `cargo test --manifest-path apps/desktop/Cargo.toml --locked`：退出码 0，34 个测试通过。
 - `cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -D warnings`：退出码 0，无 warning。
 
 最新存储边界切片另执行了 `cargo test -p siftivra-storage --locked -- --test-threads=1` 和 `cargo clippy -p siftivra-storage --all-targets --locked -- -D warnings`；18 个 storage tests 全部通过，Clippy 无 warning。该次 targeted 检查覆盖 `9c17883`、`755c955`、`48fff7f`、`731f0ed` 和 `739a446` 的新增测试。
