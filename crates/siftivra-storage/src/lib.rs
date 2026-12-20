@@ -17,6 +17,7 @@ const SCHEMA_VERSION: i64 = 1;
 const MAX_SCOPE_LENGTH: usize = 160;
 const MAX_ARTICLE_KEY_LENGTH: usize = 512;
 const MAX_CACHE_PAYLOAD_BYTES: usize = 25 * 1024 * 1024;
+const MAX_READING_STATES: usize = 100_000;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
 const SCHEMA_SQL: &str = r#"
@@ -137,6 +138,14 @@ pub enum ReadingStatus {
     Saved,
     Hidden,
     Unread,
+}
+
+/// One bounded reading-state row returned by the storage adapter.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadingStateRecord {
+    pub article_key: String,
+    pub status: ReadingStatus,
+    pub updated_at_ms: i64,
 }
 
 impl ReadingStatus {
@@ -334,6 +343,53 @@ impl Storage {
             .optional()
             .map(|status| status.and_then(|status| ReadingStatus::from_stored(&status)).unwrap_or(ReadingStatus::Unread))
             .map_err(StorageError::from)
+    }
+
+    /// Lists one scope's reading states in stable article-key order.
+    ///
+    /// The result is bounded so a worker cannot allocate without limit while
+    /// hydrating a desktop profile. Invalid rows are rejected at this boundary.
+    pub fn list_reading_states(
+        &self,
+        scope: &StorageScope,
+    ) -> Result<Vec<ReadingStateRecord>, StorageError> {
+        if !scope.valid() {
+            return Err(StorageError::InvalidScope);
+        }
+        let limit =
+            i64::try_from(MAX_READING_STATES + 1).expect("reading state bound fits SQLite integer");
+        let mut statement = self.connection.prepare(
+            "SELECT article_key, status, updated_at_ms FROM reading_state \
+             WHERE node_scope = ?1 AND account_scope = ?2 AND profile = ?3 \
+             ORDER BY article_key LIMIT ?4",
+        )?;
+        let rows = statement.query_map(
+            params![scope.node_scope, scope.account_scope, scope.profile, limit],
+            |row| {
+                let article_key: String = row.get(0)?;
+                let status: String = row.get(1)?;
+                let updated_at_ms: i64 = row.get(2)?;
+                Ok((article_key, status, updated_at_ms))
+            },
+        )?;
+        let mut records = Vec::new();
+        for row in rows {
+            let (article_key, status, updated_at_ms) = row?;
+            if !valid_text(&article_key, MAX_ARTICLE_KEY_LENGTH) || updated_at_ms < 0 {
+                return Err(StorageError::InvalidArticleKey);
+            }
+            let status =
+                ReadingStatus::from_stored(&status).ok_or(StorageError::InvalidReadingStatus)?;
+            records.push(ReadingStateRecord {
+                article_key,
+                status,
+                updated_at_ms,
+            });
+        }
+        if records.len() > MAX_READING_STATES {
+            return Err(StorageError::ExportTooLarge);
+        }
+        Ok(records)
     }
 
     pub fn remove_reading_state(

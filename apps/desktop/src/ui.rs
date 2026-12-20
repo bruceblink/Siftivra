@@ -250,11 +250,17 @@ pub(crate) fn view(state: &State, _: &mut Cx<State>) -> El {
     } else {
         state.filter_text.text.trim()
     };
+    let persistence_status = state
+        .reading_persistence_error
+        .as_deref()
+        .map(|error| format!(" · {error}"))
+        .unwrap_or_default();
     let filter_status = format!(
-        "Showing {} item(s) · Source: {} · Title filter: {filter_label} · Saved: {}",
+        "Showing {} item(s) · Source: {} · Title filter: {filter_label} · Saved: {}{}",
         visible_count,
         state.selected_source_name(),
         state.saved_count(),
+        persistence_status,
     );
     let source_buttons = std::iter::once(
         row()

@@ -1,12 +1,15 @@
+use std::collections::BTreeMap;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use rune::{TextEdit, Tx, Waker};
 use siftivra_core::feed::FeedItem;
 use siftivra_core::reading::{ArticleKey, ReadingScope, ReadingStatus, ReadingStore};
 use siftivra_core::refresh::{RefreshGate, Ticket};
 use siftivra_core::virtual_feed::{ScrollAnchor, VirtualFeedWindow};
+use siftivra_storage::StorageScope;
 
 use crate::feed::{
     ALL_SOURCES, DEFAULT_HISTORY_QUERY, DEFAULT_REMOTE_SOURCE_ID, FeedStatus, HISTORY_QUERY_ENV,
@@ -14,6 +17,7 @@ use crate::feed::{
     load_remote_history, load_remote_items_for_source, load_remote_sources,
     source_options_for_items, validate_remote_base_url,
 };
+use crate::reading_persistence_worker::{self, STORAGE_PATH_ENV};
 
 pub(crate) enum RemotePayload {
     Feed(Result<Vec<FeedItem>, String>),
@@ -27,6 +31,7 @@ type SharedWaker = Arc<Mutex<Option<Waker>>>;
 
 pub(crate) const FEED_ROW_HEIGHT: f64 = 88.0;
 pub(crate) const FEED_OVERSCAN_ROWS: usize = 2;
+const MAX_PENDING_READING_OVERRIDES: usize = 256;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Workspace {
@@ -56,6 +61,10 @@ pub(crate) struct State {
     /// Session-only reading state. SQLite persistence is a later integration boundary.
     pub(crate) reading_scope: ReadingScope,
     pub(crate) reading_store: ReadingStore,
+    pub(crate) reading_persistence: Option<reading_persistence_worker::Handle>,
+    pub(crate) reading_persistence_error: Option<String>,
+    pub(crate) reading_hydration_pending: bool,
+    pub(crate) reading_pending_overrides: BTreeMap<String, ReadingStatus>,
 }
 
 impl Default for State {
@@ -81,6 +90,10 @@ impl Default for State {
             workspace: Workspace::Feed,
             reading_scope,
             reading_store: ReadingStore::default(),
+            reading_persistence: None,
+            reading_persistence_error: None,
+            reading_hydration_pending: false,
+            reading_pending_overrides: BTreeMap::new(),
         }
     }
 }
@@ -393,6 +406,26 @@ impl State {
         let Some(article) = ArticleKey::new(article_id.to_owned()) else {
             return false;
         };
+        if self.reading_hydration_pending
+            && !self.reading_pending_overrides.contains_key(article_id)
+            && self.reading_pending_overrides.len() >= MAX_PENDING_READING_OVERRIDES
+        {
+            self.reading_persistence_error =
+                Some("reading persistence hydration override limit reached".to_owned());
+            return false;
+        }
+        if let Some(worker) = &self.reading_persistence
+            && let Err(error) = worker.try_set(article_id.to_owned(), status, current_time_ms())
+        {
+            self.reading_persistence_error = Some(format!(
+                "reading persistence write rejected: {error:?}"
+            ));
+            return false;
+        }
+        if self.reading_hydration_pending {
+            self.reading_pending_overrides
+                .insert(article_id.to_owned(), status);
+        }
         self.reading_store
             .set(self.reading_scope.clone(), article, status);
         true
@@ -406,6 +439,49 @@ impl State {
             .count()
     }
 
+    pub(crate) fn poll_reading_persistence(&mut self) -> bool {
+        let mut changed = false;
+        loop {
+            let event = self
+                .reading_persistence
+                .as_ref()
+                .and_then(|worker| worker.try_event());
+            let Some(event) = event else {
+                break;
+            };
+            match event {
+                reading_persistence_worker::Event::Hydrated(records) => {
+                    for (article_key, status) in records {
+                        if self.reading_pending_overrides.contains_key(&article_key) {
+                            continue;
+                        }
+                        if let Some(article) = ArticleKey::new(article_key) {
+                            self.reading_store
+                                .set(self.reading_scope.clone(), article, status);
+                        }
+                    }
+                    changed = true;
+                }
+                reading_persistence_worker::Event::Ready => {
+                    self.reading_persistence_error = None;
+                    self.reading_hydration_pending = false;
+                    self.reading_pending_overrides.clear();
+                    changed = true;
+                }
+                reading_persistence_worker::Event::WriteApplied => {
+                    changed = true;
+                }
+                reading_persistence_worker::Event::Error(error) => {
+                    self.reading_persistence_error = Some(error);
+                    self.reading_hydration_pending = false;
+                    self.reading_pending_overrides.clear();
+                    changed = true;
+                }
+            }
+        }
+        changed
+    }
+
     fn retain_selected_item(&mut self) {
         self.selected_item = self
             .selected_item
@@ -415,11 +491,28 @@ impl State {
 }
 
 pub(crate) fn setup(state: &mut State, waker: Waker) {
-    state.set_waker(waker);
+    state.set_waker(waker.clone());
+    let Ok(path) = std::env::var(STORAGE_PATH_ENV) else {
+        return;
+    };
+    if path.trim().is_empty() {
+        return;
+    }
+    let scope = StorageScope::new("desktop", "v1", "local", "default", "reading")
+        .expect("desktop reading storage scope is valid");
+    let notify = Arc::new(move || waker()) as reading_persistence_worker::Notify;
+    state.reading_persistence = Some(reading_persistence_worker::spawn(
+        path.into(),
+        scope,
+        notify,
+    ));
+    state.reading_hydration_pending = true;
 }
 
 pub(crate) fn poll(state: &mut State, _: f64, _: &mut Tx) -> bool {
-    state.poll_remote()
+    let remote_changed = state.poll_remote();
+    let persistence_changed = state.poll_reading_persistence();
+    remote_changed || persistence_changed
 }
 
 pub(crate) fn refresh_remote_scene(state: &mut State) {
@@ -473,4 +566,12 @@ pub(crate) fn discover_remote_sources_with_base_url(
     state.remote_base_url = TextEdit::new(base_url);
     state.begin_source_discovery();
     true
+}
+
+fn current_time_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|duration| i64::try_from(duration.as_millis()).ok())
+        .unwrap_or(i64::MAX)
 }

@@ -35,6 +35,18 @@ impl ReadingPersistence {
             .map(from_storage_status)
     }
 
+    /// Returns the bounded persisted rows for this scope in stable key order.
+    pub fn hydrate(&self) -> Result<Vec<(String, ReadingStatus)>, StorageError> {
+        self.storage
+            .list_reading_states(&self.scope)
+            .map(|records| {
+                records
+                    .into_iter()
+                    .map(|record| (record.article_key, from_storage_status(record.status)))
+                    .collect()
+            })
+    }
+
     pub fn set(
         &mut self,
         article_key: &str,

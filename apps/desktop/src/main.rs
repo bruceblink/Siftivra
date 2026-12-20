@@ -7,6 +7,7 @@
 
 mod feed;
 pub mod reading_persistence;
+mod reading_persistence_worker;
 mod reading_ui;
 mod state;
 mod ui;
@@ -15,6 +16,8 @@ mod ui;
 mod history_tests;
 #[cfg(test)]
 mod reading_persistence_tests;
+#[cfg(test)]
+mod reading_persistence_worker_tests;
 #[cfg(test)]
 mod reading_tests;
 #[cfg(test)]
