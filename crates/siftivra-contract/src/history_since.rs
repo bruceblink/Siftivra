@@ -79,11 +79,17 @@ fn parse_date(value: &str) -> Option<u64> {
         return timestamp_milliseconds(PrimitiveDateTime::new(date, Time::MIDNIGHT).assume_utc());
     }
 
-    if let Some(normalized) = normalize_timezone_suffix(value)
-        && let Ok(timestamp) =
+    if let Some(normalized) = normalize_timezone_suffix(value) {
+        // LatestNews accepts calendar clocks that stop at HH:MM. The Rust
+        // Rfc3339 parser requires seconds, so add the same implicit `:00`
+        // before parsing. The helper only changes a zoned HH:MM value and
+        // leaves malformed or fractional-without-seconds input rejected.
+        let normalized = insert_missing_seconds(&normalized);
+        if let Ok(timestamp) =
             OffsetDateTime::parse(&normalized, &format_description::well_known::Rfc3339)
-    {
-        return timestamp_milliseconds(timestamp);
+        {
+            return timestamp_milliseconds(timestamp);
+        }
     }
     parse_rss_date(value)
 }
@@ -143,6 +149,29 @@ fn normalize_timezone_suffix(value: &str) -> Option<String> {
         return Some(normalized);
     }
     None
+}
+
+fn insert_missing_seconds(value: &str) -> String {
+    if value.as_bytes().get(10) != Some(&b'T') {
+        return value.to_owned();
+    }
+    let zone_start = if value.ends_with('Z') {
+        value.len().saturating_sub(1)
+    } else if has_colon_offset(value) {
+        value.len().saturating_sub(6)
+    } else {
+        return value.to_owned();
+    };
+    if zone_start <= 11 {
+        return value.to_owned();
+    }
+    let time = &value[11..zone_start];
+    if time.matches(':').count() != 1 {
+        return value.to_owned();
+    }
+    let mut normalized = value.to_owned();
+    normalized.insert_str(zone_start, ":00");
+    normalized
 }
 
 fn parse_rss_date(value: &str) -> Option<u64> {
@@ -323,6 +352,11 @@ fn insert_iso_separator(value: String) -> Option<String> {
     let separator = value.find(' ')?;
     let mut normalized = value;
     normalized.replace_range(separator..=separator, "T");
+    if let Some(suffix) = normalized.get(11..)
+        && let Some(gap) = suffix.find(" +").or_else(|| suffix.find(" -"))
+    {
+        normalized.remove(11 + gap);
+    }
     Some(normalized)
 }
 
@@ -391,6 +425,23 @@ mod tests {
             number(&serde_json::json!("Thu, 26 Nov 2026 07:53:35 GMT")),
             1_795_679_615_000
         );
+    }
+
+    #[test]
+    fn normalizes_latestnews_calendar_clocks_without_seconds() {
+        for (value, expected) in [
+            ("2026-11-26T07:53Z", 1_795_679_580_000),
+            ("2026-11-26 07:53 UTC", 1_795_679_580_000),
+            ("2026-11-26T07:53+08:00", 1_795_650_780_000),
+            ("2026-11-26 15:53 +0800", 1_795_679_580_000),
+        ] {
+            let actual =
+                normalize_history_since(&serde_json::json!(value)).and_then(|value| value.as_u64());
+            assert_eq!(actual, Some(expected), "{value}");
+        }
+        assert!(normalize_history_since(&serde_json::json!("2026-11-26T07:53")).is_none());
+        assert!(normalize_history_since(&serde_json::json!("2026-11-26T07:53.123Z")).is_none());
+        assert!(normalize_history_since(&serde_json::json!("a +0800")).is_none());
     }
 
     #[test]
