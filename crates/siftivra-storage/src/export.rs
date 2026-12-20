@@ -297,6 +297,65 @@ mod tests {
     }
 
     #[test]
+    fn import_replacement_is_stable_after_reopen() {
+        let source_database = TempDatabase::new();
+        let target_database = TempDatabase::new();
+        let imported_scope = scope("imported");
+        let old_scope = scope("old");
+        let exported = {
+            let mut source = Storage::open(&source_database.path).unwrap();
+            source
+                .put_cache_snapshot(&imported_scope, 20, b"imported-cache", true)
+                .unwrap();
+            source
+                .set_reading_state(
+                    &imported_scope,
+                    "article-imported",
+                    ReadingStatus::Saved,
+                    20,
+                )
+                .unwrap();
+            source.export_snapshot().unwrap()
+        };
+
+        {
+            let mut target = Storage::open(&target_database.path).unwrap();
+            target
+                .put_cache_snapshot(&old_scope, 10, b"old-cache", true)
+                .unwrap();
+            target
+                .set_reading_state(&old_scope, "article-old", ReadingStatus::Read, 10)
+                .unwrap();
+            target.import_snapshot(&exported).unwrap();
+
+            assert!(target.get_cache_snapshot(&old_scope).unwrap().is_none());
+            assert_eq!(
+                target
+                    .get_cache_snapshot(&imported_scope)
+                    .unwrap()
+                    .unwrap()
+                    .payload,
+                b"imported-cache"
+            );
+            assert_eq!(
+                target.get_reading_state(&old_scope, "article-old").unwrap(),
+                ReadingStatus::Unread
+            );
+            assert_eq!(target.export_snapshot().unwrap(), exported);
+        }
+
+        let reopened = Storage::open(&target_database.path).unwrap();
+        assert!(reopened.get_cache_snapshot(&old_scope).unwrap().is_none());
+        assert_eq!(
+            reopened
+                .get_reading_state(&imported_scope, "article-imported")
+                .unwrap(),
+            ReadingStatus::Saved
+        );
+        assert_eq!(reopened.export_snapshot().unwrap(), exported);
+    }
+
+    #[test]
     fn invalid_import_preserves_existing_data() {
         let database = TempDatabase::new();
         let scope = scope("feed");
