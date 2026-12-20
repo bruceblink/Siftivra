@@ -1,0 +1,221 @@
+//! Explicit blocking native HTTP(S) transport backed by ureq and rustls.
+
+use std::collections::BTreeSet;
+use std::fmt;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use super::errors::{
+    HttpTransport, NetworkErrorKind, RequestError, ResponseError, TransportError, validate_request,
+};
+use super::protocol::{
+    DEFAULT_REQUEST_TIMEOUT, DEFAULT_RESPONSE_BODY_LIMIT, HttpMethod, HttpRequest, HttpResponse,
+    RequestId,
+};
+
+/// A blocking native HTTP(S) transport backed by `ureq` and rustls.
+///
+/// The adapter is explicit: constructing it does not perform network I/O.
+/// Each request carries its [`RequestId`], and cancellation/fencing marks are
+/// checked both before I/O and after the response body is read.  Clones share
+/// those marks, which lets a scheduler reject a late response from a worker
+/// thread without allowing the old response into application state.
+#[derive(Clone)]
+pub struct UreqTransport {
+    agent: ureq::Agent,
+    cancelled: Arc<Mutex<BTreeSet<RequestId>>>,
+    fenced: Arc<Mutex<BTreeSet<RequestId>>>,
+    response_body_limit: usize,
+}
+
+impl fmt::Debug for UreqTransport {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("UreqTransport")
+            .field("response_body_limit", &self.response_body_limit)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Default for UreqTransport {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl UreqTransport {
+    /// Creates a transport with the S1 timeout and response size defaults.
+    pub fn new() -> Self {
+        Self::with_timeout(DEFAULT_REQUEST_TIMEOUT)
+    }
+
+    /// Creates a transport with a custom end-to-end timeout.
+    ///
+    /// This constructor is useful for bounded local fixture tests. Production
+    /// callers should normally use [`Self::new`].
+    pub fn with_timeout(timeout: Duration) -> Self {
+        let config = ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .timeout_global(Some(timeout))
+            .build();
+        Self {
+            agent: ureq::Agent::new_with_config(config),
+            cancelled: Arc::new(Mutex::new(BTreeSet::new())),
+            fenced: Arc::new(Mutex::new(BTreeSet::new())),
+            response_body_limit: DEFAULT_RESPONSE_BODY_LIMIT,
+        }
+    }
+
+    pub fn response_body_limit(&self) -> usize {
+        self.response_body_limit
+    }
+
+    pub fn with_response_body_limit(mut self, limit: usize) -> Result<Self, RequestError> {
+        self.set_response_body_limit(limit)?;
+        Ok(self)
+    }
+
+    pub fn set_response_body_limit(&mut self, limit: usize) -> Result<(), RequestError> {
+        if limit == 0 {
+            return Err(RequestError::InvalidResponseBodyLimit { limit });
+        }
+        self.response_body_limit = limit;
+        Ok(())
+    }
+
+    pub fn cancel_request(&mut self, request_id: RequestId) {
+        lock_set(&self.cancelled).insert(request_id);
+    }
+
+    pub fn fence_request(&mut self, request_id: RequestId) {
+        lock_set(&self.fenced).insert(request_id);
+    }
+
+    pub fn is_cancelled(&self, request_id: RequestId) -> bool {
+        lock_set(&self.cancelled).contains(&request_id)
+    }
+
+    fn rejection(&self, request_id: RequestId) -> Option<ResponseError> {
+        if lock_set(&self.cancelled).contains(&request_id) {
+            return Some(ResponseError::Cancelled { request_id });
+        }
+        if lock_set(&self.fenced).contains(&request_id) {
+            return Some(ResponseError::Fenced { request_id });
+        }
+        None
+    }
+
+    fn send_inner(&self, request: HttpRequest) -> Result<HttpResponse, TransportError> {
+        validate_request(&request)?;
+        if let Some(error) = self.rejection(request.request_id) {
+            return Err(error.into());
+        }
+
+        let limit = self.response_body_limit.min(request.max_response_bytes);
+        let response = match match request.method {
+            HttpMethod::Get => self.agent.get(&request.url).call(),
+            HttpMethod::Post => self.agent.post(&request.url).send(request.body.as_slice()),
+        } {
+            Ok(response) => response,
+            Err(error) => {
+                if let Some(error) = self.rejection(request.request_id) {
+                    return Err(error.into());
+                }
+                return Err(map_ureq_error(request.request_id, error));
+            }
+        };
+
+        let status = response.status().as_u16();
+        let headers = response
+            .headers()
+            .iter()
+            .map(|(name, value)| {
+                (
+                    name.as_str().to_owned(),
+                    String::from_utf8_lossy(value.as_bytes()).into_owned(),
+                )
+            })
+            .collect();
+        if let Some(content_length) = response.body().content_length()
+            && content_length > limit as u64
+        {
+            let actual = usize::try_from(content_length).unwrap_or(usize::MAX);
+            if let Some(error) = self.rejection(request.request_id) {
+                return Err(error.into());
+            }
+            return Err(ResponseError::BodyTooLarge {
+                request_id: request.request_id,
+                limit,
+                actual,
+            }
+            .into());
+        }
+
+        let body_result = response
+            .into_body()
+            .with_config()
+            .limit(limit as u64)
+            .read_to_vec();
+        if let Some(error) = self.rejection(request.request_id) {
+            return Err(error.into());
+        }
+        let body = body_result.map_err(|error| map_body_error(request.request_id, limit, error))?;
+        Ok(HttpResponse {
+            request_id: request.request_id,
+            status,
+            headers,
+            body,
+        })
+    }
+}
+
+impl HttpTransport for UreqTransport {
+    fn send(&mut self, request: HttpRequest) -> Result<HttpResponse, TransportError> {
+        self.send_inner(request)
+    }
+
+    fn cancel(&mut self, request_id: RequestId) {
+        self.cancel_request(request_id);
+    }
+
+    fn fence(&mut self, request_id: RequestId) {
+        self.fence_request(request_id);
+    }
+}
+
+fn lock_set(set: &Mutex<BTreeSet<RequestId>>) -> MutexGuard<'_, BTreeSet<RequestId>> {
+    set.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn map_body_error(request_id: RequestId, limit: usize, error: ureq::Error) -> TransportError {
+    if matches!(error, ureq::Error::BodyExceedsLimit(_)) {
+        return ResponseError::BodyTooLarge {
+            request_id,
+            limit,
+            actual: limit.saturating_add(1),
+        }
+        .into();
+    }
+    map_ureq_error(request_id, error)
+}
+
+fn map_ureq_error(request_id: RequestId, error: ureq::Error) -> TransportError {
+    let kind = match error {
+        ureq::Error::Timeout(_) => NetworkErrorKind::Timeout,
+        ureq::Error::Io(error) => match error.kind() {
+            std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock => {
+                NetworkErrorKind::Timeout
+            }
+            _ => NetworkErrorKind::Connection,
+        },
+        ureq::Error::HostNotFound
+        | ureq::Error::ConnectionFailed
+        | ureq::Error::ConnectProxyFailed(_) => NetworkErrorKind::Connection,
+        ureq::Error::Protocol(_) | ureq::Error::LargeResponseHeader(_, _) => {
+            NetworkErrorKind::Protocol
+        }
+        ureq::Error::Tls(_) | ureq::Error::TlsRequired => NetworkErrorKind::Tls,
+        _ => NetworkErrorKind::Other,
+    };
+    ResponseError::Network { request_id, kind }.into()
+}
