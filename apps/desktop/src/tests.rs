@@ -472,7 +472,7 @@ fn selected_source_filters_fixture_items() {
 #[test]
 fn title_filter_matches_case_insensitively() {
     let items = load_fixture_items().expect("fixture should decode and reduce");
-    let visible = filtered_items(&items, ALL_SOURCES, "RUST");
+    let visible = filtered_items(&items, ALL_SOURCES, "RELIABLE");
 
     assert_eq!(visible.len(), 1);
     assert_eq!(visible[0].id, "fixture-rust-offline");

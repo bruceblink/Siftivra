@@ -3,13 +3,13 @@ use rune::{El, col, el, row, text};
 use siftivra_core::feed::FeedItem;
 use siftivra_core::reading::ReadingStatus;
 
-use crate::feed::safe_external_url;
 use crate::state::{FEED_ROW_HEIGHT, State};
 
 fn reading_action_button(
     item_id: &str,
     action: &str,
     label: &str,
+    display: &str,
     status: ReadingStatus,
     theme: tok::Theme,
 ) -> El {
@@ -19,7 +19,7 @@ fn reading_action_button(
         .role("button")
         .label(label.to_owned())
         .focusable(true)
-        .h(24.0)
+        .h(28.0)
         .px(6.0)
         .center()
         .radius(4.0)
@@ -31,7 +31,7 @@ fn reading_action_button(
         .on_press(move |state: &mut State| {
             state.set_reading_status(&item_id, status);
         })
-        .child(text(label.to_owned()).color(theme.text))
+        .child(text(display.to_owned()).color(theme.text))
 }
 
 pub(crate) fn feed_item_row(
@@ -48,24 +48,26 @@ pub(crate) fn feed_item_row(
         .map(String::as_str)
         .collect::<Vec<_>>()
         .join(", ");
-    let mut item_row = col()
+    let item_id = item.id.clone();
+    let item_row = col()
         .key(format!("item-{}", item.id))
-        .label(format!("Open article {}", item.title))
+        .label(format!("Select article {}", item.title))
         .focusable(true)
         .focus_selected(selected)
         .w_full()
         .h(FEED_ROW_HEIGHT as f32)
-        .gap(4.0)
-        .padding(10.0)
-        .radius(6.0)
+        .gap(5.0)
+        .padding(12.0)
+        .radius(10.0)
         .fill(if selected {
             tok::accent(0, true)
         } else {
             theme.card
-        });
-    if let Some(url) = safe_external_url(&item.url) {
-        item_row = item_row.href(url.to_owned());
-    }
+        })
+        // Selecting a row is local. Opening an external URL remains explicit in
+        // the detail rail or keyboard Enter path, so reading actions cannot
+        // accidentally navigate away from the workspace.
+        .on_press(move |state: &mut State| state.selected_item = Some(item_id.clone()));
     let save_label = if reading_status == ReadingStatus::Saved {
         "Unsave"
     } else {
@@ -119,6 +121,11 @@ pub(crate) fn feed_item_row(
                         &item.id,
                         "save",
                         save_label,
+                        if reading_status == ReadingStatus::Saved {
+                            "★"
+                        } else {
+                            "☆"
+                        },
                         save_status,
                         theme,
                     ),
@@ -126,6 +133,7 @@ pub(crate) fn feed_item_row(
                         &item.id,
                         "read",
                         read_label,
+                        "✓",
                         read_status,
                         theme,
                     ),
@@ -133,10 +141,11 @@ pub(crate) fn feed_item_row(
                         &item.id,
                         "hide",
                         hide_label,
+                        "×",
                         hide_status,
                         theme,
                     ),
                 ])
-                .h(24.0),
+                .h(28.0),
         )
 }
