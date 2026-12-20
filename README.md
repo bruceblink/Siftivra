@@ -37,5 +37,9 @@ cargo run --locked -- --snap probe.png --scene refreshed
 - [源码证据与基线](docs/upstream-evidence.md)
 - [许可证决策](docs/licensing.md)
 - [工程规范](AGENTS.md)
+- [Sip 信息源与信息处理源码研究](docs/sip-source-research.md)
+- [候选来源目录与授权审核](docs/source-rights-and-catalog.md)
+- [Source Registry 数据规范](docs/source-registry.md)
+- [信息采集与筛选独立实现及验收计划](docs/information-pipeline-plan.md)
 
 S0 不声明 Rune 构建、实机、生产接口兼容或性能已通过。核心 CI 与 macOS 探针分别运行，后者的锁文件首次解析结果须经审核后固定。
