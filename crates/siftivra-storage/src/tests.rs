@@ -122,18 +122,36 @@ fn interrupted_write_transaction_rolls_back_and_reopens_cleanly() {
         .set_reading_state(&cache_scope, "article-before", ReadingStatus::Read, 10)
         .unwrap();
 
+    // Interrupt a large insert through SQLite's deterministic progress hook.
+    // The production write helper must drop the transaction and roll it back.
+    const INTERRUPT_AFTER_OPS: usize = 1_000;
     let progress_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let handler_calls = Arc::clone(&progress_calls);
     storage
         .connection
         .progress_handler(
             1,
-            Some(move || handler_calls.fetch_add(1, Ordering::Relaxed) >= 1_000),
+            Some(move || handler_calls.fetch_add(1, Ordering::Relaxed) >= INTERRUPT_AFTER_OPS),
         )
         .unwrap();
     let interrupted = storage.write_transaction(|transaction| {
         transaction.execute(
-            "WITH RECURSIVE numbers(value) AS (SELECT 1 UNION ALL SELECT value + 1 FROM numbers WHERE value < 1000) INSERT INTO cache_snapshot (node_scope, api_scope, account_scope, query_fingerprint, fetched_at_ms, payload, complete) SELECT 'node', 'v1', 'account', printf('interrupted-%d-%d', first.value, second.value), 20, randomblob(8), 1 FROM numbers AS first CROSS JOIN numbers AS second",
+            r#"
+                WITH RECURSIVE numbers(value) AS (
+                    SELECT 1
+                    UNION ALL
+                    SELECT value + 1 FROM numbers WHERE value < 1000
+                )
+                INSERT INTO cache_snapshot (
+                    node_scope, api_scope, account_scope, query_fingerprint,
+                    fetched_at_ms, payload, complete
+                )
+                SELECT
+                    'node', 'v1', 'account',
+                    printf('interrupted-%d-%d', first.value, second.value),
+                    20, randomblob(8), 1
+                FROM numbers AS first CROSS JOIN numbers AS second
+            "#,
             [],
         )?;
         Ok(())
@@ -143,7 +161,7 @@ fn interrupted_write_transaction_rolls_back_and_reopens_cleanly() {
         .progress_handler(0, None::<fn() -> bool>)
         .unwrap();
 
-    assert!(progress_calls.load(Ordering::Relaxed) >= 1_000);
+    assert!(progress_calls.load(Ordering::Relaxed) >= INTERRUPT_AFTER_OPS);
     assert!(matches!(
         interrupted,
         Err(StorageError::Sqlite(rusqlite::Error::SqliteFailure(error, _)))
