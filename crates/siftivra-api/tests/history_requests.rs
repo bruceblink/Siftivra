@@ -62,6 +62,28 @@ fn search_builder_normalizes_second_since_to_milliseconds() {
 }
 
 #[test]
+fn search_builder_matches_service_source_query_limit() {
+    let mut request = search_request();
+    request.source_id = Some("a".repeat(128));
+    assert!(
+        build_article_search_request(RequestId::new(11), "https://news.example.test", &request)
+            .is_ok()
+    );
+
+    request.source_id = Some("a".repeat(129));
+    assert_eq!(
+        build_article_search_request(RequestId::new(12), "https://news.example.test", &request),
+        Err(HistoryRequestError::InvalidSourceId)
+    );
+
+    request.source_id = Some(".rss".into());
+    assert_eq!(
+        build_article_search_request(RequestId::new(13), "https://news.example.test", &request),
+        Err(HistoryRequestError::InvalidSourceId)
+    );
+}
+
+#[test]
 fn event_builder_uses_fixed_page_limit_and_cursor() {
     let request = ArticleEventRequest {
         event_id: "event-1".into(),

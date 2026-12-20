@@ -8,7 +8,8 @@ use std::error::Error;
 use std::fmt;
 
 use siftivra_contract::{
-    ARCHIVE_EVENT_PAGE_LIMIT, ArticleEventRequest, ArticleSearchRequest, normalize_history_since,
+    ARCHIVE_EVENT_PAGE_LIMIT, ArticleEventRequest, ArticleSearchRequest,
+    MAX_ARTICLE_SEARCH_SOURCE_ID_LENGTH, normalize_history_since,
 };
 
 use super::protocol::{ARTICLE_SEARCH_PATH, EVENTS_PATH, HttpRequest, RequestId};
@@ -145,11 +146,12 @@ fn valid_query(value: &str) -> bool {
 }
 
 fn valid_source_id(value: &str) -> bool {
-    !value.is_empty()
-        && value.chars().count() <= 160
-        && value
-            .chars()
-            .all(|character| !character.is_control() && !character.is_whitespace())
+    let mut characters = value.chars();
+    characters
+        .next()
+        .is_some_and(|first| first.is_ascii_alphanumeric())
+        && value.chars().count() <= MAX_ARTICLE_SEARCH_SOURCE_ID_LENGTH
+        && characters.all(|character| !character.is_control() && !character.is_whitespace())
 }
 
 fn valid_event_id(value: &str) -> bool {

@@ -106,6 +106,39 @@ fn search_echo_validates_normalized_since_value() {
 }
 
 #[test]
+fn search_source_echo_matches_service_query_limit() {
+    let mut response = search(
+        ArticleSearchStatus::Ok,
+        ArticleSearchMode::Fts,
+        vec![item("a")],
+    );
+    response.meta.item_count = 1;
+
+    let valid_source = "a".repeat(MAX_ARTICLE_SEARCH_SOURCE_ID_LENGTH);
+    response.meta.source_id = Some(valid_source.clone());
+    let valid_request = ArticleSearchRequest {
+        query: "rust".into(),
+        source_id: Some(valid_source),
+        since: None,
+        limit: 20,
+    };
+    assert_eq!(response.validate(&valid_request), Ok(()));
+
+    let invalid_source = "b".repeat(MAX_ARTICLE_SEARCH_SOURCE_ID_LENGTH + 1);
+    response.meta.source_id = Some(invalid_source.clone());
+    let invalid_request = ArticleSearchRequest {
+        query: "rust".into(),
+        source_id: Some(invalid_source),
+        since: None,
+        limit: 20,
+    };
+    assert_eq!(
+        response.validate(&invalid_request),
+        Err(HistoryValidationError::InvalidSearchEcho)
+    );
+}
+
+#[test]
 fn history_wire_vectors_reject_bad_source_starts_and_url_authorities() {
     let mut response = search(
         ArticleSearchStatus::Ok,

@@ -14,6 +14,8 @@ const MAX_TITLE_LENGTH: usize = 500;
 const MAX_SOURCE_IDS: usize = 512;
 /// The LatestNews archive envelope timestamp bound in milliseconds.
 pub const MAX_ARTICLE_MILLISECONDS: u64 = 8_640_000_000_000_000;
+/// Maximum `source` query length accepted by the article search endpoint.
+pub const MAX_ARTICLE_SEARCH_SOURCE_ID_LENGTH: usize = 128;
 pub const ARCHIVE_EVENT_PAGE_LIMIT: usize = 30;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -204,7 +206,7 @@ impl ArticleSearchResponse {
             || request
                 .source_id
                 .as_deref()
-                .is_some_and(|source| !valid_source_id(source))
+                .is_some_and(|source| !valid_search_source_id(source))
             || request
                 .since
                 .as_ref()
@@ -328,6 +330,15 @@ fn valid_source_id(value: &str) -> bool {
         .next()
         .is_some_and(|first| first.is_ascii_alphanumeric())
         && value.chars().count() <= 160
+        && characters.all(|character| !character.is_control() && !character.is_whitespace())
+}
+
+fn valid_search_source_id(value: &str) -> bool {
+    let mut characters = value.chars();
+    characters
+        .next()
+        .is_some_and(|first| first.is_ascii_alphanumeric())
+        && value.chars().count() <= MAX_ARTICLE_SEARCH_SOURCE_ID_LENGTH
         && characters.all(|character| !character.is_control() && !character.is_whitespace())
 }
 
