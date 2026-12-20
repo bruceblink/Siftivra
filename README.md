@@ -1,0 +1,41 @@
+# Siftivra
+
+Discover what matters. 面向实时资讯聚合、筛选、阅读与知识发现的独立 Rust 应用。
+
+**状态：S0 工程初始化；尚未发布。** 现有代码是离线状态机与 Rune 桌面能力探针，不是完整阅读器。LatestNews 原项目与服务独立运行，不需要修改、替换或停机。
+
+## 运行
+
+根工作区不依赖 Rune 或网络，使用 Rust 1.85.0：
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+```
+
+桌面探针独立工作区，固定上游 Rune Git SHA 和对应 Rust 1.99.1：
+
+```sh
+cd apps/desktop
+cargo generate-lockfile # 首次解析；提交锁文件后不再自动更新
+cargo check --locked --all-targets
+cargo test --locked
+cargo run --locked
+cargo run --locked -- --snap probe.png --scene refreshed
+```
+
+首个真正的联调数据源为 [LatestNews Web 服务](https://news.likanug.top)，经现有 /api/v1 读取接口获取真实资讯。当前探针只有离线示例，尚未接入 HTTP。实时服务不是 CI 的必需依赖；不在正式服务上做压力测试。
+
+## 文档
+
+- [产品设计](docs/product-design.md)
+- [架构](docs/architecture.md)
+- [LatestNews 兼容契约与联调](docs/latestnews-contract.md)
+- [开发计划](docs/development-plan.md)
+- [验收标准与性能研究](docs/acceptance-criteria.md)
+- [源码证据与基线](docs/upstream-evidence.md)
+- [许可证决策](docs/licensing.md)
+- [工程规范](AGENTS.md)
+
+S0 不声明 Rune 构建、实机、生产接口兼容或性能已通过。核心 CI 与 macOS 探针分别运行，后者的锁文件首次解析结果须经审核后固定。
