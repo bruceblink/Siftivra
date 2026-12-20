@@ -40,18 +40,16 @@ impl State {
     where
         F: FnOnce(&str, &str) -> Result<HistorySearchResult, String> + Send + 'static,
     {
-        self.remote_result = None;
+        self.cancel_remote_refresh();
         let base_url = match validate_remote_base_url(&self.remote_base_url.text) {
             Ok(url) => url,
             Err(error) => {
-                self.refresh.cancel();
                 self.status = FeedStatus::HistoryError(error);
                 return;
             }
         };
         let query = query.into();
         if query.trim().is_empty() {
-            self.refresh.cancel();
             self.status = FeedStatus::HistoryError("history query must not be empty".into());
             return;
         }
@@ -103,9 +101,8 @@ impl State {
         };
         let request = history_request(query);
         if let Err(error) = worker.try_hydrate(base_url.to_owned(), request) {
-            self.history_persistence_error = Some(format!(
-                "history persistence hydration rejected: {error:?}"
-            ));
+            self.history_persistence_error =
+                Some(format!("history persistence hydration rejected: {error:?}"));
         }
     }
 
@@ -124,9 +121,8 @@ impl State {
             snapshot.payload.clone(),
         ) {
             self.history_pending_snapshot = Some(snapshot);
-            self.history_persistence_error = Some(format!(
-                "history persistence write rejected: {error:?}"
-            ));
+            self.history_persistence_error =
+                Some(format!("history persistence write rejected: {error:?}"));
         }
     }
 
@@ -213,15 +209,14 @@ pub(crate) fn history_scene_with_inputs(
     query: Option<String>,
 ) -> bool {
     let Some(base_url) = base_url else {
-        state.refresh.cancel();
-        state.status = FeedStatus::HistoryError(
-            "history scene requires SIFTIVRA_REMOTE_BASE_URL".into(),
-        );
+        state.cancel_remote_refresh();
+        state.status =
+            FeedStatus::HistoryError("history scene requires SIFTIVRA_REMOTE_BASE_URL".into());
         return false;
     };
     let query = query.unwrap_or_else(|| DEFAULT_HISTORY_QUERY.to_owned());
     if query.trim().is_empty() {
-        state.refresh.cancel();
+        state.cancel_remote_refresh();
         state.status = FeedStatus::HistoryError("history query must not be empty".into());
         return false;
     }
@@ -229,4 +224,3 @@ pub(crate) fn history_scene_with_inputs(
     state.begin_history_refresh_with_snapshot(query, load_remote_history_snapshot);
     state.remote_result.is_some()
 }
-

@@ -8,8 +8,8 @@ use siftivra_core::feed::FeedItem;
 
 use crate::feed::{
     ALL_SOURCES, FIXTURE_REMOTE_BATCH_JSON, FIXTURE_SOURCES_JSON, FeedStatus, SourceOption,
-    apply_fixture_result, load_fixture_items, load_remote_sources,
-    safe_external_url, validate_remote_base_url,
+    apply_fixture_result, load_fixture_items, load_remote_sources, safe_external_url,
+    validate_remote_base_url,
 };
 use crate::load_remote_items;
 use crate::state::{State, discover_remote_sources_with_base_url};
@@ -50,8 +50,7 @@ fn remote_batch_body_for_source(source_id: &str) -> Vec<u8> {
     let mut body: serde_json::Value =
         serde_json::from_slice(FIXTURE_REMOTE_BATCH_JSON).expect("remote batch fixture JSON");
     body["data"][0]["id"] = serde_json::Value::String(source_id.to_owned());
-    body["meta"]["filters"]["sourceIds"] =
-        serde_json::json!([source_id]);
+    body["meta"]["filters"]["sourceIds"] = serde_json::json!([source_id]);
     serde_json::to_vec(&body).expect("remote batch fixture serialization")
 }
 
@@ -139,7 +138,10 @@ fn remote_loader_posts_batch_and_maps_feed_items() {
 fn remote_loader_rejects_invalid_base_url_before_network_io() {
     let error = load_remote_items("file:///tmp/news").expect_err("file URL must be rejected");
 
-    assert!(error.contains("source base URL"), "unexpected error: {error}");
+    assert!(
+        error.contains("source base URL"),
+        "unexpected error: {error}"
+    );
 }
 
 #[test]
@@ -285,7 +287,10 @@ fn selected_remote_source_is_used_for_batch_request() {
         }
         thread::sleep(std::time::Duration::from_millis(10));
     }
-    assert!(changed, "remote worker did not publish selected source result");
+    assert!(
+        changed,
+        "remote worker did not publish selected source result"
+    );
     assert_eq!(state.status, FeedStatus::RemoteRefreshed);
     let request = String::from_utf8(worker.join().expect("batch fixture worker"))
         .expect("batch request is valid UTF-8");

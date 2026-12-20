@@ -28,6 +28,8 @@ mod reading_tests;
 #[cfg(test)]
 mod remote_feed_tests;
 #[cfg(test)]
+mod remote_transport_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod window_tests;

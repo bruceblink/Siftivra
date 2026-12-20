@@ -14,6 +14,8 @@ pub(crate) const REMOTE_BASE_URL_ENV: &str = "SIFTIVRA_REMOTE_BASE_URL";
 pub(crate) const HISTORY_QUERY_ENV: &str = "SIFTIVRA_HISTORY_QUERY";
 pub(crate) const DEFAULT_HISTORY_QUERY: &str = "rust";
 pub(crate) const DEFAULT_REMOTE_SOURCE_ID: &str = "hackernews";
+pub(crate) const REMOTE_FEED_REQUEST_ID: RequestId = RequestId::new(1);
+pub(crate) const REMOTE_SOURCES_REQUEST_ID: RequestId = RequestId::new(2);
 
 pub(crate) struct HistorySearchResult {
     pub(crate) items: Vec<FeedItem>,
@@ -276,6 +278,14 @@ pub(crate) fn load_remote_items_for_source(
     source_id: &str,
 ) -> Result<Vec<FeedItem>, String> {
     let mut transport = UreqTransport::new();
+    load_remote_items_for_source_with_transport(base_url, source_id, &mut transport)
+}
+
+pub(crate) fn load_remote_items_for_source_with_transport(
+    base_url: &str,
+    source_id: &str,
+    transport: &mut UreqTransport,
+) -> Result<Vec<FeedItem>, String> {
     let request_context = SourceBatchRequest {
         source_ids: vec![source_id.to_owned()],
         columns: Vec::new(),
@@ -284,12 +294,8 @@ pub(crate) fn load_remote_items_for_source(
         limit: Some(20),
         latest: false,
     };
-    let request = build_source_batch_request(
-        RequestId::new(1),
-        base_url,
-        &request_context,
-    )
-    .map_err(|error| format!("remote request build failed: {error}"))?;
+    let request = build_source_batch_request(REMOTE_FEED_REQUEST_ID, base_url, &request_context)
+        .map_err(|error| format!("remote request build failed: {error}"))?;
     let response = transport
         .send(request)
         .map_err(|error| format!("remote request failed: {error}"))?;
@@ -343,7 +349,11 @@ fn remote_batch_error(batch: &BatchResponse) -> Option<String> {
                 .unwrap_or_else(|| error.message.clone())
         })
         .unwrap_or_else(|| "no source detail".to_owned());
-    let kind = if batch.meta.partial { "partial" } else { "error" };
+    let kind = if batch.meta.partial {
+        "partial"
+    } else {
+        "error"
+    };
     Some(format!("remote response {kind}: {detail}"))
 }
 
@@ -382,8 +392,8 @@ pub(crate) fn load_remote_history_snapshot(
         .map_err(|_| "history response serialization failed".to_owned())?;
     let fetched_at_ms = response.meta.generated_at as i64;
     let items = history_items(response.data.items);
-    reduce_items(Scope::from("remote-history"), items, "remote history")
-        .map(|items| HistorySearchResult {
+    reduce_items(Scope::from("remote-history"), items, "remote history").map(|items| {
+        HistorySearchResult {
             snapshot: Some(HistorySnapshotWrite {
                 base_url: base_url.trim_end_matches('/').to_owned(),
                 request,
@@ -391,7 +401,8 @@ pub(crate) fn load_remote_history_snapshot(
                 fetched_at_ms,
             }),
             items,
-        })
+        }
+    })
 }
 
 pub(crate) fn history_items_from_payload(
@@ -455,10 +466,18 @@ fn reduce_items(scope: Scope, items: Vec<FeedItem>, label: &str) -> Result<Vec<F
         .ok_or_else(|| format!("{label} feed reducer produced no snapshot"))
 }
 
+#[cfg(test)]
 pub(crate) fn load_remote_sources(base_url: &str) -> Result<Vec<SourceOption>, String> {
-    let endpoint = format!("{}/api/v1/sources", base_url.trim_end_matches('/'));
     let mut transport = UreqTransport::new();
-    let request = HttpRequest::get(RequestId::new(2), endpoint);
+    load_remote_sources_with_transport(base_url, &mut transport)
+}
+
+pub(crate) fn load_remote_sources_with_transport(
+    base_url: &str,
+    transport: &mut UreqTransport,
+) -> Result<Vec<SourceOption>, String> {
+    let endpoint = format!("{}/api/v1/sources", base_url.trim_end_matches('/'));
+    let request = HttpRequest::get(REMOTE_SOURCES_REQUEST_ID, endpoint);
     let response = transport
         .send(request)
         .map_err(|error| format!("remote sources request failed: {error}"))?;

@@ -5,6 +5,7 @@ use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rune::{TextEdit, Tx, Waker};
+use siftivra_api::{HttpTransport, RequestId, UreqTransport};
 use siftivra_core::feed::FeedItem;
 use siftivra_core::reading::{ArticleKey, ReadingScope, ReadingStatus, ReadingStore};
 use siftivra_core::refresh::{RefreshGate, Ticket};
@@ -12,10 +13,11 @@ use siftivra_core::virtual_feed::{ScrollAnchor, VirtualFeedWindow};
 use siftivra_storage::StorageScope;
 
 use crate::feed::{
-    ALL_SOURCES, DEFAULT_HISTORY_QUERY, DEFAULT_REMOTE_SOURCE_ID, FeedStatus, REMOTE_BASE_URL_ENV,
-    HistorySearchResult, SourceOption, apply_fixture_result, fixture_sources, load_fixture_items,
-    load_remote_items_for_source, load_remote_sources, source_options_for_items,
-    validate_remote_base_url,
+    ALL_SOURCES, DEFAULT_HISTORY_QUERY, DEFAULT_REMOTE_SOURCE_ID, FeedStatus, HistorySearchResult,
+    REMOTE_BASE_URL_ENV, REMOTE_FEED_REQUEST_ID, REMOTE_SOURCES_REQUEST_ID, SourceOption,
+    apply_fixture_result, fixture_sources, load_fixture_items,
+    load_remote_items_for_source_with_transport, load_remote_sources_with_transport,
+    source_options_for_items, validate_remote_base_url,
 };
 use crate::history_persistence_worker;
 use crate::reading_persistence_worker::{self, STORAGE_PATH_ENV};
@@ -29,6 +31,30 @@ pub(crate) enum RemotePayload {
 type RemoteMessage = (Ticket, RemotePayload);
 type RemoteReceiver = Receiver<RemoteMessage>;
 type SharedWaker = Arc<Mutex<Option<Waker>>>;
+
+pub(crate) struct RemoteTransportControl {
+    transport: UreqTransport,
+    request_id: RequestId,
+}
+
+impl RemoteTransportControl {
+    fn new(transport: UreqTransport, request_id: RequestId) -> Self {
+        Self {
+            transport,
+            request_id,
+        }
+    }
+
+    fn cancel_and_fence(&mut self) {
+        self.transport.cancel(self.request_id);
+        self.transport.fence(self.request_id);
+    }
+
+    #[cfg(test)]
+    fn transport(&self) -> UreqTransport {
+        self.transport.clone()
+    }
+}
 
 pub(crate) const FEED_ROW_HEIGHT: f64 = 88.0;
 pub(crate) const FEED_OVERSCAN_ROWS: usize = 2;
@@ -54,6 +80,10 @@ pub(crate) struct State {
     pub(crate) remote_base_url: TextEdit,
     pub(crate) remote_result: Option<RemoteReceiver>,
     pub(crate) remote_waker: SharedWaker,
+    #[cfg(test)]
+    pub(crate) remote_control: Option<RemoteTransportControl>,
+    #[cfg(not(test))]
+    remote_control: Option<RemoteTransportControl>,
     pub(crate) source_options: Vec<crate::feed::SourceOption>,
     pub(crate) feed_scroll_anchor: Option<ScrollAnchor>,
     pub(crate) feed_scroll_offset: f64,
@@ -88,6 +118,7 @@ impl Default for State {
             remote_base_url: TextEdit::new(crate::feed::DEFAULT_REMOTE_BASE_URL),
             remote_result: None,
             remote_waker: Arc::new(Mutex::new(None)),
+            remote_control: None,
             source_options: fixture_sources(),
             feed_scroll_anchor: None,
             feed_scroll_offset: 0.0,
@@ -109,8 +140,8 @@ impl Default for State {
 
 impl State {
     pub(crate) fn refresh_fixture(&mut self) {
+        self.cancel_remote_refresh();
         if let Some(ticket) = self.refresh.start() {
-            self.remote_result = None;
             let result = load_fixture_items();
             if self.refresh.settle(ticket) {
                 let (items, status) = apply_fixture_result(&self.feed_items, result);
@@ -185,16 +216,32 @@ impl State {
         } else {
             self.selected_source.clone()
         };
-        self.begin_remote_refresh_with(move |base_url| {
-            load_remote_items_for_source(base_url, &source_id)
-        });
+        let mut transport = UreqTransport::new();
+        let control = RemoteTransportControl::new(transport.clone(), REMOTE_FEED_REQUEST_ID);
+        self.begin_remote_refresh_with_control(
+            move |base_url| {
+                load_remote_items_for_source_with_transport(base_url, &source_id, &mut transport)
+            },
+            Some(control),
+        );
     }
 
+    #[cfg(test)]
     pub(crate) fn begin_remote_refresh_with<F>(&mut self, loader: F)
     where
         F: FnOnce(&str) -> Result<Vec<FeedItem>, String> + Send + 'static,
     {
-        self.remote_result = None;
+        self.begin_remote_refresh_with_control(loader, None);
+    }
+
+    fn begin_remote_refresh_with_control<F>(
+        &mut self,
+        loader: F,
+        control: Option<RemoteTransportControl>,
+    ) where
+        F: FnOnce(&str) -> Result<Vec<FeedItem>, String> + Send + 'static,
+    {
+        self.cancel_remote_refresh();
         let base_url = match validate_remote_base_url(&self.remote_base_url.text) {
             Ok(url) => url,
             Err(error) => {
@@ -209,6 +256,7 @@ impl State {
         };
         let (sender, receiver) = mpsc::channel();
         self.remote_result = Some(receiver);
+        self.remote_control = control;
         self.status = FeedStatus::RemoteLoading;
         let waker = Arc::clone(&self.remote_waker);
         thread::spawn(move || {
@@ -221,14 +269,30 @@ impl State {
     }
 
     pub(crate) fn begin_source_discovery(&mut self) {
-        self.begin_source_discovery_with(load_remote_sources);
+        let mut transport = UreqTransport::new();
+        let control = RemoteTransportControl::new(transport.clone(), REMOTE_SOURCES_REQUEST_ID);
+        self.begin_source_discovery_with_control(
+            move |base_url| load_remote_sources_with_transport(base_url, &mut transport),
+            Some(control),
+        );
     }
 
+    #[cfg(test)]
     pub(crate) fn begin_source_discovery_with<F>(&mut self, loader: F)
     where
         F: FnOnce(&str) -> Result<Vec<SourceOption>, String> + Send + 'static,
     {
-        self.remote_result = None;
+        self.begin_source_discovery_with_control(loader, None);
+    }
+
+    fn begin_source_discovery_with_control<F>(
+        &mut self,
+        loader: F,
+        control: Option<RemoteTransportControl>,
+    ) where
+        F: FnOnce(&str) -> Result<Vec<SourceOption>, String> + Send + 'static,
+    {
+        self.cancel_remote_refresh();
         let base_url = match validate_remote_base_url(&self.remote_base_url.text) {
             Ok(url) => url,
             Err(error) => {
@@ -243,6 +307,7 @@ impl State {
         };
         let (sender, receiver) = mpsc::channel();
         self.remote_result = Some(receiver);
+        self.remote_control = control;
         self.status = FeedStatus::RemoteSourcesLoading;
         let waker = Arc::clone(&self.remote_waker);
         thread::spawn(move || {
@@ -311,6 +376,7 @@ impl State {
                 if !self.refresh.settle(ticket) {
                     return false;
                 }
+                self.remote_control = None;
                 match payload {
                     RemotePayload::Feed(result) => self.apply_remote_result(result),
                     RemotePayload::Sources(result) => self.apply_remote_sources(result),
@@ -321,6 +387,7 @@ impl State {
             Some(Err(TryRecvError::Empty)) => false,
             Some(Err(TryRecvError::Disconnected)) => {
                 self.remote_result = None;
+                self.remote_control = None;
                 false
             }
             None => false,
@@ -340,14 +407,28 @@ impl State {
 
     pub(crate) fn set_workspace(&mut self, workspace: Workspace) {
         if self.workspace != workspace {
-            self.refresh.cancel();
-            self.remote_result = None;
+            self.cancel_remote_refresh();
             self.workspace = workspace;
             self.selected_item = None;
             self.feed_scroll_anchor = None;
             self.feed_scroll_offset = 0.0;
             self.feed_scroll_scope.clear();
         }
+    }
+
+    pub(crate) fn cancel_remote_refresh(&mut self) {
+        self.refresh.cancel();
+        self.remote_result = None;
+        if let Some(mut control) = self.remote_control.take() {
+            control.cancel_and_fence();
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn active_remote_transport(&self) -> Option<UreqTransport> {
+        self.remote_control
+            .as_ref()
+            .map(RemoteTransportControl::transport)
     }
 
     pub(crate) fn reading_status(&self, article_id: &str) -> ReadingStatus {
@@ -372,9 +453,8 @@ impl State {
         if let Some(worker) = &self.reading_persistence
             && let Err(error) = worker.try_set(article_id.to_owned(), status, current_time_ms())
         {
-            self.reading_persistence_error = Some(format!(
-                "reading persistence write rejected: {error:?}"
-            ));
+            self.reading_persistence_error =
+                Some(format!("reading persistence write rejected: {error:?}"));
             return false;
         }
         if self.reading_hydration_pending {
