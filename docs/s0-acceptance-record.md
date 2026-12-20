@@ -22,6 +22,7 @@
 | Rune 无头 snapshot | `cargo run --locked -- --snap /tmp/siftivra-rune-probe.png --scene refreshed` | 通过。生成非空 `1440x960` RGBA PNG。输出为 1 帧，GPU 初始化 `181.1 ms`，首帧 `27.41 ms` |
 | GitHub Rune macOS workflow | [运行 50573105421](https://github.com/bruceblink/Siftivra/actions/runs/50573105421)，head SHA 为当前验证提交 | 通过。macOS job `156049361937` 的 lock 解析、格式、`cargo check --locked --all-targets`、`cargo test --locked`、snapshot、PNG 非空检查和 artifact 上传均通过 |
 | GitHub Core quality | [运行 50572670005](https://github.com/bruceblink/Siftivra/actions/runs/50572670005)，head SHA `342c88c` | 通过。Rust 1.100.1 工具链提交的核心检查完成 |
+| macOS 原生窗口和主机交互 | Computer Use 启动临时 `/tmp/SiftivraProbe.app`，读取 AX 树并执行按钮、关闭、重新打开和退出 | 通过。窗口标题为 `Siftivra · prototype`，可见 `Refresh fixture` 按钮和 `status`。点击后状态变为 `Local fixture refreshed.`，关闭并重新打开后恢复 `Offline fixture · no server connected`，随后正常退出。临时 `.app` 只用于验收，不是仓库产物 |
 
 核心检查覆盖当前 `siftivra-core` 的刷新请求 fencing、latest-wins、取消、分页失败重试、重复去重、游标推进、空可见页和身份变化处理。
 
@@ -29,7 +30,6 @@
 
 | 项目 | 状态和原因 |
 | --- | --- |
-| 原生可见窗口和主机交互证据 | 未执行。`snapshot` 只证明无头渲染输出，不能证明原生窗口可见、焦点、按钮交互或退出回收 |
 | 真实 LatestNews 服务联调 | 未执行。S0 不需要真实服务请求 |
 | 性能和三桌面平台矩阵 | 未执行。属于后续阶段 |
 
@@ -37,4 +37,4 @@
 
 ## S0 当前结论
 
-核心 Rust 检查、桌面探针编译测试、固定锁文件、无头 snapshot 和当前提交的 macOS workflow 已形成证据。S0 仍未完成阶段验收，因为原生可见窗口和主机交互证据尚未形成。下一项工作是完成桌面探针的真实窗口验收，再根据结果决定是否进入 S1。
+核心 Rust 检查、桌面探针编译测试、固定锁文件、无头 snapshot、当前提交的 macOS workflow 以及原生窗口交互已形成证据。S0 独立初始化阶段验收条件已通过。真实 LatestNews 服务联调、性能实验和其他平台属于后续阶段，下一项工作是按计划进入 S1。
