@@ -78,6 +78,41 @@ pub struct SourcesMeta {
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct BatchResponse {
+    pub data: BatchData,
+    pub meta: BatchMeta,
+    #[serde(default)]
+    pub errors: Vec<ApiError>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct BatchData {
+    pub items: Vec<ArticleItem>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchMeta {
+    pub limit: usize,
+    #[serde(default)]
+    pub since: Option<String>,
+    #[serde(default)]
+    pub columns: Vec<String>,
+    #[serde(default)]
+    pub types: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArticleItem {
+    pub id: String,
+    pub title: String,
+    pub url: String,
+    pub published_at: String,
+    pub source_id: String,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SourceMetadataItem {
     pub id: String,
@@ -115,6 +150,13 @@ pub enum ValidationError {
     InvalidSourceInterval,
     InvalidSourceHome,
     InvalidSourceMeta,
+    InvalidBatchMeta,
+    InvalidBatchItemCount,
+    InvalidItemId,
+    InvalidItemTitle,
+    InvalidItemUrl,
+    InvalidItemPublishedAt,
+    InvalidItemSourceId,
 }
 
 impl NodeResponse {
@@ -148,6 +190,45 @@ impl SourcesResponse {
             return Err(ValidationError::InvalidSourceMeta);
         }
         validate_source_items(&self.data.sources)
+    }
+}
+
+impl BatchResponse {
+    pub fn validate(&self) -> Result<(), ValidationError> {
+        if self.meta.limit > 100 {
+            return Err(ValidationError::InvalidBatchMeta);
+        }
+        if self.data.items.len() > 100 {
+            return Err(ValidationError::InvalidBatchItemCount);
+        }
+        if self.data.items.len() > self.meta.limit {
+            return Err(ValidationError::InvalidBatchMeta);
+        }
+        for item in &self.data.items {
+            item.validate()?;
+        }
+        Ok(())
+    }
+}
+
+impl ArticleItem {
+    fn validate(&self) -> Result<(), ValidationError> {
+        if !valid_id(&self.id) {
+            return Err(ValidationError::InvalidItemId);
+        }
+        if self.title.trim().is_empty() || self.title.chars().count() > MAX_NAME_LENGTH {
+            return Err(ValidationError::InvalidItemTitle);
+        }
+        if !valid_http_url(&self.url) {
+            return Err(ValidationError::InvalidItemUrl);
+        }
+        if self.published_at.trim().is_empty() {
+            return Err(ValidationError::InvalidItemPublishedAt);
+        }
+        if !valid_id(&self.source_id) {
+            return Err(ValidationError::InvalidItemSourceId);
+        }
+        Ok(())
     }
 }
 
@@ -330,6 +411,79 @@ mod tests {
         assert_eq!(
             invalid_home.validate(),
             Err(ValidationError::InvalidSourceHome)
+        );
+    }
+
+    #[test]
+    fn batch_decodes_camel_case_article_fields_and_accepts_valid_item() {
+        let response: BatchResponse = serde_json::from_str(
+            r#"{
+                "data": {"items": [{
+                    "id": "article-1",
+                    "title": "A useful article",
+                    "url": "https://example.test/article-1",
+                    "publishedAt": "2026-12-20T00:00:00Z",
+                    "sourceId": "rss"
+                }]},
+                "meta": {"limit": 20, "since": "2026-12-19T00:00:00Z"},
+                "errors": []
+            }"#,
+        )
+        .unwrap();
+
+        assert_eq!(response.data.items[0].source_id, "rss");
+        assert_eq!(response.validate(), Ok(()));
+    }
+
+    #[test]
+    fn batch_rejects_non_http_article_url() {
+        let response = BatchResponse {
+            data: BatchData {
+                items: vec![ArticleItem {
+                    id: "article-1".into(),
+                    title: "A useful article".into(),
+                    url: "javascript:alert(1)".into(),
+                    published_at: "2026-12-20T00:00:00Z".into(),
+                    source_id: "rss".into(),
+                }],
+            },
+            meta: BatchMeta {
+                limit: 20,
+                since: None,
+                columns: Vec::new(),
+                types: Vec::new(),
+            },
+            errors: Vec::new(),
+        };
+
+        assert_eq!(response.validate(), Err(ValidationError::InvalidItemUrl));
+    }
+
+    #[test]
+    fn batch_rejects_more_than_one_hundred_items() {
+        let item = ArticleItem {
+            id: "article-1".into(),
+            title: "A useful article".into(),
+            url: "https://example.test/article-1".into(),
+            published_at: "2026-12-20T00:00:00Z".into(),
+            source_id: "rss".into(),
+        };
+        let response = BatchResponse {
+            data: BatchData {
+                items: vec![item; 101],
+            },
+            meta: BatchMeta {
+                limit: 100,
+                since: None,
+                columns: Vec::new(),
+                types: Vec::new(),
+            },
+            errors: Vec::new(),
+        };
+
+        assert_eq!(
+            response.validate(),
+            Err(ValidationError::InvalidBatchItemCount)
         );
     }
 }
