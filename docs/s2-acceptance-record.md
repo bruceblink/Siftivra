@@ -101,6 +101,8 @@ cargo test --workspace --locked
   - `apps/desktop`：33 个测试通过，其中 27 个既有 desktop tests 和 6 个 history/Waker tests。
   - 文档测试无失败。
 
+最新存储边界切片另执行了 `cargo test -p siftivra-storage --locked -- --test-threads=1` 和 `cargo clippy -p siftivra-storage --all-targets --locked -- -D warnings`；14 个 storage tests 全部通过，Clippy 无 warning。该次 targeted 检查覆盖 `9c17883` 和 `755c955` 的新增测试。
+
 本轮真实联调只访问一次真实服务，没有保存 token、Cookie、响应正文或真实账户数据。新增和拆分后的 Rust 源文件均小于 600 行。API、contract 和 core 的模块拆分均保持 crate-root 公开导入兼容。
 
 ## 未完成或未执行
