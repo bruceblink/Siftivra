@@ -46,8 +46,7 @@ fn native_history_client_search_sends_get_and_decodes_response() {
 
     let request = String::from_utf8(fixture.join()).expect("request is valid HTTP text");
     assert!(
-        request
-            .starts_with("GET /api/v1/articles/search?q=rust&limit=20&sourceId=rss HTTP/1.1\r\n")
+        request.starts_with("GET /api/v1/articles/search?q=rust&limit=20&source=rss HTTP/1.1\r\n")
     );
 }
 

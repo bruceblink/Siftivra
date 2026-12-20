@@ -73,7 +73,7 @@ pub fn build_article_search_request(
         if !valid_source_id(source_id) {
             return Err(HistoryRequestError::InvalidSourceId);
         }
-        url.push_str("&sourceId=");
+        url.push_str("&source=");
         url.push_str(&percent_encode(source_id));
     }
     if let Some(since) = request.since.as_ref() {

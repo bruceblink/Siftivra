@@ -83,7 +83,7 @@ fn client_search_sends_get_without_body_and_preserves_request_id() {
     assert!(transport.requests[0].body.is_empty());
     assert_eq!(
         transport.requests[0].url,
-        "https://news.example.test/api/v1/articles/search?q=rust&limit=20&sourceId=rss"
+        "https://news.example.test/api/v1/articles/search?q=rust&limit=20&source=rss"
     );
 }
 
@@ -106,7 +106,7 @@ fn client_event_builds_fixed_limit_get() {
 #[test]
 fn client_accepts_fixture_transport_for_valid_empty_search() {
     let base_url = "https://news.example.test";
-    let url = format!("{base_url}/api/v1/articles/search?q=rust&limit=20&sourceId=rss");
+    let url = format!("{base_url}/api/v1/articles/search?q=rust&limit=20&source=rss");
     let transport = FixtureTransport::with_base_url(base_url).unwrap().route(
         HttpMethod::Get,
         url,

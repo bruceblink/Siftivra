@@ -26,7 +26,7 @@ fn search_builder_constructs_encoded_read_only_get() {
     assert_eq!(built.method, HttpMethod::Get);
     assert_eq!(
         built.url,
-        "https://news.example.test/api/v1/articles/search?q=rust%20async&limit=20&sourceId=hacker%2Fnews&since=1780000000000"
+        "https://news.example.test/api/v1/articles/search?q=rust%20async&limit=20&source=hacker%2Fnews&since=1780000000000"
     );
     assert!(built.body.is_empty());
 }
@@ -43,7 +43,7 @@ fn search_builder_encodes_string_since_and_source() {
         .expect("valid string since");
     assert_eq!(
         built.url,
-        "http://localhost:8080/api/v1/articles/search?q=a%2Bb%3F&limit=1&sourceId=rss%2Fnews&since=1781956800000"
+        "http://localhost:8080/api/v1/articles/search?q=a%2Bb%3F&limit=1&source=rss%2Fnews&since=1781956800000"
     );
 }
 
@@ -68,7 +68,7 @@ fn search_builder_matches_service_source_query_limit() {
     let trimmed =
         build_article_search_request(RequestId::new(11), "https://news.example.test", &request)
             .expect("trimmed source id is accepted");
-    assert!(trimmed.url.contains("&sourceId=rss&"));
+    assert!(trimmed.url.contains("&source=rss&"));
 
     request.source_id = Some("a".repeat(128));
     assert!(
