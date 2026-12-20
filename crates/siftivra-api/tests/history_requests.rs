@@ -32,6 +32,30 @@ fn search_builder_constructs_encoded_read_only_get() {
 }
 
 #[test]
+fn search_builder_emits_each_query_key_once() {
+    let request = ArticleSearchRequest {
+        query: "rust".into(),
+        source_id: Some("rss".into()),
+        since: Some(serde_json::json!(1_780_000_000_u64)),
+        limit: 20,
+    };
+    let built =
+        build_article_search_request(RequestId::new(16), "https://news.example.test", &request)
+            .expect("valid search request");
+    let query = built.url.split_once('?').expect("query string").1;
+    let keys: Vec<_> = query
+        .split('&')
+        .map(|part| part.split_once('=').expect("query value").0)
+        .collect();
+
+    assert_eq!(keys, ["q", "limit", "source", "since"]);
+    assert_eq!(query.matches("q=").count(), 1);
+    assert_eq!(query.matches("limit=").count(), 1);
+    assert_eq!(query.matches("source=").count(), 1);
+    assert_eq!(query.matches("since=").count(), 1);
+}
+
+#[test]
 fn search_builder_encodes_string_since_and_source() {
     let request = ArticleSearchRequest {
         query: "a+b?".into(),
