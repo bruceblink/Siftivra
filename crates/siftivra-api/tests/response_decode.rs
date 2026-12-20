@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use serde_json::Value;
 use siftivra_api::{
     DEFAULT_RESPONSE_BODY_LIMIT, DecodeError, HttpResponse, RequestId, SourceBatchRequest,
     SourceItemsRequest, decode_batch, decode_batch_for_request, decode_node, decode_source_items,
@@ -238,6 +239,195 @@ fn source_items_echo_body() -> &'static [u8] {
         "meta": {"generatedAt":1780000000000,"sourceId":"rss","status":"success","itemCount":0,"unfilteredItemCount":0,"since":1780000000000,"limit":20},
         "errors": []
     }"#
+}
+
+fn source_items_echo_value() -> Value {
+    serde_json::from_slice(source_items_echo_body()).expect("source-items fixture is valid JSON")
+}
+
+fn batch_echo_value() -> Value {
+    serde_json::from_slice(valid_batch_body()).expect("batch fixture is valid JSON")
+}
+
+fn source_items_request_without_optional_values() -> SourceItemsRequest {
+    SourceItemsRequest {
+        expected_source_id: "rss".into(),
+        since: None,
+        limit: None,
+        latest: false,
+    }
+}
+
+fn batch_request_without_optional_values() -> SourceBatchRequest {
+    SourceBatchRequest {
+        source_ids: vec!["rss".into()],
+        columns: Vec::new(),
+        types: Vec::new(),
+        since: None,
+        limit: None,
+        latest: false,
+    }
+}
+
+fn assert_invalid_json(error: DecodeError, request_id: u64) {
+    assert!(matches!(
+        error,
+        DecodeError::InvalidJson {
+            request_id: actual,
+            ..
+        } if actual == RequestId::new(request_id)
+    ));
+}
+
+#[test]
+fn response_decoders_reject_explicit_null_optional_fields() {
+    for field in ["since", "limit"] {
+        let mut source_items = source_items_echo_value();
+        source_items["meta"][field] = Value::Null;
+        assert_invalid_json(
+            decode_source_items(response(
+                13,
+                200,
+                serde_json::to_vec(&source_items).expect("encode source-items fixture"),
+            ))
+            .unwrap_err(),
+            13,
+        );
+
+        let mut batch = batch_echo_value();
+        batch["meta"]["filters"][field] = Value::Null;
+        assert_invalid_json(
+            decode_batch(response(
+                14,
+                200,
+                serde_json::to_vec(&batch).expect("encode batch fixture"),
+            ))
+            .unwrap_err(),
+            14,
+        );
+    }
+}
+
+#[test]
+fn response_decoders_accept_missing_optional_fields_as_none() {
+    for field in ["since", "limit"] {
+        let mut source_items = source_items_echo_value();
+        source_items["meta"].as_object_mut().unwrap().remove(field);
+        let decoded = decode_source_items(response(
+            15,
+            200,
+            serde_json::to_vec(&source_items).expect("encode source-items fixture"),
+        ))
+        .expect("missing source-items optional field");
+        assert_eq!(decoded.meta.since.is_some(), field != "since");
+        assert_eq!(decoded.meta.limit.is_some(), field != "limit");
+
+        let mut batch = batch_echo_value();
+        batch["meta"]["filters"]
+            .as_object_mut()
+            .unwrap()
+            .remove(field);
+        let decoded = decode_batch(response(
+            16,
+            200,
+            serde_json::to_vec(&batch).expect("encode batch fixture"),
+        ))
+        .expect("missing batch optional field");
+        assert_eq!(decoded.meta.filters.since.is_some(), field != "since");
+        assert_eq!(decoded.meta.filters.limit.is_some(), field != "limit");
+    }
+}
+
+#[test]
+fn request_aware_decoders_reject_explicit_null_optional_fields() {
+    for field in ["since", "limit"] {
+        let mut source_items = source_items_echo_value();
+        source_items["meta"][field] = Value::Null;
+        assert_invalid_json(
+            decode_source_items_for_request(
+                response(
+                    17,
+                    200,
+                    serde_json::to_vec(&source_items).expect("encode source-items fixture"),
+                ),
+                &SourceItemsRequest {
+                    expected_source_id: "rss".into(),
+                    since: Some(serde_json::json!(1_780_000_000_000_u64)),
+                    limit: Some(20),
+                    latest: false,
+                },
+            )
+            .unwrap_err(),
+            17,
+        );
+
+        let mut batch = batch_echo_value();
+        batch["meta"]["filters"][field] = Value::Null;
+        assert_invalid_json(
+            decode_batch_for_request(
+                response(
+                    18,
+                    200,
+                    serde_json::to_vec(&batch).expect("encode batch fixture"),
+                ),
+                &SourceBatchRequest {
+                    source_ids: vec!["rss".into()],
+                    columns: Vec::new(),
+                    types: Vec::new(),
+                    since: Some(serde_json::json!(1_780_000_000_000_u64)),
+                    limit: Some(20),
+                    latest: false,
+                },
+            )
+            .unwrap_err(),
+            18,
+        );
+    }
+}
+
+#[test]
+fn request_aware_decoders_accept_missing_optional_fields_as_none() {
+    let mut source_items = source_items_echo_value();
+    source_items["meta"]
+        .as_object_mut()
+        .unwrap()
+        .remove("since");
+    source_items["meta"]
+        .as_object_mut()
+        .unwrap()
+        .remove("limit");
+    let decoded = decode_source_items_for_request(
+        response(
+            19,
+            200,
+            serde_json::to_vec(&source_items).expect("encode source-items fixture"),
+        ),
+        &source_items_request_without_optional_values(),
+    )
+    .expect("missing source-items optional fields");
+    assert!(decoded.meta.since.is_none());
+    assert!(decoded.meta.limit.is_none());
+
+    let mut batch = batch_echo_value();
+    batch["meta"]["filters"]
+        .as_object_mut()
+        .unwrap()
+        .remove("since");
+    batch["meta"]["filters"]
+        .as_object_mut()
+        .unwrap()
+        .remove("limit");
+    let decoded = decode_batch_for_request(
+        response(
+            20,
+            200,
+            serde_json::to_vec(&batch).expect("encode batch fixture"),
+        ),
+        &batch_request_without_optional_values(),
+    )
+    .expect("missing batch optional fields");
+    assert!(decoded.meta.filters.since.is_none());
+    assert!(decoded.meta.filters.limit.is_none());
 }
 
 #[test]

@@ -21,7 +21,6 @@ fn valid_batch() -> Value {
                 "sourceIds": ["rss"],
                 "columns": [],
                 "types": [],
-                "since": null,
                 "limit": 20
             }
         },
@@ -62,7 +61,6 @@ fn source_items_errors_are_required() {
             "status": "success",
             "itemCount": 0,
             "unfilteredItemCount": 0,
-            "since": null,
             "limit": 20
         },
         "errors": []

@@ -1,5 +1,43 @@
 use serde::{Deserialize, Serialize};
 
+/// Deserializes an optional response field while preserving the wire contract:
+/// an omitted field maps to `None`, but an explicit JSON `null` is rejected.
+/// LatestNews marks these fields as Zod `.optional()`, which has this behavior.
+fn deserialize_optional_non_null<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de>,
+{
+    struct OptionalNonNullVisitor<T>(std::marker::PhantomData<fn() -> T>);
+
+    impl<'de, T> serde::de::Visitor<'de> for OptionalNonNullVisitor<T>
+    where
+        T: serde::Deserialize<'de>,
+    {
+        type Value = Option<T>;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str("a non-null optional value")
+        }
+
+        fn visit_none<E>(self) -> Result<Self::Value, E>
+        where
+            E: serde::de::Error,
+        {
+            Err(E::custom("explicit null is not allowed"))
+        }
+
+        fn visit_some<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
+        where
+            D: serde::Deserializer<'de>,
+        {
+            T::deserialize(deserializer).map(Some)
+        }
+    }
+
+    deserializer.deserialize_option(OptionalNonNullVisitor(std::marker::PhantomData))
+}
+
 pub(crate) const MAX_ID_LENGTH: usize = 160;
 pub(crate) const MAX_NAME_LENGTH: usize = 500;
 
@@ -119,9 +157,9 @@ pub struct SourceItemsMeta {
     pub status: SourceStatus,
     pub item_count: usize,
     pub unfiltered_item_count: usize,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_optional_non_null")]
     pub since: Option<serde_json::Value>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_optional_non_null")]
     pub limit: Option<usize>,
 }
 
@@ -153,9 +191,9 @@ pub struct BatchFilters {
     pub source_ids: Vec<String>,
     pub columns: Vec<String>,
     pub types: Vec<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_optional_non_null")]
     pub since: Option<serde_json::Value>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_optional_non_null")]
     pub limit: Option<usize>,
 }
 
