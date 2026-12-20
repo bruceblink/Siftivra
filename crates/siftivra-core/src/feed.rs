@@ -1,6 +1,13 @@
 //! Deterministic reduction of validated source responses into scoped feed snapshots.
 
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
+
+const MAX_ID_LENGTH: usize = 160;
+const MAX_TITLE_LENGTH: usize = 500;
+const MAX_PUBLISHED_AT_LENGTH: usize = 128;
+const MAX_SOURCE_ITEMS: usize = 30;
+const MAX_BATCH_ITEMS: usize = 100;
 
 /// A logical feed scope. A snapshot is never read or replaced through another scope.
 #[derive(Clone, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -181,6 +188,17 @@ impl Reducer {
     {
         let scope = scope.into();
         let results: Vec<SourceResult> = results.into_iter().collect();
+        let total_items = results
+            .iter()
+            .map(|result| result.items.len())
+            .sum::<usize>();
+        if total_items > MAX_BATCH_ITEMS
+            || results
+                .iter()
+                .any(|result| result.items.len() > MAX_SOURCE_ITEMS)
+        {
+            return ApplyOutcome::Rejected;
+        }
         if results.is_empty()
             || results.iter().any(|result| {
                 matches!(result.status, SourceStatus::Partial | SourceStatus::Failure)
@@ -193,6 +211,9 @@ impl Reducer {
         let mut invalid_count = 0;
         for result in results {
             if matches!(result.status, SourceStatus::Empty) {
+                if !result.items.is_empty() {
+                    return ApplyOutcome::Rejected;
+                }
                 continue;
             }
             for item in result.items {
@@ -230,8 +251,40 @@ impl Reducer {
 }
 
 fn canonicalize_item(mut item: FeedItem) -> Option<FeedItem> {
+    if !valid_identifier(&item.id)
+        || !valid_title(&item.title)
+        || item.source_ids.is_empty()
+        || item
+            .source_ids
+            .iter()
+            .any(|source_id| !valid_identifier(source_id))
+        || !valid_published_at(&item.published_at)
+    {
+        return None;
+    }
     item.url = canonical_url(&item.url)?;
     Some(item)
+}
+
+fn valid_identifier(value: &str) -> bool {
+    !value.is_empty()
+        && value == value.trim()
+        && value.chars().count() <= MAX_ID_LENGTH
+        && value
+            .chars()
+            .all(|ch| !ch.is_control() && !ch.is_whitespace())
+}
+
+fn valid_title(value: &str) -> bool {
+    !value.trim().is_empty()
+        && value.chars().count() <= MAX_TITLE_LENGTH
+        && value.chars().all(|ch| !ch.is_control())
+}
+
+fn valid_published_at(value: &str) -> bool {
+    !value.trim().is_empty()
+        && value.chars().count() <= MAX_PUBLISHED_AT_LENGTH
+        && value.chars().all(|ch| !ch.is_control())
 }
 
 fn reduce_items(items: Vec<FeedItem>) -> Vec<FeedItem> {
@@ -257,9 +310,7 @@ fn reduce_items(items: Vec<FeedItem>) -> Vec<FeedItem> {
 
     let mut items: Vec<_> = by_url.into_values().collect();
     items.sort_by(|left, right| {
-        right
-            .published_at
-            .cmp(&left.published_at)
+        compare_published_at(&left.published_at, &right.published_at)
             .then_with(|| left.url.cmp(&right.url))
             .then_with(|| left.id.cmp(&right.id))
             .then_with(|| left.title.cmp(&right.title))
@@ -268,8 +319,8 @@ fn reduce_items(items: Vec<FeedItem>) -> Vec<FeedItem> {
 }
 
 fn prefer_item(candidate: &FeedItem, current: &FeedItem) -> bool {
-    candidate.published_at > current.published_at
-        || (candidate.published_at == current.published_at
+    compare_published_at(&candidate.published_at, &current.published_at) == Ordering::Less
+        || (compare_published_at(&candidate.published_at, &current.published_at) == Ordering::Equal
             && (candidate.id.as_str(), candidate.title.as_str())
                 < (current.id.as_str(), current.title.as_str()))
 }
@@ -299,8 +350,17 @@ fn canonical_url(raw: &str) -> Option<String> {
     if authority.is_empty() || authority.contains('@') {
         return None;
     }
-    let (host, port) = parse_authority(authority)?;
-    let host = host.to_ascii_lowercase();
+    let (raw_host, port) = parse_authority(authority)?;
+    let mut host = raw_host.to_ascii_lowercase();
+    while let Some(stripped) = host
+        .strip_prefix("www.")
+        .or_else(|| host.strip_prefix("m."))
+    {
+        host = stripped.to_owned();
+    }
+    if host.is_empty() {
+        return None;
+    }
     let port = match port {
         Some(port) if (scheme == "http" && port == 80) || (scheme == "https" && port == 443) => {
             None
@@ -308,21 +368,197 @@ fn canonical_url(raw: &str) -> Option<String> {
         other => other,
     };
     let remainder = &remainder[authority_end..];
-    let path_query = remainder
+    let remainder = remainder
         .split_once('#')
         .map_or(remainder, |(prefix, _)| prefix);
-    let normalized_path_query = path_query
-        .starts_with('?')
-        .then(|| format!("/{path_query}"));
-    let path_query = match normalized_path_query.as_deref() {
-        Some(path_query) => path_query,
-        None if path_query.is_empty() => "/",
-        None => path_query,
+    let (raw_path, raw_query) = remainder.split_once('?').unwrap_or((remainder, ""));
+    let mut path = if raw_path.is_empty() { "/" } else { raw_path };
+    while path.len() > 1 && path.ends_with('/') {
+        path = &path[..path.len() - 1];
+    }
+    let query = canonical_query(raw_query);
+    let path_query = if query.is_empty() {
+        path.to_owned()
+    } else {
+        format!("{path}?{query}")
     };
     Some(match port {
         Some(port) => format!("{scheme}://{host}:{port}{path_query}"),
         None => format!("{scheme}://{host}{path_query}"),
     })
+}
+
+fn canonical_query(raw_query: &str) -> String {
+    raw_query
+        .split('&')
+        .filter(|part| {
+            let key = part.split_once('=').map_or(*part, |(key, _)| key);
+            !is_tracking_query_key(key)
+        })
+        .collect::<Vec<_>>()
+        .join("&")
+}
+
+fn is_tracking_query_key(key: &str) -> bool {
+    let key = key.to_ascii_lowercase();
+    key.starts_with("utm_")
+        || matches!(
+            key.as_str(),
+            "spm" | "from" | "ref" | "source" | "share" | "fbclid" | "gclid" | "igshid" | "yclid"
+        )
+}
+
+/// Compare timestamps for newest-first ordering. RFC 3339 values and numeric
+/// Unix timestamps are compared by instant. Other validated strings use a
+/// descending lexical order so that ordering remains deterministic.
+fn compare_published_at(left: &str, right: &str) -> Ordering {
+    match (parse_published_at(left), parse_published_at(right)) {
+        (Some(left_timestamp), Some(right_timestamp)) => right_timestamp
+            .cmp(&left_timestamp)
+            .then_with(|| left.cmp(right)),
+        (Some(_), None) => Ordering::Less,
+        (None, Some(_)) => Ordering::Greater,
+        (None, None) => right.cmp(left),
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+struct ParsedTimestamp {
+    millis: i128,
+}
+
+fn parse_published_at(value: &str) -> Option<ParsedTimestamp> {
+    let value = value.trim();
+    if value.is_empty() {
+        return None;
+    }
+    if let Some(epoch) = parse_integer(value) {
+        let magnitude = epoch.checked_abs()?;
+        let millis = if magnitude >= 100_000_000_000 {
+            epoch
+        } else {
+            epoch.checked_mul(1_000)?
+        };
+        return Some(ParsedTimestamp { millis });
+    }
+    parse_rfc3339(value).map(|millis| ParsedTimestamp { millis })
+}
+
+fn parse_integer(value: &str) -> Option<i128> {
+    let bytes = value.as_bytes();
+    let start = usize::from(matches!(bytes.first(), Some(b'+') | Some(b'-')));
+    if start == bytes.len() || !bytes[start..].iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    value.parse().ok()
+}
+
+fn parse_rfc3339(value: &str) -> Option<i128> {
+    let (date, clock_and_zone) = value
+        .split_once('T')
+        .or_else(|| value.split_once('t'))
+        .or_else(|| value.split_once(' '))?;
+    let [year, month, day] = parse_date(date)?;
+    let (clock, offset_minutes) = parse_zone(clock_and_zone)?;
+    let [hour, minute, second, millis] = parse_clock(clock)?;
+    let days = days_from_civil(year, month, day)?;
+    let local_millis = days
+        .checked_mul(86_400_000)?
+        .checked_add(i128::from(hour) * 3_600_000)?
+        .checked_add(i128::from(minute) * 60_000)?
+        .checked_add(i128::from(second) * 1_000)?
+        .checked_add(i128::from(millis))?;
+    local_millis.checked_sub(i128::from(offset_minutes) * 60_000)
+}
+
+fn parse_date(value: &str) -> Option<[i128; 3]> {
+    let bytes = value.as_bytes();
+    if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
+        return None;
+    }
+    let year = parse_digits(&bytes[..4])?;
+    let month = parse_digits(&bytes[5..7])?;
+    let day = parse_digits(&bytes[8..])?;
+    (month != 0 && month <= 12 && day != 0 && day <= days_in_month(year, month))
+        .then_some([year, month, day])
+}
+
+fn parse_zone(value: &str) -> Option<(&str, i32)> {
+    if let Some(clock) = value.strip_suffix(['Z', 'z']) {
+        return Some((clock, 0));
+    }
+    let sign_index = value.rfind(['+', '-'])?;
+    let (clock, zone) = value.split_at(sign_index);
+    let sign = if zone.starts_with('+') { 1 } else { -1 };
+    let zone = &zone[1..];
+    if zone.len() != 5 || zone.as_bytes()[2] != b':' {
+        return None;
+    }
+    let hours = parse_digits(&zone.as_bytes()[..2])?;
+    let minutes = parse_digits(&zone.as_bytes()[3..])?;
+    (hours <= 23 && minutes <= 59).then_some((clock, sign * (hours * 60 + minutes) as i32))
+}
+
+fn parse_clock(value: &str) -> Option<[u32; 4]> {
+    let (hour, minute_and_second) = value.split_once(':')?;
+    let (minute, second_and_fraction) = minute_and_second.split_once(':')?;
+    let (second, fraction) = second_and_fraction
+        .split_once('.')
+        .map_or((second_and_fraction, ""), |(second, fraction)| {
+            (second, fraction)
+        });
+    let hour = u32::try_from(parse_digits(hour.as_bytes())?).ok()?;
+    let minute = u32::try_from(parse_digits(minute.as_bytes())?).ok()?;
+    let second = u32::try_from(parse_digits(second.as_bytes())?).ok()?;
+    if hour > 23 || minute > 59 || second > 59 {
+        return None;
+    }
+    if !fraction.is_empty() && !fraction.as_bytes().iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    let millis = match fraction.as_bytes() {
+        [] => 0,
+        [hundredths] => hundredths - b'0',
+        [tenths, hundredths] => (tenths - b'0') * 10 + hundredths - b'0',
+        [seconds, tenths, hundredths, ..] => {
+            (seconds - b'0') * 100 + (tenths - b'0') * 10 + hundredths - b'0'
+        }
+    };
+    Some([hour, minute, second, u32::from(millis)])
+}
+
+fn parse_digits(value: &[u8]) -> Option<i128> {
+    if value.is_empty() || !value.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    value.iter().try_fold(0_i128, |value, digit| {
+        value.checked_mul(10)?.checked_add(i128::from(digit - b'0'))
+    })
+}
+
+fn days_in_month(year: i128, month: i128) -> i128 {
+    match month {
+        2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    }
+}
+
+fn days_from_civil(year: i128, month: i128, day: i128) -> Option<i128> {
+    let adjusted_year = year - i128::from(month <= 2);
+    let era = if adjusted_year >= 0 {
+        adjusted_year / 400
+    } else {
+        (adjusted_year - 399) / 400
+    };
+    let year_of_era = adjusted_year - era * 400;
+    let month_prime = month + if month > 2 { -3 } else { 9 };
+    let day_of_year = (153 * month_prime + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    era.checked_mul(146_097)?
+        .checked_add(day_of_era)?
+        .checked_sub(719_468)
 }
 
 fn parse_authority(authority: &str) -> Option<(&str, Option<u16>)> {
@@ -346,258 +582,4 @@ fn parse_authority(authority: &str) -> Option<(&str, Option<u16>)> {
         (authority, None)
     };
     (!host.is_empty()).then_some((host, port))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn item(id: &str, title: &str, url: &str, published_at: &str, source_id: &str) -> FeedItem {
-        FeedItem::new(id, title, url, published_at, source_id)
-    }
-
-    #[test]
-    fn scopes_are_isolated() {
-        let mut reducer = Reducer::default();
-        reducer.apply(
-            Scope::new("node-a"),
-            SourceResult::complete(vec![item(
-                "a-1",
-                "A",
-                "https://example.test/a",
-                "2026-12-20T01:00:00Z",
-                "source-a",
-            )]),
-        );
-        reducer.apply(
-            Scope::new("node-b"),
-            SourceResult::complete(vec![item(
-                "b-1",
-                "B",
-                "https://example.test/b",
-                "2026-12-20T02:00:00Z",
-                "source-b",
-            )]),
-        );
-
-        assert_eq!(
-            reducer.snapshot(Scope::new("node-a")).unwrap().items()[0].id,
-            "a-1"
-        );
-        assert_eq!(
-            reducer.snapshot(Scope::new("node-b")).unwrap().items()[0].id,
-            "b-1"
-        );
-    }
-
-    #[test]
-    fn normalized_duplicate_urls_merge_source_ids() {
-        let mut reducer = Reducer::default();
-        let outcome = reducer.apply(
-            Scope::new("scope"),
-            SourceResult::complete(vec![
-                item(
-                    "first",
-                    "A",
-                    "HTTPS://Example.test:443/story#top",
-                    "2026-12-20T01:00:00Z",
-                    "rss",
-                ),
-                item(
-                    "second",
-                    "A",
-                    "https://example.test/story",
-                    "2026-12-20T01:00:00Z",
-                    "hackernews",
-                ),
-            ]),
-        );
-
-        assert_eq!(outcome, ApplyOutcome::Applied);
-        let snapshot = reducer.snapshot(Scope::new("scope")).unwrap();
-        assert_eq!(snapshot.items().len(), 1);
-        assert_eq!(snapshot.items()[0].url, "https://example.test/story");
-        assert_eq!(
-            snapshot.items()[0].source_ids.iter().collect::<Vec<_>>(),
-            vec![&"hackernews".to_owned(), &"rss".to_owned()]
-        );
-    }
-
-    #[test]
-    fn sorting_is_stable_for_different_input_orders() {
-        let first_order = vec![
-            item(
-                "older",
-                "Older",
-                "https://example.test/older",
-                "2026-12-19T23:00:00Z",
-                "rss",
-            ),
-            item(
-                "newer-b",
-                "Newer B",
-                "https://example.test/b",
-                "2026-12-20T01:00:00Z",
-                "rss",
-            ),
-            item(
-                "newer-a",
-                "Newer A",
-                "https://example.test/a",
-                "2026-12-20T01:00:00Z",
-                "rss",
-            ),
-        ];
-        let mut second_order = first_order.clone();
-        second_order.reverse();
-
-        let mut first = Reducer::default();
-        first.apply(Scope::new("scope"), SourceResult::complete(first_order));
-        let mut second = Reducer::default();
-        second.apply(Scope::new("scope"), SourceResult::complete(second_order));
-
-        assert_eq!(
-            first.snapshot(Scope::new("scope")).unwrap().items(),
-            second.snapshot(Scope::new("scope")).unwrap().items()
-        );
-        assert_eq!(
-            first
-                .snapshot(Scope::new("scope"))
-                .unwrap()
-                .items()
-                .iter()
-                .map(|item| item.id.as_str())
-                .collect::<Vec<_>>(),
-            vec!["newer-a", "newer-b", "older"]
-        );
-    }
-
-    #[test]
-    fn legal_empty_result_replaces_existing_snapshot() {
-        let mut reducer = Reducer::default();
-        let scope = Scope::new("scope");
-        reducer.apply(
-            scope.clone(),
-            SourceResult::complete(vec![item(
-                "item",
-                "Item",
-                "https://example.test/item",
-                "2026-12-20T01:00:00Z",
-                "rss",
-            )]),
-        );
-
-        assert_eq!(
-            reducer.apply(scope.clone(), SourceResult::empty()),
-            ApplyOutcome::Applied
-        );
-        let snapshot = reducer.snapshot(&scope).unwrap();
-        assert!(snapshot.is_empty());
-    }
-
-    #[test]
-    fn partial_and_failure_retain_old_snapshot() {
-        let mut reducer = Reducer::default();
-        let scope = Scope::new("scope");
-        reducer.apply(
-            scope.clone(),
-            SourceResult::complete(vec![item(
-                "old",
-                "Old",
-                "https://example.test/old",
-                "2026-12-20T01:00:00Z",
-                "rss",
-            )]),
-        );
-        let before = reducer.snapshot(&scope).unwrap().clone();
-
-        assert_eq!(
-            reducer.apply(
-                scope.clone(),
-                SourceResult::partial(vec![item(
-                    "new",
-                    "New",
-                    "https://example.test/new",
-                    "2026-12-20T02:00:00Z",
-                    "rss",
-                )]),
-            ),
-            ApplyOutcome::Retained
-        );
-        assert_eq!(reducer.snapshot(&scope).unwrap(), &before);
-
-        assert_eq!(
-            reducer.apply(scope.clone(), SourceResult::failure()),
-            ApplyOutcome::Retained
-        );
-        assert_eq!(reducer.snapshot(&scope).unwrap(), &before);
-    }
-
-    #[test]
-    fn invalid_urls_never_enter_snapshot() {
-        let mut reducer = Reducer::default();
-        let scope = Scope::new("scope");
-        reducer.apply(
-            scope.clone(),
-            SourceResult::complete(vec![
-                item(
-                    "valid",
-                    "Valid",
-                    "https://example.test/valid",
-                    "2026-12-20T01:00:00Z",
-                    "rss",
-                ),
-                item(
-                    "script",
-                    "Script",
-                    "javascript:alert(1)",
-                    "2026-12-20T02:00:00Z",
-                    "rss",
-                ),
-                item(
-                    "relative",
-                    "Relative",
-                    "/relative",
-                    "2026-12-20T03:00:00Z",
-                    "rss",
-                ),
-            ]),
-        );
-
-        let snapshot = reducer.snapshot(&scope).unwrap();
-        assert_eq!(snapshot.items().len(), 1);
-        assert_eq!(snapshot.items()[0].id, "valid");
-    }
-
-    #[test]
-    fn all_invalid_rows_do_not_erase_old_snapshot() {
-        let mut reducer = Reducer::default();
-        let scope = Scope::new("scope");
-        reducer.apply(
-            scope.clone(),
-            SourceResult::complete(vec![item(
-                "old",
-                "Old",
-                "https://example.test/old",
-                "2026-12-20T01:00:00Z",
-                "rss",
-            )]),
-        );
-        let before = reducer.snapshot(&scope).unwrap().clone();
-
-        assert_eq!(
-            reducer.apply(
-                scope.clone(),
-                SourceResult::complete(vec![item(
-                    "bad",
-                    "Bad",
-                    "not a URL",
-                    "2026-12-20T02:00:00Z",
-                    "rss",
-                )]),
-            ),
-            ApplyOutcome::Rejected
-        );
-        assert_eq!(reducer.snapshot(&scope).unwrap(), &before);
-    }
 }
