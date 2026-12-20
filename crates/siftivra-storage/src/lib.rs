@@ -534,4 +534,27 @@ mod tests {
             ReadingStatus::Unread
         );
     }
+
+    #[test]
+    fn failed_write_transaction_is_absent_after_reopen() {
+        let database = TempDatabase::new();
+        let scope = scope("node", "feed");
+        {
+            let mut storage = Storage::open(&database.path).unwrap();
+            let error: Result<(), StorageError> = storage.write_transaction(|transaction| {
+                transaction.execute(
+                    "INSERT INTO reading_state (node_scope, account_scope, profile, article_key, status, updated_at_ms) VALUES ('node', 'account', 'profile', 'article', 'read', 1)",
+                    [],
+                )?;
+                Err(StorageError::Aborted)
+            });
+            assert!(matches!(error, Err(StorageError::Aborted)));
+        }
+
+        let reopened = Storage::open(&database.path).unwrap();
+        assert_eq!(
+            reopened.get_reading_state(&scope, "article").unwrap(),
+            ReadingStatus::Unread
+        );
+    }
 }

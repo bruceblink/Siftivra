@@ -262,17 +262,35 @@ mod tests {
             storage.export_snapshot().unwrap()
         };
         let reopened = TempDatabase::new();
-        let mut target = Storage::open(&reopened.path).unwrap();
-        target.import_snapshot(&exported).unwrap();
+        {
+            let mut target = Storage::open(&reopened.path).unwrap();
+            target.import_snapshot(&exported).unwrap();
+            assert_eq!(
+                target.get_cache_snapshot(&first).unwrap().unwrap().payload,
+                b"cache-a"
+            );
+            assert_eq!(
+                target.get_reading_state(&second, "article-b").unwrap(),
+                ReadingStatus::Saved
+            );
+            assert_eq!(target.export_snapshot().unwrap(), exported);
+        }
+        let reopened_target = Storage::open(&reopened.path).unwrap();
         assert_eq!(
-            target.get_cache_snapshot(&first).unwrap().unwrap().payload,
+            reopened_target
+                .get_cache_snapshot(&first)
+                .unwrap()
+                .unwrap()
+                .payload,
             b"cache-a"
         );
         assert_eq!(
-            target.get_reading_state(&second, "article-b").unwrap(),
+            reopened_target
+                .get_reading_state(&second, "article-b")
+                .unwrap(),
             ReadingStatus::Saved
         );
-        assert_eq!(target.export_snapshot().unwrap(), exported);
+        assert_eq!(reopened_target.export_snapshot().unwrap(), exported);
     }
 
     #[test]
@@ -316,16 +334,28 @@ mod tests {
     #[test]
     fn invalid_record_and_oversize_imports_are_rejected() {
         let database = TempDatabase::new();
+        let scope = scope("feed");
         let mut storage = Storage::open(&database.path).unwrap();
+        storage
+            .put_cache_snapshot(&scope, 10, b"old", true)
+            .unwrap();
         let invalid = br#"{"version":1,"cache_snapshots":[],"reading_states":[{"node_scope":"node","account_scope":"account","profile":"profile","article_key":"article","status":"unknown","updated_at_ms":1}]}"#;
         assert!(matches!(
             storage.import_snapshot(invalid),
             Err(StorageError::ExportInvalid)
         ));
+        assert_eq!(
+            storage.get_cache_snapshot(&scope).unwrap().unwrap().payload,
+            b"old"
+        );
         let oversized = vec![b'['; MAX_EXPORT_RECORDS * 1024 + 1];
         assert!(matches!(
             storage.import_snapshot(&oversized),
             Err(StorageError::ExportTooLarge)
         ));
+        assert_eq!(
+            storage.get_cache_snapshot(&scope).unwrap().unwrap().payload,
+            b"old"
+        );
     }
 }
