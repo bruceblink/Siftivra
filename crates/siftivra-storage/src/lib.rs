@@ -510,6 +510,8 @@ fn valid_text(value: &str, max_length: usize) -> bool {
 }
 
 #[cfg(test)]
+mod export_version_tests;
+#[cfg(test)]
 mod history_tests;
 #[cfg(test)]
 mod tests;

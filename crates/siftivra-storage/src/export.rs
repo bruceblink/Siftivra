@@ -238,6 +238,9 @@ fn validate_envelope(envelope: &ExportEnvelope) -> Result<(), StorageError> {
     if envelope.version == LEGACY_EXPORT_VERSION && envelope.history_search_snapshots.is_some() {
         return Err(StorageError::ExportInvalid);
     }
+    if envelope.version == EXPORT_VERSION && envelope.history_search_snapshots.is_none() {
+        return Err(StorageError::ExportInvalid);
+    }
     let history_search_snapshots = envelope
         .history_search_snapshots
         .as_deref()
