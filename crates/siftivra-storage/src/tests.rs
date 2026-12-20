@@ -121,6 +121,58 @@ fn cache_scope_isolation_and_incomplete_retention() {
 }
 
 #[test]
+fn independent_connections_share_committed_cache_without_clearing_reading_state() {
+    let database = TempDatabase::new();
+    let first_scope = scope("node-a", "feed");
+    let second_scope = scope("node-b", "feed");
+    let mut writer = Storage::open(&database.path).unwrap();
+    let mut peer = Storage::open(&database.path).unwrap();
+
+    writer
+        .put_cache_snapshot(&first_scope, 10, b"complete", true)
+        .unwrap();
+    writer
+        .set_reading_state(&first_scope, "article-1", ReadingStatus::Read, 10)
+        .unwrap();
+    assert_eq!(
+        peer.get_cache_snapshot(&first_scope)
+            .unwrap()
+            .unwrap()
+            .payload,
+        b"complete"
+    );
+    assert_eq!(
+        peer.get_reading_state(&first_scope, "article-1").unwrap(),
+        ReadingStatus::Read
+    );
+
+    assert_eq!(
+        peer.put_cache_snapshot(&first_scope, 20, b"partial", false)
+            .unwrap(),
+        CacheWriteOutcome::RetainedComplete
+    );
+    assert_eq!(
+        writer
+            .get_cache_snapshot(&first_scope)
+            .unwrap()
+            .unwrap()
+            .payload,
+        b"complete"
+    );
+    peer.put_cache_snapshot(&second_scope, 30, b"other", true)
+        .unwrap();
+    assert!(writer.get_cache_snapshot(&second_scope).unwrap().is_some());
+
+    assert!(peer.remove_cache_snapshot(&first_scope).unwrap());
+    assert!(writer.get_cache_snapshot(&first_scope).unwrap().is_none());
+    assert_eq!(
+        writer.get_reading_state(&first_scope, "article-1").unwrap(),
+        ReadingStatus::Read
+    );
+    assert!(peer.get_cache_snapshot(&second_scope).unwrap().is_some());
+}
+
+#[test]
 fn reading_state_persists_across_reopen_and_scope_isolation_holds() {
     let database = TempDatabase::new();
     let first = scope("node", "feed");
