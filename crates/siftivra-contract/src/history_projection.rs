@@ -101,7 +101,7 @@ fn project_id(value: &Value) -> Option<Value> {
     match value {
         Value::String(value) => {
             let value = value.trim();
-            (!value.is_empty() && value.chars().count() <= MAX_ID_LENGTH)
+            (!value.is_empty() && value.encode_utf16().count() <= MAX_ID_LENGTH)
                 .then(|| Value::String(value.to_owned()))
         }
         Value::Number(value) if value.as_f64().is_some_and(f64::is_finite) => {
@@ -118,7 +118,7 @@ fn project_date(value: &Value) -> Option<Value> {
         }
         Value::String(value) => {
             let value = value.trim();
-            (!value.is_empty() && value.chars().count() <= MAX_DATE_LENGTH)
+            (!value.is_empty() && value.encode_utf16().count() <= MAX_DATE_LENGTH)
                 .then(|| Value::String(value.to_owned()))
         }
         _ => None,
@@ -156,7 +156,7 @@ fn valid_archive_key(value: &str) -> bool {
 }
 
 fn safe_url(value: &str) -> Option<String> {
-    if value.len() > MAX_URL_LENGTH
+    if value.encode_utf16().count() > MAX_URL_LENGTH
         || value
             .chars()
             .any(|character| character.is_control() || character == '\\')
@@ -268,6 +268,33 @@ mod tests {
 
         valid["title"] = serde_json::json!("😀".repeat(250));
         valid["item"]["title"] = serde_json::json!("😀".repeat(251));
+        assert!(project_article_search_item(&valid).is_none());
+    }
+
+    #[test]
+    fn projection_ids_dates_and_urls_use_utf16_units_for_length_limits() {
+        let mut valid = row();
+        valid["item"]["id"] = serde_json::json!("😀".repeat(80));
+        valid["item"]["pubDate"] = serde_json::json!("😀".repeat(64));
+        assert!(project_article_search_item(&valid).is_some());
+
+        valid["item"]["id"] = serde_json::json!("😀".repeat(81));
+        assert!(project_article_search_item(&valid).is_none());
+
+        valid["item"]["id"] = serde_json::json!("article");
+        valid["item"]["pubDate"] = serde_json::json!("😀".repeat(65));
+        let projected = project_article_search_item(&valid).expect("date is dropped only");
+        assert_eq!(projected.item.pub_date, None);
+
+        let prefix = "https://example.test/";
+        let valid_url = format!(
+            "{prefix}{}",
+            "😀".repeat((4096 - prefix.encode_utf16().count()) / 2)
+        );
+        valid["canonicalUrl"] = serde_json::json!(valid_url.clone());
+        valid["item"]["url"] = serde_json::json!(valid_url.clone());
+        assert!(project_article_search_item(&valid).is_some());
+        valid["item"]["url"] = serde_json::json!(format!("{valid_url}😀"));
         assert!(project_article_search_item(&valid).is_none());
     }
 }

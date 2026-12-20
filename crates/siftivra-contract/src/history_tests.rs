@@ -121,6 +121,22 @@ fn article_titles_use_utf16_units_for_the_500_limit() {
 }
 
 #[test]
+fn history_ids_dates_and_urls_use_utf16_units_for_length_limits() {
+    assert!(valid_id(&"😀".repeat(80)));
+    assert!(!valid_id(&"😀".repeat(81)));
+    assert!(valid_source_id(&format!("a{}", "😀".repeat(79))));
+    assert!(!valid_source_id(&format!("a{}", "😀".repeat(80))));
+    assert!(valid_wire_date(&serde_json::json!("😀".repeat(64))));
+    assert!(!valid_wire_date(&serde_json::json!("😀".repeat(65))));
+
+    let prefix = "https://example.test/";
+    let valid_units = prefix.encode_utf16().count();
+    let valid_url = format!("{prefix}{}", "😀".repeat((4096 - valid_units) / 2));
+    assert!(valid_http_url(&valid_url));
+    assert!(!valid_http_url(&format!("{valid_url}😀")));
+}
+
+#[test]
 fn search_echo_validates_normalized_since_value() {
     let mut response = search(
         ArticleSearchStatus::Ok,

@@ -75,3 +75,29 @@ fn source_names_and_titles_use_utf16_units_for_the_500_limit() {
         Err(ValidationError::InvalidItemTitle)
     );
 }
+
+#[test]
+fn wire_ids_dates_and_urls_use_utf16_units_for_length_limits() {
+    let mut response = source_response(None, "title".into());
+    response.items[0].id = serde_json::json!("😀".repeat(80));
+    response.updated_time = serde_json::json!("😀".repeat(64));
+    assert_eq!(response.validate(), Ok(()));
+
+    response.items[0].id = serde_json::json!("😀".repeat(81));
+    assert_eq!(response.validate(), Err(ValidationError::InvalidItemId));
+
+    response.items[0].id = serde_json::json!("article");
+    response.updated_time = serde_json::json!("😀".repeat(65));
+    assert_eq!(response.validate(), Err(ValidationError::InvalidSourceMeta));
+
+    let prefix = "https://example.test/";
+    let valid_url = format!(
+        "{prefix}{}",
+        "😀".repeat((4096 - prefix.encode_utf16().count()) / 2)
+    );
+    response.updated_time = serde_json::json!(1_780_000_000_000_u64);
+    response.items[0].url = valid_url.clone();
+    assert_eq!(response.validate(), Ok(()));
+    response.items[0].url = format!("{valid_url}😀");
+    assert_eq!(response.validate(), Err(ValidationError::InvalidItemUrl));
+}

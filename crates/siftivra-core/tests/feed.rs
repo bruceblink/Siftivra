@@ -336,6 +336,68 @@ fn feed_item_fields_are_bounded_at_reducer_entry() {
 }
 
 #[test]
+fn feed_item_lengths_use_utf16_units_for_latestnews_bounds() {
+    let valid_url_prefix = "https://example.test/";
+    let valid_url = format!(
+        "{valid_url_prefix}{}",
+        "😀".repeat((4096 - valid_url_prefix.encode_utf16().count()) / 2)
+    );
+    let valid = FeedItem::new(
+        "😀".repeat(80),
+        "😀".repeat(250),
+        valid_url,
+        "😀".repeat(64),
+        "rss",
+    );
+    let mut reducer = Reducer::default();
+    assert_eq!(
+        reducer.apply(Scope::new("scope"), SourceResult::complete(vec![valid])),
+        ApplyOutcome::Applied
+    );
+
+    let invalid_items = [
+        FeedItem::new(
+            "😀".repeat(81),
+            "Title",
+            "https://example.test/item",
+            "2026-12-20T02:00:00Z",
+            "rss",
+        ),
+        FeedItem::new(
+            "id",
+            "😀".repeat(251),
+            "https://example.test/item",
+            "2026-12-20T02:00:00Z",
+            "rss",
+        ),
+        FeedItem::new(
+            "id",
+            "Title",
+            "https://example.test/item",
+            "😀".repeat(65),
+            "rss",
+        ),
+        FeedItem::new(
+            "id",
+            "Title",
+            format!(
+                "{valid_url_prefix}{}😀",
+                "😀".repeat((4096 - valid_url_prefix.encode_utf16().count()) / 2)
+            ),
+            "2026-12-20T02:00:00Z",
+            "rss",
+        ),
+    ];
+    for invalid in invalid_items {
+        let mut reducer = Reducer::default();
+        assert_eq!(
+            reducer.apply(Scope::new("scope"), SourceResult::complete(vec![invalid])),
+            ApplyOutcome::Rejected
+        );
+    }
+}
+
+#[test]
 fn canonical_url_removes_tracking_prefixes_fragment_and_non_root_slash() {
     let mut reducer = Reducer::default();
     reducer.apply(

@@ -11,6 +11,7 @@ use crate::types::{ApiError, NewsItem};
 
 const MAX_KEY_LENGTH: usize = 128;
 const MAX_TITLE_LENGTH: usize = 500;
+const MAX_URL_LENGTH: usize = 4096;
 const MAX_SOURCE_IDS: usize = 512;
 /// The LatestNews archive envelope timestamp bound in milliseconds.
 pub const MAX_ARTICLE_MILLISECONDS: u64 = 8_640_000_000_000_000;
@@ -313,7 +314,7 @@ fn valid_query(value: &str) -> bool {
 
 fn valid_id(value: &str) -> bool {
     !value.is_empty()
-        && value.chars().count() <= 160
+        && value.encode_utf16().count() <= 160
         && value
             .chars()
             .all(|ch| !ch.is_control() && !ch.is_whitespace())
@@ -327,7 +328,7 @@ fn valid_source_id(value: &str) -> bool {
     characters
         .next()
         .is_some_and(|first| first.is_ascii_alphanumeric())
-        && value.chars().count() <= 160
+        && value.encode_utf16().count() <= 160
         && characters.all(|character| !character.is_control() && !character.is_whitespace())
 }
 
@@ -374,7 +375,7 @@ fn valid_wire_id(value: &serde_json::Value) -> bool {
 fn valid_wire_date(value: &serde_json::Value) -> bool {
     match value {
         serde_json::Value::String(value) => {
-            !value.trim().is_empty() && value.chars().count() <= 128
+            !value.trim().is_empty() && value.encode_utf16().count() <= 128
         }
         serde_json::Value::Number(value) => value.as_f64().is_some_and(|value| value.is_finite()),
         _ => false,
@@ -387,6 +388,7 @@ fn valid_http_url(value: &str) -> bool {
     };
     if !(scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https"))
         || remainder.is_empty()
+        || value.encode_utf16().count() > MAX_URL_LENGTH
         || remainder.chars().any(|character| {
             character.is_whitespace() || character.is_control() || character == '\\'
         })

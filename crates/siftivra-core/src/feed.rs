@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 const MAX_ID_LENGTH: usize = 160;
 const MAX_TITLE_LENGTH: usize = 500;
 const MAX_PUBLISHED_AT_LENGTH: usize = 128;
+const MAX_URL_LENGTH: usize = 4_096;
 const MAX_SOURCE_ITEMS: usize = 30;
 const MAX_BATCH_ITEMS: usize = 100;
 
@@ -269,7 +270,7 @@ fn canonicalize_item(mut item: FeedItem) -> Option<FeedItem> {
 fn valid_identifier(value: &str) -> bool {
     !value.is_empty()
         && value == value.trim()
-        && value.chars().count() <= MAX_ID_LENGTH
+        && value.encode_utf16().count() <= MAX_ID_LENGTH
         && value
             .chars()
             .all(|ch| !ch.is_control() && !ch.is_whitespace())
@@ -277,13 +278,13 @@ fn valid_identifier(value: &str) -> bool {
 
 fn valid_title(value: &str) -> bool {
     !value.trim().is_empty()
-        && value.chars().count() <= MAX_TITLE_LENGTH
+        && value.encode_utf16().count() <= MAX_TITLE_LENGTH
         && value.chars().all(|ch| !ch.is_control())
 }
 
 fn valid_published_at(value: &str) -> bool {
     !value.trim().is_empty()
-        && value.chars().count() <= MAX_PUBLISHED_AT_LENGTH
+        && value.encode_utf16().count() <= MAX_PUBLISHED_AT_LENGTH
         && value.chars().all(|ch| !ch.is_control())
 }
 
@@ -328,6 +329,7 @@ fn prefer_item(candidate: &FeedItem, current: &FeedItem) -> bool {
 fn canonical_url(raw: &str) -> Option<String> {
     let value = raw.trim();
     if value.is_empty()
+        || value.encode_utf16().count() > MAX_URL_LENGTH
         || value
             .chars()
             .any(|ch| ch.is_whitespace() || ch.is_control())

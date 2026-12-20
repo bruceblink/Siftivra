@@ -10,6 +10,7 @@ const MAX_BATCH_REQUESTED_SOURCES: usize = 512;
 const MAX_BATCH_FILTER_ENTRIES: usize = 100;
 const MAX_ERROR_COUNT: usize = 512;
 const MAX_ERROR_MESSAGE_LENGTH: usize = 1_024;
+const MAX_URL_LENGTH: usize = 4_096;
 
 impl NodeResponse {
     pub fn validate(&self) -> Result<(), ValidationError> {
@@ -380,7 +381,7 @@ fn validate_source_items(items: &[SourceMetadataItem]) -> Result<(), ValidationE
 fn valid_id(value: &str) -> bool {
     let trimmed = value.trim();
     !trimmed.is_empty()
-        && trimmed.chars().count() <= MAX_ID_LENGTH
+        && trimmed.encode_utf16().count() <= MAX_ID_LENGTH
         && trimmed
             .chars()
             .all(|ch| !ch.is_control() && !ch.is_whitespace())
@@ -397,7 +398,7 @@ fn valid_wire_id(value: &serde_json::Value) -> bool {
 fn valid_wire_date(value: &serde_json::Value) -> bool {
     match value {
         serde_json::Value::String(value) => {
-            !value.trim().is_empty() && value.chars().count() <= 128
+            !value.trim().is_empty() && value.encode_utf16().count() <= 128
         }
         serde_json::Value::Number(value) => value.as_f64().is_some_and(|value| value.is_finite()),
         _ => false,
@@ -411,5 +412,6 @@ fn valid_http_url(value: &str) -> bool {
     };
     (scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https"))
         && !remainder.is_empty()
+        && trimmed.encode_utf16().count() <= MAX_URL_LENGTH
         && !remainder.chars().any(char::is_whitespace)
 }
