@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 
 use rusqlite::params;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use super::{
     HistorySearchScope, HistorySearchScopeInput, MAX_ARTICLE_KEY_LENGTH, MAX_CACHE_PAYLOAD_BYTES,
@@ -25,8 +25,17 @@ struct ExportEnvelope {
     version: u32,
     cache_snapshots: Vec<ExportCacheSnapshot>,
     reading_states: Vec<ExportReadingState>,
-    #[serde(default)]
-    history_search_snapshots: Vec<ExportHistorySearchSnapshot>,
+    #[serde(default, deserialize_with = "deserialize_history_search_snapshots")]
+    history_search_snapshots: Option<Vec<ExportHistorySearchSnapshot>>,
+}
+
+fn deserialize_history_search_snapshots<'de, D>(
+    deserializer: D,
+) -> Result<Option<Vec<ExportHistorySearchSnapshot>>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Vec::<ExportHistorySearchSnapshot>::deserialize(deserializer).map(Some)
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -145,7 +154,7 @@ pub(crate) fn export_snapshot(storage: &Storage) -> Result<Vec<u8>, StorageError
         version: EXPORT_VERSION,
         cache_snapshots,
         reading_states,
-        history_search_snapshots,
+        history_search_snapshots: Some(history_search_snapshots),
     };
     validate_envelope(&envelope)?;
     let bytes = serde_json::to_vec(&envelope).map_err(|_| StorageError::ExportDecode)?;
@@ -194,7 +203,11 @@ pub(crate) fn import_snapshot(storage: &mut Storage, bytes: &[u8]) -> Result<(),
                 ],
             )?;
         }
-        for history in &envelope.history_search_snapshots {
+        for history in envelope
+            .history_search_snapshots
+            .as_deref()
+            .unwrap_or_default()
+        {
             transaction.execute(
                 "INSERT INTO history_search_snapshot (node_scope, api_scope, account_scope, profile, query, source_key, since_key, page_limit, fetched_at_ms, payload, complete) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
                 params![
@@ -222,9 +235,16 @@ fn validate_envelope(envelope: &ExportEnvelope) -> Result<(), StorageError> {
             version: envelope.version,
         });
     }
+    if envelope.version == LEGACY_EXPORT_VERSION && envelope.history_search_snapshots.is_some() {
+        return Err(StorageError::ExportInvalid);
+    }
+    let history_search_snapshots = envelope
+        .history_search_snapshots
+        .as_deref()
+        .unwrap_or_default();
     if envelope.cache_snapshots.len() > MAX_EXPORT_RECORDS
         || envelope.reading_states.len() > MAX_EXPORT_RECORDS
-        || envelope.history_search_snapshots.len() > MAX_HISTORY_SNAPSHOTS
+        || history_search_snapshots.len() > MAX_HISTORY_SNAPSHOTS
     {
         return Err(StorageError::ExportTooLarge);
     }
@@ -272,7 +292,7 @@ fn validate_envelope(envelope: &ExportEnvelope) -> Result<(), StorageError> {
         }
     }
     let mut history_keys = BTreeSet::new();
-    for history in &envelope.history_search_snapshots {
+    for history in history_search_snapshots {
         let source_key = (!history.source_key.is_empty()).then(|| history.source_key.clone());
         let since_key = (!history.since_key.is_empty()).then(|| history.since_key.clone());
         let mut input = HistorySearchScopeInput::new(

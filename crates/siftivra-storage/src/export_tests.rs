@@ -237,6 +237,34 @@ fn legacy_v1_export_imports_without_archive_rows_and_outputs_v2() {
 }
 
 #[test]
+fn legacy_v1_rejects_history_field_without_mutation() {
+    let database = TempDatabase::new();
+    let scope = scope("feed");
+    let mut storage = Storage::open(&database.path).unwrap();
+    storage
+        .put_cache_snapshot(&scope, 10, b"old", true)
+        .unwrap();
+    let legacy_with_history =
+        br#"{"version":1,"cache_snapshots":[],"reading_states":[],"history_search_snapshots":[]}"#;
+
+    assert!(matches!(
+        storage.import_snapshot(legacy_with_history),
+        Err(StorageError::ExportInvalid)
+    ));
+    assert_eq!(
+        storage.get_cache_snapshot(&scope).unwrap().unwrap().payload,
+        b"old"
+    );
+
+    let legacy_with_null =
+        br#"{"version":1,"cache_snapshots":[],"reading_states":[],"history_search_snapshots":null}"#;
+    assert!(matches!(
+        storage.import_snapshot(legacy_with_null),
+        Err(StorageError::ExportDecode)
+    ));
+}
+
+#[test]
 fn invalid_import_preserves_existing_data() {
     let database = TempDatabase::new();
     let scope = scope("feed");

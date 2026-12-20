@@ -101,6 +101,26 @@ fn schema_v1_migrates_and_preserves_existing_rows() {
             .unwrap()
             .is_none()
     );
+
+    drop(storage);
+    let mut reopened = Storage::open(&database.path).unwrap();
+    assert_eq!(reopened.schema_version().unwrap(), SCHEMA_VERSION);
+    reopened
+        .put_history_search_snapshot(&history_scope("query"), 20, b"migrated", true)
+        .unwrap();
+    assert_eq!(
+        reopened
+            .get_history_search_snapshot(&history_scope("query"))
+            .unwrap()
+            .unwrap()
+            .payload,
+        b"migrated"
+    );
+    let schema_rows: i64 = reopened
+        .connection
+        .query_row("SELECT COUNT(*) FROM schema_version", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(schema_rows, 2);
 }
 
 #[test]
