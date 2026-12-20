@@ -211,16 +211,16 @@ impl Storage {
     pub fn open(path: impl AsRef<Path>) -> Result<Self, StorageError> {
         let mut connection = Connection::open(path)?;
         ensure_supported_schema(&connection)?;
-        configure_connection(&connection)?;
         migrate(&mut connection)?;
+        configure_connection(&connection)?;
         Ok(Self { connection })
     }
 
     pub fn open_in_memory() -> Result<Self, StorageError> {
         let mut connection = Connection::open_in_memory()?;
         ensure_supported_schema(&connection)?;
-        configure_connection(&connection)?;
         migrate(&mut connection)?;
+        configure_connection(&connection)?;
         Ok(Self { connection })
     }
 

@@ -124,6 +124,88 @@ fn schema_v1_migrates_and_preserves_existing_rows() {
 }
 
 #[test]
+fn failed_schema_v1_migration_preserves_database_bytes_and_rows() {
+    let database = TempDatabase::new();
+    {
+        let connection = rusqlite::Connection::open(&database.path).unwrap();
+        connection
+            .execute_batch(
+                "CREATE TABLE schema_version (version INTEGER PRIMARY KEY, applied_at_ms INTEGER NOT NULL); \
+                 INSERT INTO schema_version (version, applied_at_ms) VALUES (1, 0); \
+                 CREATE TABLE cache_snapshot ( \
+                     node_scope TEXT NOT NULL, api_scope TEXT NOT NULL, account_scope TEXT NOT NULL, \
+                     query_fingerprint TEXT NOT NULL, fetched_at_ms INTEGER NOT NULL, payload BLOB NOT NULL, \
+                     complete INTEGER NOT NULL, PRIMARY KEY (node_scope, api_scope, account_scope, query_fingerprint) \
+                 ); \
+                 CREATE TABLE reading_state ( \
+                     node_scope TEXT NOT NULL, account_scope TEXT NOT NULL, profile TEXT NOT NULL, \
+                     article_key TEXT NOT NULL, status TEXT NOT NULL, updated_at_ms INTEGER NOT NULL, \
+                     PRIMARY KEY (node_scope, account_scope, profile, article_key) \
+                 ); \
+                 CREATE TABLE history_search_snapshot (legacy_payload BLOB NOT NULL); \
+                 INSERT INTO cache_snapshot VALUES ('node', 'v1', 'account', 'feed', 10, X'6F6C64', 1); \
+                 INSERT INTO reading_state VALUES ('node', 'account', 'profile', 'article-old', 'read', 10); \
+                 INSERT INTO history_search_snapshot VALUES (X'6C6567616379');",
+            )
+            .unwrap();
+    }
+
+    let before = fs::read(&database.path).unwrap();
+    assert!(matches!(
+        Storage::open(&database.path),
+        Err(StorageError::Sqlite(_))
+    ));
+    assert_eq!(fs::read(&database.path).unwrap(), before);
+
+    {
+        let connection = rusqlite::Connection::open(&database.path).unwrap();
+        assert_eq!(
+            connection
+                .query_row("SELECT MAX(version) FROM schema_version", [], |row| row
+                    .get::<_, i64>(0))
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            connection
+                .query_row(
+                    "SELECT payload FROM cache_snapshot WHERE query_fingerprint = 'feed'",
+                    [],
+                    |row| row.get::<_, Vec<u8>>(0),
+                )
+                .unwrap(),
+            b"old"
+        );
+        assert_eq!(
+            connection
+                .query_row(
+                    "SELECT status FROM reading_state WHERE article_key = 'article-old'",
+                    [],
+                    |row| row.get::<_, String>(0),
+                )
+                .unwrap(),
+            "read"
+        );
+        assert_eq!(
+            connection
+                .query_row(
+                    "SELECT name FROM pragma_table_info('history_search_snapshot') ORDER BY cid LIMIT 1",
+                    [],
+                    |row| row.get::<_, String>(0),
+                )
+                .unwrap(),
+            "legacy_payload"
+        );
+    }
+
+    assert!(matches!(
+        Storage::open(&database.path),
+        Err(StorageError::Sqlite(_))
+    ));
+    assert_eq!(fs::read(&database.path).unwrap(), before);
+}
+
+#[test]
 fn history_search_snapshots_are_bounded_and_scope_isolated() {
     let database = TempDatabase::new();
     let first = history_scope("rust release");
