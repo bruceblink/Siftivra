@@ -401,6 +401,21 @@ cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -
 
 该审查证明服务端会按 column/type 展开来源。客户端必须接受 selector-only 的来源扩展并核验 column/type echo，同时拒绝显式 source scope 被扩大后的响应。该证据不代表完整服务兼容性；其他 column/type、完整来源目录、事件/历史接口和全部 partial/error 向量仍未验证。
 
+## 2026-12-21 当前 HEAD 的 History 只读验收
+
+审查基于当前 HEAD `9373a9a`，环境为 Rust stable `1.100.1`、`aarch64-apple-darwin`。临时 harness 使用 `build_article_search_request`、`UreqTransport` 和 `decode_article_search`，只发出一次低频只读请求：`GET https://news.likanug.top/api/v1/articles/search?q=rust&limit=20`。请求未携带认证头或 Cookie，未调用 refresh、maintenance、force、clearCache 或其他写入接口。
+
+| 项目 | 结果 |
+| --- | --- |
+| HTTP 状态 / 响应大小 | `200` / `7,928` bytes |
+| 解码与契约校验 | `decode_article_search` PASS |
+| 搜索状态 | `status=Ok`、`searchMode=Like` |
+| 请求回显摘要 | query `4` 个 UTF-16 units；`limit=20`；`source`/`since` 未设置 |
+| 结果摘要 | `items=16`、`itemCount=16`、`errors=0` |
+| 事件请求 | 16 条结果均无 `eventId`，未发送事件 GET |
+
+响应只在进程内解析，没有保存正文、token、Cookie 或账户数据。该证据只证明当前 article-search 只读路径通过，不代表完整 History/事件接口或完整服务兼容性；事件分页、其他查询条件、服务端 partial/error 向量和全部来源仍未验证。
+
 ## 文档检查
 
 ```sh

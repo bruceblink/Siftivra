@@ -67,6 +67,8 @@
 
 2026-12-20 在 HEAD `a30f7e1`（运行时代码基线 `cae460b`）补充 selector 只读审查。使用已验证目录中的 `36kr-quick`、column `tech` 和 type `realtime`，`latest=true` 且显式 source 的 batch 返回 HTTP `200`、约 `349` bytes；`decode_batch_for_request` PASS，`errors=0`，`requested/resolved=1/1`，items/unfiltered 为 `0/0`，`partial=false`，状态为 `Empty`。将显式 source 与 column/type 同时发送时，服务仍返回 HTTP `200`，但把请求扩展为 `23` 个 source，`requested/resolved=23/22`、`partial=true`、`omitted=1`、`errors=5`；request-aware decoder 因显式 source scope 与响应 echo 不一致而 fail-closed。随后使用 selector-only 请求（不发送 `sources`，仅发送 column/type、`limit=20`、`latest=false`）返回 HTTP `200`、约 `109,983` bytes；`decode_batch_for_request` PASS，`errors=1`，`requested/resolved=23/22`，items/unfiltered 为 `387/466`，`partial=true`、`omitted=1`，column/type echo 保持 `tech`/`realtime`。该证据表明服务端会按 column/type 展开来源，客户端必须保留 selector echo 并拒绝显式 source scope 的扩大结果；本次未携带认证头或 Cookie，未调用写接口，未保存响应正文、token、Cookie 或账户数据。仍不代表完整服务兼容性。
 
+2026-12-21 在当前 HEAD `9373a9a`、Rust stable `1.100.1`（`aarch64-apple-darwin`）上补充一次低频、只读 History 搜索验收。临时 harness 使用 `build_article_search_request`、`UreqTransport` 和 `decode_article_search`，只请求 `GET https://news.likanug.top/api/v1/articles/search?q=rust&limit=20`；HTTP `200`、响应 `7,928` bytes，decode PASS，`status=Ok`、`searchMode=Like`、query 为 `4` 个 UTF-16 units、`items=16`、`itemCount=16`、`errors=0`、`limit=20`，`source`/`since` 均未设置。16 条结果均未返回 `eventId`，因此未发第二个事件请求。响应只在进程内解析，未保存正文、token、Cookie 或账户数据；该证据只证明当前 article-search 只读路径通过，不代表完整 History/事件接口或完整服务兼容性。
+
 ## S3 性能与三桌面平台（1–2 周）
 
 执行同机器 A/B 基准、30 分钟及 2 小时长测；macOS 原生优先，再 Windows/Linux。落实混合 DPI、中文/英文输入、焦点、a11y、休眠、窗口退出；包身份、安装与回滚为正式发行门禁。退出：验收文档全部硬门禁通过；差异可复现，若两轮无收益审查退出，不强制移植。
