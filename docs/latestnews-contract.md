@@ -19,6 +19,7 @@ curl --fail-with-body --max-time 15 \
 - 真实服务只进行小规模低频读取，默认不自动连接；显式连接后加载真实资讯。CI 和基准使用本地模拟服务。禁止 refresh、maintenance、force、clearCache、生产压测；不申请/保存服务端维护令牌。正常读取接口可能触发服务端既有缓存行为，因此限制请求频率。
 - 默认 15 秒请求截止、流式读取上限 25 MiB（按实际接口限额收紧），拒绝跨 origin 凭据转发，URL 仅 HTTP(S) 并经安全策略适配；默认 HTTPS，回环 HTTP 仅测试例外。生产响应可失败或契约变化，保留旧数据，不伪造成功。
 - /api/v1/node 为首个请求；验证 node identity/version/capabilities；/sources 目录后 GET /sources/{id}/items 或 POST /sources/batch（读查询）。历史 GET /articles/search 与 /events/{eventId}?limit=30&after=...；POST /insights 后续按现有契约。健康 /health/deployment、/health/sources 供诊断。/auth/capability 不等于登录实现。
+- 固定 LatestNews revision `de296df70c427be159539793e03f533a9208a96a` 的 `/api/v1/articles/search` 使用 `source` 查询参数。Siftivra request builder 已将原 `sourceId` 参数修正为 `source`，API 请求 URL 断言覆盖该参数名称。
 
 ## 契约与覆盖
 
