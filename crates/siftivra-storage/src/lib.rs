@@ -1,8 +1,9 @@
 //! Native SQLite storage primitives for S2.
 //!
-//! The crate owns a bounded schema, one connection, and explicit write
-//! transactions. It does not define export formats or claim crash recovery
-//! until those layers add their own validation and failure tests.
+//! The crate owns a bounded schema, one connection, explicit write
+//! transactions, and a versioned JSON export boundary. It rejects schema
+//! versions outside the current implementation and does not claim migration
+//! or crash-recovery guarantees until those layers add their own validation.
 #![forbid(unsafe_code)]
 
 mod export;
@@ -53,6 +54,7 @@ CREATE INDEX IF NOT EXISTS reading_state_scope_idx
 #[derive(Debug)]
 pub enum StorageError {
     Sqlite(rusqlite::Error),
+    UnsupportedSchemaVersion { version: i64 },
     ExportDecode,
     ExportUnsupportedVersion { version: u32 },
     ExportInvalid,
@@ -166,6 +168,7 @@ pub struct Storage {
 impl Storage {
     pub fn open(path: impl AsRef<Path>) -> Result<Self, StorageError> {
         let mut connection = Connection::open(path)?;
+        ensure_supported_schema(&connection)?;
         configure_connection(&connection)?;
         migrate(&mut connection)?;
         Ok(Self { connection })
@@ -173,6 +176,7 @@ impl Storage {
 
     pub fn open_in_memory() -> Result<Self, StorageError> {
         let mut connection = Connection::open_in_memory()?;
+        ensure_supported_schema(&connection)?;
         configure_connection(&connection)?;
         migrate(&mut connection)?;
         Ok(Self { connection })
@@ -370,6 +374,7 @@ fn configure_connection(connection: &Connection) -> Result<(), StorageError> {
 }
 
 fn migrate(connection: &mut Connection) -> Result<(), StorageError> {
+    ensure_supported_schema(connection)?;
     let transaction = connection.transaction()?;
     transaction.execute_batch(SCHEMA_SQL)?;
     transaction.execute(
@@ -377,6 +382,32 @@ fn migrate(connection: &mut Connection) -> Result<(), StorageError> {
         params![SCHEMA_VERSION],
     )?;
     transaction.commit()?;
+    Ok(())
+}
+
+/// Refuse a database whose declared schema is outside the implementation's
+/// supported boundary before connection configuration can mutate it. Any
+/// migration must be implemented explicitly instead of opening the database
+/// through the current table assumptions.
+fn ensure_supported_schema(connection: &Connection) -> Result<(), StorageError> {
+    let has_schema_table: bool = connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_version')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !has_schema_table {
+        return Ok(());
+    }
+
+    let version: Option<i64> =
+        connection.query_row("SELECT MAX(version) FROM schema_version", [], |row| {
+            row.get(0)
+        })?;
+    if let Some(version) = version
+        && version != SCHEMA_VERSION
+    {
+        return Err(StorageError::UnsupportedSchemaVersion { version });
+    }
     Ok(())
 }
 

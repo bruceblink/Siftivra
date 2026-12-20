@@ -89,6 +89,27 @@ fn open_rejects_corrupt_database_without_replacing_bytes() {
 }
 
 #[test]
+fn open_rejects_unsupported_schema_without_mutating_database() {
+    let database = TempDatabase::new();
+    {
+        let connection = rusqlite::Connection::open(&database.path).unwrap();
+        connection
+            .execute_batch(
+                "CREATE TABLE schema_version (version INTEGER PRIMARY KEY, applied_at_ms INTEGER NOT NULL); \
+                 INSERT INTO schema_version (version, applied_at_ms) VALUES (2, 0);",
+            )
+            .unwrap();
+    }
+    let before = fs::read(&database.path).unwrap();
+    let result = Storage::open(&database.path);
+    assert!(matches!(
+        result,
+        Err(StorageError::UnsupportedSchemaVersion { version: 2 })
+    ));
+    assert_eq!(fs::read(&database.path).unwrap(), before);
+}
+
+#[test]
 fn cache_scope_isolation_and_incomplete_retention() {
     let database = TempDatabase::new();
     let mut storage = Storage::open(&database.path).unwrap();
