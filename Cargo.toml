@@ -3,6 +3,7 @@ members = [
     "crates/siftivra-api",
     "crates/siftivra-contract",
     "crates/siftivra-core",
+    "crates/siftivra-storage",
 ]
 exclude = ["apps/desktop"]
 resolver = "3"
