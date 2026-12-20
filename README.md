@@ -42,4 +42,4 @@ cargo run --locked -- --snap probe.png --scene refreshed
 - [Source Registry 数据规范](docs/source-registry.md)
 - [信息采集与筛选独立实现及验收计划](docs/information-pipeline-plan.md)
 
-S2 仍不声明完整 History archive 恢复、完整 export/import 迁移、retention/TTL、encryption、真实存储故障、动态事件页持久化或完整原生交互已通过；`f319b2f` 只收紧 export v1/v2 版本边界。S6/R0 文档研究已合并，但不代表运行时信息源或采集能力已实现。核心检查与 macOS 桌面验收分别运行，结果以开发计划和 S2 验收记录为准。
+S2 仍不声明完整 History archive 恢复、完整 export/import 迁移、retention/TTL、encryption、真实存储故障、动态事件页持久化或完整原生交互已通过；`f319b2f` 收紧 export v1/v2 版本边界，`4adbdec` 补充 History 导入失败后的三表原子回滚和关闭重开回归。该证据不等同真实磁盘写入中断或内核崩溃恢复。S6/R0 文档研究已合并，但不代表运行时信息源或采集能力已实现。核心检查与 macOS 桌面验收分别运行，结果以开发计划和 S2 验收记录为准。
