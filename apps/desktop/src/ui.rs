@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use rune::tok::{self, type_};
 use std::sync::Arc;
 
@@ -147,6 +149,111 @@ fn feed_item_row(item: &FeedItem, selected_id: Option<&str>, theme: tok::Theme) 
         )
 }
 
+fn workspace_nav_button(label: &str, active: bool, theme: tok::Theme) -> El {
+    row()
+        .role("button")
+        .label(label.to_owned())
+        .focusable(true)
+        .h(34.0)
+        .w_full()
+        .px(8.0)
+        .center_y()
+        .radius(6.0)
+        .fill(if active {
+            tok::accent(0, true)
+        } else {
+            theme.card
+        })
+        .child(text(label.to_owned()).color(theme.text))
+}
+
+fn detail_panel(selected_item: Option<&FeedItem>, theme: tok::Theme) -> El {
+    let mut panel = col()
+        .key("article-detail")
+        .w(220.0)
+        .shrink()
+        .min_w(180.0)
+        .h_full()
+        .padding(12.0)
+        .gap(8.0)
+        .radius(8.0)
+        .border(1.0, theme.separator)
+        .fill(theme.card)
+        .child(text("Article detail").font(type_::BODY).color(theme.text));
+    let Some(item) = selected_item else {
+        return panel
+            .child(text("Use Up or Down to select an article.").color(theme.text_secondary));
+    };
+    let source_names = item
+        .source_ids
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join(", ");
+    panel = panel
+        .child(text(item.title.clone()).color(theme.text))
+        .child(text(format!("Source: {source_names}")).color(theme.text_secondary))
+        .child(text(format!("Time: {}", item.published_at)).color(theme.text_secondary))
+        .child(text("Selected · ready to open").color(tok::accent(0, true)));
+    if let Some(url) = safe_external_url(&item.url) {
+        panel = panel.child(
+            el().key("detail-open")
+                .role("button")
+                .label("Open selected article")
+                .focusable(true)
+                .h(34.0)
+                .w_full()
+                .center()
+                .radius(6.0)
+                .fill(tok::accent(0, true))
+                .href(url.to_owned())
+                .child(text("Open article").color(theme.text)),
+        );
+    }
+    panel
+}
+
+pub(crate) fn source_summary(items: &[FeedItem]) -> Vec<(String, usize)> {
+    let mut counts = BTreeMap::new();
+    for item in items {
+        for source in &item.source_ids {
+            *counts.entry(source.clone()).or_insert(0) += 1;
+        }
+    }
+    counts.into_iter().collect()
+}
+
+fn summary_panel(items: &[FeedItem], theme: tok::Theme) -> El {
+    let summaries = source_summary(items);
+    let mut panel = col()
+        .key("source-summary")
+        .w(220.0)
+        .shrink()
+        .min_w(180.0)
+        .padding(12.0)
+        .gap(6.0)
+        .radius(8.0)
+        .border(1.0, theme.separator)
+        .fill(theme.card)
+        .child(text("Source distribution").color(theme.text));
+    if summaries.is_empty() {
+        return panel.child(text("No sources yet").color(theme.text_secondary));
+    }
+    for (source, count) in summaries.into_iter().take(6) {
+        panel = panel.child(
+            row()
+                .w_full()
+                .h(26.0)
+                .px(6.0)
+                .center_y()
+                .radius(5.0)
+                .fill(theme.bg)
+                .child(text(format!("{source} · {count}")).color(theme.text)),
+        );
+    }
+    panel
+}
+
 pub(crate) fn view(state: &State, _: &mut Cx<State>) -> El {
     let theme = tok::theme(true);
     let visible_items = Arc::new(
@@ -168,7 +275,7 @@ pub(crate) fn view(state: &State, _: &mut Cx<State>) -> El {
     let filter_status = format!(
         "Showing {} item(s) · Source: {} · Title filter: {filter_label}",
         visible_count,
-        state.selected_source_name(),
+        state.selected_source_name()
     );
     let source_buttons = std::iter::once(
         row()
@@ -177,8 +284,9 @@ pub(crate) fn view(state: &State, _: &mut Cx<State>) -> El {
             .label("Select all sources")
             .focusable(true)
             .focus_selected(state.selected_source == ALL_SOURCES)
-            .h(36.0)
-            .px(12.0)
+            .h(32.0)
+            .w_full()
+            .px(8.0)
             .center_y()
             .radius(6.0)
             .fill(if state.selected_source == ALL_SOURCES {
@@ -212,83 +320,124 @@ pub(crate) fn view(state: &State, _: &mut Cx<State>) -> El {
     let empty_state = (visible_items.is_empty()).then(|| {
         text("No items match this source and title filter.")
             .key("empty-state")
-            .color(theme.text)
+            .color(theme.text_secondary)
     });
     let fixture_button = el()
         .key("refresh")
         .role("button")
         .label("Refresh fixture")
         .focusable(true)
-        .size(180.0, 44.0)
-        .radius(8.0)
+        .size(150.0, 36.0)
+        .radius(6.0)
         .center()
         .fill(tok::accent(0, true))
         .on_press(|state: &mut State| state.refresh_fixture())
-        .child(text("Refresh fixture"));
+        .child(text("Refresh").color(theme.text));
     let discover_button = el()
         .key("remote-discover")
         .role("button")
         .label("Discover remote sources (explicit opt-in)")
         .focusable(true)
-        .size(210.0, 44.0)
-        .radius(8.0)
+        .size(190.0, 36.0)
+        .radius(6.0)
         .center()
         .fill(theme.card)
         .on_press(|state: &mut State| state.begin_source_discovery())
-        .child(text("Discover sources (opt-in)"));
+        .child(text("Discover sources").color(theme.text));
     let remote_button = el()
         .key("remote-refresh")
         .role("button")
         .label("Connect to real service (explicit opt-in)")
         .focusable(true)
-        .size(240.0, 44.0)
-        .radius(8.0)
+        .size(190.0, 36.0)
+        .radius(6.0)
         .center()
         .fill(theme.card)
         .on_press(|state: &mut State| state.begin_remote_refresh())
-        .child(text("Connect real service (opt-in)"));
-    col()
-        .w_full()
+        .child(text("Connect service").color(theme.text));
+    let selected_item = state
+        .selected_item
+        .as_deref()
+        .and_then(|id| visible_items.iter().find(|item| item.id == id));
+    let sidebar = col()
+        .key("workspace-sidebar")
+        .w(168.0)
+        .shrink()
         .h_full()
-        .padding(24.0)
-        .gap(12.0)
-        .fill(theme.bg)
+        .padding(12.0)
+        .gap(8.0)
+        .border(1.0, theme.separator)
+        .fill(theme.card)
         .child(text("Siftivra").font(type_::TITLE).color(theme.text))
-        .child(text(state.status.label()).key("status").color(theme.text))
-        .child(text("Sources").color(theme.text))
+        .child(text("Discover what matters").color(theme.text_secondary))
+        .child(text("WORKSPACE").color(theme.text_secondary))
+        .child(workspace_nav_button("Feed", true, theme))
+        .child(workspace_nav_button("History archive", false, theme).opacity(0.55))
+        .child(workspace_nav_button("Reading list", false, theme).opacity(0.55))
+        .child(text("SOURCES").color(theme.text_secondary))
         .child(
-            row()
-                .key("source-picker")
+            col()
+                .key("source-list")
                 .w_full()
-                .h(44.0)
-                .gap(8.0)
-                .scroll_x()
+                .grow(1.0)
+                .min_h(0.0)
+                .gap(4.0)
+                .scroll(ScrollSpec::default())
                 .children(source_buttons),
+        )
+        .child(text("Remote access is explicit opt-in.").color(theme.text_secondary));
+    let toolbar = col()
+        .key("feed-toolbar")
+        .w_full()
+        .padding(12.0)
+        .gap(8.0)
+        .radius(8.0)
+        .border(1.0, theme.separator)
+        .fill(theme.card)
+        .child(
+            row().w_full().gap(8.0).children([
+                text("Unified Feed").font(type_::TITLE).color(theme.text),
+                text(state.status.label())
+                    .key("status")
+                    .color(theme.text_secondary),
+                text(filter_status.clone())
+                    .key("filter-status")
+                    .color(theme.text_secondary),
+            ]),
         )
         .child(
             text_input(&state.remote_base_url, tok::type_::BODY)
                 .key("remote-base-url")
                 .label("Remote base URL (explicit opt-in)")
-                .placeholder(DEFAULT_REMOTE_BASE_URL, theme.text)
+                .placeholder(DEFAULT_REMOTE_BASE_URL, theme.text_secondary)
                 .single_line()
                 .w_full()
-                .h(40.0)
+                .h(36.0)
                 .on_edit(|state: &mut State| &mut state.remote_base_url),
-        )
-        .child(
-            text("The remote service is contacted only after explicit opt-in.").color(theme.text),
         )
         .child(
             text_input(&state.filter_text, tok::type_::BODY)
                 .key("title-filter")
                 .label("Filter by title")
-                .placeholder("Filter titles", theme.text)
+                .placeholder("Search title or keyword", theme.text_secondary)
                 .single_line()
                 .w_full()
-                .h(40.0)
+                .h(36.0)
                 .on_edit(|state: &mut State| &mut state.filter_text),
         )
-        .child(text(filter_status).key("filter-status").color(theme.text))
+        .child(
+            row()
+                .gap(8.0)
+                .children([discover_button, fixture_button, remote_button]),
+        );
+    let feed_panel = col()
+        .key("feed-panel")
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0)
+        .h_full()
+        .gap(8.0)
+        .child(toolbar)
         .child(
             col()
                 .key("feed-items")
@@ -305,12 +454,41 @@ pub(crate) fn view(state: &State, _: &mut Cx<State>) -> El {
                         &feed_scope,
                     );
                 })
-                .child(feed_rows),
-        )
-        .children(empty_state)
-        .child(
-            row()
-                .gap(8.0)
-                .children([discover_button, fixture_button, remote_button]),
-        )
+                .child(feed_rows)
+                .children(empty_state),
+        );
+    let right_rail = col()
+        .key("right-rail")
+        .w(220.0)
+        .shrink()
+        .min_w(180.0)
+        .h_full()
+        .gap(8.0)
+        .child(detail_panel(selected_item, theme))
+        .child(summary_panel(&visible_items, theme));
+    row()
+        .w_full()
+        .h_full()
+        .gap(10.0)
+        .padding(14.0)
+        .fill(theme.bg)
+        .child(sidebar)
+        .child(feed_panel)
+        .child(right_rail)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::source_summary;
+    use crate::feed::load_fixture_items;
+
+    #[test]
+    fn source_summary_preserves_stable_counts_for_detail_rail() {
+        let items = load_fixture_items().expect("fixture should decode and reduce");
+
+        assert_eq!(
+            source_summary(&items),
+            vec![("hackernews".to_owned(), 2), ("rust-blog".to_owned(), 2)]
+        );
+    }
 }
