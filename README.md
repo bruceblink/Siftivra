@@ -2,11 +2,11 @@
 
 Discover what matters. 面向实时资讯聚合、筛选、阅读与知识发现的独立 Rust 应用。
 
-**状态：S0 工程初始化；尚未发布。** 现有代码是离线状态机与 Rune 桌面能力探针，不是完整阅读器。LatestNews 原项目与服务独立运行，不需要修改、替换或停机。
+**状态：S2 开发中；S1 已通过验收，S2 尚未通过。** 现有代码包含离线状态机、显式 opt-in 的 LatestNews 读取路径和 Rune 桌面工作台；History archive 持久化与完整恢复仍在开发。LatestNews 原项目与服务独立运行，不需要修改、替换或停机。
 
 ## 运行
 
-根工作区不依赖 Rune 或网络，使用 Rust 1.85.0：
+根工作区不依赖 Rune 或网络，使用 Rust stable 1.100.1：
 
 ```sh
 cargo fmt --all -- --check
@@ -14,7 +14,7 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 ```
 
-桌面探针独立工作区，固定上游 Rune Git SHA 和对应 Rust 1.99.1：
+桌面工作区固定上游 Rune Git SHA 和 Rust stable 1.100.1：
 
 ```sh
 cd apps/desktop
@@ -42,4 +42,4 @@ cargo run --locked -- --snap probe.png --scene refreshed
 - [Source Registry 数据规范](docs/source-registry.md)
 - [信息采集与筛选独立实现及验收计划](docs/information-pipeline-plan.md)
 
-S0 不声明 Rune 构建、实机、生产接口兼容或性能已通过。核心 CI 与 macOS 探针分别运行，后者的锁文件首次解析结果须经审核后固定。
+S2 仍不声明完整 History archive 恢复、跨版本迁移、真实存储故障或完整原生交互已通过。S6/R0 文档研究已合并，但不代表运行时信息源或采集能力已实现。核心检查与 macOS 桌面验收分别运行，结果以开发计划和 S2 验收记录为准。

@@ -2,6 +2,8 @@
 
 当前 S2。S1 阶段验收已通过，进入 S2 开发；原项目继续运行。S2 尚未完成，不得提前标记完成。工期为工程量级粗估，不是承诺。
 
+当前远端基线为 `8314cc8`（`docs: research Sip sources and propose independent information pipeline`）。该提交合并了 PR #1 的 R0 文档研究，只新增 Sip 源码研究、候选来源授权审核、Source Registry 规范和独立实现提案，不改变运行时代码、LatestNews 契约或 S2 验收结论。已推送的运行时代码基线仍为 `e64d83b`；History archive 桌面持久化接入尚未形成已验收提交，不计入完成证据。
+
 ## S0 独立初始化（1–2 工程日）
 
 建立独立仓库、设计文档、依赖固定、纯 Rust 状态机、离线 Rune 探针、CI、验收记录。根工作区可独立编译；首次 Rune lock 通过 macOS CI 生成后审查提交。只读固定两上游 commit。退出：core CI 绿；Rune probe 编译、无头截图及主机窗口证据分别记录；没有真实工具链则状态未验收。退出条件已在提交 `68669b2` 的 S0 验收记录中形成证据。
@@ -19,6 +21,8 @@
 `2cd5c84` 强化 Storage export/recovery 边界：导出查询限制为 `MAX_EXPORT_RECORDS + 1`，导出 envelope 在序列化前复用完整校验，导出和导入共用 `MAX_EXPORT_BYTES` 上限；损坏的 reading 状态在导出时 fail-closed，超过记录上限返回 `ExportTooLarge`。该切片将 storage tests 提升到 24 个，但不实现版本迁移、History archive 持久化、加密或主机故障恢复。
 
 `e64d83b` 建立 bounded History archive storage foundation：`HistorySearchScopeInput` 经 `HistorySearchScope::new` 校验为 scope identity，`HistorySearchSnapshot` 保存已校验 article-search payload 的有界不透明字节；`history_search_snapshot` 以 scope、query、source、since 和 limit 组合键隔离记录，并提供有界的 `put/get/remove` API。schema v1 会幂等迁移到 v2，保留已有 v1 cache/reading 数据；export v2 包含 history snapshot 行，并显式兼容 v1 export import。atomic replacement/reopen 回归已覆盖这些行。该基础层尚未接入 desktop worker/UI，也未持久化 dynamic event pages；retention/TTL、encryption 和完整 recovery 仍未实现。
+
+当前执行顺序保持为：先完成 S2 的 History archive 桌面持久化接入和 opt-in worker 验收，再补齐 export/import 版本迁移、完整恢复、跨版本差分以及真实存储故障检查。只有这些检查完成后，才可以重新评估 S2 退出条件。S6 的 R0 研究文档已经在 `8314cc8` 合并，但 R1–R6 仍是候选路线；不得在 S2 未通过前启动第三方采集、Source Registry 运行时实现或其他 S6 功能。
 
 ## S3 性能与三桌面平台（1–2 周）
 
@@ -42,4 +46,4 @@
 
 ## 信息源与筛选能力扩展（S6 独立提案）
 
-基于 Sip 固定源码研究制定 [独立实现与阶段验收](information-pipeline-plan.md)、[Source Registry 规范](source-registry.md)、[候选来源目录与授权审核](source-rights-and-catalog.md) 和 [源码证据](sip-source-research.md)。R0 为文档研究，R1–R6 是 S6 的候选子路线，必须等待现有门禁及独立 ADR 批准，不改变当前 S2 状态、Rune 锁定版本、LatestNews 远端契约或正式发布条件，不启动任何第三方采集。
+PR #1 已在 `8314cc8` 合并，形成基于 Sip 固定源码研究的 R0 文档基线：[独立实现与阶段验收](information-pipeline-plan.md)、[Source Registry 规范](source-registry.md)、[候选来源目录与授权审核](source-rights-and-catalog.md) 和 [源码证据](sip-source-research.md)。R0 只完成文档研究；R1–R6 是 S6 的候选子路线，必须等待 S2 通过、独立 ADR 和授权审核，不改变当前 S2 状态、Rune 锁定版本、LatestNews 远端契约或正式发布条件，不启动任何第三方采集。
