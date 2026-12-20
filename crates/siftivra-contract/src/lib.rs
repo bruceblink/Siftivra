@@ -4,6 +4,7 @@
 //! validators before using a response to update application state.
 #![forbid(unsafe_code)]
 
+pub mod history;
 mod types;
 mod validation;
 
