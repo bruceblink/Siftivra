@@ -115,7 +115,7 @@ fn valid_request_id(request_id: RequestId) -> Result<(), HistoryRequestError> {
         .ok_or(HistoryRequestError::InvalidRequestId)
 }
 
-fn normalize_base_url(value: &str) -> Result<String, HistoryRequestError> {
+pub(crate) fn normalize_base_url(value: &str) -> Result<String, HistoryRequestError> {
     let trimmed = value.trim_end_matches('/');
     let Some((scheme, remainder)) = trimmed.split_once("://") else {
         return Err(HistoryRequestError::InvalidBaseUrl);

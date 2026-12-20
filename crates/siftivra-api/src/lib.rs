@@ -7,12 +7,14 @@
 
 mod errors;
 mod fixture;
+mod history_client;
 mod history_request;
 mod native;
 mod protocol;
 
 pub use errors::{HttpTransport, NetworkErrorKind, RequestError, ResponseError, TransportError};
 pub use fixture::{FixtureResponse, FixtureTransport};
+pub use history_client::{HistoryClient, HistoryClientError};
 pub use history_request::{
     HistoryRequestError, build_article_event_request, build_article_search_request,
 };
