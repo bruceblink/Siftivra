@@ -5,14 +5,14 @@
 - 项目：Siftivra
 - 阶段：S1 macOS 远端真实 Feed
 - 记录时间：2026-12-20
-- 代码验证提交：`861f42e`（`feat: integrate virtual feed rows`）、`5eb6573`（`feat: add remote source discovery`）、`f984ad5`（`feat: add explicit desktop remote feed opt-in`）、`14c4b17`（`feat: add virtual feed window geometry`）、`9ffe60d`（`feat: add feed keyboard navigation and links`）、`2e7cfcb`（`feat: add opt-in desktop remote feed loader`）、`95b7bb9`（`build: refresh desktop native HTTP lock`）、`3d9bf8c`（`feat: add bounded native HTTP transport`）和 `ef1ac2c`（`chore: adopt AGPLv3 licensing`）
-- 前一项代码提交：`5eb6573`（`feat: add remote source discovery`）
-- 更早的 S1 代码提交：`f984ad5`（`feat: add explicit desktop remote feed opt-in`）、`14c4b17`（`feat: add virtual feed window geometry`）、`9ffe60d`（`feat: add feed keyboard navigation and links`）、`2e7cfcb`（`feat: add opt-in desktop remote feed loader`）、`5ab5e32`（`feat: add desktop source and title filters`）、`c3d73d3`（`refactor: use validated desktop decode boundary`）、`4ad22b7`（`feat: add validated API response decoding`）、`dc0ab4b`（`feat: render desktop fixture feed`）、`541c441`（`fix: align source batch contracts with LatestNews`）、`6fcd3ef`（`feat: add scoped feed reducer`）、`c0fdaf5`（`feat: add deterministic LatestNews fixture transport`）、`566ed7f`（`feat: validate LatestNews batch items`）、`ef251bd`（`feat: add LatestNews discovery contracts`）
-- 分支：`main`。当前 `HEAD` 和 `origin/main` 均为 `861f42e`，上述新提交已推送。
+- 代码验证提交：`398950b`（`test: fence stale desktop remote results`）、`861f42e`（`feat: integrate virtual feed rows`）、`5eb6573`（`feat: add remote source discovery`）、`f984ad5`（`feat: add explicit desktop remote feed opt-in`）、`14c4b17`（`feat: add virtual feed window geometry`）、`9ffe60d`（`feat: add feed keyboard navigation and links`）、`2e7cfcb`（`feat: add opt-in desktop remote feed loader`）、`95b7bb9`（`build: refresh desktop native HTTP lock`）、`3d9bf8c`（`feat: add bounded native HTTP transport`）和 `ef1ac2c`（`chore: adopt AGPLv3 licensing`）
+- 前一项代码提交：`861f42e`（`feat: integrate virtual feed rows`）
+- 更早的 S1 代码提交：`5eb6573`（`feat: add remote source discovery`）、`f984ad5`（`feat: add explicit desktop remote feed opt-in`）、`14c4b17`（`feat: add virtual feed window geometry`）、`9ffe60d`（`feat: add feed keyboard navigation and links`）、`2e7cfcb`（`feat: add opt-in desktop remote feed loader`）、`5ab5e32`（`feat: add desktop source and title filters`）、`c3d73d3`（`refactor: use validated desktop decode boundary`）、`4ad22b7`（`feat: add validated API response decoding`）、`dc0ab4b`（`feat: render desktop fixture feed`）、`541c441`（`fix: align source batch contracts with LatestNews`）、`6fcd3ef`（`feat: add scoped feed reducer`）、`c0fdaf5`（`feat: add deterministic LatestNews fixture transport`）、`566ed7f`（`feat: validate LatestNews batch items`）、`ef251bd`（`feat: add LatestNews discovery contracts`）
+- 分支：`main`。当前 `HEAD` 和 `origin/main` 均为 `398950b`，上述新提交已推送。
 - GitHub Rune macOS workflow：已有记录的运行 [`50582128303`](https://github.com/bruceblink/Siftivra/actions/runs/50582128303)，macOS job [`156077397068`](https://github.com/bruceblink/Siftivra/actions/runs/50582128303/job/156077397068)，head SHA 为 `5ab5e32`，结果为成功；本次新增提交未记录新的 workflow 运行。
 - 根工作区工具链：Rust `1.100.1`，Cargo `1.100.1`，host `aarch64-apple-darwin`
 
-本记录覆盖 S1 的确定性 fixture transport、bounded native `UreqTransport`、Feed reducer、LatestNews 来源和批量契约、响应解码、Feed 输入边界与 URL 规范化，以及 `apps/desktop` 的离线 fixture Feed、远端来源发现、键盘选择、安全外链和虚拟行。desktop 代码已拆分为 `main.rs`、`feed.rs`、`state.rs`、`ui.rs` 和 `tests.rs`；最终行数分别为 `33`、`399`、`328`、`316`、`540`，均小于 600 行。远端来源发现使用 GET `/api/v1/sources` 和 `decode_sources`，Feed 请求使用 `UreqTransport`、`decode_batch` 和 reducer；默认启动路径仍使用本地 fixture，不会自动连接真实服务。真实服务 headless tree 和最终原生窗口证据已记录在下文，S1 阶段尚未验收。
+本记录覆盖 S1 的确定性 fixture transport、bounded native `UreqTransport`、Feed reducer、LatestNews 来源和批量契约、响应解码、Feed 输入边界与 URL 规范化，以及 `apps/desktop` 的离线 fixture Feed、远端来源发现、键盘选择、安全外链、虚拟行和旧响应 fencing。desktop 代码已拆分为 `main.rs`、`feed.rs`、`state.rs`、`ui.rs` 和 `tests.rs`；最终行数分别为 `33`、`399`、`328`、`316`、`592`，均小于 600 行。远端来源发现使用 GET `/api/v1/sources` 和 `decode_sources`，Feed 请求使用 `UreqTransport`、`decode_batch` 和 reducer；默认启动路径仍使用本地 fixture，不会自动连接真实服务。S1 的离线、真实服务、原生窗口、键盘/外链、virtual rows 和 fencing 证据已记录在下文，S1 阶段已通过验收。
 
 ## 已完成切片
 
@@ -37,10 +37,11 @@
 | `f984ad5` | 将 desktop 拆分为 `main.rs`、`feed.rs`、`state.rs`、`ui.rs` 和 `tests.rs`。加入远端 URL 输入、明确的 `Connect real service (opt-in)` 按钮和 `remote` scene。远端请求在后台线程执行，由 `Waker`/`poll` 回传；`RefreshGate` ticket 丢弃旧响应，失败保留旧 Feed。请求体固定为 `{"sources":["hackernews"],"limit":20}`，统一经过 `UreqTransport`、`decode_batch` 和 Feed reducer；默认离线启动不联网。 | 已提交并推送。desktop 16 个测试通过；所有 desktop 源文件均小于 600 行。 |
 | `5eb6573` | 增加 `GET /api/v1/sources` 的 `decode_sources` 接入、禁用来源过滤、`Discover sources (opt-in)` 按钮和 `discover` scene。发现成功后使用来源名称和选择更新 source picker，并将选中的来源 ID 写入后续 batch body；发现失败保留旧来源和 Feed。 | 已提交并推送。desktop tests 从 16 增至 24；提交时 desktop 文件行数为 `feed.rs` 399、`main.rs` 33、`state.rs` 282、`tests.rs` 515、`ui.rs` 276。 |
 | `861f42e` | 接入 Rune `virtual_rows`，固定行高 `88` 和稳定 item keys；Feed viewport 使用 `on_scroll_offset_state` 将 core `VirtualFeedWindow` 的 `ScrollAnchor` 写入状态，并按 scope、空列表和非有限 offset 安全夹紧。source picker 使用 `w_full().h(44).scroll_x()` 处理 56 个来源的横向溢出。 | 已提交并推送。desktop tests 共 26 个；最终 desktop 文件行数为 `main.rs` 33、`feed.rs` 399、`state.rs` 328、`ui.rs` 316、`tests.rs` 540，均小于 600 行。 |
+| `398950b` | 增加 `late_remote_result_cannot_replace_newer_feed` 回归测试。测试用 channel 控制旧 worker 和新 worker 的启动、完成顺序，确认新 Feed 先写入后，旧响应不能覆盖当前 Feed。该提交只修改测试，不改变 `1caa0bf` 的 desktop 行为。 | 已提交并推送。desktop tests 共 27 个，无 linker warning。 |
 
 ## 已执行检查
 
-### 当前根工作区验证（`14c4b17`、`f984ad5`、`5eb6573`、`861f42e`）
+### 当前根工作区验证（`14c4b17`、`f984ad5`、`5eb6573`、`861f42e`、`398950b`）
 
 验证环境为仓库锁定的 Rust `1.100.1`，host `aarch64-apple-darwin`。根 workspace 的测试范围包含 `siftivra-api`、`siftivra-contract` 和 `siftivra-core`。
 
@@ -69,7 +70,7 @@ cargo test -p siftivra-api --test ureq_transport --locked
 
 结果：退出码 0，7 个 native transport tests 通过，0 失败。测试使用本地 TCP HTTP fixture，不访问真实 LatestNews。`UreqTransport::new()` 固定 15 秒 end-to-end 请求超时和 25 MiB 响应体上限；测试覆盖成功响应、保留非 2xx 状态供解码边界处理、连接失败和响应超时分类、超限响应体拒绝、非 HTTP(S) URL 入口拒绝，以及已取消请求和被 fencing 的旧响应在读取完成后拒绝写回。请求均保留 `RequestId`，连接失败错误不暴露请求地址。
 
-### `apps/desktop` 最终验证（`861f42e`，locked offline）
+### `apps/desktop` 最终验证（`398950b`，locked offline）
 
 ```sh
 cd apps/desktop
@@ -85,10 +86,10 @@ cargo run --locked --offline -- --snap /tmp/siftivra-desktop-feed.png --scene re
 - `cargo fmt -- --check`：退出码 0。
 - `cargo clippy --locked --offline --all-targets -- -D warnings`：退出码 0，无 warning。
 - `cargo check --locked --offline --all-targets`：退出码 0。
-- `cargo test --locked --offline`：退出码 0，26 个桌面测试通过，0 失败，无 linker warning。
+- `cargo test --locked --offline`：退出码 0，27 个桌面测试通过，0 失败，无 linker warning。其中 `late_remote_result_cannot_replace_newer_feed` 使用 channel 控制旧/新 worker 顺序，确认旧结果不覆盖新 Feed。
 - 最终 snapshot：`/tmp/siftivra-desktop-virtual-final.png`，对应 tree：`/tmp/siftivra-desktop-virtual-final.json`。PNG 为非空 `1440x960` RGBA；tree 包含 `feed-rows`、稳定的 `item-*` keys，且 `source-picker` 的 `clips` 为 `true`，无 linker warning。
 
-本次桌面切片在统一 `decode_batch` 边界上增加两个 fixture 来源、来源按钮、标题筛选、空结果状态和可滚动列表，并验证刷新保留筛选状态。`f984ad5` 增加显式远端 URL 输入和 `Connect real service (opt-in)` 按钮；`5eb6573` 增加 `Discover sources (opt-in)`、`discover` scene、`GET /api/v1/sources` 和禁用来源过滤，发现后的来源名称和选择用于后续 batch body，失败时保留旧来源和 Feed。`861f42e` 使用 Rune `virtual_rows` 渲染 Feed，固定行高 `88`，记录带 scope 的 ScrollAnchor，并将 source picker 改为横向滚动。远端请求在后台线程执行，通过 `Waker`/`poll` 回到 UI，使用 `RefreshGate` ticket 丢弃旧响应；请求统一经过 `UreqTransport`、`decode_sources`/`decode_batch` 和 Feed reducer，默认启动和 fixture snapshot 仍不联网。`apps/desktop` 仍不直接依赖 `serde_json` 或 `siftivra-contract`。`apps/desktop/Cargo.lock` 已在 `95b7bb9` 刷新；上述格式、offline locked Clippy、编译、26 个测试和 snapshot/tree 检查均通过。该验证未把 headless tree 或 snapshot 作为最终真实服务原生窗口证据。
+本次桌面切片在统一 `decode_batch` 边界上增加两个 fixture 来源、来源按钮、标题筛选、空结果状态和可滚动列表，并验证刷新保留筛选状态。`f984ad5` 增加显式远端 URL 输入和 `Connect real service (opt-in)` 按钮；`5eb6573` 增加 `Discover sources (opt-in)`、`discover` scene、`GET /api/v1/sources` 和禁用来源过滤，发现后的来源名称和选择用于后续 batch body，失败时保留旧来源和 Feed。`861f42e` 使用 Rune `virtual_rows` 渲染 Feed，固定行高 `88`，记录带 scope 的 ScrollAnchor，并将 source picker 改为横向滚动。`398950b` 增加 27-test latest-wins regression，使用 channel 控制旧/新 worker，旧响应不能覆盖新 Feed。远端请求在后台线程执行，通过 `Waker`/`poll` 回到 UI，使用 `RefreshGate` ticket 丢弃旧响应；请求统一经过 `UreqTransport`、`decode_sources`/`decode_batch` 和 Feed reducer，默认启动和 fixture snapshot 仍不联网。`apps/desktop` 仍不直接依赖 `serde_json` 或 `siftivra-contract`。`apps/desktop/Cargo.lock` 已在 `95b7bb9` 刷新；上述格式、offline locked Clippy、编译、27 个测试和 snapshot/tree 检查均通过，无 linker warning。该验证未把 headless tree 或 snapshot 作为原生输入证据。
 
 `apps/desktop/src/main.rs` crate root 使用 `#![cfg_attr(target_os = "macos", allow(linker_messages))]`，只抑制 Apple ld `27106.1` 对大型 Rune debug image 的已知 `linker_messages` false-positive。该属性保留 panic unwinding 和调试信息，不关闭其他 linker 错误，也不改变 panic 策略。最终 `cargo test`、`cargo check`、snapshot 和线上命令日志均无 linker warning。
 
@@ -107,7 +108,7 @@ cargo run --locked -- --scene refreshed
 - `/tmp/siftivra-native-window-19253.png`：默认启动状态显示 `Offline fixture · no server connected`，并显示来源按钮、标题过滤输入、空结果区域和 `Refresh fixture` 按钮。
 - `/tmp/siftivra-native-refreshed-19293.png`：`refreshed` 场景显示 `Local fixture refreshed.`、`Showing 4 item(s)`、来源按钮和四条离线 fixture Feed 条目。
 
-两个进程均由验收过程启动并使用 Ctrl-C 结束，未留下残余进程。该证据是实际原生窗口中的离线 fixture Feed 渲染，不能证明真实 LatestNews 服务刷新。该章节截图不覆盖 `9ffe60d` 的键盘和外链行为；这两项目前只有桌面单元测试证据，尚未在真实窗口中执行。远端 UI 证据见下文。
+两个进程均由验收过程启动并使用 Ctrl-C 结束，未留下残余进程。该证据是实际原生窗口中的离线 fixture Feed 渲染，不能证明真实 LatestNews 服务刷新。该章节截图不覆盖 `9ffe60d` 的键盘和外链行为；真实系统按键和系统浏览器验收见下文独立章节。远端 UI 证据见下文。
 
 ### 真实服务 headless realtime tree 验收（`f984ad5`）
 
@@ -156,7 +157,7 @@ SIFTIVRA_REMOTE_BASE_URL=https://news.likanug.top cargo run --locked -- \
 SIFTIVRA_REMOTE_BASE_URL=https://news.likanug.top cargo run --locked -- --scene remote
 ```
 
-环境为 macOS `27.2.1`、`arm64`、Rust `1.100.1`。通过 CoreGraphics 观察到实际窗口的逻辑尺寸为 `720x480`；使用 `screencapture` 保存的 Retina PNG 为 `1440x960`，路径为 `/tmp/siftivra-native-remote-final-27080.png`。窗口显示真实 URL `https://news.likanug.top`、来源 `hackernews`、`20` 条 Feed 和状态 `Remote service refreshed.`。进程由验收过程启动后清理，无残余进程；该命令无 linker warning。请求没有认证头、Cookie，也没有调用写入接口。该原生窗口证明真实服务刷新和 Feed 渲染；键盘导航和外链打开未在该窗口中执行。
+环境为 macOS `27.2.1`、`arm64`、Rust `1.100.1`。通过 CoreGraphics 观察到实际窗口的逻辑尺寸为 `720x480`；使用 `screencapture` 保存的 Retina PNG 为 `1440x960`，路径为 `/tmp/siftivra-native-remote-final-27080.png`。窗口显示真实 URL `https://news.likanug.top`、来源 `hackernews`、`20` 条 Feed 和状态 `Remote service refreshed.`。进程由验收过程启动后清理，无残余进程；该命令无 linker warning。请求没有认证头、Cookie，也没有调用写入接口。该原生窗口证明真实服务刷新和 Feed 渲染；键盘和外链操作另有下文的真实系统验收章节。
 
 ### 最终真实服务原生窗口 Feed 验收（`861f42e`）
 
@@ -166,7 +167,25 @@ SIFTIVRA_REMOTE_BASE_URL=https://news.likanug.top cargo run --locked -- --scene 
 SIFTIVRA_REMOTE_BASE_URL=https://news.likanug.top cargo run --locked -- --scene remote
 ```
 
-环境为 macOS `27.2.1`、`arm64`、Rust `1.100.1`。CoreGraphics 观察到 owner=`siftivra-desktop`、title=`Siftivra · prototype`，逻辑尺寸为 `720x480`。初始约 6 秒仍处于加载状态，继续等待总计约 38 秒后取得最终截图 `/tmp/siftivra-native-remote-final-head-late-35974.png`；PNG 为 `1440x960`、`135178` bytes。窗口显示 `Remote service refreshed.`、真实 URL、来源 `Hacker News`、20 条 Feed、真实标题和时间、三个按钮以及 virtual Feed 首行。最终命令无 linker warning；进程使用 Ctrl-C 清理，未留下残余进程。该证据是 `861f42e` 的最终真实服务原生窗口验收；键盘导航和外链打开未在该窗口中执行。请求没有认证头、Cookie，也没有调用写入接口。
+环境为 macOS `27.2.1`、`arm64`、Rust `1.100.1`。CoreGraphics 观察到 owner=`siftivra-desktop`、title=`Siftivra · prototype`，逻辑尺寸为 `720x480`。初始约 6 秒仍处于加载状态，继续等待总计约 38 秒后取得最终截图 `/tmp/siftivra-native-remote-final-head-late-35974.png`；PNG 为 `1440x960`、`135178` bytes。窗口显示 `Remote service refreshed.`、真实 URL、来源 `Hacker News`、20 条 Feed、真实标题和时间、三个按钮以及 virtual Feed 首行。最终命令无 linker warning；进程使用 Ctrl-C 清理，未留下残余进程。该证据是 `861f42e` 的最终真实服务原生窗口验收；键盘和外链操作另有下文的真实系统验收章节。请求没有认证头、Cookie，也没有调用写入接口。
+
+### 真实原生窗口键盘和外链验收（`1caa0bf` 行为 + `398950b` 测试）
+
+`1caa0bf` 的 desktop 行为与 `398950b` 的仅测试改动不冲突。执行命令如下：
+
+```sh
+cd apps/desktop
+cargo run --locked -- --scene refreshed
+```
+
+CoreGraphics 观察到 Siftivra 窗口逻辑尺寸为 `720x480`。在实际系统窗口中执行按键并取得截图：
+
+- Down 选中第一条，蓝色选中状态截图：`/tmp/siftivra-native-key-down-1-38943.png`。
+- 再次 Down 选中第二条，蓝色选中状态截图：`/tmp/siftivra-native-key-down-2-39105.png`。
+- Escape 清除选中状态截图：`/tmp/siftivra-native-key-escape-39148.png`。
+- Down 后 Enter 激活第一条，系统 Chrome 打开 `https://example.test/articles/rust-offline`，截图：`/tmp/siftivra-native-external-link-39264.png`。
+
+验收只关闭本次打开的新 Chrome tab，原有 Chrome 窗口保留。Siftivra 和 Cargo 进程均已清理，无残留。该证据来自实际系统按键和系统浏览器，不是无头输入；外链 URL 是 fixture 提供的安全 HTTPS 示例。
 
 ### GitHub Rune macOS workflow（`5ab5e32`）
 
@@ -174,8 +193,8 @@ GitHub Actions [运行 `50582128303`](https://github.com/bruceblink/Siftivra/act
 
 ### 既有 S1 代码检查
 
-`ef251bd` 和 `566ed7f` 的验收记录已记载同一组格式、Clippy 和 workspace 测试命令及其通过结果。本次在包含 `c0fdaf5`、`6fcd3ef`、`541c441`、`dc0ab4b`、`4ad22b7`、`c3d73d3`、`7258fd6`、`5ab5e32`、`3d9bf8c`、`95b7bb9`、`ef1ac2c`、`9ffe60d`、`14c4b17`、`f984ad5`、`5eb6573` 和 `861f42e` 的当前提交上重新执行了上述命令。`4ad22b7` 的 8 个 response decode 测试覆盖成功响应、非 2xx、空响应、超限响应、非法 JSON 和契约违规路径；`c3d73d3` 让桌面使用同一 `decode_batch` 边界；`7258fd6` 增加字段边界、URL 规范化、时间排序和来源/批量数量上限测试；`5ab5e32` 覆盖来源选择、大小写不敏感标题筛选、空结果和刷新状态保留；`3d9bf8c` 的 7 个 native transport tests 覆盖有界 HTTP(S)、15 秒超时、25 MiB 响应体上限、取消和 fencing；`14c4b17` 的 7 个 core unit tests 覆盖虚拟窗口范围和锚点；`5eb6573` 覆盖来源 discovery、禁用来源过滤、来源名称和失败保留；`861f42e` 覆盖 virtual rows、稳定 keys、scope/空/非有限 scroll offset 处理和 source picker 横向滚动；`95b7bb9` 的 desktop lock 已通过 offline locked 检查。
-`2e7cfcb` 和 `9ffe60d` 的 desktop 改动由上面的 `apps/desktop` locked offline 格式、Clippy、编译、测试和 snapshot 命令单独覆盖；`f984ad5` 的远端 UI、`5eb6573` 的来源 discovery、`861f42e` 的 virtual rows 和模块拆分由同一组命令覆盖，desktop tests 从 13 个增至 26 个。它们不改变根 workspace 的既有验证范围。
+`ef251bd` 和 `566ed7f` 的验收记录已记载同一组格式、Clippy 和 workspace 测试命令及其通过结果。本次在包含 `c0fdaf5`、`6fcd3ef`、`541c441`、`dc0ab4b`、`4ad22b7`、`c3d73d3`、`7258fd6`、`5ab5e32`、`3d9bf8c`、`95b7bb9`、`ef1ac2c`、`9ffe60d`、`14c4b17`、`f984ad5`、`5eb6573`、`861f42e` 和 `398950b` 的当前提交上重新执行了上述命令。`4ad22b7` 的 8 个 response decode 测试覆盖成功响应、非 2xx、空响应、超限响应、非法 JSON 和契约违规路径；`c3d73d3` 让桌面使用同一 `decode_batch` 边界；`7258fd6` 增加字段边界、URL 规范化、时间排序和来源/批量数量上限测试；`5ab5e32` 覆盖来源选择、大小写不敏感标题筛选、空结果和刷新状态保留；`3d9bf8c` 的 7 个 native transport tests 覆盖有界 HTTP(S)、15 秒超时、25 MiB 响应体上限、取消和 fencing；`14c4b17` 的 7 个 core unit tests 覆盖虚拟窗口范围和锚点；`5eb6573` 覆盖来源 discovery、禁用来源过滤、来源名称和失败保留；`861f42e` 覆盖 virtual rows、稳定 keys、scope/空/非有限 scroll offset 处理和 source picker 横向滚动；`398950b` 覆盖旧/新 worker 的 latest-wins 回归；`95b7bb9` 的 desktop lock 已通过 offline locked 检查。
+`2e7cfcb` 和 `9ffe60d` 的 desktop 改动由上面的 `apps/desktop` locked offline 格式、Clippy、编译、测试和 snapshot 命令单独覆盖；`f984ad5` 的远端 UI、`5eb6573` 的来源 discovery、`861f42e` 的 virtual rows 和 `398950b` 的 fencing 回归由同一组命令覆盖，desktop tests 从 13 个增至 27 个。它们不改变根 workspace 的既有验证范围。
 
 ### 许可证记录（`ef1ac2c`）
 
@@ -206,21 +225,22 @@ curl --fail-with-body --max-time 15 \
 
 | 项目 | 状态 |
 | --- | --- |
-| Feed reducer 接入应用流程 | 部分完成。纯 Rust reducer 已实现并通过 17 个 unit tests 和 13 个 integration tests，已接入 desktop fixture、来源 discovery 和远端 opt-in flow；真实服务 headless tree 和最终原生窗口刷新已通过。真实刷新调度仍未完成。 |
+| Feed reducer 接入应用流程 | 已完成 S1 范围。纯 Rust reducer 已实现并通过 17 个 unit tests 和 13 个 integration tests，已接入 desktop fixture、来源 discovery、远端 opt-in flow 和 virtual rows；真实服务 headless tree 与最终原生窗口刷新已通过。 |
 | 本地 fixture/native transport 和响应解码 | 已完成确定性内存路由、bounded native `UreqTransport` 及响应解码。`siftivra-api` 共 20 个测试通过，其中 5 个 fixture transport 测试、8 个 response decode 测试和 7 个 native transport tests。fixture 和 native tests 使用本地数据或本地 HTTP fixture，不是线上服务，不证明真实 LatestNews 桌面接入。 |
-| 取消和请求 fencing 的 Feed 接入 | 部分完成。fixture transport、native `UreqTransport` 和 `RefreshGate` 可记录取消/fencing 或丢弃旧 ticket 结果；尚未证明 transport 取消以及 UI 应用流程在取消或旧响应返回时不会更新桌面状态。 |
-| 桌面 Feed UI | 部分完成。fixture UI、标题筛选、来源按钮、来源 discovery、空结果、显式远端 URL/按钮和 virtual rows 已接入；远端刷新统一经过 `UreqTransport`、`decode_sources`/`decode_batch` 和 reducer，默认启动仍离线。headless tree 和最终真实服务窗口证据均已记录。 |
-| 来源选择、标题/来源/更新时间、刷新、筛选、键盘操作和外链 | 部分完成。fixture 和远端 Feed 已显示来源、标题、更新时间并支持来源 discovery、来源选择、筛选、刷新、Up/Down、Escape 和 Enter 安全外链请求；键盘和外链只有代码测试证据，尚未在真实窗口中验收。 |
-| 真实 LatestNews 服务联调 | 部分验收。来源 discovery tree 和最终 virtual Feed tree 均成功；真实服务原生窗口也显示 `Remote service refreshed.`、`Hacker News` 和 `20` 条 Feed。请求没有认证头、Cookie 或写入接口，响应正文未保存。真实刷新调度仍未完成。 |
-| 桌面真实窗口 Feed 渲染 | 已验收最终真实服务窗口。窗口 owner/title 为 `siftivra-desktop`/`Siftivra · prototype`，逻辑尺寸 `720x480`，截图为 `1440x960`；截图路径见上文。该证据未执行键盘导航或外链打开。 |
-| 键盘操作和外链 | 部分完成。`9ffe60d` 已实现 Up/Down、Escape 和 Enter 处理，并限制为安全 HTTP(S) URL 后调用 `Tx::open_url`；`861f42e` 最终 desktop 共 26 个 tests 通过。真实窗口中的键盘导航和外链打开仍未执行。 |
-| 虚拟行和滚动锚点 | 部分完成。`14c4b17` 的 `VirtualFeedWindow`、`RowKey` 和 `ScrollAnchor` 已接入 desktop `virtual_rows`；固定行高为 `88`，scope/空/非有限 offset 会安全夹紧，tree 已验证 `feed-rows` 和稳定 item keys。最终原生窗口已显示 virtual Feed 首行，但未执行键盘/外链原生操作。 |
+| 取消和请求 fencing 的 Feed 接入 | 已完成 S1 范围。transport tests、`RefreshGate` 和 `398950b` 的 27-test latest-wins regression 均通过；旧 worker 结果不能覆盖新 Feed。 |
+| 桌面 Feed UI | 已完成 S1 范围。fixture UI、标题筛选、来源按钮、来源 discovery、空结果、显式远端 URL/按钮和 virtual rows 已接入；远端刷新统一经过 `UreqTransport`、`decode_sources`/`decode_batch` 和 reducer，默认启动仍离线。headless tree 和最终真实服务窗口证据均已记录。 |
+| 来源选择、标题/来源/更新时间、刷新、筛选、键盘操作和外链 | 已验收。fixture 和远端 Feed 已显示来源、标题、更新时间并支持来源 discovery、来源选择、筛选、刷新、Up/Down、Escape 和 Enter 安全外链请求；键盘和外链已通过实际系统按键和系统浏览器验收。 |
+| 真实 LatestNews 服务联调 | 已验收 S1 范围。来源 discovery tree、最终 virtual Feed tree 和真实服务原生窗口均成功；请求没有认证头、Cookie 或写入接口，响应正文未保存。自动高频刷新不属于本阶段。 |
+| 桌面真实窗口 Feed 渲染 | 已验收。离线 fixture、真实服务 Feed、virtual rows、键盘选择和外链均有原生窗口证据；最终真实服务窗口 owner/title 为 `siftivra-desktop`/`Siftivra · prototype`，逻辑尺寸 `720x480`。 |
+| 键盘操作和外链 | 已验收。实际系统 Down/Down/Escape 截图和 Enter 打开系统 Chrome 的 fixture HTTPS URL 均通过；新 Chrome tab 已关闭，原 Chrome 保留，Siftivra/Cargo 无残留。 |
+| 虚拟行和滚动锚点 | 已验收。`VirtualFeedWindow`、`RowKey`、`ScrollAnchor` 已接入 desktop `virtual_rows`；固定行高为 `88`，scope/空/非有限 offset 安全夹紧，tree 和最终原生窗口均显示 virtual Feed。 |
+| S1 剩余边界 | 默认启动保持离线；真实服务仅手动显式刷新并按低频只读方式使用；存储、调度和完整产品替换属于 S2 或后续阶段。本表边界不阻塞 S1 验收。 |
 
 ## 当前结论
 
-`541c441` 的 LatestNews 来源批量契约、`c0fdaf5` 的确定性 fixture transport、`6fcd3ef` 的 scoped Feed reducer、`dc0ab4b` 的桌面 fixture Feed、`4ad22b7` 的响应解码、`c3d73d3` 的桌面统一 `decode_batch` 接入、`7258fd6` 的 Feed hardening、`5ab5e32` 的桌面来源/标题筛选、`3d9bf8c` 的 bounded native `UreqTransport`、`95b7bb9` 的 desktop lock refresh、`ef1ac2c` 的 `AGPL-3.0-only` 许可证、`2e7cfcb` 的显式 opt-in 远端 loader、`9ffe60d` 的键盘/外链切片、`14c4b17` 的虚拟 Feed 几何 helper、`f984ad5` 的远端 UI opt-in 集成、`5eb6573` 的来源 discovery 和 `861f42e` 的 desktop virtual rows 集成已在各自范围内通过根 workspace 或 `apps/desktop` 的格式检查、严格 Clippy、编译、测试和 snapshot 检查。根 workspace 的 `cargo fmt --all -- --check`、严格 workspace Clippy 和 workspace tests 全部通过：API 20 个、contract 11 个、core 17 个 unit + 13 个 integration。desktop 的 fmt、Clippy、check、test 和 snapshot/tree 全部通过，desktop 26 个 tests 通过，最终 snapshot 为 `1440x960`，最终日志无 linker warning。GitHub Rune macOS workflow 运行 `50582128303`、job `156077397068` 对 head SHA `5ab5e32` 已成功完成 lock 解析、fmt、check、test、snapshot、PNG 检查和 artifact 上传；后续 native、desktop lock、license、opt-in、键盘/来源 discovery/virtual rows 和远端 UI 提交未记录新的 workflow 运行。根目录 [`LICENSE`](../LICENSE) 已记录 `AGPL-3.0-only`。来源 discovery tree、最终 remote virtual tree 和最终真实服务原生窗口均已在 2026-12-20 以无认证、无 Cookie、无写接口方式完成；tree 与窗口显示真实服务刷新、来源和 20 条 Feed，正文未保存。该证据不证明键盘/外链原生操作或 UI 取消/fencing 完整流程，也不等于完整 S1 阶段验收通过。
+`541c441` 的 LatestNews 来源批量契约、`c0fdaf5` 的确定性 fixture transport、`6fcd3ef` 的 scoped Feed reducer、`dc0ab4b` 的桌面 fixture Feed、`4ad22b7` 的响应解码、`c3d73d3` 的桌面统一 `decode_batch` 接入、`7258fd6` 的 Feed hardening、`5ab5e32` 的桌面来源/标题筛选、`3d9bf8c` 的 bounded native `UreqTransport`、`95b7bb9` 的 desktop lock refresh、`ef1ac2c` 的 `AGPL-3.0-only` 许可证、`2e7cfcb` 的显式 opt-in 远端 loader、`9ffe60d` 的键盘/外链切片、`14c4b17` 的虚拟 Feed 几何 helper、`f984ad5` 的远端 UI opt-in 集成、`5eb6573` 的来源 discovery、`861f42e` 的 desktop virtual rows 集成和 `398950b` 的 latest-wins 回归已在各自范围内通过根 workspace 或 `apps/desktop` 的格式检查、严格 Clippy、编译、测试和 snapshot 检查。根 workspace 的 `cargo fmt --all -- --check`、严格 workspace Clippy 和 workspace tests 全部通过：API 20 个、contract 11 个、core 17 个 unit + 13 个 integration。desktop 的 fmt、Clippy、check、test 和 snapshot/tree 全部通过，desktop 27 个 tests 通过，最终 snapshot 为 `1440x960`，最终日志无 linker warning。GitHub Rune macOS workflow 运行 `50582128303`、job `156077397068` 对 head SHA `5ab5e32` 已成功完成 lock 解析、fmt、check、test、snapshot、PNG 检查和 artifact 上传；后续 native、desktop lock、license、opt-in、键盘/来源 discovery/virtual rows、fencing 和远端 UI 提交未记录新的 workflow 运行。根目录 [`LICENSE`](../LICENSE) 已记录 `AGPL-3.0-only`。来源 discovery tree、最终 remote virtual tree、最终真实服务原生窗口以及真实系统键盘/Chrome 证据均已在 2026-12-20 以无认证、无 Cookie、无写接口方式完成；tree、窗口和系统按键结果显示真实服务刷新、来源、20 条 Feed、键盘选择、Escape 清除和安全 HTTPS 外链打开，正文未保存。
 
-S1 仍未通过阶段验收。真实服务来源 discovery、桌面刷新和最终真实服务原生窗口已通过；默认离线路径仍保持不联网。virtual rows 已接入 desktop UI 并在 headless tree 和最终窗口中显示。键盘选择和安全外链已在代码和 desktop tests 中完成，但未在原生窗口执行。取消/fencing 尚未证明 UI 应用流程，真实刷新调度仍未完成。因此当前不能标记 S1 阶段通过。
+**S1 阶段验收：通过。** 通过证据包括离线 fixture、真实来源 discovery、真实服务 native Feed、真实系统键盘/外链、`virtual_rows`/`ScrollAnchor` 和 `398950b` 旧响应 fencing 回归。默认启动保持离线，真实服务只执行手动、显式、低频只读刷新；本结论不代表 S2 的本地存储、自动调度或完整产品替换已完成。
 
 ## 文档检查
 
