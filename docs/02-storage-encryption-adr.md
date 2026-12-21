@@ -2,7 +2,7 @@
 
 状态：已批准方案，运行时部分实现。本文定义实现边界和验收条件；完整加密验收尚未完成，也不代表 S2 已通过。
 
-提案形成时的历史文档基线为 `3ab550b`，该提交只包含本提案；提案形成时的运行时代码基线为 `d203437`。当前文档状态以 `docs/development-plan.md` 和 `docs/s2-acceptance-record.md` 为准；当前参考运行时代码基线为 `b262327`（`fix(desktop): make key identities collision safe`；前置 `d1cbe98`、`90b6990`、`60a534d`、`3def26e`、`de862eb`、`6e1b880`）；当前已启用 SQLCipher encrypted Storage、32-byte StorageKey、macOS Keychain worker、显式 plaintext->encrypted migration、encrypted database-file export、整库 encrypted database-file restore 和 explicit key rotation；新增 restore schema v3 fail-closed、symlink restore source 拒绝和 collision-safe profile/account KeyProvider identity 回归，并保留 legacy identity 读取回退。encrypted JSON envelope（若仍保留明文兼容）、正式应用 account/登录 Keychain 生命周期、内核崩溃、跨版本迁移和跨设备 recovery 尚未完成。
+提案形成时的历史文档基线为 `3ab550b`，该提交只包含本提案；提案形成时的运行时代码基线为 `d203437`。当前文档状态以 `docs/development-plan.md` 和 `docs/s2-acceptance-record.md` 为准；当前参考运行时代码基线为 `d1809f9`（`fix(storage): publish encrypted files without replacement`；前置 `b262327`、`d1cbe98`、`90b6990`、`60a534d`、`3def26e`、`de862eb`、`6e1b880`）；当前已启用 SQLCipher encrypted Storage、32-byte StorageKey、macOS Keychain worker、显式 plaintext->encrypted migration、encrypted database-file export、整库 encrypted database-file restore 和 explicit key rotation；新增 restore schema v3 fail-closed、symlink restore source 拒绝、collision-safe profile/account KeyProvider identity 回归和 no-replace hard-link 发布语义，并保留 legacy identity 读取回退。`Storage::export_snapshot`/`import_snapshot` 的 JSON 仅是受字段、大小和事务边界保护的内部 plaintext compatibility snapshot，不是用户安全导出、加密备份或跨设备恢复包。安全导出和恢复继续使用 SQLCipher database-file export/restore。encrypted JSON envelope 是未来需要单独 ADR、格式冻结和验收的能力，当前未批准且不属于 S2 的安全导出要求；正式应用 account/登录 Keychain 生命周期、内核崩溃、跨版本迁移和跨设备 recovery 仍未完成。
 
 ## 术语和命名规则
 
@@ -21,7 +21,7 @@
 ## 背景和约束
 
 - `d203437` 只提供显式 scope 的 History snapshot 过期删除。它不提供自动 TTL、加密或完整恢复。
-- 当前 export v1/v2 是明文 JSON。v1 缺少 `history_search_snapshots` 时可以兼容；显式字段、`null` 和未知版本有 fail-closed 回归。
+- 当前 export v1/v2 是内部 plaintext compatibility snapshot，不是用户安全导出。v1 缺少 `history_search_snapshots` 时可以兼容；显式字段、`null` 和未知版本有 fail-closed 回归。安全导出使用 SQLCipher database-file export/restore。
 - 当前 SQLite payload、History payload 和 Reading state 由 BLOB/JSON bytes 保存。`SIFTIVRA_STORAGE_PATH` 只是数据库路径，不能作为密钥来源。
 - 默认启动保持离线和 session-only。IO 在后台 worker 执行。加密实现必须保留有界队列、取消、原子写入和错误可见性。
 - 项目优先 macOS，但后续计划包含 Windows、Linux、移动端和 Web。平台差异必须通过 `KeyProvider` 接口隔离。
@@ -31,7 +31,7 @@
 
 目标：
 
-1. 保护本地敏感数据和显式导出的数据，检测篡改、截断、错误密钥和错误版本。
+1. 保护本地敏感数据和 SQLCipher database-file 导出，检测篡改、截断、错误密钥和错误版本。
 2. 保持 profile/account/scope 隔离，绑定密钥和 associated data。
 3. 在密钥不可用、认证失败、迁移失败或恢复失败时保留旧数据，返回结构化错误，不静默降级。
 4. 支持可审计的首次创建、解锁、锁定、重启、轮换、备份、恢复和删除流程。
@@ -96,16 +96,18 @@
 以下决策已批准，运行时已部分实现：
 
 1. 首个平台使用 macOS Keychain；公共 `KeyProvider` 保留跨平台边界。没有受支持密钥提供者的平台进入 `encryption unavailable` 状态，不回退到明文写入。
-2. 数据保护边界为整库加密。实现必须覆盖 SQLite 数据库及显式导出的敏感数据，不能只保护 payload 而留下未说明的敏感元数据。
-3. 明文 v1/v2 只允许用户显式执行一次性迁移。迁移必须在临时目标中完成有界重加密、解密回读和完整校验后原子替换；不得静默迁移、静默明文回退或在加密模式下默认接受明文导入。
+2. 数据保护边界为整库加密。实现必须覆盖 SQLite 数据库及 SQLCipher database-file 导出的敏感数据，不能只保护 payload 而留下未说明的敏感元数据。内部 plaintext compatibility snapshot 不属于安全导出边界。
+3. 明文 v1/v2 只允许用户显式执行一次性迁移。迁移必须在临时目标中完成有界重加密、解密回读和完整校验，再通过同目录 no-replace link 发布；不得静默迁移、静默明文回退或在加密模式下默认接受明文导入。发布成功后临时链接清理为 best-effort，不能把清理失败报告为发布失败。
 4. 首期不承诺跨设备恢复。Keychain 不可用、密钥丢失、锁定或恢复失败时保持旧数据不变，返回结构化错误；恢复包和跨设备恢复需要另行设计和验收。
 5. 锁定、Keychain 不可用、删除和轮换失败必须清除 worker 可访问的临时密钥句柄，停止依赖解锁的读写，并保留旧密钥和旧数据，直到新状态完成校验。
 
-实现前必须冻结整库密文格式、KeyProvider 接口、密钥生命周期、明文迁移和失败回滚语义，并完成确定性测试和真实 macOS Keychain 验收。当前已实现 SQLCipher encrypted Storage、Keychain worker、explicit plaintext migration、encrypted database-file export、`Storage::restore_encrypted_from` 整库恢复和 explicit key rotation；真实隔离磁盘满、写入中断和受控崩溃重开已通过，整库导出与 restore 已有回归。encrypted JSON envelope（若仍保留明文兼容）、正式应用 account/登录 Keychain 生命周期、内核崩溃、跨版本迁移和跨设备 recovery 尚未完成。未满足这些条件前，不得声称 encryption 已完成。
+实现前必须冻结整库密文格式、KeyProvider 接口、密钥生命周期、明文迁移和失败回滚语义，并完成确定性测试和真实 macOS Keychain 验收。当前已实现 SQLCipher encrypted Storage、Keychain worker、explicit plaintext migration、encrypted database-file export、`Storage::restore_encrypted_from` 整库恢复和 explicit key rotation；真实隔离磁盘满、写入中断和受控崩溃重开已通过，整库导出与 restore 已有回归。未来 encrypted JSON envelope 不是当前安全导出路径，尚未批准实现，也不作为本阶段的完成条件。正式应用 account/登录 Keychain 生命周期、内核崩溃、跨版本迁移和跨设备 recovery 尚未完成。未满足这些条件前，不得声称 encryption 已完成。
 
-## 密文信封建议
+## 未来能力：密文信封（当前不适用）
 
-实现前应冻结独立格式版本。建议字段如下：
+仓库没有可追溯的旧版 encrypted JSON 协议、样本或发布文件。本节只记录未来独立能力的设计检查项，不定义当前协议，不改变现有 JSON snapshot 版本，也不构成 S2 实现要求。只有在需要便携式加密备份时，才应另立 ADR，冻结格式、密钥包装、associated data、KDF、版本迁移和失败回滚后再实现。
+
+未来实现前应冻结独立格式版本。建议字段如下：
 
 | 字段 | 作用 | 约束 |
 | --- | --- | --- |
@@ -121,23 +123,25 @@
 
 `ciphertext`、nonce、tag、salt 和 KDF 参数都必须有长度上限。明文 JSON v1/v2 不应伪装成密文 envelope。未知字段、未知版本、错误 profile、错误 associated data、错误 tag 和截断输入必须 fail-closed。
 
-## 明文迁移、加密文件导出和恢复
+## 明文兼容快照、加密文件导出和恢复
 
-当前 JSON export v1/v2 仍为明文兼容格式；encrypted database-file export 已实现。若继续保留明文兼容，需要另行实现 encrypted JSON envelope；明文 JSON 不能直接声明为加密格式。建议流程：
+当前 JSON export v1/v2 仅供 Storage、迁移流程和内部测试使用，是 plaintext compatibility snapshot。它不能直接提供给用户作为安全备份，也不能作为跨设备恢复包。encrypted database-file export/restore 是当前唯一支持的安全导出路径；明文 JSON 不能直接声明为加密格式。未来如果确实需要便携式 encrypted JSON，必须先建立独立 ADR，并完成独立格式和生命周期验收。
 
 1. 在加密未启用时，继续按现有 v1/v2 规则读取和验证明文 export。
 2. 用户显式启用加密后，先创建密钥并在临时目标中完成有界 re-encrypt、解密回读和完整校验。
-3. 只有目标校验成功后，才原子替换数据库或生成加密 export。旧明文副本的保留、删除和失败恢复需要用户选择。
-4. 加密模式默认拒绝明文 import；若批准一次性迁移，必须在 UI 明确显示并把失败结果保留在旧数据库。
+3. 只有目标校验成功后，才通过同目录 no-replace link 发布数据库或生成 SQLCipher database-file export。目标已发布后不再返回失败；临时链接清理为 best-effort。旧明文副本的保留、删除和失败恢复需要用户选择。
+4. 用户可见的加密模式默认拒绝把内部 plaintext snapshot 当作安全导入；若批准一次性迁移，必须在 UI 明确显示并把失败结果保留在旧数据库。
 5. 任何 export/import 失败都不能删除旧数据、覆盖旧 key、留下未保护的临时密文或把认证错误降级成空结果。
 
-`4058cd7` 增加 `Storage::restore_encrypted_from` 的整库 SQLCipher 文件恢复。调用方必须提供已关闭且 quiescent 的源文件；源文件只通过 `fs::copy` 读取，不打开或修改源文件。目标已存在时立即返回 `DestinationExists`。恢复先在目标所在目录创建临时文件，复制整个 SQLCipher 文件后用提供的 key 打开并导出 snapshot，关闭后重开并再次比较 snapshot；两次校验成功后才执行同目录内的原子 `rename`。源文件存在 `-wal`、`-shm` 或 `-journal` sidecar 时返回 `RestoreSourceNotQuiescent`。任一步失败都会清理临时主文件及 SQLite sidecar，保持源文件和目标路径不变。`encrypted_restore_reopens_and_preserves_source_bytes`、`encrypted_restore_rejects_wrong_key_without_mutation_or_temp_files`、`encrypted_restore_rejects_existing_destination_without_mutation` 和 `encrypted_restore_rejects_non_quiescent_source_without_destination`（返回 `RestoreSourceNotQuiescent`）四个回归覆盖整库恢复、key/snapshot 校验、关闭重开和失败清理；当前 `siftivra-storage` tests 达到 56/56。该回归不等同 encrypted JSON envelope、跨版本迁移、跨设备 recovery 或正式应用生命周期验收。
+`4058cd7` 增加 `Storage::restore_encrypted_from` 的整库 SQLCipher 文件恢复。调用方必须提供已关闭且 quiescent 的源文件；源文件只通过 `fs::copy` 读取，不打开或修改源文件。目标已存在时立即返回 `DestinationExists`。恢复先在目标所在目录创建临时文件，复制整个 SQLCipher 文件后用提供的 key 打开并导出 snapshot，关闭后重开并再次比较 snapshot；两次校验成功后才执行同目录内的原子 `rename`。源文件存在 `-wal`、`-shm` 或 `-journal` sidecar 时返回 `RestoreSourceNotQuiescent`。任一步失败都会清理临时主文件及 SQLite sidecar，保持源文件和目标路径不变。`encrypted_restore_reopens_and_preserves_source_bytes`、`encrypted_restore_rejects_wrong_key_without_mutation_or_temp_files`、`encrypted_restore_rejects_existing_destination_without_mutation` 和 `encrypted_restore_rejects_non_quiescent_source_without_destination`（返回 `RestoreSourceNotQuiescent`）四个回归覆盖整库恢复、key/snapshot 校验、关闭重开和失败清理；当前 `siftivra-storage` tests 达到 56/56。该回归证明 SQLCipher 整库导出与恢复的确定性边界；内部 plaintext snapshot 不是安全导出，未来 encrypted JSON envelope 需独立 ADR。跨版本迁移、跨设备 recovery 或正式应用生命周期验收仍未完成。
 
 `8bf8453` 新增实际 SQLCipher fixture 的 schema 迁移回归。`encrypted_schema_v1_migrates_to_v2_and_reopens_with_data` 先使用 SQLCipher key 创建 schema version=1 fixture，并写入 cache 与 reading 行；`Storage::open_encrypted` 迁移到 `SCHEMA_VERSION=2` 后，首次读取和关闭重开后的读取均保留 `encrypted-v1-cache` 与 `ReadingStatus::Saved`。`encrypted_unsupported_schema_preserves_file_bytes` 创建 schema version=3 的 SQLCipher fixture；打开返回 `UnsupportedSchemaVersion { version: 3 }`，打开前后的数据库主文件字节完全相同。两项回归在该提交时共属于 53/53 个 `siftivra-storage` tests，不把 unsupported v3 当作可迁移版本。
 
-`6e1b880` 新增 `encrypted_restore_migrates_schema_v1_and_reopens_with_data`。测试先使用 SQLCipher key 创建 schema version=1 的加密 fixture，再通过 `Storage::restore_encrypted_from` 恢复到目标文件；恢复过程迁移到 `SCHEMA_VERSION=2`，目标首次读取和关闭重开后的读取均保留 `encrypted-v1-cache` 与 `ReadingStatus::Saved`。恢复前后源文件字节完全相同，目标主文件不以明文 SQLite 头 `SQLite format 3\0` 开头。该回归使当前 `siftivra-storage` tests 达到 54/54；不等同 encrypted JSON envelope、完整跨版本迁移、跨设备 recovery 或正式应用生命周期验收。
+`6e1b880` 新增 `encrypted_restore_migrates_schema_v1_and_reopens_with_data`。测试先使用 SQLCipher key 创建 schema version=1 的加密 fixture，再通过 `Storage::restore_encrypted_from` 恢复到目标文件；恢复过程迁移到 `SCHEMA_VERSION=2`，目标首次读取和关闭重开后的读取均保留 `encrypted-v1-cache` 与 `ReadingStatus::Saved`。恢复前后源文件字节完全相同，目标主文件不以明文 SQLite 头 `SQLite format 3\0` 开头。该回归使当前 `siftivra-storage` tests 达到 54/54；不等同未来独立 encrypted JSON envelope、完整跨版本迁移、跨设备 recovery 或正式应用生命周期验收。
 
 `60a534d` 新增 `encrypted_restore_rejects_unsupported_schema_without_mutation`，验证 schema v3 在 restore 阶段返回 `UnsupportedSchemaVersion`，源文件字节不变、目标不存在且无临时文件残留。`d1cbe98` 拒绝 symlink restore source，避免绕过 sidecar 检查；`b262327` 使用 collision-safe profile/account identity，并在读取时回退 legacy identity。
+
+当前工作树的发布边界：通过 close/reopen 和 snapshot 校验后，恢复、明文迁移和 encrypted database-file export 都使用同目录 no-replace hard link 发布。目标在预检查后出现时，hard link 返回 `AlreadyExists`，已有目标保持不变；hard link 成功后目标已经发布，临时链接清理只执行 best-effort，清理失败不再返回失败。该边界不改变历史提交的验收记录，也不代表完整跨版本迁移或跨设备 recovery 已完成。
 
 磁盘故障恢复使用不同的日志模式。加密 Storage 使用 SQLite `DELETE` rollback journal。真实 `ENOSPC` 可能在 SQLCipher WAL 中留下约 3.1 MiB 的部分 WAL，并导致原 key 关闭重开失败；`DELETE` journal 允许 SQLite 回滚失败事务并在释放空间后保留已提交数据。明文 Storage 继续使用 WAL，以保持既有读取行为。
 
@@ -149,7 +153,7 @@
 - **受控崩溃**：真实返回 `SQLITE_FULL`，marker 为 `error:0/DiskFull`，进程 abort 状态为 `134`。释放 filler 后原 key 重开成功，baseline 保留，失败 row 不存在。
 - **边界和清理**：另一次无 filler 的 kill 在 `in_write:0` 后行已提交，只记录为提交边界，不算失败事务恢复证据。所有卷均执行 `diskutil eject /dev/disk6`；临时 image 和 harness 已删除，无残留进程或卷。
 
-真实隔离磁盘满、写入中断和受控崩溃重开已通过，整库导出与 `Storage::restore_encrypted_from` restore 已有回归。正式 `com.bruceblink.siftivra.storage` service 字符串的隔离 account 验收已通过；真实应用 account、当前登录 Keychain/用户会话锁定与应用重启生命周期、encrypted JSON envelope（若仍保留明文兼容）、内核崩溃、跨版本迁移和跨设备 recovery 仍未完成，S2 仍未通过。
+真实隔离磁盘满、写入中断和受控崩溃重开已通过，SQLCipher 整库导出与 `Storage::restore_encrypted_from` restore 已有回归。正式 `com.bruceblink.siftivra.storage` service 字符串的隔离 account 验收已通过；未来 encrypted JSON envelope 仍未批准，真实应用 account、当前登录 Keychain/用户会话锁定与应用重启生命周期、内核崩溃、跨版本迁移和跨设备 recovery 仍未完成，S2 仍未通过。
 
 ## 错误和日志边界
 
@@ -163,7 +167,7 @@
 - 错误 key、错误 `key_id`、错误 tag、错误 associated data、截断和未知 envelope 版本均拒绝。
 - profile/account/scope 交叉读取均拒绝；旧密文不会被新 key 静默覆盖。
 - 首次创建、解锁、锁定、重启、口令变更或 key rotation、删除和失败回滚。
-- 明文 v1/v2 显式迁移、encrypted database-file export/import；若继续保留明文兼容，还需 encrypted JSON envelope；重复导入、旧数据保留和关闭重开。
+- 明文 v1/v2 显式迁移、encrypted database-file export/import；内部 plaintext snapshot 不作为安全导出；重复导入、旧数据保留和关闭重开。未来 encrypted JSON envelope 只有在独立 ADR 批准后才进入新的验收矩阵。
 - 临时文件、队列满、取消、SQLite 写失败和受控重开不留下未保护数据。
 
 ### 平台测试
@@ -179,4 +183,4 @@
 
 ## 当前结论
 
-本文是已批准、运行时部分实现的设计方案。提案形成时的运行时代码基线 `d203437` 没有运行时加密实现；历史文档基线 `3ab550b` 只记录本提案。当前参考运行时代码基线 `b262327` 已实现 SQLCipher encrypted Storage、Keychain worker、显式明文迁移、encrypted database-file export、`Storage::restore_encrypted_from` 整库恢复、explicit key rotation、restore schema v3 fail-closed、symlink restore source 拒绝和 collision-safe profile/account KeyProvider identity。当前 56/56 个 `siftivra-storage` tests 通过；真实应用 account、当前登录 Keychain/用户会话锁定与应用重启生命周期、encrypted JSON envelope、内核崩溃、跨版本迁移和跨设备 recovery 尚未完成，S2 仍未通过。
+本文是已批准、运行时部分实现的设计方案。提案形成时的运行时代码基线 `d203437` 没有运行时加密实现；历史文档基线 `3ab550b` 只记录本提案。当前参考运行时代码基线 `d1809f9` 已实现 SQLCipher encrypted Storage、Keychain worker、显式明文迁移、encrypted database-file export、`Storage::restore_encrypted_from` 整库恢复、explicit key rotation、restore schema v3 fail-closed、symlink restore source 拒绝、collision-safe profile/account KeyProvider identity 和 no-replace hard-link 发布语义。当前 57/57 个 `siftivra-storage` tests 通过。内部 plaintext compatibility snapshot 不属于安全导出，未来 encrypted JSON envelope 未批准；真实应用 account、当前登录 Keychain/用户会话锁定与应用重启生命周期、内核崩溃、跨版本迁移和跨设备 recovery 尚未完成，S2 仍未通过。
