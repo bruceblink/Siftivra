@@ -9,7 +9,8 @@ impl Storage {
     /// Exports a SQLCipher database file, not a plaintext JSON envelope.
     ///
     /// The destination is created through a same-directory temporary file and
-    /// is renamed into place only after a close/reopen export check succeeds.
+    /// is published through a same-directory no-replace link only after a
+    /// close/reopen export check succeeds.
     /// An existing destination is never replaced.
     pub fn export_encrypted_to(
         &self,
@@ -25,7 +26,7 @@ impl Storage {
     /// The source must be a closed, quiescent SQLCipher file. It is copied
     /// without opening or mutating it. The destination must not exist; the
     /// copied file is opened with the supplied key and verified after a
-    /// close/reopen before it is atomically renamed into place. A failed
+    /// close/reopen before it is atomically published into place. A failed
     /// restore leaves the source and destination unchanged.
     pub fn restore_encrypted_from(
         source: impl AsRef<Path>,
@@ -43,7 +44,7 @@ impl Storage {
         let result = (|| {
             fs::copy(source, &temporary)?;
             verify_encrypted_file(&temporary, key)?;
-            fs::rename(&temporary, destination)?;
+            install_migration_temp(&temporary, destination)?;
             Ok(())
         })();
         if result.is_err() {
@@ -54,8 +55,8 @@ impl Storage {
 
     /// Copies a plaintext database into a new encrypted database. The source
     /// is only read. The destination is created through a same-directory
-    /// temporary file and is renamed into place only after a close/reopen
-    /// export check succeeds.
+    /// temporary file and is published through a same-directory no-replace
+    /// link only after a close/reopen export check succeeds.
     pub fn migrate_plaintext_to_encrypted(
         source: impl AsRef<Path>,
         destination: impl AsRef<Path>,
@@ -112,6 +113,26 @@ fn cleanup_migration_temp(path: &Path) {
     for suffix in ["-wal", "-shm", "-journal"] {
         let _ = fs::remove_file(sqlite_sidecar_path(path, suffix));
     }
+}
+
+/// Publishes a verified migration file without replacing a destination that
+/// appeared after the initial existence check. A hard link is created in the
+/// same directory, so the destination entry becomes visible atomically and
+/// `AlreadyExists` remains a safe failure. The temporary link is removed only
+/// after the destination link succeeds. The hard link is the commit point;
+/// temporary-link cleanup is best effort and cannot make a successful publish
+/// fail or remove the destination.
+pub(crate) fn install_migration_temp(
+    temporary: &Path,
+    destination: &Path,
+) -> Result<(), StorageError> {
+    fs::hard_link(temporary, destination)?;
+    // The destination now references the verified inode. A cleanup failure
+    // leaves a harmless same-directory duplicate that can be removed later;
+    // returning an error here would falsely report a failed migration after
+    // the destination was already committed.
+    let _ = fs::remove_file(temporary);
+    Ok(())
 }
 
 pub(crate) fn sqlite_sidecar_path(path: &Path, suffix: &str) -> PathBuf {
@@ -179,7 +200,7 @@ fn write_encrypted_snapshot(
         }
 
         verify_encrypted_snapshot(&temporary, key, snapshot)?;
-        fs::rename(&temporary, destination)?;
+        install_migration_temp(&temporary, destination)?;
         Ok(())
     })();
     if result.is_err() {

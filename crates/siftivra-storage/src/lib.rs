@@ -292,9 +292,13 @@ fn valid_text(value: &str, max_length: usize) -> bool {
 }
 
 #[cfg(test)]
+mod encrypted_storage_tests;
+#[cfg(test)]
 mod export_version_tests;
 #[cfg(test)]
 mod history_tests;
+#[cfg(test)]
+mod migration_publish_tests;
 #[cfg(test)]
 mod recovery_tests;
 #[cfg(test)]
