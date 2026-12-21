@@ -438,6 +438,72 @@ fn explicit_setup_hydrates_history_without_using_the_ui_thread_for_storage() {
 }
 
 #[test]
+fn retry_persistence_starts_history_worker_and_reopens_snapshot() {
+    let database = TempDatabase::new();
+    let reading_notify = Arc::new(|| {}) as crate::reading_persistence_worker::Notify;
+    let invalid_path = std::env::temp_dir();
+    let mut state = State {
+        persistence_path: Some(invalid_path.clone()),
+        persistence_notify: Some(Arc::clone(&reading_notify)),
+        ..State::default()
+    };
+    assert!(state.start_persistence_workers(invalid_path, reading_notify));
+
+    for _ in 0..200 {
+        state.poll_reading_persistence();
+        state.poll_history_persistence();
+        if state.persistence_state == PersistenceState::Unavailable
+            && state.persistence_workers_quiesced()
+        {
+            break;
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(state.persistence_state, PersistenceState::Unavailable);
+    assert!(state.persistence_workers_quiesced());
+
+    state.persistence_path = Some(database.path.clone());
+    assert!(state.retry_persistence());
+    for _ in 0..400 {
+        state.poll_reading_persistence();
+        state.poll_history_persistence();
+        if state.persistence_state == PersistenceState::Ready {
+            break;
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(state.persistence_state, PersistenceState::Ready);
+    assert!(state.history_persistence_enabled);
+    assert!(state.history_persistence.is_some());
+
+    state.persist_history_snapshot(HistorySnapshotWrite {
+        base_url: "https://fixture.test".to_owned(),
+        request: request("rust"),
+        payload: HISTORY_SEARCH_JSON.to_vec(),
+        fetched_at_ms: 1_780_000_000_000,
+    });
+    state.rollover_persistence_session();
+    for _ in 0..400 {
+        state.poll_reading_persistence();
+        state.poll_history_persistence();
+        if state.persistence_workers_quiesced() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert!(state.persistence_workers_quiesced());
+
+    let persistence = HistoryPersistence::open(&database.path).expect("reopen history storage");
+    assert_eq!(
+        persistence
+            .hydrate("https://fixture.test", &request("rust"))
+            .expect("hydrate retried history snapshot")
+            .as_deref(),
+        Some(HISTORY_SEARCH_JSON)
+    );
+}
+
+#[test]
 fn history_rollover_fences_old_generation_events_and_quiesces_worker() {
     let database = TempDatabase::new();
     {
