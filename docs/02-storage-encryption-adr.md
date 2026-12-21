@@ -2,7 +2,7 @@
 
 状态：已批准方案，运行时部分实现。本文定义实现边界和验收条件；完整加密验收尚未完成，也不代表 S2 已通过。
 
-提案形成时的历史文档基线为 `3ab550b`，该提交只包含本提案；提案形成时的运行时代码基线为 `d203437`。当前文档状态以 `docs/development-plan.md` 和 `docs/s2-acceptance-record.md` 为准；当前参考运行时代码基线为 `4779348`。现有 `siftivra-storage` 使用 SQLite/WAL 和版本化 JSON export/import。已启用 SQLCipher encrypted Storage、32-byte StorageKey、macOS Keychain worker 和显式 plaintext->encrypted migration；JSON export 仍为明文，rotation/recovery 仍未完成。
+提案形成时的历史文档基线为 `3ab550b`，该提交只包含本提案；提案形成时的运行时代码基线为 `d203437`。当前文档状态以 `docs/development-plan.md` 和 `docs/s2-acceptance-record.md` 为准；当前参考运行时代码基线为 `c2f515b`。现有 `siftivra-storage` 使用 SQLite/WAL 和版本化 JSON export/import。已启用 SQLCipher encrypted Storage、32-byte StorageKey、macOS Keychain worker、显式 plaintext->encrypted migration、encrypted database-file export 和 explicit key rotation；JSON export 仍为明文兼容格式，encrypted JSON envelope（若仍保留明文兼容）、Keychain system lock/unlock/app restart lifecycle、real fault recovery 和跨设备 recovery 尚未完成。
 
 ## 术语和命名规则
 
@@ -93,7 +93,7 @@
 
 推荐先采用方案 A：macOS Keychain 作为首个平台密钥来源，公共 `KeyProvider` 作为跨平台边界。方案 B 可以作为没有平台密钥存储时的后续 adapter，但不能在未评审 KDF 和口令生命周期前加入运行时。
 
-以下决策已批准，但运行时实现仍未开始：
+以下决策已批准，运行时已部分实现：
 
 1. 首个平台使用 macOS Keychain；公共 `KeyProvider` 保留跨平台边界。没有受支持密钥提供者的平台进入 `encryption unavailable` 状态，不回退到明文写入。
 2. 数据保护边界为整库加密。实现必须覆盖 SQLite 数据库及显式导出的敏感数据，不能只保护 payload 而留下未说明的敏感元数据。
@@ -101,7 +101,7 @@
 4. 首期不承诺跨设备恢复。Keychain 不可用、密钥丢失、锁定或恢复失败时保持旧数据不变，返回结构化错误；恢复包和跨设备恢复需要另行设计和验收。
 5. 锁定、Keychain 不可用、删除和轮换失败必须清除 worker 可访问的临时密钥句柄，停止依赖解锁的读写，并保留旧密钥和旧数据，直到新状态完成校验。
 
-实现前必须冻结整库密文格式、KeyProvider 接口、密钥生命周期、明文迁移和失败回滚语义，并完成确定性测试和真实 macOS Keychain 验收。未满足这些条件前，不得加入加密依赖或声称 encryption 已完成。
+实现前必须冻结整库密文格式、KeyProvider 接口、密钥生命周期、明文迁移和失败回滚语义，并完成确定性测试和真实 macOS Keychain 验收。当前已实现 SQLCipher encrypted Storage、Keychain worker、explicit plaintext migration、encrypted database-file export 和 explicit key rotation；encrypted JSON envelope（若仍保留明文兼容）、Keychain system lock/unlock/app restart lifecycle、real fault recovery 和跨设备 recovery 尚未完成。未满足这些条件前，不得声称 encryption 已完成。
 
 ## 密文信封建议
 
@@ -121,9 +121,9 @@
 
 `ciphertext`、nonce、tag、salt 和 KDF 参数都必须有长度上限。明文 JSON v1/v2 不应伪装成密文 envelope。未知字段、未知版本、错误 profile、错误 associated data、错误 tag 和截断输入必须 fail-closed。
 
-## 明文迁移、导出和恢复
+## 明文迁移、加密文件导出和恢复
 
-当前明文 export v1/v2 不能直接声明为加密格式。建议流程：
+当前 JSON export v1/v2 仍为明文兼容格式；encrypted database-file export 已实现。若继续保留明文兼容，需要另行实现 encrypted JSON envelope；明文 JSON 不能直接声明为加密格式。建议流程：
 
 1. 在加密未启用时，继续按现有 v1/v2 规则读取和验证明文 export。
 2. 用户显式启用加密后，先创建密钥并在临时目标中完成有界 re-encrypt、解密回读和完整校验。
@@ -143,7 +143,7 @@
 - 错误 key、错误 `key_id`、错误 tag、错误 associated data、截断和未知 envelope 版本均拒绝。
 - profile/account/scope 交叉读取均拒绝；旧密文不会被新 key 静默覆盖。
 - 首次创建、解锁、锁定、重启、口令变更或 key rotation、删除和失败回滚。
-- 明文 v1/v2 显式迁移、加密 export/import、重复导入、旧数据保留和关闭重开。
+- 明文 v1/v2 显式迁移、encrypted database-file export/import；若继续保留明文兼容，还需 encrypted JSON envelope；重复导入、旧数据保留和关闭重开。
 - 临时文件、队列满、取消、SQLite 写失败和受控重开不留下未保护数据。
 
 ### 平台测试
@@ -155,4 +155,4 @@
 
 ## 当前结论
 
-本文是已批准、运行时部分实现的设计方案。提案形成时的运行时代码基线 `d203437` 没有运行时加密实现；历史文档基线 `3ab550b` 只记录本提案。当前参考运行时代码基线 `4779348` 已实现 SQLCipher encrypted Storage、Keychain worker 和显式 plaintext migration；encrypted export、rotation、real fault recovery 和真实 Keychain lifecycle 尚未完成，S2 仍未通过。已批准的 Keychain、整库保护、显式明文迁移、无隐式跨设备恢复和失败回滚语义仍需完成剩余验收，之后才能声称 encryption 已完成。
+本文是已批准、运行时部分实现的设计方案。提案形成时的运行时代码基线 `d203437` 没有运行时加密实现；历史文档基线 `3ab550b` 只记录本提案。当前参考运行时代码基线 `c2f515b` 已实现 SQLCipher encrypted Storage、Keychain worker、explicit plaintext migration、encrypted database-file export 和 explicit key rotation；encrypted JSON envelope（若仍保留明文兼容）、Keychain system lock/unlock/app restart lifecycle、real fault recovery 和跨设备 recovery 尚未完成，S2 仍未通过。已批准的 Keychain、整库保护、显式明文迁移、无隐式跨设备恢复和失败回滚语义仍需完成剩余验收，之后才能声称 encryption 已完成。
