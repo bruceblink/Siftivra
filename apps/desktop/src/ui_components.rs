@@ -42,9 +42,7 @@ pub(super) fn workspace_nav_button(icon: &str, label: &str, active: bool, theme:
 }
 
 pub(super) fn persistence_control_copy(state: &State) -> Option<(&'static str, bool)> {
-    if state.persistence_provider.is_none() {
-        return None;
-    }
+    state.persistence_provider.as_ref()?;
     match state.persistence_state {
         PersistenceState::SessionOnly => None,
         PersistenceState::Unlocking => Some(("Unlocking local storage…", false)),

@@ -506,26 +506,31 @@ mod tests {
 
     #[test]
     fn persistence_control_is_hidden_for_session_only_and_has_state_copy() {
-        let mut state = State::default();
-        assert!(super::ui_components::persistence_control_copy(&state).is_none());
+        let session_only = State::default();
+        assert!(super::ui_components::persistence_control_copy(&session_only).is_none());
         assert!(super::ui_components::persistence_control(
-            &state,
+            &session_only,
             rune::tok::theme(true)
         )
         .is_none());
 
-        state.persistence_provider = Some(Arc::new(UiProvider));
+        let mut state = State {
+            persistence_provider: Some(Arc::new(UiProvider)),
+            ..State::default()
+        };
         assert!(super::ui_components::persistence_control_copy(&state).is_none());
         state.persistence_state = PersistenceState::Unlocked;
         assert_eq!(
             super::ui_components::persistence_control_copy(&state),
             Some(("Lock local storage", true))
         );
+        assert!(super::ui_components::persistence_control(&state, rune::tok::theme(true)).is_some());
         state.persistence_state = PersistenceState::Locked;
         assert_eq!(
             super::ui_components::persistence_control_copy(&state),
             Some(("Unlock local storage", true))
         );
+        assert!(super::ui_components::persistence_control(&state, rune::tok::theme(true)).is_some());
         state.persistence_state = PersistenceState::Unavailable;
         assert_eq!(
             super::ui_components::persistence_control_copy(&state),
@@ -541,9 +546,11 @@ mod tests {
 
     #[test]
     fn persistence_control_action_locks_unlocked_state_and_ignores_unlocking() {
-        let mut state = State::default();
-        state.persistence_provider = Some(Arc::new(UiProvider));
-        state.persistence_state = PersistenceState::Unlocked;
+        let mut state = State {
+            persistence_provider: Some(Arc::new(UiProvider)),
+            persistence_state: PersistenceState::Unlocked,
+            ..State::default()
+        };
         super::ui_components::activate_persistence_control(&mut state);
         assert_eq!(state.persistence_state, PersistenceState::Locked);
 
