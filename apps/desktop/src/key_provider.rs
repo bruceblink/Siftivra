@@ -98,7 +98,22 @@ fn deterministic_test_secret(profile: &str, account_scope: &str) -> Vec<u8> {
 
 #[derive(Debug, Default, Clone)]
 pub(crate) struct PlatformKeyProvider {
-    key: Arc<Mutex<Option<StorageKey>>>,
+    key: Arc<Mutex<Option<CachedKey>>>,
+}
+
+/// Associates an in-process key cache entry with the profile/account identity
+/// that selected it. Replacing the entry drops the old `StorageKey`, which
+/// zeroizes its bytes.
+#[derive(Debug, Clone)]
+struct CachedKey {
+    identity: String,
+    key: StorageKey,
+}
+
+fn cached_key_for_identity(cached: Option<&CachedKey>, identity: &str) -> Option<StorageKey> {
+    cached
+        .filter(|entry| entry.identity == identity)
+        .map(|entry| entry.key.clone())
 }
 
 #[cfg(target_os = "macos")]
@@ -108,12 +123,12 @@ impl StorageKeyProvider for PlatformKeyProvider {
         profile: &str,
         account_scope: &str,
     ) -> Result<StorageKey, KeyProviderError> {
+        let identity = key_identity(profile, account_scope);
         let mut cached = self.key.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(key) = cached.as_ref() {
-            return Ok(key.clone());
+        if let Some(key) = cached_key_for_identity(cached.as_ref(), &identity) {
+            return Ok(key);
         }
-        let account = key_identity(profile, account_scope);
-        let entry = keyring::Entry::new(KEYCHAIN_SERVICE, &account)
+        let entry = keyring::Entry::new(KEYCHAIN_SERVICE, &identity)
             .map_err(|_| KeyProviderError::SecureStore)?;
         let key = match entry.get_secret() {
             Ok(secret) => StorageKey::from_bytes(&secret).map_err(|error| match error {
@@ -132,7 +147,7 @@ impl StorageKeyProvider for PlatformKeyProvider {
             }
             Err(_) => Err(KeyProviderError::SecureStore),
         }?;
-        *cached = Some(key.clone());
+        *cached = Some(CachedKey { identity, key: key.clone() });
         Ok(key)
     }
 }
@@ -154,7 +169,10 @@ fn key_identity(profile: &str, account_scope: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{KeyProviderError, MemoryKeyProvider, StorageKeyProvider};
+    use super::{
+        CachedKey, KeyProviderError, MemoryKeyProvider, StorageKeyProvider,
+        cached_key_for_identity, key_identity,
+    };
     use siftivra_storage::STORAGE_KEY_BYTES;
 
     #[test]
@@ -181,5 +199,22 @@ mod tests {
         let provider = MemoryKeyProvider::with_secret(&[0x22; STORAGE_KEY_BYTES - 1]);
         let error = provider.get_or_create("default", "default").unwrap_err();
         assert!(!error.to_string().contains("22"));
+    }
+
+    #[test]
+    fn platform_cache_does_not_reuse_a_key_for_another_identity() {
+        let key = siftivra_storage::StorageKey::from_bytes(&[0x33; STORAGE_KEY_BYTES]).unwrap();
+        let cached = CachedKey {
+            identity: key_identity("profile", "account"),
+            key: key.clone(),
+        };
+        assert_eq!(
+            cached_key_for_identity(Some(&cached), &key_identity("profile", "account")),
+            Some(key)
+        );
+        assert_eq!(
+            cached_key_for_identity(Some(&cached), &key_identity("profile", "other")),
+            None
+        );
     }
 }
