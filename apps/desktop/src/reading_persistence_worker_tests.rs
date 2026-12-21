@@ -303,6 +303,7 @@ fn unlock_starts_new_generation_and_hydrates_existing_reading_data() {
     };
 
     assert!(state.unlock_persistence());
+    assert_eq!(state.persistence_state, PersistenceState::Unlocking);
     for _ in 0..400 {
         state.poll_reading_persistence();
         state.poll_history_persistence();
@@ -313,7 +314,13 @@ fn unlock_starts_new_generation_and_hydrates_existing_reading_data() {
         }
         thread::sleep(Duration::from_millis(1));
     }
-    assert_eq!(state.persistence_state, PersistenceState::Unlocked);
+    assert_eq!(
+        state.persistence_state,
+        PersistenceState::Unlocked,
+        "reading error: {:?}; history error: {:?}",
+        state.reading_persistence_error,
+        state.history_persistence_error
+    );
     assert_eq!(state.reading_status("unlock-article"), ReadingStatus::Saved);
     assert_eq!(
         state

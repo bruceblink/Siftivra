@@ -135,6 +135,7 @@ impl State {
 
     pub(crate) fn mark_reading_persistence_ready(&mut self) {
         self.reading_persistence_ready = true;
+        self.start_history_persistence_if_needed();
         self.update_persistence_state();
     }
 
@@ -217,8 +218,29 @@ impl State {
             self.persistence_generation,
         ));
         self.reading_hydration_pending = true;
-        self.setup_history_persistence(path, provider, notify);
         true
+    }
+
+    fn start_history_persistence_if_needed(&mut self) {
+        if self.persistence_provider.is_none()
+            || self.history_persistence.is_some()
+            || self.persistence_state != PersistenceState::Unlocking
+        {
+            return;
+        }
+        let Some(path) = self.persistence_path.clone() else {
+            self.persistence_state = PersistenceState::Unavailable;
+            return;
+        };
+        let Some(provider) = self.persistence_provider.clone() else {
+            self.persistence_state = PersistenceState::Unavailable;
+            return;
+        };
+        let Some(notify) = self.persistence_notify.clone() else {
+            self.persistence_state = PersistenceState::Unavailable;
+            return;
+        };
+        self.setup_history_persistence(path, provider, notify);
     }
 
     pub(crate) fn rollover_persistence_session(&mut self) -> u64 {
