@@ -2,7 +2,7 @@ use std::fs;
 use std::fs::OpenOptions;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -14,7 +14,7 @@ use siftivra_storage::{STORAGE_KEY_BYTES, StorageError, StorageKey};
 use crate::feed::{FeedStatus, HistorySearchResult, HistorySnapshotWrite};
 use crate::history_persistence::{HistoryPersistence, HistoryPersistenceError, history_scope};
 use crate::history_persistence_worker::{self, Event};
-use crate::key_provider::{MemoryKeyProvider, StorageKeyProvider};
+use crate::key_provider::{KeyProviderError, MemoryKeyProvider, StorageKeyProvider};
 use crate::state::{State, Workspace};
 
 static TEMP_DATABASE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -88,6 +88,25 @@ fn notify() -> history_persistence_worker::Notify {
 
 fn provider() -> Arc<dyn StorageKeyProvider> {
     Arc::new(MemoryKeyProvider::default())
+}
+
+struct TrackingKeyProvider {
+    key: StorageKey,
+    cleared: Arc<AtomicBool>,
+}
+
+impl StorageKeyProvider for TrackingKeyProvider {
+    fn get_or_create(
+        &self,
+        _profile: &str,
+        _account_scope: &str,
+    ) -> Result<StorageKey, KeyProviderError> {
+        Ok(self.key.clone())
+    }
+
+    fn clear_cached_key(&self) {
+        self.cleared.store(true, Ordering::Release);
+    }
 }
 
 fn request(query: &str) -> ArticleSearchRequest {
@@ -245,6 +264,51 @@ fn invalid_payload_is_visible_and_not_persisted() {
 }
 
 #[test]
+fn worker_stop_drains_writes_rejects_follow_up_commands_and_clears_provider_cache() {
+    let database = TempDatabase::new();
+    let cleared = Arc::new(AtomicBool::new(false));
+    let provider: Arc<dyn StorageKeyProvider> = Arc::new(TrackingKeyProvider {
+        key: encryption_key(0xA7),
+        cleared: Arc::clone(&cleared),
+    });
+    let worker = history_persistence_worker::spawn(database.path.clone(), provider, notify());
+    wait_ready(&worker);
+
+    worker
+        .try_save(
+            "https://fixture.test".to_owned(),
+            request("rust"),
+            1_780_000_000_000,
+            HISTORY_SEARCH_JSON.to_vec(),
+        )
+        .expect("write should be queued before stop");
+    assert_eq!(worker.try_stop(), Ok(()));
+    assert_eq!(
+        worker.try_save(
+            "https://fixture.test".to_owned(),
+            request("after-stop"),
+            1_780_000_000_000,
+            payload_for("after-stop"),
+        ),
+        Err(crate::history_persistence_worker::SendError::WorkerStopped)
+    );
+
+    assert!(matches!(wait_event(&worker), Event::WriteApplied));
+    assert!(matches!(wait_event(&worker), Event::Stopped));
+    for _ in 0..200 {
+        if cleared.load(Ordering::Acquire) {
+            break;
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert!(cleared.load(Ordering::Acquire));
+    assert_eq!(
+        worker.try_stop(),
+        Err(crate::history_persistence_worker::SendError::WorkerStopped)
+    );
+}
+
+#[test]
 fn history_scope_contains_source_and_since_identity() {
     let mut first = request("rust");
     first.source_id = Some("hackernews".to_owned());
@@ -399,6 +463,7 @@ fn event_name(event: &Event) -> &'static str {
         Event::Hydrated { .. } => "hydrated",
         Event::Ready => "ready",
         Event::WriteApplied => "write-applied",
+        Event::Stopped => "stopped",
         Event::Error(_) => "error",
     }
 }

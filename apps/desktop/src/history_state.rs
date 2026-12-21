@@ -172,6 +172,14 @@ impl State {
                 history_persistence_worker::Event::WriteApplied => {
                     changed = true;
                 }
+                history_persistence_worker::Event::Stopped => {
+                    self.history_persistence = None;
+                    self.history_persistence_enabled = false;
+                    self.history_pending_snapshot = None;
+                    self.history_persistence_error =
+                        Some("history persistence worker stopped".to_owned());
+                    changed = true;
+                }
                 history_persistence_worker::Event::Error(error) => {
                     self.history_persistence_error = Some(error);
                     changed = true;

@@ -514,6 +514,14 @@ impl State {
                 reading_persistence_worker::Event::WriteApplied => {
                     changed = true;
                 }
+                reading_persistence_worker::Event::Stopped => {
+                    self.reading_persistence = None;
+                    self.reading_persistence_error =
+                        Some("reading persistence worker stopped".to_owned());
+                    self.reading_hydration_pending = false;
+                    self.reading_pending_overrides.clear();
+                    changed = true;
+                }
                 reading_persistence_worker::Event::Error(error) => {
                     self.reading_persistence_error = Some(error);
                     self.reading_hydration_pending = false;

@@ -2,16 +2,16 @@ use std::fs;
 use std::fs::OpenOptions;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use siftivra_core::reading::ReadingStatus;
-use siftivra_storage::StorageScope;
+use siftivra_storage::{STORAGE_KEY_BYTES, StorageKey, StorageScope};
 
+use crate::key_provider::{KeyProviderError, MemoryKeyProvider, StorageKeyProvider};
 use crate::reading_persistence::ReadingPersistence;
 use crate::reading_persistence_worker::{self, Event, SendError};
-use crate::key_provider::{MemoryKeyProvider, StorageKeyProvider};
 use crate::state::State;
 
 static TEMP_DATABASE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -63,6 +63,25 @@ fn notify() -> reading_persistence_worker::Notify {
 
 fn provider() -> Arc<dyn StorageKeyProvider> {
     Arc::new(MemoryKeyProvider::default())
+}
+
+struct TrackingKeyProvider {
+    key: StorageKey,
+    cleared: Arc<AtomicBool>,
+}
+
+impl StorageKeyProvider for TrackingKeyProvider {
+    fn get_or_create(
+        &self,
+        _profile: &str,
+        _account_scope: &str,
+    ) -> Result<StorageKey, KeyProviderError> {
+        Ok(self.key.clone())
+    }
+
+    fn clear_cached_key(&self) {
+        self.cleared.store(true, Ordering::Release);
+    }
 }
 
 fn wait_event(handle: &reading_persistence_worker::Handle) -> Event {
@@ -181,6 +200,7 @@ fn worker_open_failure_is_visible_and_stops_later_writes() {
     let path = std::env::temp_dir();
     let handle = reading_persistence_worker::spawn(path, scope(), provider(), notify());
     assert!(matches!(wait_event(&handle), Event::Error(_)));
+    assert_eq!(handle.try_stop(), Err(SendError::WorkerStopped));
     for _ in 0..100 {
         if handle.try_set("article".to_owned(), ReadingStatus::Saved, 10)
             == Err(SendError::WorkerStopped)
@@ -192,11 +212,50 @@ fn worker_open_failure_is_visible_and_stops_later_writes() {
     panic!("failed worker still accepted commands")
 }
 
+#[test]
+fn worker_stop_drains_writes_rejects_follow_up_commands_and_clears_provider_cache() {
+    let database = TempDatabase::new();
+    let cleared = Arc::new(AtomicBool::new(false));
+    let provider: Arc<dyn StorageKeyProvider> = Arc::new(TrackingKeyProvider {
+        key: StorageKey::from_bytes(&[0xA7; STORAGE_KEY_BYTES]).expect("valid test key"),
+        cleared: Arc::clone(&cleared),
+    });
+    let handle = reading_persistence_worker::spawn(
+        database.path.clone(),
+        scope(),
+        provider,
+        notify(),
+    );
+    assert!(matches!(wait_event(&handle), Event::Hydrated(_)));
+    assert!(matches!(wait_event(&handle), Event::Ready));
+
+    handle
+        .try_set("queued-article".to_owned(), ReadingStatus::Read, 20)
+        .expect("write should be queued before stop");
+    assert_eq!(handle.try_stop(), Ok(()));
+    assert_eq!(
+        handle.try_set("after-stop".to_owned(), ReadingStatus::Saved, 30),
+        Err(SendError::WorkerStopped)
+    );
+
+    assert!(matches!(wait_event(&handle), Event::WriteApplied));
+    assert!(matches!(wait_event(&handle), Event::Stopped));
+    for _ in 0..200 {
+        if cleared.load(Ordering::Acquire) {
+            break;
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert!(cleared.load(Ordering::Acquire));
+    assert_eq!(handle.try_stop(), Err(SendError::WorkerStopped));
+}
+
 fn event_name(event: &Event) -> &'static str {
     match event {
         Event::Hydrated(_) => "hydrated",
         Event::Ready => "ready",
         Event::WriteApplied => "write-applied",
+        Event::Stopped => "stopped",
         Event::Error(_) => "error",
     }
 }

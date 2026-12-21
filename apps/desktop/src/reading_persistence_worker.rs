@@ -6,7 +6,8 @@
 
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 
 use siftivra_core::reading::ReadingStatus;
@@ -26,18 +27,22 @@ enum Command {
         status: ReadingStatus,
         updated_at_ms: i64,
     },
+    Stop,
 }
 
 pub(crate) enum Event {
     Hydrated(Vec<(String, ReadingStatus)>),
     Ready,
     WriteApplied,
+    Stopped,
     Error(String),
 }
 
 pub(crate) struct Handle {
     sender: SyncSender<Command>,
     receiver: Receiver<Event>,
+    command_gate: Mutex<()>,
+    stop_requested: AtomicBool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -53,20 +58,50 @@ impl Handle {
         status: ReadingStatus,
         updated_at_ms: i64,
     ) -> Result<(), SendError> {
+        let _command_gate = self
+            .command_gate
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if self.stop_requested.load(Ordering::Acquire) {
+            return Err(SendError::WorkerStopped);
+        }
         self.sender
             .try_send(Command::Set {
                 article_key,
                 status,
                 updated_at_ms,
             })
-            .map_err(|error| match error {
-                TrySendError::Full(_) => SendError::QueueFull,
-                TrySendError::Disconnected(_) => SendError::WorkerStopped,
-            })
+            .map_err(map_send_error)
+    }
+
+    /// Queues an ordered stop. A full queue leaves the request retryable.
+    pub(crate) fn try_stop(&self) -> Result<(), SendError> {
+        let _command_gate = self
+            .command_gate
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if self.stop_requested.swap(true, Ordering::AcqRel) {
+            return Err(SendError::WorkerStopped);
+        }
+        match self.sender.try_send(Command::Stop) {
+            Ok(()) => Ok(()),
+            Err(TrySendError::Full(_)) => {
+                self.stop_requested.store(false, Ordering::Release);
+                Err(SendError::QueueFull)
+            }
+            Err(TrySendError::Disconnected(_)) => Err(SendError::WorkerStopped),
+        }
     }
 
     pub(crate) fn try_event(&self) -> Option<Event> {
         self.receiver.try_recv().ok()
+    }
+}
+
+impl Drop for Handle {
+    fn drop(&mut self) {
+        // Keep dropping the last handle bounded while allowing queued writes to drain.
+        let _ = self.try_stop();
     }
 }
 
@@ -82,6 +117,8 @@ pub(crate) fn spawn(
     Handle {
         sender: command_sender,
         receiver: event_receiver,
+        command_gate: Mutex::new(()),
+        stop_requested: AtomicBool::new(false),
     }
 }
 
@@ -137,9 +174,21 @@ fn run_worker(
                     Event::Error(format_storage_error(error)),
                 ),
             },
+            Command::Stop => {
+                send_event(&event_sender, &notify, Event::Stopped);
+                provider.clear_cached_key();
+                return;
+            }
         }
     }
     provider.clear_cached_key();
+}
+
+fn map_send_error(error: TrySendError<Command>) -> SendError {
+    match error {
+        TrySendError::Full(_) => SendError::QueueFull,
+        TrySendError::Disconnected(_) => SendError::WorkerStopped,
+    }
 }
 
 fn send_event(sender: &mpsc::Sender<Event>, notify: &Notify, event: Event) {
