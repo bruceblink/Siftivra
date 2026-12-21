@@ -469,6 +469,18 @@ cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -
 
 本次未携带认证头或 Cookie，未调用 refresh、maintenance、force、clearCache 或其他写入接口。该证据扩展到一次两源 batch 读取，但不代表完整来源兼容性；selector-only column/type expansion、显式 source scope 与 selector 同发时的 fail-closed 已在后续 selector 审查中验证，partial/error 响应、完整事件/历史接口和全部服务兼容向量仍未验证。S2 仍未通过。
 
+## 2026-12-21 公开服务 node/sources/两源 batch 只读复验
+
+复验基于当前 HEAD `83db5c0`，环境为 macOS arm64、Rust `1.100.1`、`aarch64-apple-darwin`。临时 harness 使用 `UreqTransport`、`decode_node`、`decode_sources`、`build_source_batch_request` 和 `decode_batch_for_request`。请求未携带认证头、Cookie 或 token，未调用写入、refresh、maintenance、force、clearCache 等接口；响应正文未保存，临时 harness 已删除。
+
+| 请求 | 结果 |
+| --- | --- |
+| `GET /api/v1/node` | HTTP `200`，`13,701` bytes；`decode_node` PASS；id=`latestnews`、version=`0.9.3`、`errors=0`。 |
+| `GET /api/v1/sources` | HTTP `200`，`12,913` bytes；`decode_sources` PASS；`56` 个 source、`disabled=0`、`errors=0`。 |
+| `POST /api/v1/sources/batch` | 选择 `36kr-quick`、`36kr-renqi`，`limit=20`、`latest=false`；HTTP `200`，`14,206` bytes；`decode_batch_for_request` PASS；`requested/resolved=2/2`、`items=40`、`unfiltered=50`、`partial=false`、`omitted=0`、`errors=0`、`returned=2`。 |
+
+该证据只证明 node、sources 和两源 batch 的公开只读路径兼容，不代表完整来源、事件、History、partial/error 或全部服务兼容性。S2 仍未通过。
+
 
 ## 2026-12-20 selector 真实服务兼容审查
 
