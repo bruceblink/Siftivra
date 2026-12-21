@@ -364,6 +364,58 @@ fn encrypted_restore_reopens_and_preserves_source_bytes() {
 }
 
 #[test]
+fn encrypted_export_can_be_restored_and_reopened() {
+    let source = TempDatabase::new();
+    let backup = TempDatabase::new();
+    let destination = TempDatabase::new();
+    fs::remove_file(&backup.path).unwrap();
+    let data_scope = scope("export-restore-node", "export-restore-feed");
+    let key = encryption_key(0xa2);
+    let backup_parent = backup.path.parent().unwrap();
+    let backup_temporary_before = migration_temp_paths(backup_parent);
+    let (expected, source_before) = {
+        let mut source_storage = Storage::open_encrypted(&source.path, &key).unwrap();
+        source_storage
+            .put_cache_snapshot(&data_scope, 60, b"export-restore-cache", true)
+            .unwrap();
+        source_storage
+            .set_reading_state(
+                &data_scope,
+                "export-restore-article",
+                ReadingStatus::Saved,
+                70,
+            )
+            .unwrap();
+        let expected = source_storage.export_snapshot().unwrap();
+        let source_before = fs::read(&source.path).unwrap();
+        source_storage
+            .export_encrypted_to(&backup.path, &key)
+            .unwrap();
+        (expected, source_before)
+    };
+    let backup_before = fs::read(&backup.path).unwrap();
+    assert!(!backup_before.starts_with(b"SQLite format 3\0"));
+    assert_eq!(migration_temp_paths(backup_parent), backup_temporary_before);
+
+    fs::remove_file(&destination.path).unwrap();
+    let parent = destination.path.parent().unwrap();
+    let temporary_before = migration_temp_paths(parent);
+
+    Storage::restore_encrypted_from(&backup.path, &destination.path, &key).unwrap();
+
+    assert_eq!(fs::read(&source.path).unwrap(), source_before);
+    assert_eq!(fs::read(&backup.path).unwrap(), backup_before);
+    assert_eq!(migration_temp_paths(backup_parent), backup_temporary_before);
+    {
+        let restored = Storage::open_encrypted(&destination.path, &key).unwrap();
+        assert_eq!(restored.export_snapshot().unwrap(), expected);
+    }
+    let reopened = Storage::open_encrypted(&destination.path, &key).unwrap();
+    assert_eq!(reopened.export_snapshot().unwrap(), expected);
+    assert_eq!(migration_temp_paths(parent), temporary_before);
+}
+
+#[test]
 fn encrypted_restore_rejects_wrong_key_without_mutation_or_temp_files() {
     let source = TempDatabase::new();
     let destination = TempDatabase::new();
