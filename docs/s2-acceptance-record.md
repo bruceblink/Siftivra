@@ -524,6 +524,14 @@ cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -
 
 来源筛选未得到事件 ID，真实 event endpoint 仍不可验收；手工拖动缩放和完整服务兼容性也仍未完成。S2 仍未通过。
 
+## 2026-12-21 固定 LatestNews revision 只读 TS/Rust 差分
+
+固定 revision 为 `de296df70c427be159539793e03f533a9208a96a`。临时 archive 和 `pnpm install --frozen-lockfile --offline` 均成功；环境为 Node `v24.22.2`（上游 package 要求 `>=24.24.0`，有 engine warning）、pnpm `12.21.0`、Vitest `3.2.7`。
+
+运行六个既有对照文件：`test/article-archive.test.ts`、`test/feed-history.test.ts`、`test/offline-feed-snapshot.test.ts`、`test/unified-feed.test.ts`、`shared/article-archive-validation.test.ts`、`shared/source-response-schema.test.ts`。结果为 `6` 个文件、`64` 个测试全部通过，耗时约 `244ms`。覆盖 archive/event key 校验、分页 cursor/identity、SourceBatch partial/selector/source scope、unified feed 去重/过滤和 offline snapshot key/TTL。
+
+未发现当前 S2 可直接安全修复的单一差异。`archiveErrorLabel` 属于 LatestNews UI 文案层，Siftivra 当前保留结构化 HTTP/contract errors，不复制上游文案。上游目录和 Siftivra 均未修改，临时目录已清理。该差分证据不代表完整服务兼容，S2 仍未通过。
+
 ## 2026-12-21 History worker 重试回归
 
 本次验收基于代码提交 `efb2e96`，环境为 macOS arm64、Rust `1.100.1`。回归确认 `retry_persistence()` 在修正显式存储路径后同时启动 reading/history worker；两个 worker 达到 Ready，History persistence 处于 enabled 状态，合法 History snapshot 写入成功，generation rollover 后关闭重开仍可 hydration 原 payload。
