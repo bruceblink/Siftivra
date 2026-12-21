@@ -219,6 +219,69 @@ fn plaintext_migration_rejects_existing_destination_without_mutation() {
 }
 
 #[test]
+fn encrypted_export_writes_sqlcipher_database_and_cleans_temporary_file() {
+    let source = TempDatabase::new();
+    let destination = TempDatabase::new();
+    fs::remove_file(&destination.path).unwrap();
+    let data_scope = scope("export-node", "export-feed");
+    let key = encryption_key(0x99);
+    let expected = {
+        let mut storage = Storage::open(&source.path).unwrap();
+        storage
+            .put_cache_snapshot(&data_scope, 30, b"encrypted-export", true)
+            .unwrap();
+        storage.export_snapshot().unwrap()
+    };
+    let storage = Storage::open(&source.path).unwrap();
+    let parent = destination.path.parent().unwrap();
+    let temporary_before = migration_temp_paths(parent);
+
+    storage
+        .export_encrypted_to(&destination.path, &key)
+        .unwrap();
+
+    assert!(
+        !fs::read(&destination.path)
+            .unwrap()
+            .starts_with(b"SQLite format 3\0")
+    );
+    let reopened = Storage::open_encrypted(&destination.path, &key).unwrap();
+    assert_eq!(reopened.export_snapshot().unwrap(), expected);
+    assert_eq!(migration_temp_paths(parent), temporary_before);
+    assert!(matches!(
+        Storage::open_encrypted(&destination.path, &encryption_key(0x9a)),
+        Err(StorageError::EncryptedDatabaseRejected)
+    ));
+}
+
+#[test]
+fn encrypted_export_rejects_existing_destination_without_mutation() {
+    let source = TempDatabase::new();
+    let destination = TempDatabase::new();
+    let source_storage = Storage::open(&source.path).unwrap();
+    let destination_before = fs::read(&destination.path).unwrap();
+
+    assert!(matches!(
+        source_storage.export_encrypted_to(&destination.path, &encryption_key(0x9b)),
+        Err(StorageError::DestinationExists)
+    ));
+    assert_eq!(fs::read(&destination.path).unwrap(), destination_before);
+}
+
+fn migration_temp_paths(parent: &std::path::Path) -> Vec<PathBuf> {
+    fs::read_dir(parent)
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with(".siftivra-migration-"))
+        })
+        .collect()
+}
+
+#[test]
 fn wal_schema_and_reopen_are_idempotent() {
     let database = TempDatabase::new();
     {

@@ -287,10 +287,24 @@ impl Storage {
     }
 
     /// Exports a versioned, deterministic JSON snapshot. The format is a
-    /// portable S2 pre-layer; it is not encrypted and does not claim migration
-    /// or crash-recovery guarantees.
+    /// portable S2 pre-layer. It remains a plaintext compatibility format and
+    /// does not claim migration or crash-recovery guarantees.
     pub fn export_snapshot(&self) -> Result<Vec<u8>, StorageError> {
         export::export_snapshot(self)
+    }
+
+    /// Exports a SQLCipher database file, not a plaintext JSON envelope.
+    ///
+    /// The destination is created through a same-directory temporary file and
+    /// is renamed into place only after a close/reopen export check succeeds.
+    /// An existing destination is never replaced.
+    pub fn export_encrypted_to(
+        &self,
+        destination: impl AsRef<Path>,
+        key: &StorageKey,
+    ) -> Result<(), StorageError> {
+        let snapshot = self.export_snapshot()?;
+        write_encrypted_snapshot(&snapshot, destination.as_ref(), key)
     }
 
     /// Validates and atomically replaces cache and reading tables from a
@@ -319,25 +333,7 @@ impl Storage {
             let source_storage = Self::open(source)?;
             source_storage.export_snapshot()?
         };
-        let temporary = create_migration_temp_file(destination)?;
-        let result = (|| {
-            {
-                let mut encrypted = Self::open_encrypted(&temporary, key)?;
-                encrypted.import_snapshot(&snapshot)?;
-            }
-
-            let encrypted = Self::open_encrypted(&temporary, key)?;
-            if encrypted.export_snapshot()? != snapshot {
-                return Err(StorageError::MigrationVerificationFailed);
-            }
-            drop(encrypted);
-            fs::rename(&temporary, destination)?;
-            Ok(())
-        })();
-        if result.is_err() {
-            cleanup_migration_temp(&temporary);
-        }
-        result
+        write_encrypted_snapshot(&snapshot, destination, key)
     }
 
     pub fn journal_mode(&self) -> Result<String, StorageError> {
@@ -668,6 +664,36 @@ fn cleanup_migration_temp(path: &Path) {
     let _ = fs::remove_file(path);
     let _ = fs::remove_file(path.with_extension("sqlite-wal"));
     let _ = fs::remove_file(path.with_extension("sqlite-shm"));
+}
+
+fn write_encrypted_snapshot(
+    snapshot: &[u8],
+    destination: &Path,
+    key: &StorageKey,
+) -> Result<(), StorageError> {
+    if path_exists(destination)? {
+        return Err(StorageError::DestinationExists);
+    }
+
+    let temporary = create_migration_temp_file(destination)?;
+    let result = (|| {
+        {
+            let mut encrypted = Storage::open_encrypted(&temporary, key)?;
+            encrypted.import_snapshot(snapshot)?;
+        }
+
+        let encrypted = Storage::open_encrypted(&temporary, key)?;
+        if encrypted.export_snapshot()? != snapshot {
+            return Err(StorageError::MigrationVerificationFailed);
+        }
+        drop(encrypted);
+        fs::rename(&temporary, destination)?;
+        Ok(())
+    })();
+    if result.is_err() {
+        cleanup_migration_temp(&temporary);
+    }
+    result
 }
 
 #[cfg(test)]
