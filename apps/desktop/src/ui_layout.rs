@@ -7,7 +7,7 @@ use siftivra_core::feed::FeedItem;
 use crate::COMPACT_BREAKPOINT;
 use crate::feed::{ALL_SOURCES, DEFAULT_REMOTE_BASE_URL};
 use crate::reading_ui::feed_item_row;
-use crate::state::{FEED_ROW_HEIGHT, State, Workspace};
+use crate::state::{FEED_ROW_HEIGHT, PersistenceState, State, Workspace};
 
 use super::filtered_items_for_state;
 
@@ -48,21 +48,28 @@ fn visible_items_for_view(state: &State) -> Arc<Vec<FeedItem>> {
 }
 
 fn filter_status(state: &State, visible_count: usize) -> String {
-    let reading_persistence_status = state
-        .reading_persistence_error
-        .as_deref()
-        .map(|error| format!(" · {error}"))
-        .unwrap_or_default();
-    let history_persistence_status = state
-        .history_persistence_error
-        .as_deref()
-        .map(|error| format!(" · {error}"))
-        .unwrap_or_default();
+    let reading_persistence_status = bounded_error_suffix(state.reading_persistence_error.as_deref());
+    let history_persistence_status = bounded_error_suffix(state.history_persistence_error.as_deref());
     format!(
         "Showing {visible_count} · source: {} · saved: {}{reading_persistence_status}{history_persistence_status}",
         state.selected_source_name(),
         state.saved_count(),
     )
+}
+
+fn bounded_error_suffix(error: Option<&str>) -> String {
+    const MAX_ERROR_CHARS: usize = 24;
+    let Some(error) = error else {
+        return String::new();
+    };
+    let mut chars = error.chars();
+    let bounded = chars.by_ref().take(MAX_ERROR_CHARS).collect::<String>();
+    let suffix = if chars.next().is_some() {
+        format!("{bounded}…")
+    } else {
+        bounded
+    };
+    format!(" · {suffix}")
 }
 
 fn sidebar(state: &State, theme: tok::Theme, compact_height: bool) -> El {
@@ -182,6 +189,23 @@ fn toolbar(
         .fill(theme.bg)
         .on_press(|state: &mut State| state.begin_remote_refresh())
         .child(text("Connect service").color(theme.text));
+    let retry_persistence_button = (state.persistence_state == PersistenceState::Unavailable
+        && state.persistence_path.is_some())
+        .then(|| {
+            el()
+                .key("retry-persistence")
+                .role("button")
+                .label("Retry local storage")
+                .focusable(true)
+                .size(170.0, 36.0)
+                .radius(9.0)
+                .center()
+                .fill(theme.bg)
+                .on_press(|state: &mut State| {
+                    state.retry_persistence();
+                })
+                .child(text("Retry local storage").color(theme.text))
+        });
     let history_query_input = (state.workspace == Workspace::History).then(|| {
         text_input(&state.history_query, tok::type_::BODY)
             .key("history-query")
@@ -192,11 +216,14 @@ fn toolbar(
             .h(36.0)
             .on_edit(|state: &mut State| &mut state.history_query)
     });
-    let action_buttons = if state.workspace == Workspace::History {
+    let mut action_buttons = if state.workspace == Workspace::History {
         vec![]
     } else {
         vec![discover_button, remote_button]
     };
+    if let Some(retry_persistence_button) = retry_persistence_button {
+        action_buttons.push(retry_persistence_button);
+    }
     let scope_row = {
         let label = text("Scope").color(theme.text_secondary);
         let workspace = pill(workspace_copy(state.workspace).0, true, theme);

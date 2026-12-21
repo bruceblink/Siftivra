@@ -186,6 +186,26 @@ impl State {
         true
     }
 
+    /// Restarts explicitly configured plain SQLite workers after a visible
+    /// open or runtime failure. This action is user initiated and only runs
+    /// after the previous worker generation has fully stopped.
+    pub(crate) fn retry_persistence(&mut self) -> bool {
+        if self.persistence_state != PersistenceState::Unavailable
+            || !self.persistence_workers_quiesced()
+        {
+            return false;
+        }
+        let Some(path) = self.persistence_path.clone() else {
+            return false;
+        };
+        let Some(notify) = self.persistence_notify.clone() else {
+            return false;
+        };
+        self.reading_persistence_error = None;
+        self.history_persistence_error = None;
+        self.start_persistence_workers(path, notify)
+    }
+
     fn start_history_persistence_if_needed(&mut self) {
         if self.history_persistence.is_some()
             || self.persistence_state != PersistenceState::Starting

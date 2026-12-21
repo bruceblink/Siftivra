@@ -220,6 +220,73 @@ fn worker_open_failure_is_visible_and_stops_later_writes() {
 }
 
 #[test]
+fn unavailable_persistence_can_retry_after_path_is_fixed() {
+    let database = TempDatabase::new();
+    let invalid_path = std::env::temp_dir();
+    let mut state = State {
+        persistence_path: Some(invalid_path.clone()),
+        persistence_notify: Some(notify()),
+        ..State::default()
+    };
+    assert!(state.start_persistence_workers(invalid_path, notify()));
+    for _ in 0..200 {
+        state.poll_reading_persistence();
+        state.poll_history_persistence();
+        if state.persistence_state == PersistenceState::Unavailable
+            && state.persistence_workers_quiesced()
+        {
+            break;
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(state.persistence_state, PersistenceState::Unavailable);
+    assert!(state.persistence_workers_quiesced());
+
+    state.persistence_path = Some(database.path.clone());
+    assert!(state.retry_persistence());
+    for _ in 0..400 {
+        state.poll_reading_persistence();
+        state.poll_history_persistence();
+        if state.persistence_state == PersistenceState::Ready {
+            break;
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(state.persistence_state, PersistenceState::Ready);
+    assert!(state.set_reading_status("retry-article", ReadingStatus::Saved));
+    for _ in 0..200 {
+        state.poll_reading_persistence();
+        if state.reading_persistence_error.is_none() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+    state.rollover_persistence_session();
+    for _ in 0..200 {
+        state.poll_reading_persistence();
+        state.poll_history_persistence();
+        if state.persistence_workers_quiesced() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+    let reopened = ReadingPersistence::open(&database.path, scope()).unwrap();
+    assert_eq!(
+        reopened.status("retry-article").unwrap(),
+        ReadingStatus::Saved
+    );
+}
+
+#[test]
+fn retry_persistence_requires_an_explicit_unavailable_path() {
+    let mut state = State::default();
+    assert!(!state.retry_persistence());
+
+    state.persistence_state = PersistenceState::Unavailable;
+    assert!(!state.retry_persistence());
+}
+
+#[test]
 fn worker_stop_drains_writes_and_rejects_follow_up_commands() {
     let database = TempDatabase::new();
     let handle = reading_persistence_worker::spawn(
