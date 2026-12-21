@@ -472,6 +472,7 @@ cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -
 本次验收均基于当前 HEAD `7eede76`（运行时代码基线 `8372771`），环境为 macOS arm64、Rust `1.100.1`。
 
 - **原生窗口最小尺寸**：使用 `cargo run --manifest-path apps/desktop/Cargo.toml --locked -- --scene history-fixture --size ...` 启动真实窗口。请求 `720x480` 和 `960x640` 均被约束为相同的 CGWindow bounds `864x577`（显示缩放约 `0.9`，对应逻辑 `960x640`）；请求 `1200x820` 得到 `1080x739`。该结果证明初始最小尺寸约束生效。`osascript` 返回 `-25211` 辅助访问权限错误；CGEvent 拖动未改变尺寸，黑色 `screencapture` 未作为证据；手工拖动仍未验收。进程和临时文件已清理。
+- **当前 HEAD `5d01072` 的拖动复验**：启动 `cargo run --manifest-path apps/desktop/Cargo.toml --locked -- --scene history-fixture --size 1200x820`。CGWindowList 识别 `Siftivra · prototype` bounds `1080x739`（逻辑约 `1200x820`，显示缩放约 `0.9`）。一次 CGEvent 将右下角拖到物理坐标 `1044x582`（低于逻辑 `960x640` 目标）后，bounds 仍为 `1080x739`，尺寸未改变；System Events 窗口数为 `0`，辅助访问权限仍不可用。检查结束后使用 Ctrl-C，`pgrep` 无 Siftivra/Cargo 残留。该结果补充了初始最小尺寸证据，但手工拖动仍未验收。
 - **真实服务事件只读审查**：临时 harness 复用 `UreqTransport`/`decode_article_search`，只请求 `GET https://news.likanug.top/api/v1/articles/search?q=rust&limit=20`。HTTP `200`、响应 `7928` bytes、decoder PASS、`16` items、`event_ids=0`。请求未携带认证头或 Cookie，未发事件 GET、写入、`maintenance`、`refresh`、`force` 或 `clearCache`；响应只在内存中解析，harness 已清理。由于 `event_ids=0`，真实 event endpoint 仍不可验收。
 
 上述证据只覆盖真实窗口启动尺寸约束和一次真实 article-search 只读请求，不替代手工拖动缩放、真实事件分页或完整服务兼容性。S2 仍未通过。
