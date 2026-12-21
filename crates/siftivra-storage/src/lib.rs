@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use rusqlite::{Connection, DEFAULT_NAME, OptionalExtension, Transaction, params};
+use rusqlite::{Connection, DEFAULT_NAME, ErrorCode, OptionalExtension, Transaction, params};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
 const SCHEMA_VERSION: i64 = 2;
@@ -558,25 +558,45 @@ impl Storage {
         if let Some(key) = key {
             connection
                 .key(DEFAULT_NAME, key.as_bytes(), false)
-                .map_err(|_| StorageError::EncryptedDatabaseRejected)?;
+                .map_err(|error| map_encrypted_open_error(StorageError::Sqlite(error)))?;
         }
         match ensure_supported_schema(&connection) {
             Ok(()) => {}
-            Err(StorageError::Sqlite(_)) if key.is_some() => {
-                return Err(StorageError::EncryptedDatabaseRejected);
-            }
+            Err(error) if key.is_some() => return Err(map_encrypted_open_error(error)),
             Err(error) => return Err(error),
         }
         migrate(&mut connection)?;
-        configure_connection(&connection)?;
+        configure_connection(&connection, key.is_some())?;
         Ok(Self { connection })
     }
 }
 
-fn configure_connection(connection: &Connection) -> Result<(), StorageError> {
+/// Converts only database-format failures into the public encrypted rejection.
+/// I/O, full-disk, permission, and locking errors remain actionable SQLite
+/// errors instead of being misreported as a bad key.
+fn map_encrypted_open_error(error: StorageError) -> StorageError {
+    match error {
+        StorageError::Sqlite(rusqlite::Error::SqliteFailure(failure, _))
+            if matches!(
+                failure.code,
+                ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase
+            ) =>
+        {
+            StorageError::EncryptedDatabaseRejected
+        }
+        other => other,
+    }
+}
+
+fn configure_connection(connection: &Connection, encrypted: bool) -> Result<(), StorageError> {
     connection.busy_timeout(BUSY_TIMEOUT)?;
     connection.pragma_update(None, "foreign_keys", true)?;
-    connection.pragma_update(None, "journal_mode", "WAL")?;
+    // SQLCipher WAL frames can remain partially written after ENOSPC. A
+    // rollback journal lets SQLite discard the failed transaction and reopen
+    // the encrypted main database after space is restored. Plaintext storage
+    // keeps the existing WAL behavior for its cross-process cache readers.
+    let journal_mode = if encrypted { "DELETE" } else { "WAL" };
+    connection.pragma_update(None, "journal_mode", journal_mode)?;
     connection.pragma_update(None, "synchronous", "FULL")?;
     Ok(())
 }
