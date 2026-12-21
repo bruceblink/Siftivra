@@ -57,7 +57,7 @@ impl MemoryKeyProvider {
             .secrets
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert("default:default".to_owned(), secret.to_vec());
+            .insert(legacy_key_identity("default", "default"), secret.to_vec());
         provider
     }
 }
@@ -71,10 +71,16 @@ impl StorageKeyProvider for MemoryKeyProvider {
     ) -> Result<StorageKey, KeyProviderError> {
         let identity = key_identity(profile, account_scope);
         let mut secrets = self.secrets.lock().unwrap_or_else(PoisonError::into_inner);
-        let secret = secrets
-            .entry(identity)
-            .or_insert_with(|| deterministic_test_secret(profile, account_scope));
-        StorageKey::from_bytes(secret).map_err(|error| match error {
+        let secret = if let Some(secret) = secrets.get(&identity) {
+            secret.clone()
+        } else if let Some(secret) = secrets.get(&legacy_key_identity(profile, account_scope)) {
+            secret.clone()
+        } else {
+            let secret = deterministic_test_secret(profile, account_scope);
+            secrets.insert(identity, secret.clone());
+            secret
+        };
+        StorageKey::from_bytes(&secret).map_err(|error| match error {
             siftivra_storage::StorageError::InvalidEncryptionKeyLength { expected, actual } => {
                 KeyProviderError::InvalidSecretLength { expected, actual }
             }
@@ -117,6 +123,35 @@ fn cached_key_for_identity(cached: Option<&CachedKey>, identity: &str) -> Option
 }
 
 #[cfg(target_os = "macos")]
+fn decode_keychain_secret(secret: &[u8]) -> Result<StorageKey, KeyProviderError> {
+    StorageKey::from_bytes(secret).map_err(|error| match error {
+        siftivra_storage::StorageError::InvalidEncryptionKeyLength { expected, actual } => {
+            KeyProviderError::InvalidSecretLength { expected, actual }
+        }
+        _ => KeyProviderError::SecureStore,
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn read_keychain_key(entry: &keyring::Entry) -> Result<Option<StorageKey>, KeyProviderError> {
+    match entry.get_secret() {
+        Ok(secret) => decode_keychain_secret(&secret).map(Some),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(_) => Err(KeyProviderError::SecureStore),
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn create_keychain_key(entry: &keyring::Entry) -> Result<StorageKey, KeyProviderError> {
+    let mut secret = [0u8; STORAGE_KEY_BYTES];
+    getrandom::fill(&mut secret).map_err(|_| KeyProviderError::RandomSource)?;
+    entry
+        .set_secret(&secret)
+        .map_err(|_| KeyProviderError::SecureStore)?;
+    decode_keychain_secret(&secret)
+}
+
+#[cfg(target_os = "macos")]
 impl StorageKeyProvider for PlatformKeyProvider {
     fn get_or_create(
         &self,
@@ -130,23 +165,17 @@ impl StorageKeyProvider for PlatformKeyProvider {
         }
         let entry = keyring::Entry::new(KEYCHAIN_SERVICE, &identity)
             .map_err(|_| KeyProviderError::SecureStore)?;
-        let key = match entry.get_secret() {
-            Ok(secret) => StorageKey::from_bytes(&secret).map_err(|error| match error {
-                siftivra_storage::StorageError::InvalidEncryptionKeyLength { expected, actual } => {
-                    KeyProviderError::InvalidSecretLength { expected, actual }
-                }
-                _ => KeyProviderError::SecureStore,
-            }),
-            Err(keyring::Error::NoEntry) => {
-                let mut secret = [0u8; STORAGE_KEY_BYTES];
-                getrandom::fill(&mut secret).map_err(|_| KeyProviderError::RandomSource)?;
-                entry
-                    .set_secret(&secret)
-                    .map_err(|_| KeyProviderError::SecureStore)?;
-                StorageKey::from_bytes(&secret).map_err(|_| KeyProviderError::SecureStore)
+        let key = if let Some(key) = read_keychain_key(&entry)? {
+            key
+        } else {
+            let legacy_identity = legacy_key_identity(profile, account_scope);
+            let legacy_entry = keyring::Entry::new(KEYCHAIN_SERVICE, &legacy_identity)
+                .map_err(|_| KeyProviderError::SecureStore)?;
+            match read_keychain_key(&legacy_entry)? {
+                Some(key) => key,
+                None => create_keychain_key(&entry)?,
             }
-            Err(_) => Err(KeyProviderError::SecureStore),
-        }?;
+        };
         *cached = Some(CachedKey { identity, key: key.clone() });
         Ok(key)
     }
@@ -163,7 +192,20 @@ impl StorageKeyProvider for PlatformKeyProvider {
     }
 }
 
+/// Returns the collision-free account name used for new Keychain records.
+/// Length prefixes keep separators inside either scope from changing the
+/// identity. Existing records are read through `legacy_key_identity` below.
 fn key_identity(profile: &str, account_scope: &str) -> String {
+    format!(
+        "v2:{}:{profile}:{}:{account_scope}",
+        profile.len(),
+        account_scope.len()
+    )
+}
+
+fn legacy_key_identity(profile: &str, account_scope: &str) -> String {
+    // This was the account format before profile/account cache isolation was
+    // added. Keep it for read compatibility with existing encrypted stores.
     format!("{profile}:{account_scope}")
 }
 
@@ -186,12 +228,29 @@ mod tests {
     }
 
     #[test]
+    fn key_identity_does_not_merge_colon_containing_scopes() {
+        assert_ne!(key_identity("a:b", "c"), key_identity("a", "b:c"));
+        let provider = MemoryKeyProvider::default();
+        let first = provider.get_or_create("a:b", "c").unwrap();
+        let second = provider.get_or_create("a", "b:c").unwrap();
+        assert_ne!(first, second);
+    }
+
+    #[test]
     fn memory_provider_rejects_invalid_existing_secret_without_fallback() {
         let provider = MemoryKeyProvider::with_secret(&[0x11; STORAGE_KEY_BYTES - 1]);
         assert!(matches!(
             provider.get_or_create("default", "default"),
             Err(KeyProviderError::InvalidSecretLength { .. })
         ));
+    }
+
+    #[test]
+    fn memory_provider_reads_legacy_identity_without_generating_a_new_key() {
+        let secret = [0x44; STORAGE_KEY_BYTES];
+        let provider = MemoryKeyProvider::with_secret(&secret);
+        let key = provider.get_or_create("default", "default").unwrap();
+        assert_eq!(key, siftivra_storage::StorageKey::from_bytes(&secret).unwrap());
     }
 
     #[test]
