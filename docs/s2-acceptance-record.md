@@ -447,7 +447,7 @@ cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -
 | 结果摘要 | `items=16`、`itemCount=16`、`errors=0` |
 | 事件请求 | `event_ids=0`，因此未发事件 GET |
 
-响应只在进程内解析，未保存响应正文、token 或账户数据；未发写入、维护、`refresh`、`force`、`clearCache` 请求，harness 和临时文件已清理。该证据只覆盖 `article-search`；事件分页、其他查询条件、`partial`/`error` 响应和完整 History 兼容均未验证。S2 仍未通过。
+响应只在进程内解析，未保存响应正文、token 或账户数据；未发写入、`maintenance`、`refresh`、`force`、`clearCache` 请求，harness 和 `/tmp` 临时文件已清理。该证据只覆盖 `article-search`；事件分页、其他查询条件、`partial`/`error` 响应和完整 History 兼容均未验证。S2 仍未通过。
 
 ## 2026-12-21 真实 macOS Keychain 验收
 

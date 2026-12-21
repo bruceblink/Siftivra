@@ -80,7 +80,7 @@
 
 2026-12-21 在当前 HEAD `9373a9a`、Rust stable `1.100.1`（`aarch64-apple-darwin`）上补充一次低频、只读 History 搜索验收。临时 harness 使用 `build_article_search_request`、`UreqTransport` 和 `decode_article_search`，只请求 `GET https://news.likanug.top/api/v1/articles/search?q=rust&limit=20`；HTTP `200`、响应 `7,928` bytes，decode PASS，`status=Ok`、`searchMode=Like`、query 为 `4` 个 UTF-16 units、`items=16`、`itemCount=16`、`errors=0`、`limit=20`，`source`/`since` 均未设置。16 条结果均未返回 `eventId`，因此未发第二个事件请求。响应只在进程内解析，未保存正文、token、Cookie 或账户数据；该证据只证明当前 article-search 只读路径通过，不代表完整 History/事件接口或完整服务兼容性。
 
-2026-12-21 在当前 HEAD `6debf3d`（前置运行时代码基线 `8bf8453`）的 macOS Rust harness 上补充一次低频、只读 History article-search 验收。请求未认证且无 Cookie；临时 harness 使用 `UreqTransport`、`build_article_search_request` 和 `decode_article_search`，只请求 `GET https://news.likanug.top/api/v1/articles/search?q=rust&limit=20`。HTTP 状态为 `200`，解码后 `status=Ok`、`searchMode=Like`、`items=16`、`itemCount=16`、`errors=0`、`event_ids=0`，因此未发事件 GET。响应只在进程内解析，未保存响应正文、token 或账户数据；未发写入、维护、`refresh`、`force`、`clearCache` 请求，harness 和临时文件已清理。该证据只覆盖 `article-search`；事件分页、其他查询条件、`partial`/`error` 响应和完整 History 兼容均未验证。S2 仍未通过。
+2026-12-21 在当前 HEAD `6debf3d`（前置运行时代码基线 `8bf8453`）的 macOS Rust harness 上补充一次低频、只读 History article-search 验收。请求未认证且无 Cookie；临时 harness 使用 `UreqTransport`、`build_article_search_request` 和 `decode_article_search`，只请求 `GET https://news.likanug.top/api/v1/articles/search?q=rust&limit=20`。HTTP 状态为 `200`，解码后 `status=Ok`、`searchMode=Like`、`items=16`、`itemCount=16`、`errors=0`、`event_ids=0`，因此未发事件 GET。响应只在进程内解析，未保存响应正文、token 或账户数据；未发写入、`maintenance`、`refresh`、`force`、`clearCache` 请求，harness 和 `/tmp` 临时文件已清理。该证据只覆盖 `article-search`；事件分页、其他查询条件、`partial`/`error` 响应和完整 History 兼容均未验证。S2 仍未通过。
 
 ## 2026-12-21 隔离真实磁盘满修复后复验
 
