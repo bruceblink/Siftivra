@@ -45,11 +45,18 @@ pub(crate) enum Event {
     Error(String),
 }
 
+pub(crate) struct WorkerEvent {
+    pub(crate) generation: u64,
+    pub(crate) event: Event,
+}
+
 pub(crate) struct Handle {
     sender: SyncSender<Command>,
     receiver: Receiver<Event>,
     command_gate: Mutex<()>,
     stop_requested: AtomicBool,
+    generation: u64,
+    terminated: Arc<AtomicBool>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -119,8 +126,11 @@ impl Handle {
         }
     }
 
-    pub(crate) fn try_event(&self) -> Option<Event> {
-        self.receiver.try_recv().ok()
+    pub(crate) fn try_event(&self) -> Option<WorkerEvent> {
+        self.receiver.try_recv().ok().map(|event| WorkerEvent {
+            generation: self.generation,
+            event,
+        })
     }
 }
 
@@ -135,15 +145,39 @@ pub(crate) fn spawn(
     path: PathBuf,
     provider: Arc<dyn StorageKeyProvider>,
     notify: Notify,
+    generation: u64,
 ) -> Handle {
     let (command_sender, command_receiver) = mpsc::sync_channel(COMMAND_CAPACITY);
     let (event_sender, event_receiver) = mpsc::channel();
-    thread::spawn(move || run_worker(path, provider, command_receiver, event_sender, notify));
+    let terminated = Arc::new(AtomicBool::new(false));
+    let worker_terminated = Arc::clone(&terminated);
+    thread::spawn(move || {
+        run_worker(
+            path,
+            provider,
+            command_receiver,
+            event_sender,
+            notify,
+            worker_terminated,
+        )
+    });
     Handle {
         sender: command_sender,
         receiver: event_receiver,
         command_gate: Mutex::new(()),
         stop_requested: AtomicBool::new(false),
+        generation,
+        terminated,
+    }
+}
+
+impl Handle {
+    pub(crate) fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    pub(crate) fn is_terminated(&self) -> bool {
+        self.terminated.load(Ordering::Acquire)
     }
 }
 
@@ -153,6 +187,7 @@ fn run_worker(
     command_receiver: mpsc::Receiver<Command>,
     event_sender: mpsc::Sender<Event>,
     notify: Notify,
+    terminated: Arc<AtomicBool>,
 ) {
     let key = match provider.get_or_create("default", "local") {
         Ok(key) => key,
@@ -163,6 +198,7 @@ fn run_worker(
                 Event::Error(format!("history encryption error: {error}")),
             );
             provider.clear_cached_key();
+            terminated.store(true, Ordering::Release);
             return;
         }
     };
@@ -171,6 +207,7 @@ fn run_worker(
         Err(error) => {
             send_event(&event_sender, &notify, Event::Error(format_error(error)));
             provider.clear_cached_key();
+            terminated.store(true, Ordering::Release);
             return;
         }
     };
@@ -209,11 +246,13 @@ fn run_worker(
             Command::Stop => {
                 send_event(&event_sender, &notify, Event::Stopped);
                 provider.clear_cached_key();
+                terminated.store(true, Ordering::Release);
                 return;
             }
         }
     }
     provider.clear_cached_key();
+    terminated.store(true, Ordering::Release);
 }
 
 fn map_send_error(error: TrySendError<Command>) -> SendError {

@@ -129,6 +129,28 @@ impl State {
 
     pub(crate) fn poll_history_persistence(&mut self) -> bool {
         let mut changed = false;
+        let stale_worker_terminated = self
+            .history_persistence
+            .as_ref()
+            .filter(|worker| worker.generation() != self.persistence_generation)
+            .is_some_and(history_persistence_worker::Handle::is_terminated);
+        if stale_worker_terminated {
+            self.history_persistence = None;
+            self.history_persistence_stop_pending = false;
+            changed = true;
+        } else if let Some(worker) = &self.history_persistence
+            && worker.generation() != self.persistence_generation
+            && !self.history_persistence_stop_pending
+        {
+            match worker.try_stop() {
+                Ok(()) => self.history_persistence_stop_pending = true,
+                Err(history_persistence_worker::SendError::WorkerStopped) => {
+                    self.history_persistence = None;
+                    changed = true;
+                }
+                Err(history_persistence_worker::SendError::QueueFull) => {}
+            }
+        }
         loop {
             let event = self
                 .history_persistence
@@ -137,7 +159,21 @@ impl State {
             let Some(event) = event else {
                 break;
             };
-            match event {
+            if event.generation != self.persistence_generation {
+                if matches!(event.event, history_persistence_worker::Event::Stopped)
+                    && self
+                        .history_persistence
+                        .as_ref()
+                        .map(history_persistence_worker::Handle::generation)
+                        == Some(event.generation)
+                {
+                    self.history_persistence = None;
+                    self.history_persistence_stop_pending = false;
+                    changed = true;
+                }
+                continue;
+            }
+            match event.event {
                 history_persistence_worker::Event::Hydrated {
                     base_url,
                     request,
@@ -174,6 +210,7 @@ impl State {
                 }
                 history_persistence_worker::Event::Stopped => {
                     self.history_persistence = None;
+                    self.history_persistence_stop_pending = false;
                     self.history_persistence_enabled = false;
                     self.history_pending_snapshot = None;
                     self.history_persistence_error =
@@ -195,8 +232,16 @@ impl State {
         provider: Arc<dyn StorageKeyProvider>,
         notify: history_persistence_worker::Notify,
     ) {
+        if self.history_persistence.is_some() {
+            return;
+        }
         self.history_persistence_enabled = true;
-        self.history_persistence = Some(history_persistence_worker::spawn(path, provider, notify));
+        self.history_persistence = Some(history_persistence_worker::spawn(
+            path,
+            provider,
+            notify,
+            self.persistence_generation,
+        ));
         if self.workspace == Workspace::History {
             let base_url = self.remote_base_url.text.clone();
             let query = self.history_query.text.clone();

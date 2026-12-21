@@ -102,6 +102,9 @@ pub(crate) struct State {
     pub(crate) history_persistence_error: Option<String>,
     pub(crate) history_persistence_enabled: bool,
     pub(crate) history_pending_snapshot: Option<crate::feed::HistorySnapshotWrite>,
+    pub(crate) persistence_generation: u64,
+    pub(crate) reading_persistence_stop_pending: bool,
+    pub(crate) history_persistence_stop_pending: bool,
 }
 
 impl Default for State {
@@ -136,6 +139,9 @@ impl Default for State {
             history_persistence_error: None,
             history_persistence_enabled: false,
             history_pending_snapshot: None,
+            persistence_generation: 0,
+            reading_persistence_stop_pending: false,
+            history_persistence_stop_pending: false,
         }
     }
 }
@@ -484,6 +490,28 @@ impl State {
 
     pub(crate) fn poll_reading_persistence(&mut self) -> bool {
         let mut changed = false;
+        let stale_worker_terminated = self
+            .reading_persistence
+            .as_ref()
+            .filter(|worker| worker.generation() != self.persistence_generation)
+            .is_some_and(reading_persistence_worker::Handle::is_terminated);
+        if stale_worker_terminated {
+            self.reading_persistence = None;
+            self.reading_persistence_stop_pending = false;
+            changed = true;
+        } else if let Some(worker) = &self.reading_persistence
+            && worker.generation() != self.persistence_generation
+            && !self.reading_persistence_stop_pending
+        {
+            match worker.try_stop() {
+                Ok(()) => self.reading_persistence_stop_pending = true,
+                Err(reading_persistence_worker::SendError::WorkerStopped) => {
+                    self.reading_persistence = None;
+                    changed = true;
+                }
+                Err(reading_persistence_worker::SendError::QueueFull) => {}
+            }
+        }
         loop {
             let event = self
                 .reading_persistence
@@ -492,7 +520,21 @@ impl State {
             let Some(event) = event else {
                 break;
             };
-            match event {
+            if event.generation != self.persistence_generation {
+                if matches!(event.event, reading_persistence_worker::Event::Stopped)
+                    && self
+                        .reading_persistence
+                        .as_ref()
+                        .map(reading_persistence_worker::Handle::generation)
+                        == Some(event.generation)
+                {
+                    self.reading_persistence = None;
+                    self.reading_persistence_stop_pending = false;
+                    changed = true;
+                }
+                continue;
+            }
+            match event.event {
                 reading_persistence_worker::Event::Hydrated(records) => {
                     for (article_key, status) in records {
                         if self.reading_pending_overrides.contains_key(&article_key) {
@@ -516,6 +558,7 @@ impl State {
                 }
                 reading_persistence_worker::Event::Stopped => {
                     self.reading_persistence = None;
+                    self.reading_persistence_stop_pending = false;
                     self.reading_persistence_error =
                         Some("reading persistence worker stopped".to_owned());
                     self.reading_hydration_pending = false;
@@ -531,6 +574,42 @@ impl State {
             }
         }
         changed
+    }
+
+    pub(crate) fn persistence_workers_quiesced(&self) -> bool {
+        self.reading_persistence.is_none() && self.history_persistence.is_none()
+    }
+
+    pub(crate) fn rollover_persistence_session(&mut self) -> u64 {
+        self.persistence_generation = self
+            .persistence_generation
+            .checked_add(1)
+            .expect("persistence generation exhausted");
+        self.reading_hydration_pending = false;
+        self.reading_pending_overrides.clear();
+        self.history_persistence_enabled = false;
+        self.history_pending_snapshot = None;
+        self.reading_persistence_stop_pending = false;
+        self.history_persistence_stop_pending = false;
+        if let Some(worker) = &self.reading_persistence {
+            match worker.try_stop() {
+                Ok(()) => self.reading_persistence_stop_pending = true,
+                Err(reading_persistence_worker::SendError::WorkerStopped) => {
+                    self.reading_persistence = None;
+                }
+                Err(reading_persistence_worker::SendError::QueueFull) => {}
+            }
+        }
+        if let Some(worker) = &self.history_persistence {
+            match worker.try_stop() {
+                Ok(()) => self.history_persistence_stop_pending = true,
+                Err(history_persistence_worker::SendError::WorkerStopped) => {
+                    self.history_persistence = None;
+                }
+                Err(history_persistence_worker::SendError::QueueFull) => {}
+            }
+        }
+        self.persistence_generation
     }
 
     pub(crate) fn retain_selected_item(&mut self) {
@@ -549,6 +628,10 @@ pub(crate) fn setup(state: &mut State, waker: Waker) {
     if path.trim().is_empty() {
         return;
     }
+    if !state.persistence_workers_quiesced() {
+        state.rollover_persistence_session();
+        return;
+    }
     let scope = StorageScope::new("desktop", "v1", "local", "default", "reading")
         .expect("desktop reading storage scope is valid");
     let provider: Arc<dyn StorageKeyProvider> = Arc::new(PlatformKeyProvider::default());
@@ -558,6 +641,7 @@ pub(crate) fn setup(state: &mut State, waker: Waker) {
         scope,
         Arc::clone(&provider),
         Arc::clone(&notify),
+        state.persistence_generation,
     ));
     state.reading_hydration_pending = true;
     state.setup_history_persistence(path.into(), provider, notify);

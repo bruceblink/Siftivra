@@ -142,7 +142,7 @@ fn history_item(id: &str) -> FeedItem {
 fn wait_event(handle: &history_persistence_worker::Handle) -> Event {
     for _ in 0..200 {
         if let Some(event) = handle.try_event() {
-            return event;
+            return event.event;
         }
         thread::sleep(Duration::from_millis(1));
     }
@@ -159,9 +159,59 @@ fn default_state_does_not_start_history_persistence_worker() {
 }
 
 #[test]
+fn setup_keeps_existing_history_worker_until_quiesced() {
+    let first_database = TempDatabase::new();
+    let second_database = TempDatabase::new();
+    let provider = provider();
+    let mut state = State::default();
+    state.setup_history_persistence(
+        first_database.path.clone(),
+        Arc::clone(&provider),
+        notify(),
+    );
+    let generation = state
+        .history_persistence
+        .as_ref()
+        .expect("history worker")
+        .generation();
+
+    state.setup_history_persistence(
+        second_database.path.clone(),
+        Arc::clone(&provider),
+        notify(),
+    );
+    assert_eq!(
+        state
+            .history_persistence
+            .as_ref()
+            .expect("existing history worker")
+            .generation(),
+        generation
+    );
+    let worker = state.history_persistence.as_ref().expect("history worker");
+    wait_ready(worker);
+    worker
+        .try_save(
+            "https://fixture.test".to_owned(),
+            request("rust"),
+            1_780_000_000_000,
+            HISTORY_SEARCH_JSON.to_vec(),
+        )
+        .expect("existing worker accepts writes");
+    assert!(matches!(wait_event(worker), Event::WriteApplied));
+    let key = provider.get_or_create("default", "local").unwrap();
+    let persistence = HistoryPersistence::open_encrypted(&first_database.path, &key)
+        .expect("existing worker database remains active");
+    assert!(persistence
+        .hydrate("https://fixture.test", &request("rust"))
+        .expect("hydrate existing worker database")
+        .is_some());
+}
+
+#[test]
 fn worker_saves_and_hydrates_validated_snapshot_after_reopen() {
     let database = TempDatabase::new();
-    let first = history_persistence_worker::spawn(database.path.clone(), provider(), notify());
+    let first = history_persistence_worker::spawn(database.path.clone(), provider(), notify(), 0);
     wait_ready(&first);
     first
         .try_save(
@@ -174,7 +224,12 @@ fn worker_saves_and_hydrates_validated_snapshot_after_reopen() {
     assert!(matches!(wait_event(&first), Event::WriteApplied));
     drop(first);
 
-    let reopened = history_persistence_worker::spawn(database.path.clone(), provider(), notify());
+    let reopened = history_persistence_worker::spawn(
+        database.path.clone(),
+        provider(),
+        notify(),
+        0,
+    );
     wait_ready(&reopened);
     reopened
         .try_hydrate("https://fixture.test".to_owned(), request("rust"))
@@ -196,7 +251,7 @@ fn worker_saves_and_hydrates_validated_snapshot_after_reopen() {
 #[test]
 fn worker_keeps_queries_isolated() {
     let database = TempDatabase::new();
-    let worker = history_persistence_worker::spawn(database.path.clone(), provider(), notify());
+    let worker = history_persistence_worker::spawn(database.path.clone(), provider(), notify(), 0);
     wait_ready(&worker);
     for (query, payload) in [("rust", payload_for("rust")), ("cargo", payload_for("cargo"))] {
         worker
@@ -238,7 +293,7 @@ fn worker_keeps_queries_isolated() {
 #[test]
 fn invalid_payload_is_visible_and_not_persisted() {
     let database = TempDatabase::new();
-    let worker = history_persistence_worker::spawn(database.path.clone(), provider(), notify());
+    let worker = history_persistence_worker::spawn(database.path.clone(), provider(), notify(), 0);
     wait_ready(&worker);
     worker
         .try_save(
@@ -257,7 +312,10 @@ fn invalid_payload_is_visible_and_not_persisted() {
         .expect("empty hydration should be queued");
     for _ in 0..100 {
         if let Some(event) = worker.try_event() {
-            panic!("unexpected event after invalid snapshot: {}", event_name(&event));
+            panic!(
+                "unexpected event after invalid snapshot: {}",
+                event_name(&event.event)
+            );
         }
         thread::sleep(Duration::from_millis(1));
     }
@@ -271,7 +329,7 @@ fn worker_stop_drains_writes_rejects_follow_up_commands_and_clears_provider_cach
         key: encryption_key(0xA7),
         cleared: Arc::clone(&cleared),
     });
-    let worker = history_persistence_worker::spawn(database.path.clone(), provider, notify());
+    let worker = history_persistence_worker::spawn(database.path.clone(), provider, notify(), 0);
     wait_ready(&worker);
 
     worker
@@ -409,6 +467,46 @@ fn explicit_setup_hydrates_history_without_using_the_ui_thread_for_storage() {
 }
 
 #[test]
+fn history_rollover_fences_old_generation_events_and_quiesces_worker() {
+    let database = TempDatabase::new();
+    let provider = provider();
+    let key = provider.get_or_create("default", "local").unwrap();
+    {
+        let mut persistence =
+            HistoryPersistence::open_encrypted(&database.path, &key).expect("open storage");
+        persistence
+            .save(
+                "https://fixture.test",
+                &request("rust"),
+                1_780_000_000_000,
+                HISTORY_SEARCH_JSON,
+            )
+            .expect("save history snapshot");
+    }
+    let mut state = State {
+        workspace: Workspace::History,
+        status: FeedStatus::HistoryLoading,
+        remote_base_url: TextEdit::new("https://fixture.test"),
+        ..State::default()
+    };
+    state.setup_history_persistence(database.path.clone(), provider, notify());
+    assert_eq!(state.persistence_generation, 0);
+    assert_eq!(state.rollover_persistence_session(), 1);
+
+    for _ in 0..200 {
+        state.poll_history_persistence();
+        if state.persistence_workers_quiesced() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert!(state.persistence_workers_quiesced());
+    assert_eq!(state.persistence_generation, 1);
+    assert!(state.feed_items.is_empty());
+    assert!(!state.history_persistence_enabled);
+}
+
+#[test]
 fn opted_in_state_writes_successful_history_search_through_worker() {
     let database = TempDatabase::new();
     let provider = provider();
@@ -417,6 +515,7 @@ fn opted_in_state_writes_successful_history_search_through_worker() {
         database.path.clone(),
         Arc::clone(&provider),
         notify(),
+        0,
     );
     wait_ready(&worker);
     let mut state = State {

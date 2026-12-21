@@ -87,7 +87,7 @@ impl StorageKeyProvider for TrackingKeyProvider {
 fn wait_event(handle: &reading_persistence_worker::Handle) -> Event {
     for _ in 0..200 {
         if let Some(event) = handle.try_event() {
-            return event;
+            return event.event;
         }
         thread::sleep(Duration::from_millis(1));
     }
@@ -117,6 +117,7 @@ fn worker_hydrates_and_writes_statuses_on_a_background_thread() {
         scope(),
         Arc::clone(&provider),
         notify(),
+        0,
     );
     let hydrated = match wait_event(&handle) {
         Event::Hydrated(records) => records,
@@ -156,6 +157,7 @@ fn hydration_does_not_override_a_pre_ready_user_update() {
             scope(),
             Arc::clone(&provider),
             notify(),
+            0,
         )),
         reading_hydration_pending: true,
         ..State::default()
@@ -173,6 +175,45 @@ fn hydration_does_not_override_a_pre_ready_user_update() {
         state.reading_status("article-existing"),
         ReadingStatus::Read
     );
+}
+
+#[test]
+fn rollover_fences_old_generation_events_and_waits_for_worker_quiesce() {
+    let database = TempDatabase::new();
+    let provider = provider();
+    let key = provider.get_or_create("default", "local").unwrap();
+    {
+        let mut persistence =
+            ReadingPersistence::open_encrypted(&database.path, scope(), &key).unwrap();
+        persistence
+            .set("article-existing", ReadingStatus::Saved, 10)
+            .unwrap();
+    }
+    let mut state = State {
+        reading_persistence: Some(reading_persistence_worker::spawn(
+            database.path.clone(),
+            scope(),
+            Arc::clone(&provider),
+            notify(),
+            0,
+        )),
+        reading_hydration_pending: true,
+        ..State::default()
+    };
+    assert_eq!(state.persistence_generation, 0);
+    assert_eq!(state.rollover_persistence_session(), 1);
+    assert!(!state.reading_hydration_pending);
+
+    for _ in 0..200 {
+        state.poll_reading_persistence();
+        if state.persistence_workers_quiesced() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert!(state.persistence_workers_quiesced());
+    assert_eq!(state.persistence_generation, 1);
+    assert_eq!(state.reading_status("article-existing"), ReadingStatus::Unread);
 }
 
 #[test]
@@ -198,7 +239,7 @@ fn hydration_override_limit_rejects_without_queueing_the_extra_write() {
 #[test]
 fn worker_open_failure_is_visible_and_stops_later_writes() {
     let path = std::env::temp_dir();
-    let handle = reading_persistence_worker::spawn(path, scope(), provider(), notify());
+    let handle = reading_persistence_worker::spawn(path, scope(), provider(), notify(), 0);
     assert!(matches!(wait_event(&handle), Event::Error(_)));
     assert_eq!(handle.try_stop(), Err(SendError::WorkerStopped));
     for _ in 0..100 {
@@ -225,6 +266,7 @@ fn worker_stop_drains_writes_rejects_follow_up_commands_and_clears_provider_cach
         scope(),
         provider,
         notify(),
+        0,
     );
     assert!(matches!(wait_event(&handle), Event::Hydrated(_)));
     assert!(matches!(wait_event(&handle), Event::Ready));
