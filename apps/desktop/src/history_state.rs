@@ -293,6 +293,10 @@ pub(crate) fn history_scene_with_inputs(
     base_url: Option<String>,
     query: Option<String>,
 ) -> bool {
+    // The named scene must enter the archive workspace even when its explicit
+    // remote configuration is invalid, so the visible error belongs to the
+    // requested workspace rather than the offline Feed view.
+    state.set_workspace(Workspace::History);
     let Some(base_url) = base_url else {
         state.cancel_remote_refresh();
         state.status =

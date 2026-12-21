@@ -156,6 +156,7 @@ fn history_scene_requires_explicit_base_and_nonempty_query() {
     let mut state = State::default();
 
     assert!(!history_scene_with_inputs(&mut state, None, None));
+    assert_eq!(state.workspace, Workspace::History);
     assert!(state.remote_result.is_none());
     assert!(matches!(state.status, FeedStatus::HistoryError(_)));
 
