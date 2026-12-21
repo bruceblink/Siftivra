@@ -122,6 +122,13 @@ impl Session {
         self.complete
     }
 
+    /// Returns the stable event identity established by the first valid page.
+    /// Callers use it when constructing the next HTTP request so the wire
+    /// decoder can reject an identity change before it reaches the session.
+    pub fn identity(&self) -> Option<&Identity> {
+        self.identity.as_ref()
+    }
+
     /// Validate the whole page before mutating the visible list or cursor.
     pub fn apply(&mut self, request: &Request, page: Page) -> Result<(), PageError> {
         if !self.fail(request) {

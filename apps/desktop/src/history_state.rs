@@ -8,7 +8,7 @@ use rune::TextEdit;
 use siftivra_core::feed::FeedItem;
 
 use crate::feed::{
-    DEFAULT_HISTORY_QUERY, FeedStatus, HistorySearchResult, history_items_from_payload,
+    DEFAULT_HISTORY_QUERY, FeedStatus, HistorySearchResult, history_result_from_payload,
     history_request, load_remote_history_snapshot, source_options_for_items,
     validate_remote_base_url,
 };
@@ -77,6 +77,11 @@ impl State {
         match result {
             Ok(result) => {
                 self.feed_items = result.items;
+                self.history_event_ids = result.event_ids;
+                self.history_event_session = None;
+                self.history_event_id = None;
+                self.history_event_items.clear();
+                self.history_event_error = None;
                 self.source_options = source_options_for_items(&self.feed_items);
                 self.selected_source = crate::feed::ALL_SOURCES.to_owned();
                 self.refreshed = false;
@@ -195,9 +200,14 @@ impl State {
                         && self.history_query.text == request.query
                         && matches!(self.status, FeedStatus::HistoryLoading)
                     {
-                        match history_items_from_payload(&request, &payload) {
-                            Ok(items) => {
-                                self.feed_items = items;
+                        match history_result_from_payload(&request, &payload) {
+                            Ok(result) => {
+                                self.feed_items = result.items;
+                                self.history_event_ids = result.event_ids;
+                                self.history_event_session = None;
+                                self.history_event_id = None;
+                                self.history_event_items.clear();
+                                self.history_event_error = None;
                                 self.source_options = source_options_for_items(&self.feed_items);
                                 self.selected_source = crate::feed::ALL_SOURCES.to_owned();
                                 self.retain_selected_item();

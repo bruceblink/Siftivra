@@ -15,8 +15,8 @@ use super::filtered_items_for_state;
 mod ui_components;
 
 use ui_components::{
-    brand, detail_panel, hero_panel, pill, reading_summary, source_button, summary_panel,
-    workspace_copy, workspace_nav_button,
+    brand, detail_panel, hero_panel, history_event_panel, pill, reading_summary, source_button,
+    summary_panel, workspace_copy, workspace_nav_button,
 };
 
 const TITLEBAR_SAFE_INSET: f32 = 44.0;
@@ -341,6 +341,7 @@ fn right_rail(
         .min_w(200.0)
         .gap(10.0)
         .child(detail_panel(selected_item, state, theme))
+        .children((state.workspace == Workspace::History).then(|| history_event_panel(state, theme)))
         .child(reading_summary(visible_items, state, theme))
         .child(summary_panel(visible_items, theme));
     if compact_width {

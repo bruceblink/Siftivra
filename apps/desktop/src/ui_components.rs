@@ -183,6 +183,25 @@ pub(super) fn detail_panel(selected_item: Option<&FeedItem>, state: &State, them
         .child(text(format!("Published · {}", item.published_at)).color(theme.text_secondary))
         .child(text(format!("Article ID · {}", item.id)).color(theme.text_secondary))
         .child(text(format!("Status · {status_label}")).color(theme.text_secondary));
+    if state.workspace == Workspace::History
+        && state.history_event_id_for_article(&item.id).is_some()
+    {
+        let article_id = item.id.clone();
+        panel = panel.child(
+            el()
+                .key("history-event-load")
+                .role("button")
+                .label("Load registered event detail")
+                .focusable(true)
+                .h(38.0)
+                .w_full()
+                .center()
+                .radius(9.0)
+                .fill(tok::accent(0, true))
+                .on_press(move |state: &mut State| state.begin_history_event_refresh(&article_id))
+                .child(text("Load event detail").color(theme.text)),
+        );
+    }
     if let Some(url) = safe_external_url(&item.url) {
         panel = panel.child(
             el()
@@ -197,6 +216,60 @@ pub(super) fn detail_panel(selected_item: Option<&FeedItem>, state: &State, them
                 .fill(tok::accent(0, true))
                 .href(url.to_owned())
                 .child(text("↗ Open article").color(theme.text)),
+        );
+    }
+    panel
+}
+
+pub(super) fn history_event_panel(state: &State, theme: tok::Theme) -> El {
+    let mut panel = col()
+        .key("history-event-detail")
+        .w(250.0)
+        .shrink()
+        .min_w(200.0)
+        .padding(14.0)
+        .gap(7.0)
+        .radius(12.0)
+        .border(1.0, theme.separator)
+        .fill(theme.card)
+        .child(text("Registered event").font(type_::BODY).color(theme.text));
+    let Some(event_id) = state.history_event_id() else {
+        return panel.child(text("Select a history result to load its event.").color(theme.text_secondary));
+    };
+    panel = panel.child(text(format!("Event · {event_id}")).color(tok::accent(0, true)));
+    if let Some(error) = &state.history_event_error {
+        panel = panel.child(text(format!("Error · {error}")).color(theme.text_secondary));
+    }
+    if state.history_event_items().is_empty() && state.history_event_busy() {
+        return panel.child(text("Loading event page…").color(theme.text_secondary));
+    }
+    for item in state.history_event_items().iter().take(4) {
+        panel = panel.child(
+            col()
+                .w_full()
+                .gap(2.0)
+                .padding(7.0)
+                .radius(8.0)
+                .fill(theme.bg)
+                .child(text(item.title.clone()).color(theme.text))
+                .child(text(format!("{} · {}", item.published_at, item.id))
+                    .color(theme.text_secondary)),
+        );
+    }
+    if !state.history_event_complete() && !state.history_event_busy() {
+        panel = panel.child(
+            el()
+                .key("history-event-next")
+                .role("button")
+                .label("Load next registered event page")
+                .focusable(true)
+                .h(34.0)
+                .w_full()
+                .center()
+                .radius(8.0)
+                .fill(theme.bg)
+                .on_press(|state: &mut State| state.load_next_history_event())
+                .child(text("Load next page").color(theme.text)),
         );
     }
     panel
