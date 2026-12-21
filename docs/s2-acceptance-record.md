@@ -516,6 +516,14 @@ cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -
 
 该回归证明当前 article-search 只读路径可用，但真实 event endpoint 仍不可验收；手工拖动缩放和完整服务兼容性也仍未完成。S2 仍未通过。
 
+## 2026-12-21 当前 HEAD 的 History 来源筛选只读回归
+
+本次审查基于当前 HEAD `4b8a150`（代码基线 `efb2e96`），环境为 macOS arm64、Rust stable `1.100.1`。临时 harness 复用 `UreqTransport`、`build_article_search_request` 和 `decode_article_search`，仅请求 `GET https://news.likanug.top/api/v1/articles/search?q=rust&source=hackernews&limit=20`。
+
+结果为 HTTP `200`、响应 `2526` bytes、decoder PASS、`5` items、`searchMode=Like`、`event_ids=0`，输出 `EVENT=NOT_REQUESTED/REASON=NO_EVENT_ID`，因此未发送 event GET。请求未携带认证头或 Cookie，未发送写入、`maintenance`、`refresh`、`force` 或 `clearCache`；正文仅在内存解析，临时 harness 已清理。
+
+来源筛选未得到事件 ID，真实 event endpoint 仍不可验收；手工拖动缩放和完整服务兼容性也仍未完成。S2 仍未通过。
+
 ## 2026-12-21 History worker 重试回归
 
 本次验收基于代码提交 `efb2e96`，环境为 macOS arm64、Rust `1.100.1`。回归确认 `retry_persistence()` 在修正显式存储路径后同时启动 reading/history worker；两个 worker 达到 Ready，History persistence 处于 enabled 状态，合法 History snapshot 写入成功，generation rollover 后关闭重开仍可 hydration 原 payload。
