@@ -253,6 +253,54 @@ fn worker_keeps_queries_isolated() {
 }
 
 #[test]
+fn worker_keeps_base_urls_isolated() {
+    let database = TempDatabase::new();
+    let worker = history_persistence_worker::spawn(database.path.clone(), notify(), 0);
+    wait_ready(&worker);
+    let second_payload = String::from_utf8(HISTORY_SEARCH_JSON.to_vec())
+        .expect("history fixture is utf8")
+        .replace("history-1", "history-2")
+        .into_bytes();
+    for (base_url, payload) in [
+        ("https://first.example.test", HISTORY_SEARCH_JSON.to_vec()),
+        ("https://second.example.test", second_payload.clone()),
+    ] {
+        worker
+            .try_save(
+                base_url.to_owned(),
+                request("rust"),
+                1_780_000_000_000,
+                payload,
+            )
+            .expect("history snapshot should be queued");
+        assert!(matches!(wait_event(&worker), Event::WriteApplied));
+    }
+
+    for (base_url, expected_payload) in [
+        ("https://first.example.test", HISTORY_SEARCH_JSON.to_vec()),
+        ("https://second.example.test", second_payload),
+    ] {
+        worker
+            .try_hydrate(base_url.to_owned(), request("rust"))
+            .expect("history hydration should be queued");
+        match wait_event(&worker) {
+            Event::Hydrated {
+                base_url: hydrated_base_url,
+                payload,
+                ..
+            } => {
+                assert_eq!(hydrated_base_url, base_url);
+                assert_eq!(payload, expected_payload);
+            }
+            other => panic!(
+                "unexpected history worker event: {}",
+                event_name(&other)
+            ),
+        }
+    }
+}
+
+#[test]
 fn invalid_payload_is_visible_and_not_persisted() {
     let database = TempDatabase::new();
     let worker = history_persistence_worker::spawn(database.path.clone(), notify(), 0);
