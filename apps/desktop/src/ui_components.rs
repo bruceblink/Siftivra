@@ -286,9 +286,12 @@ pub(super) fn history_event_panel(state: &State, theme: tok::Theme) -> El {
                 .padding(7.0)
                 .radius(8.0)
                 .fill(theme.bg)
-                .child(text(item.title.clone()).color(theme.text))
-                .child(text(format!("{} · {}", item.published_at, item.id))
-                    .color(theme.text_secondary)),
+                .child(text(item.title.clone()).color(theme.text).wrap_anywhere())
+                .child(
+                    text(format!("{} · {}", item.published_at, item.id))
+                        .color(theme.text_secondary)
+                        .wrap_anywhere(),
+                ),
         );
     }
     if !state.history_event_complete() && !state.history_event_busy() {

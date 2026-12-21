@@ -1,10 +1,10 @@
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::sync::{Arc, PoisonError};
 use std::thread;
 
 use rune::TextEdit;
-#[cfg(test)]
 use siftivra_core::feed::FeedItem;
 
 use crate::feed::{
@@ -278,6 +278,41 @@ impl State {
             self.request_history_hydration(&base_url, &query);
         }
     }
+}
+
+pub(crate) fn history_fixture_scene(state: &mut State) {
+    const ARTICLE_ID: &str = "history-fixture-article";
+    const EVENT_ID: &str = "history-fixture-event";
+    const SOURCE_ID: &str = "history-fixture-source";
+
+    state.cancel_remote_refresh();
+    let article = FeedItem::new(
+        ARTICLE_ID,
+        "History fixture article",
+        "https://example.test/history-fixture-article",
+        "2026-12-20T03:00:00Z",
+        SOURCE_ID,
+    );
+    let event_item = FeedItem::new(
+        "history-fixture-event-item",
+        "History fixture event item",
+        "https://example.test/history-fixture-event-item",
+        "2026-12-20T03:00:00Z",
+        SOURCE_ID,
+    );
+
+    state.workspace = Workspace::History;
+    state.status = FeedStatus::HistoryRefreshed;
+    state.feed_items = vec![article.clone()];
+    state.selected_item = Some(ARTICLE_ID.to_owned());
+    state.source_options = source_options_for_items(&state.feed_items);
+    state.selected_source = crate::feed::ALL_SOURCES.to_owned();
+    state.history_event_ids = BTreeMap::from([(ARTICLE_ID.to_owned(), EVENT_ID.to_owned())]);
+    state.history_event_session = None;
+    state.history_event_id = Some(EVENT_ID.to_owned());
+    state.history_event_items = vec![event_item];
+    state.history_event_error = None;
+    state.refreshed = false;
 }
 
 pub(crate) fn history_scene(state: &mut State) {

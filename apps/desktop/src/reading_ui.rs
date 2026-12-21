@@ -105,13 +105,14 @@ pub(crate) fn feed_item_row(
         ReadingStatus::Hidden => "Hidden",
     };
     item_row
-        .child(text(item.title.clone()).color(theme.text))
+        .child(text(item.title.clone()).color(theme.text).wrap_anywhere())
         .child(
             text(format!(
                 "Source: {source_names} · Time: {} · Status: {status_label}",
                 item.published_at,
             ))
-            .color(theme.text),
+            .color(theme.text)
+            .wrap_anywhere(),
         )
         .child(
             row()

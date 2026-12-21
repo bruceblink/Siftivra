@@ -15,6 +15,7 @@ use siftivra_core::feed::FeedItem;
 use siftivra_contract::ArticleEventResponse;
 
 use crate::feed::{FeedStatus, history_request, history_result_from_payload, load_remote_history};
+use crate::history_state::history_fixture_scene;
 use crate::state::{State, Workspace, history_scene_with_inputs};
 
 const HISTORY_SEARCH_JSON: &[u8] = br#"{
@@ -149,6 +150,31 @@ fn default_state_has_no_history_task() {
 
     assert_eq!(state.status, FeedStatus::Idle);
     assert!(state.remote_result.is_none());
+}
+
+#[test]
+fn history_fixture_scene_sets_history_and_event_state() {
+    let mut state = State::default();
+
+    history_fixture_scene(&mut state);
+
+    assert_eq!(state.workspace, Workspace::History);
+    assert_eq!(state.status, FeedStatus::HistoryRefreshed);
+    assert_eq!(state.feed_items.len(), 1);
+    assert_eq!(state.feed_items[0].id, "history-fixture-article");
+    assert_eq!(state.selected_item.as_deref(), Some("history-fixture-article"));
+    assert_eq!(state.source_options.len(), 1);
+    assert_eq!(state.source_options[0].id, "history-fixture-source");
+    assert_eq!(
+        state.history_event_ids.get("history-fixture-article"),
+        Some(&"history-fixture-event".to_owned())
+    );
+    assert_eq!(state.history_event_id.as_deref(), Some("history-fixture-event"));
+    assert_eq!(state.history_event_items.len(), 1);
+    assert_eq!(
+        state.history_event_items[0].id,
+        "history-fixture-event-item"
+    );
 }
 
 #[test]

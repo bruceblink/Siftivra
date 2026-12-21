@@ -41,6 +41,7 @@ mod tests;
 mod window_tests;
 
 use rune::AppSpec;
+use history_state::history_fixture_scene;
 use state::{
     State, discover_remote_sources_scene, history_scene, poll, refresh_remote_scene, setup,
 };
@@ -66,6 +67,7 @@ fn main() {
             ("remote", refresh_remote_scene),
             ("discover", discover_remote_sources_scene),
             ("history", history_scene),
+            ("history-fixture", history_fixture_scene),
         ],
         setup: Some(setup),
         poll: Some(poll),
