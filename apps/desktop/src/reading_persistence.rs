@@ -7,8 +7,10 @@ use std::path::Path;
 
 use siftivra_core::reading::ReadingStatus;
 use siftivra_storage::{
-    ReadingStatus as StorageReadingStatus, Storage, StorageError, StorageKey, StorageScope,
+    ReadingStatus as StorageReadingStatus, Storage, StorageError, StorageScope,
 };
+#[cfg(test)]
+use siftivra_storage::StorageKey;
 
 /// A bounded storage boundary for one desktop reading scope.
 pub struct ReadingPersistence {
@@ -29,6 +31,7 @@ impl ReadingPersistence {
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn open_encrypted(
         path: impl AsRef<Path>,
         scope: StorageScope,

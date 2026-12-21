@@ -9,6 +9,7 @@ mod feed;
 mod history_persistence;
 mod history_persistence_worker;
 mod history_state;
+#[cfg(test)]
 mod key_provider;
 mod persistence_session;
 pub mod reading_persistence;
