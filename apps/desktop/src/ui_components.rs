@@ -4,7 +4,7 @@ use siftivra_core::feed::FeedItem;
 use siftivra_core::reading::ReadingStatus;
 
 use crate::feed::{SourceOption, load_remote_history_snapshot, safe_external_url};
-use crate::state::{State, Workspace};
+use crate::state::{PersistenceState, State, Workspace};
 
 use super::super::source_summary;
 
@@ -39,6 +39,60 @@ pub(super) fn workspace_nav_button(icon: &str, label: &str, active: bool, theme:
         .radius(10.0)
         .fill(if active { tok::accent(0, true) } else { theme.card })
         .child(text(format!("{icon}  {label}")).color(theme.text))
+}
+
+pub(super) fn persistence_control_copy(state: &State) -> Option<(&'static str, bool)> {
+    if state.persistence_provider.is_none() {
+        return None;
+    }
+    match state.persistence_state {
+        PersistenceState::SessionOnly => None,
+        PersistenceState::Unlocking => Some(("Unlocking local storage…", false)),
+        PersistenceState::Unlocked => Some(("Lock local storage", true)),
+        PersistenceState::Locked | PersistenceState::Unavailable => {
+            Some(("Unlock local storage", true))
+        }
+    }
+}
+
+pub(super) fn activate_persistence_control(state: &mut State) {
+    match state.persistence_state {
+        PersistenceState::Unlocked => state.lock_persistence(),
+        PersistenceState::Locked | PersistenceState::Unavailable => {
+            let _ = state.unlock_persistence();
+        }
+        PersistenceState::SessionOnly | PersistenceState::Unlocking => {}
+    }
+}
+
+pub(super) fn persistence_control(state: &State, theme: tok::Theme) -> Option<El> {
+    let (label, actionable) = persistence_control_copy(state)?;
+    let mut button = el()
+        .key("persistence-lock")
+        .role("button")
+        .label(label)
+        .focusable(actionable)
+        .h(34.0)
+        .w_full()
+        .px(10.0)
+        .center()
+        .radius(9.0)
+        .fill(if actionable { tok::accent(0, true) } else { theme.bg })
+        .child(text(label).color(theme.text));
+    if actionable {
+        button = button.on_press(activate_persistence_control);
+    }
+    Some(
+        col()
+            .key("persistence-control")
+            .w_full()
+            .padding(9.0)
+            .gap(5.0)
+            .radius(9.0)
+            .fill(theme.bg)
+            .child(text("Local storage").color(theme.text_secondary))
+            .child(button),
+    )
 }
 
 pub(super) fn pill(label: impl Into<String>, active: bool, theme: tok::Theme) -> El {
