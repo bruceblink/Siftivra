@@ -6,7 +6,7 @@
 - 阶段：S2 档案、一致性和本地数据
 - 记录时间：2026-12-20
 - 分支：`main`
-- 当前文档基线：`8d47980`（`docs: record remaining UTF-16 bounds`；对齐最新 UTF-16 边界、selector scope 回归和当前验收记录）
+- 当前文档基线：`6debf3d`（`docs: record schema and platform keychain acceptance`；前置运行时代码基线为 `8bf8453`）
 - 历史文档基线：`3ab550b`（`docs: propose storage encryption ADR`；提案形成时记录加密方向，不改变运行时代码）
 - 运行时代码基线：`8bf8453`（`test(storage): cover encrypted schema migration`；前置运行时代码基线为 `9a61365`（`refactor(storage): split storage modules`）；前置 `4058cd7`（`feat(storage): restore encrypted database files`）；前置 `59262d7`（`fix(storage): preserve encrypted data after disk full`）；前置 `c2f515b`（`feat(storage): export encrypted database files`）已实现 encrypted database-file export；当前已实现 SQLCipher encrypted Storage、Keychain worker、显式 plaintext migration、整库 `Storage::restore_encrypted_from` restore 和 explicit key rotation；实际 SQLCipher schema v1→v2 fixture migration、关闭重开数据保留和 unsupported encrypted schema v3 拒绝且文件字节不变回归已通过；前置 `9a23254` 修正 trim 后日期计数，`8133bba` 对齐 ID、source ID、date 和 URL 的 UTF-16 code unit 边界，`f978b93` 保持 selector-only expansion 与显式 source scope 扩大时 fail-closed。）
 - 当前验证计数：API 59、contract 53、storage 53、desktop 70。
@@ -434,6 +434,20 @@ cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -
 | 事件请求 | 16 条结果均无 `eventId`，未发送事件 GET |
 
 响应只在进程内解析，没有保存正文、token、Cookie 或账户数据。该证据只证明当前 article-search 只读路径通过，不代表完整 History/事件接口或完整服务兼容性；事件分页、其他查询条件、服务端 partial/error 向量和全部来源仍未验证。
+
+## 2026-12-21 当前 HEAD `6debf3d` 的 History article-search 只读验收
+
+审查基于当前 HEAD `6debf3d`（前置运行时代码基线 `8bf8453`），使用 macOS 上的 Rust 临时 harness。请求未认证且无 Cookie；harness 使用 `UreqTransport`、`build_article_search_request` 和 `decode_article_search`，只发出一次低频只读请求：`GET https://news.likanug.top/api/v1/articles/search?q=rust&limit=20`。
+
+| 项目 | 结果 |
+| --- | --- |
+| HTTP 状态 | `200` |
+| 解码与契约校验 | `decode_article_search` PASS |
+| 搜索状态 | `status=Ok`、`searchMode=Like` |
+| 结果摘要 | `items=16`、`itemCount=16`、`errors=0` |
+| 事件请求 | `event_ids=0`，因此未发事件 GET |
+
+响应只在进程内解析，未保存响应正文、token 或账户数据；未发写入、维护、`refresh`、`force`、`clearCache` 请求，harness 和临时文件已清理。该证据只覆盖 `article-search`；事件分页、其他查询条件、`partial`/`error` 响应和完整 History 兼容均未验证。S2 仍未通过。
 
 ## 2026-12-21 真实 macOS Keychain 验收
 
