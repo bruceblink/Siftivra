@@ -512,6 +512,21 @@ cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -
 
 该证据证明实际 `PlatformKeyProvider`/`StorageKeyProvider` 路径在正式 service、临时 profile/account/keychain 和独立进程边界上的隔离行为；真实账户和登录会话仍未测试。
 
+## 2026-12-21 当前 Cargo desktop 的多 profile/account Keychain 验收
+
+在当前运行时代码基线 `b262327` 上，使用 desktop Cargo 测试上下文直接调用实际 `PlatformKeyProvider`/`StorageKeyProvider` 路径。测试使用临时隔离 Keychain、正式 service `com.bruceblink.siftivra.storage` 和两个独立的 profile/account 身份；Cargo 测试结果为 `1 passed, 75 filtered`。
+
+| 项目 | 结果 |
+| --- | --- |
+| 同一 identity 的新 provider | 通过；同一 profile/account 创建密钥后，由新的 provider 实例读取，密钥逐字节复用。 |
+| 不同 identity 的密钥隔离 | 通过；两个 profile/account 取得的密钥不同。 |
+| 临时 Keychain 锁定 | 通过；锁定后新的 provider 返回 `SecureStore`。 |
+| 临时 Keychain 解锁 | 通过；解锁后读取恢复并取得原密钥。 |
+| Keychain 设置和清理 | 通过；恢复原 `login.keychain-db` 搜索列表和默认设置，临时 Keychain、测试 harness、临时测试模块和 `main.rs` 声明均已移除，未发现 `/tmp` 残留。 |
+| 未执行 | 真实应用 account、真实登录 session，以及当前登录 Keychain 或用户会话的应用生命周期。 |
+
+该证据补充了当前 Cargo desktop 的多 profile/account 密钥复用和隔离边界。真实应用 account/login session 仍未测试，不能据此声称正式账户生命周期或完整 S2 已验收。
+
 ## 2026-12-21 隔离真实磁盘满验收（首次运行，历史失败）
 
 环境为 macOS arm64。使用隔离的 16 MiB APFS image `/Volumes/SiftivraFault`，真实填充过程触发 `ENOSPC`/`StorageFull`。

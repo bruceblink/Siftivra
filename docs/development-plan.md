@@ -20,6 +20,7 @@
 
 - **未知 error code**：保留为不透明字符串并向前兼容。未知 code 只保留诊断，不单独拒绝整份响应；仍按 `partial`、`errors`、scope 和 request echo 规则处理。
 - **本地加密**：采用 macOS Keychain 和可移植 `KeyProvider`，目标是整库保护。SQLCipher encrypted Storage、Keychain worker、explicit plaintext migration、encrypted database-file export、`Storage::restore_encrypted_from` 整库 restore 和 explicit key rotation 已实现。没有受支持密钥提供者的平台保持 `encryption unavailable`，不回退明文。`apps/desktop/src/key_provider.rs` 的 `PlatformKeyProvider` 通过 `StorageKeyProvider::get_or_create` 在正式 service `com.bruceblink.siftivra.storage`、唯一临时 profile/account 和临时 Keychain 上完成独立进程写入 `write-ok`、关闭重开读取 `read-ok`、锁定 `locked-rejected`、解锁 `read-ok`、删除 `delete-no-entry`，并恢复 login keychain/default、清理无残留。真实应用 account、登录会话锁定、encrypted JSON envelope（若仍保留明文兼容）、内核崩溃、跨版本迁移和跨设备 recovery 尚未完成。
+- **本次 Cargo Keychain 复验**：在当前运行时代码基线 `b262327` 的 desktop Cargo 测试上下文中，使用临时隔离 Keychain、正式 service `com.bruceblink.siftivra.storage` 和两个 profile/account。通过同一 identity 的新 provider 逐字节复用、不同 identity 的密钥差异、锁定后返回 `SecureStore`、解锁后恢复进行验证；测试结束后恢复 `login.keychain-db` 搜索列表和默认设置，未发现临时 Keychain、测试 harness 或 `/tmp` 残留。真实应用 account/login session 仍未测试。
 - **保留策略**：不启用自动 TTL。History 和 reading state 由用户显式删除；保留现有 caller-supplied cutoff 过期删除和 cache freshness 规则。
 - **恢复验收**：隔离、可重复的真实磁盘满、写入中断和受控崩溃重开检查已通过，整库 encrypted database-file export 与 `Storage::restore_encrypted_from` restore 已有回归；内核崩溃、跨版本迁移、跨设备 recovery 和完整恢复策略仍需单独验收。测试不得触碰系统磁盘或生产数据；确定性故障测试继续保留，剩余恢复证据完成前 S2 不通过。
 

@@ -175,6 +175,8 @@
 
 已在 macOS `27.2.1 arm64`、Rust `1.100.1`（`aarch64-apple-darwin`）、`keyring` `3.6.3`（`apple-native`）上，直接引用 `apps/desktop/src/key_provider.rs` 的 `PlatformKeyProvider`，通过 `StorageKeyProvider::get_or_create(profile, account_scope)` 使用正式 service 常量 `com.bruceblink.siftivra.storage`、唯一临时 profile/account 和临时 Keychain 完成隔离验收。独立进程写 encrypted DB 与 reading state 返回 `write-ok`；另一独立进程关闭后 reopen/read 返回 `read-ok`；锁定临时 Keychain 后返回 `locked-rejected`；解锁后返回 `read-ok`；删除后返回 `delete-no-entry`。验收结束后恢复原 `login.keychain-db` 搜索列表和默认设置，临时 Keychain、harness、凭据和 `/tmp` 均无残留。该复验没有使用真实应用 account，也没有锁定当前登录 Keychain 或用户会话；真实账户和登录会话仍未测试。
 
+在当前运行时代码基线 `b262327` 的 desktop Cargo 测试上下文中，进一步使用临时隔离 Keychain、正式 service `com.bruceblink.siftivra.storage` 和两个 profile/account 复验实际 provider。新 provider 对同一 identity 的密钥逐字节复用；不同 identity 的密钥不同；锁定临时 Keychain 后返回 `SecureStore`，解锁后读取恢复。测试结束后恢复原 `login.keychain-db` 搜索列表和默认设置，临时 Keychain、测试 harness、临时测试模块和 `main.rs` 声明均已移除，未发现 `/tmp` 残留。真实应用 account/login session 仍未测试。
+
 ## 当前结论
 
 本文是已批准、运行时部分实现的设计方案。提案形成时的运行时代码基线 `d203437` 没有运行时加密实现；历史文档基线 `3ab550b` 只记录本提案。当前参考运行时代码基线 `b262327` 已实现 SQLCipher encrypted Storage、Keychain worker、显式明文迁移、encrypted database-file export、`Storage::restore_encrypted_from` 整库恢复、explicit key rotation、restore schema v3 fail-closed、symlink restore source 拒绝和 collision-safe profile/account KeyProvider identity。当前 56/56 个 `siftivra-storage` tests 通过；真实应用 account、当前登录 Keychain/用户会话锁定与应用重启生命周期、encrypted JSON envelope、内核崩溃、跨版本迁移和跨设备 recovery 尚未完成，S2 仍未通过。
