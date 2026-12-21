@@ -1,9 +1,9 @@
 use super::test_support::{TempDatabase, encryption_key, scope};
 use super::*;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use rusqlite::ErrorCode;
+use rusqlite::{Connection, DEFAULT_NAME, ErrorCode, params};
 
 #[test]
 fn encrypted_storage_reopens_without_plaintext_header_and_rejects_wrong_key() {
@@ -147,6 +147,124 @@ fn encrypted_storage_rotates_key_and_preserves_data() {
         Storage::open_encrypted(&database.path, &old_key),
         Err(StorageError::EncryptedDatabaseRejected)
     ));
+}
+
+#[test]
+fn encrypted_schema_v1_migrates_to_v2_and_reopens_with_data() {
+    let database = TempDatabase::new();
+    let key = encryption_key(0x93);
+    let legacy_scope = scope("encrypted-v1-node", "encrypted-v1-feed");
+    create_encrypted_schema_v1(&database.path, &key, &legacy_scope);
+
+    let bytes_before = fs::read(&database.path).unwrap();
+    assert!(!bytes_before.starts_with(b"SQLite format 3\0"));
+
+    {
+        let storage = Storage::open_encrypted(&database.path, &key).unwrap();
+        assert_eq!(storage.schema_version().unwrap(), SCHEMA_VERSION);
+        assert_eq!(
+            storage
+                .get_cache_snapshot(&legacy_scope)
+                .unwrap()
+                .unwrap()
+                .payload,
+            b"encrypted-v1-cache"
+        );
+        assert_eq!(
+            storage
+                .get_reading_state(&legacy_scope, "encrypted-v1-article")
+                .unwrap(),
+            ReadingStatus::Saved
+        );
+    }
+
+    let reopened = Storage::open_encrypted(&database.path, &key).unwrap();
+    assert_eq!(reopened.schema_version().unwrap(), SCHEMA_VERSION);
+    assert_eq!(
+        reopened
+            .get_cache_snapshot(&legacy_scope)
+            .unwrap()
+            .unwrap()
+            .payload,
+        b"encrypted-v1-cache"
+    );
+    assert_eq!(
+        reopened
+            .get_reading_state(&legacy_scope, "encrypted-v1-article")
+            .unwrap(),
+        ReadingStatus::Saved
+    );
+}
+
+#[test]
+fn encrypted_unsupported_schema_preserves_file_bytes() {
+    let database = TempDatabase::new();
+    let key = encryption_key(0x94);
+    create_encrypted_schema_version(&database.path, &key, 3);
+
+    let bytes_before = fs::read(&database.path).unwrap();
+    assert!(!bytes_before.starts_with(b"SQLite format 3\0"));
+    assert!(matches!(
+        Storage::open_encrypted(&database.path, &key),
+        Err(StorageError::UnsupportedSchemaVersion { version: 3 })
+    ));
+    assert_eq!(fs::read(&database.path).unwrap(), bytes_before);
+}
+
+fn create_encrypted_schema_v1(path: &Path, key: &StorageKey, scope: &StorageScope) {
+    let connection = Connection::open(path).unwrap();
+    connection.key(DEFAULT_NAME, key.as_bytes(), false).unwrap();
+    connection
+        .execute_batch(
+            "CREATE TABLE schema_version (version INTEGER PRIMARY KEY, applied_at_ms INTEGER NOT NULL); \
+             INSERT INTO schema_version (version, applied_at_ms) VALUES (1, 0); \
+             CREATE TABLE cache_snapshot (node_scope TEXT NOT NULL, api_scope TEXT NOT NULL, account_scope TEXT NOT NULL, query_fingerprint TEXT NOT NULL, fetched_at_ms INTEGER NOT NULL, payload BLOB NOT NULL, complete INTEGER NOT NULL, PRIMARY KEY (node_scope, api_scope, account_scope, query_fingerprint)); \
+             CREATE TABLE reading_state (node_scope TEXT NOT NULL, account_scope TEXT NOT NULL, profile TEXT NOT NULL, article_key TEXT NOT NULL, status TEXT NOT NULL, updated_at_ms INTEGER NOT NULL, PRIMARY KEY (node_scope, account_scope, profile, article_key));",
+        )
+        .unwrap();
+    connection
+        .execute(
+            "INSERT INTO cache_snapshot (node_scope, api_scope, account_scope, query_fingerprint, fetched_at_ms, payload, complete) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                scope.node_scope,
+                scope.api_scope,
+                scope.account_scope,
+                scope.query_fingerprint,
+                10_i64,
+                b"encrypted-v1-cache".as_slice(),
+                1_i64,
+            ],
+        )
+        .unwrap();
+    connection
+        .execute(
+            "INSERT INTO reading_state (node_scope, account_scope, profile, article_key, status, updated_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                scope.node_scope,
+                scope.account_scope,
+                scope.profile,
+                "encrypted-v1-article",
+                "saved",
+                20_i64,
+            ],
+        )
+        .unwrap();
+}
+
+fn create_encrypted_schema_version(path: &Path, key: &StorageKey, version: i64) {
+    let connection = Connection::open(path).unwrap();
+    connection.key(DEFAULT_NAME, key.as_bytes(), false).unwrap();
+    connection
+        .execute_batch(
+            "CREATE TABLE schema_version (version INTEGER PRIMARY KEY, applied_at_ms INTEGER NOT NULL);",
+        )
+        .unwrap();
+    connection
+        .execute(
+            "INSERT INTO schema_version (version, applied_at_ms) VALUES (?1, 0)",
+            [version],
+        )
+        .unwrap();
 }
 
 #[test]
