@@ -123,6 +123,37 @@ fn encrypted_in_memory_storage_round_trips_data() {
 }
 
 #[test]
+fn encrypted_storage_rotates_key_and_preserves_data() {
+    let database = TempDatabase::new();
+    let old_key = encryption_key(0x91);
+    let new_key = encryption_key(0x92);
+    let encrypted_scope = scope("rotation-node", "rotation-feed");
+    {
+        let mut storage = Storage::open_encrypted(&database.path, &old_key).unwrap();
+        storage
+            .put_cache_snapshot(&encrypted_scope, 30, b"rotation-payload", true)
+            .unwrap();
+        storage.rotate_encryption_key(&new_key).unwrap();
+    }
+
+    let bytes = fs::read(&database.path).unwrap();
+    assert!(!bytes.starts_with(b"SQLite format 3\0"));
+    let reopened = Storage::open_encrypted(&database.path, &new_key).unwrap();
+    assert_eq!(
+        reopened
+            .get_cache_snapshot(&encrypted_scope)
+            .unwrap()
+            .unwrap()
+            .payload,
+        b"rotation-payload"
+    );
+    assert!(matches!(
+        Storage::open_encrypted(&database.path, &old_key),
+        Err(StorageError::EncryptedDatabaseRejected)
+    ));
+}
+
+#[test]
 fn plaintext_storage_migrates_to_encrypted_database() {
     let source = TempDatabase::new();
     let destination = TempDatabase::new();

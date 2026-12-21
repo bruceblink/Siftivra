@@ -274,6 +274,18 @@ impl Storage {
         Self::open_connection(connection, Some(key))
     }
 
+    /// Rotates the key for an already opened SQLCipher database.
+    ///
+    /// The caller must persist the new key in its secure key provider before
+    /// calling this method. A failed rekey is reported without exposing key
+    /// material; the caller must keep the old key until the operation returns
+    /// successfully and the database has been reopened and verified.
+    pub fn rotate_encryption_key(&mut self, new_key: &StorageKey) -> Result<(), StorageError> {
+        self.connection
+            .key(DEFAULT_NAME, new_key.as_bytes(), true)
+            .map_err(|_| StorageError::EncryptedDatabaseRejected)
+    }
+
     /// Exports a versioned, deterministic JSON snapshot. The format is a
     /// portable S2 pre-layer; it is not encrypted and does not claim migration
     /// or crash-recovery guarantees.
