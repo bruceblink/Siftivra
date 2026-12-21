@@ -2,7 +2,7 @@
 
 当前 S2。S1 阶段验收已通过，进入 S2 开发；原项目继续运行。S2 尚未完成，不得提前标记完成。工期为工程量级粗估，不是承诺。
 
-当前运行时代码已推进到 `27b221c`（`fix(desktop): clear cached keys on worker shutdown`）。本次切片完成进程内 `StorageKeyProvider` 缓存句柄清理和 reading/history worker 退出清理；文档中的旧提交和历史计数保留为历史证据。当前 storage targeted tests 为 61/61，desktop tests 为 77/77，S2 前置切片为 84 个。
+当前运行时代码已推进到 `0992ad5`（`feat(desktop): add persistence worker stop handshake`）。本次切片在 `27b221c` 的缓存清理基础上完成 reading/history persistence worker 的有序 Stop/Stopped 生命周期；文档中的旧提交和历史计数保留为历史证据。当前 storage targeted tests 为 61/61，desktop tests 为 79/79，S2 前置切片为 85 个。
 
 当前文档基线为 `6debf3d`（`docs: record schema and platform keychain acceptance`），前一运行时代码基线为 `b262327`（`fix(desktop): isolate key provider cache scopes`；前置 `60a534d`（`test(storage): reject unsupported restore schema`）；前置 `3def26e`（`test(storage): cover history snapshot process visibility`）；前置 `de862eb`（`fix(contract): allow selector source expansion`）；前置 `314c525`（`fix(desktop): derive responsive layout thresholds`；前置 `13ac752`（`test(api): preserve unknown source error codes`）；前置 `6e1b880`（`test(storage): restore encrypted schema v1`）；前置 `8bf8453`（`test(storage): cover encrypted schema migration`）；再前置 `9a61365`（`refactor(storage): split storage modules`）；前置 `4058cd7`、`59262d7`、`c2f515b` 已完成 Storage restore、磁盘满修复和 encrypted database-file export；KeyProvider 缓存已按 profile/account 隔离；`d1cbe98` 增加 symlink restore source fail-closed，`b262327` 采用 collision-safe identity 并兼容 legacy identity；前置 `8133bba` 对齐 LatestNews 的 UTF-16 ID、source ID、date 和 URL 长度边界。历史文档基线 `3ab550b`（`docs: propose storage encryption ADR`）只记录早期 Storage 加密方案；加密方向现已批准，运行时部分实现：SQLCipher encrypted Storage、Keychain worker、explicit plaintext migration、encrypted database-file export、`Storage::restore_encrypted_from` 整库 restore 和 explicit key rotation 已完成；实际 SQLCipher schema v1→v2 fixture migration、restore 后 schema v1→v2 migration、关闭重开数据保留和 unsupported schema v3 字节不变回归已通过；真实隔离磁盘满、写入中断和受控崩溃重开已通过，整库导出与 restore 已有回归；未来 encrypted JSON envelope（当前未批准，不属于 S2 安全导出要求）、正式应用 account/登录 Keychain 生命周期、内核崩溃、跨版本迁移和跨设备 recovery 尚未完成。`d203437` 是上一项运行时代码切片，增加显式按 scope 的 History snapshot 过期删除边界；`6c11c85` 在此基础上拒绝缺少 `history_search_snapshots` 的 v2 export，并验证 import 事务 `SQLITE_FULL` 失败后的三表回滚和关闭重开；`1500572` 继续验证 legacy v1 import 关闭重开后可重新导出 v2；`32d262c` 增加 SourceBatch/SourceItems 响应 meta 的 canonical since/limit 过滤窗口校验；`5c73efa` 保留 response since 的正整数毫秒语义，并接受早期 canonical 毫秒值；`4d2c318` 增加 SourceBatch/SourceItems envelope bounds 校验，覆盖每源 30、unfiltered 30/3000、requested 512、arrays 100、UTF-16 字段和 errors 512/message 1024 边界。`b722c37` 已推送，移除 SourceItems/SourceBatch 必需 `errors`、`omittedSourceIds`、`filters.sourceIds`/`columns`/`types` 的 `serde(default)`；这些字段缺失时 fail-closed，`since`/`limit` 仍可缺失，并新增 `required_fields_tests`。`f554fa3` 已推送，新增 SourceItems/SourceBatch 的 request-aware response decoder；`3808b2c` 新增只读 SourceItems/SourceBatch HTTP request builder，构造 GET/POST、canonical since、latest 和有界 selector/path/body。`1c18025` 已将 builder 和 request-aware decoder 接入 desktop remote Feed；`clearCache` 未支持，limit 处理由后续 `74cfd81` 对齐。`d9b5231` 已完成 History archive 的显式 opt-in 桌面接入；`f319b2f` 收紧 export v1/v2 字段边界并补充 schema v1→v2 关闭重开后的幂等迁移回归；`4adbdec` 补充 history 导入写入失败后的三表原子回滚和关闭重开回归；`a44221b` 让 schema 迁移在启用 WAL 前执行，并补充迁移失败时保持数据库字节和旧数据的回归。此前的 `8314cc8` 合并了 PR #1 的 R0 文档研究，只新增 Sip 源码研究、候选来源授权审核、Source Registry 规范和独立实现提案，不改变运行时代码、LatestNews 契约或 S2 验收结论。S2 仍未通过。
 
@@ -22,7 +22,9 @@
 
 当前运行时代码基线为 `05e8b2e`（`test(storage): cover encrypted export restore roundtrip`；前置 `ed0b1f1`、`1ce6cc9`、`d1809f9`）。storage targeted tests 为 61/61；历史提交中的测试计数保持不变。
 
-当前最新运行时代码基线为 `27b221c`。该切片在 `StorageKeyProvider` 增加 `clear_cached_key()`：只清除进程内 key handle 缓存，保留 Keychain 或测试 secure-store backing secret；reading/history worker 在初始化、打开或 hydration 错误以及 command sender 正常断开时清除缓存。Memory/Platform provider 均有回归测试。该切片不实现 app/session lock 状态机、worker quiesce/Stopped 握手或 session generation；调用方必须先停止并排空 worker，再清除缓存。
+前置运行时代码基线为 `27b221c`。该切片在 `StorageKeyProvider` 增加 `clear_cached_key()`：只清除进程内 key handle 缓存，保留 Keychain 或测试 secure-store backing secret；Memory/Platform provider 均有回归测试。
+
+当前最新运行时代码基线为 `0992ad5`。reading/history `Handle` 提供有序 Stop；命令队列中已有写入先完成，再发送 `Stopped`，清除 key cache 并退出。停止请求后拒绝新命令；`Handle::Drop` 尝试有序 Stop。`State`/History 收到 `Stopped` 后丢弃 worker 和 pending snapshot，避免继续写入。该切片仍不实现 app/session lock 或 session generation；下一步先实现 State session generation fencing，再把缓存清理绑定到已确认的 quiesce 边界。
 
 - **Storage 导出边界**：`Storage::export_snapshot`/`import_snapshot` 的 v1/v2 JSON 只用于 Storage、显式迁移和内部测试。它是受字段、大小和事务校验保护的内部 plaintext compatibility snapshot，不是用户安全导出、加密备份或跨设备恢复包。安全导出和恢复使用 SQLCipher database-file export/restore。仓库没有可追溯的旧版 encrypted JSON 协议、样本或发布文件，因此 encrypted JSON envelope 当前不适用、未批准，不作为 S2 的安全导出完成条件；若未来需要便携式加密备份，必须先建立独立 ADR 并冻结格式、密钥包装、associated data、KDF、迁移和失败回滚语义。
 - **加密文件发布边界（`d1809f9`）**：恢复、明文迁移和 encrypted database-file export 在 close/reopen 与 snapshot 校验成功后，通过同目录 no-replace `hard_link` 发布。目标在预检查后出现时返回 `AlreadyExists` 并保留已有目标；hard link 成功后目标已发布，临时链接清理为 best-effort，清理失败不再返回失败。临时文件和目标必须位于支持 hard link 的同一文件系统；底层拒绝 hard link 时返回错误且不覆盖目标。
@@ -119,7 +121,7 @@
 
 真实隔离磁盘满、写入中断和受控崩溃重开已通过；内核崩溃、跨版本迁移、完整导出恢复、正式 Keychain service/account、Keychain system lock/unlock/app restart lifecycle 和跨设备 recovery 仍未完成，S2 仍未通过。
 
-当前下一步：先实现有界 worker Stop/Stopped 生命周期，再接入 State session generation fencing，最后把 key cache 清理绑定到已确认的 quiesce 边界。app/session lock、跨版本与跨设备 recovery、内核崩溃证据和完整服务兼容性仍未完成，S2 仍未通过。
+当前下一步：实现 State session generation fencing，再把 key cache 清理绑定到已确认的 quiesce 边界。app/session lock、跨版本与跨设备 recovery、内核崩溃证据和完整服务兼容性仍未完成，S2 仍未通过。
 
 ## S3 性能与三桌面平台（1–2 周）
 
