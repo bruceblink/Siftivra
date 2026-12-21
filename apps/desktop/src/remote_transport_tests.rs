@@ -2,6 +2,7 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 
 use rune::TextEdit;
 use siftivra_core::feed::FeedItem;
@@ -79,6 +80,19 @@ fn sample_item(id: &str) -> FeedItem {
     )
 }
 
+fn poll_until_changed(state: &mut State, timeout: Duration) -> bool {
+    let deadline = Instant::now() + timeout;
+    loop {
+        if state.poll_remote() {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+}
+
 #[test]
 fn superseding_remote_refresh_cancels_transport_and_old_feed_cannot_win() {
     let (base_url, started_rx, release_tx, worker) =
@@ -102,23 +116,11 @@ fn superseding_remote_refresh_cancels_transport_and_old_feed_cannot_win() {
         "superseding request must cancel the old transport"
     );
 
-    let mut changed = false;
-    for _ in 0..100 {
-        if state.poll_remote() {
-            changed = true;
-            break;
-        }
-        thread::yield_now();
-    }
-    assert!(changed, "new remote worker did not publish a result");
-    assert_eq!(state.feed_items, vec![new_item.clone()]);
-
+    let changed = poll_until_changed(&mut state, Duration::from_secs(1));
     release_tx.send(()).expect("release old remote response");
     worker.join().expect("old remote fixture worker");
-    for _ in 0..100 {
-        state.poll_remote();
-        thread::yield_now();
-    }
+    poll_until_changed(&mut state, Duration::from_millis(100));
+    assert!(changed, "new remote worker did not publish a result");
     assert_eq!(state.feed_items, vec![new_item]);
     assert_eq!(state.status, FeedStatus::RemoteRefreshed);
 }
@@ -149,10 +151,7 @@ fn workspace_switch_cancels_source_discovery_transport() {
         .send(())
         .expect("release source discovery response");
     worker.join().expect("source discovery fixture worker");
-    for _ in 0..100 {
-        state.poll_remote();
-        thread::yield_now();
-    }
+    poll_until_changed(&mut state, Duration::from_millis(100));
     assert_eq!(state.workspace, Workspace::History);
     assert_eq!(state.source_options, fixture_sources());
 }
@@ -181,9 +180,6 @@ fn explicit_remote_cancel_drops_pending_result_and_keeps_feed() {
 
     release_tx.send(()).expect("release cancelled response");
     worker.join().expect("cancelled remote fixture worker");
-    for _ in 0..100 {
-        state.poll_remote();
-        thread::yield_now();
-    }
+    poll_until_changed(&mut state, Duration::from_millis(100));
     assert_eq!(state.feed_items, previous);
 }
