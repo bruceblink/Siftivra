@@ -2,7 +2,7 @@
 
 状态：已批准方案，运行时部分实现。本文定义实现边界和验收条件；完整加密验收尚未完成，也不代表 S2 已通过。
 
-提案形成时的历史文档基线为 `3ab550b`，该提交只包含本提案；提案形成时的运行时代码基线为 `d203437`。当前文档状态以 `docs/development-plan.md` 和 `docs/s2-acceptance-record.md` 为准；当前参考运行时代码基线为 `c2f515b`。现有 `siftivra-storage` 使用 SQLite/WAL 和版本化 JSON export/import。已启用 SQLCipher encrypted Storage、32-byte StorageKey、macOS Keychain worker、显式 plaintext->encrypted migration、encrypted database-file export 和 explicit key rotation；JSON export 仍为明文兼容格式，encrypted JSON envelope（若仍保留明文兼容）、Keychain system lock/unlock/app restart lifecycle、real fault recovery 和跨设备 recovery 尚未完成。
+提案形成时的历史文档基线为 `3ab550b`，该提交只包含本提案；提案形成时的运行时代码基线为 `d203437`。当前文档状态以 `docs/development-plan.md` 和 `docs/s2-acceptance-record.md` 为准；当前参考运行时代码基线为 `59262d7`（`fix(storage): preserve encrypted data after disk full`）；前置 `c2f515b`（`feat(storage): export encrypted database files`）已实现 encrypted database-file export。现有明文 `siftivra-storage` 使用 SQLite/WAL；加密 Storage 使用 SQLCipher 和 DELETE rollback journal，并保留版本化 JSON export/import。已启用 SQLCipher encrypted Storage、32-byte StorageKey、macOS Keychain worker、显式 plaintext->encrypted migration、encrypted database-file export 和 explicit key rotation；真实隔离磁盘满恢复已通过，JSON export 仍为明文兼容格式，encrypted JSON envelope（若仍保留明文兼容）、Keychain system lock/unlock/app restart lifecycle 和跨设备 recovery 尚未完成。
 
 ## 术语和命名规则
 
@@ -101,7 +101,7 @@
 4. 首期不承诺跨设备恢复。Keychain 不可用、密钥丢失、锁定或恢复失败时保持旧数据不变，返回结构化错误；恢复包和跨设备恢复需要另行设计和验收。
 5. 锁定、Keychain 不可用、删除和轮换失败必须清除 worker 可访问的临时密钥句柄，停止依赖解锁的读写，并保留旧密钥和旧数据，直到新状态完成校验。
 
-实现前必须冻结整库密文格式、KeyProvider 接口、密钥生命周期、明文迁移和失败回滚语义，并完成确定性测试和真实 macOS Keychain 验收。当前已实现 SQLCipher encrypted Storage、Keychain worker、explicit plaintext migration、encrypted database-file export 和 explicit key rotation；encrypted JSON envelope（若仍保留明文兼容）、Keychain system lock/unlock/app restart lifecycle、real fault recovery 和跨设备 recovery 尚未完成。未满足这些条件前，不得声称 encryption 已完成。
+实现前必须冻结整库密文格式、KeyProvider 接口、密钥生命周期、明文迁移和失败回滚语义，并完成确定性测试和真实 macOS Keychain 验收。当前已实现 SQLCipher encrypted Storage、Keychain worker、explicit plaintext migration、encrypted database-file export 和 explicit key rotation；真实隔离磁盘满恢复已通过。encrypted JSON envelope（若仍保留明文兼容）、Keychain system lock/unlock/app restart lifecycle 和跨设备 recovery 尚未完成。未满足这些条件前，不得声称 encryption 已完成。
 
 ## 密文信封建议
 
@@ -131,6 +131,8 @@
 4. 加密模式默认拒绝明文 import；若批准一次性迁移，必须在 UI 明确显示并把失败结果保留在旧数据库。
 5. 任何 export/import 失败都不能删除旧数据、覆盖旧 key、留下未保护的临时密文或把认证错误降级成空结果。
 
+磁盘故障恢复使用不同的日志模式。加密 Storage 使用 SQLite `DELETE` rollback journal。真实 `ENOSPC` 可能在 SQLCipher WAL 中留下约 3.1 MiB 的部分 WAL，并导致原 key 关闭重开失败；`DELETE` journal 允许 SQLite 回滚失败事务并在释放空间后保留已提交数据。明文 Storage 继续使用 WAL，以保持既有读取行为。
+
 ## 错误和日志边界
 
 建议引入结构化错误类型：`KeyUnavailable`、`KeychainLocked`、`WrongKey`、`AuthenticationFailed`、`UnsupportedEnvelopeVersion`、`UnsupportedAlgorithm`、`InvalidKdfParameters`、`CorruptCiphertext`、`AssociatedDataMismatch`、`ReencryptionFailed` 和 `RecoveryUnavailable`。用户界面显示可操作的短消息；日志只记录非敏感错误类别、`profile`/`key_id` 的脱敏标识和操作状态，绝不记录口令、密钥、nonce 与明文 payload。
@@ -155,4 +157,4 @@
 
 ## 当前结论
 
-本文是已批准、运行时部分实现的设计方案。提案形成时的运行时代码基线 `d203437` 没有运行时加密实现；历史文档基线 `3ab550b` 只记录本提案。当前参考运行时代码基线 `c2f515b` 已实现 SQLCipher encrypted Storage、Keychain worker、explicit plaintext migration、encrypted database-file export 和 explicit key rotation；encrypted JSON envelope（若仍保留明文兼容）、Keychain system lock/unlock/app restart lifecycle、real fault recovery 和跨设备 recovery 尚未完成，S2 仍未通过。已批准的 Keychain、整库保护、显式明文迁移、无隐式跨设备恢复和失败回滚语义仍需完成剩余验收，之后才能声称 encryption 已完成。
+本文是已批准、运行时部分实现的设计方案。提案形成时的运行时代码基线 `d203437` 没有运行时加密实现；历史文档基线 `3ab550b` 只记录本提案。当前参考运行时代码基线 `59262d7` 已实现 SQLCipher encrypted Storage、Keychain worker、explicit plaintext migration、encrypted database-file export、explicit key rotation 和磁盘满恢复修复；前置 `c2f515b` 已实现 encrypted database-file export；真实隔离磁盘满恢复已通过。encrypted JSON envelope（若仍保留明文兼容）、Keychain system lock/unlock/app restart lifecycle 和跨设备 recovery 尚未完成，S2 仍未通过。已批准的 Keychain、整库保护、显式明文迁移、无隐式跨设备恢复和失败回滚语义仍需完成剩余验收，之后才能声称 encryption 已完成。
