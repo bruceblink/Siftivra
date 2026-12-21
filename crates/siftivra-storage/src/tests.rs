@@ -497,6 +497,26 @@ fn encrypted_restore_rejects_wrong_key_without_mutation_or_temp_files() {
 }
 
 #[test]
+fn encrypted_restore_rejects_unsupported_schema_without_mutation() {
+    let source = TempDatabase::new();
+    let destination = TempDatabase::new();
+    fs::remove_file(&destination.path).unwrap();
+    let key = encryption_key(0x9e);
+    create_encrypted_schema_version(&source.path, &key, 3);
+    let source_before = fs::read(&source.path).unwrap();
+    let parent = destination.path.parent().unwrap();
+    let temporary_before = migration_temp_paths(parent);
+
+    assert!(matches!(
+        Storage::restore_encrypted_from(&source.path, &destination.path, &key),
+        Err(StorageError::UnsupportedSchemaVersion { version: 3 })
+    ));
+    assert_eq!(fs::read(&source.path).unwrap(), source_before);
+    assert!(!destination.path.exists());
+    assert_eq!(migration_temp_paths(parent), temporary_before);
+}
+
+#[test]
 fn encrypted_restore_rejects_existing_destination_without_mutation() {
     let source = TempDatabase::new();
     let destination = TempDatabase::new();
