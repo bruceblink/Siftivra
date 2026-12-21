@@ -86,6 +86,40 @@ fn encrypted_open_error_mapping_preserves_actionable_sqlite_failures() {
 }
 
 #[test]
+fn encrypted_rekey_error_mapping_preserves_actionable_sqlite_failures() {
+    let disk_full = StorageError::Sqlite(rusqlite::Error::SqliteFailure(
+        rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_FULL),
+        None,
+    ));
+    assert!(matches!(
+        map_encrypted_rekey_error(disk_full),
+        StorageError::Sqlite(rusqlite::Error::SqliteFailure(error, _))
+            if error.code == rusqlite::ErrorCode::DiskFull
+    ));
+
+    let locked = StorageError::Sqlite(rusqlite::Error::SqliteFailure(
+        rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY),
+        None,
+    ));
+    assert!(matches!(
+        map_encrypted_rekey_error(locked),
+        StorageError::Sqlite(rusqlite::Error::SqliteFailure(error, _))
+            if error.code == rusqlite::ErrorCode::DatabaseBusy
+    ));
+
+    for code in [rusqlite::ffi::SQLITE_CORRUPT, rusqlite::ffi::SQLITE_NOTADB] {
+        let rejected = StorageError::Sqlite(rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(code),
+            None,
+        ));
+        assert!(matches!(
+            map_encrypted_rekey_error(rejected),
+            StorageError::EncryptedDatabaseRejected
+        ));
+    }
+}
+
+#[test]
 fn encrypted_storage_rejects_key_lengths_without_exposing_key_bytes() {
     let error = StorageKey::from_bytes(&[0xabu8; STORAGE_KEY_BYTES - 1]).unwrap_err();
     match error {

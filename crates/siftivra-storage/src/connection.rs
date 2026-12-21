@@ -38,7 +38,7 @@ impl Storage {
     pub fn rotate_encryption_key(&mut self, new_key: &StorageKey) -> Result<(), StorageError> {
         self.connection
             .key(DEFAULT_NAME, new_key.as_bytes(), true)
-            .map_err(|_| StorageError::EncryptedDatabaseRejected)
+            .map_err(|error| map_encrypted_rekey_error(StorageError::Sqlite(error)))
     }
 
     pub(crate) fn write_transaction<F, T>(&mut self, operation: F) -> Result<T, StorageError>
@@ -86,6 +86,14 @@ pub(crate) fn map_encrypted_open_error(error: StorageError) -> StorageError {
         }
         other => other,
     }
+}
+
+/// Keeps actionable SQLite failures from a SQLCipher rekey operation visible.
+/// Only database-format failures mean that the encrypted database cannot be
+/// accepted; disk-full, locking, and I/O failures still need their original
+/// error class for recovery handling.
+pub(crate) fn map_encrypted_rekey_error(error: StorageError) -> StorageError {
+    map_encrypted_open_error(error)
 }
 
 fn configure_connection(connection: &Connection, encrypted: bool) -> Result<(), StorageError> {

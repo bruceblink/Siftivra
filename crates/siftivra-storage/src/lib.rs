@@ -278,7 +278,7 @@ impl Storage {
 }
 
 #[cfg(test)]
-pub(crate) use connection::map_encrypted_open_error;
+pub(crate) use connection::{map_encrypted_open_error, map_encrypted_rekey_error};
 #[cfg(test)]
 pub(crate) use encrypted_file::sqlite_sidecar_path;
 
