@@ -113,6 +113,25 @@ pub(super) fn hero_panel(
     compact_width: bool,
 ) -> El {
     let (title, eyebrow, description) = workspace_copy(state.workspace);
+    let title_block = col()
+        .gap(4.0)
+        .child(text(eyebrow).color(tok::accent(0, true)))
+        .child(text(title).font(type_::TITLE).color(theme.text))
+        .child(text(description).color(theme.text_secondary));
+    let heading = if compact_width {
+        col()
+            .w_full()
+            .gap(10.0)
+            .child(title_block)
+            .child(refresh_action(state, theme))
+    } else {
+        row()
+            .w_full()
+            .gap(12.0)
+            .child(title_block.grow(1.0))
+            .child(refresh_action(state, theme))
+    };
+    let status_label = bounded_status_label(state);
     let status_pills = if compact_width {
         col()
             .w_full()
@@ -120,7 +139,7 @@ pub(super) fn hero_panel(
             .children([
                 pill("● Read-only mode", true, theme),
                 pill(format!("{visible_count} visible"), false, theme),
-                pill(state.status.label(), false, theme),
+                pill(status_label, false, theme),
             ])
     } else {
         row()
@@ -128,7 +147,7 @@ pub(super) fn hero_panel(
             .children([
                 pill("● Read-only mode", true, theme),
                 pill(format!("{visible_count} visible"), false, theme),
-                pill(state.status.label(), false, theme),
+                pill(status_label, false, theme),
             ])
     };
     col()
@@ -139,21 +158,20 @@ pub(super) fn hero_panel(
         .radius(12.0)
         .border(1.0, theme.separator)
         .fill(theme.card)
-        .child(
-            row()
-                .w_full()
-                .gap(12.0)
-                .child(
-                    col()
-                        .grow(1.0)
-                        .gap(4.0)
-                        .child(text(eyebrow).color(tok::accent(0, true)))
-                        .child(text(title).font(type_::TITLE).color(theme.text))
-                        .child(text(description).color(theme.text_secondary)),
-                )
-                .child(refresh_action(state, theme)),
-        )
+        .child(heading)
         .child(status_pills)
+}
+
+fn bounded_status_label(state: &State) -> String {
+    const MAX_STATUS_CHARS: usize = 40;
+    let label = state.status.label();
+    let mut chars = label.chars();
+    let bounded = chars.by_ref().take(MAX_STATUS_CHARS).collect::<String>();
+    if chars.next().is_some() {
+        format!("{bounded}…")
+    } else {
+        label
+    }
 }
 
 pub(super) fn detail_panel(selected_item: Option<&FeedItem>, state: &State, theme: tok::Theme) -> El {
