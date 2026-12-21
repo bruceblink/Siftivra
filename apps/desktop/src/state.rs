@@ -20,6 +20,7 @@ use crate::feed::{
     source_options_for_items, validate_remote_base_url,
 };
 use crate::history_persistence_worker;
+use crate::key_provider::{PlatformKeyProvider, StorageKeyProvider};
 use crate::remote_feed_result::RemoteFeedResult;
 use crate::reading_persistence_worker::{self, STORAGE_PATH_ENV};
 
@@ -542,14 +543,16 @@ pub(crate) fn setup(state: &mut State, waker: Waker) {
     }
     let scope = StorageScope::new("desktop", "v1", "local", "default", "reading")
         .expect("desktop reading storage scope is valid");
+    let provider: Arc<dyn StorageKeyProvider> = Arc::new(PlatformKeyProvider);
     let notify = Arc::new(move || waker()) as reading_persistence_worker::Notify;
     state.reading_persistence = Some(reading_persistence_worker::spawn(
         path.clone().into(),
         scope,
+        Arc::clone(&provider),
         Arc::clone(&notify),
     ));
     state.reading_hydration_pending = true;
-    state.setup_history_persistence(path.into(), notify);
+    state.setup_history_persistence(path.into(), provider, notify);
 }
 
 pub(crate) fn poll(state: &mut State, _: f64, _: &mut Tx) -> bool {

@@ -12,6 +12,7 @@ use std::thread;
 use siftivra_core::reading::ReadingStatus;
 use siftivra_storage::{StorageError, StorageScope};
 
+use crate::key_provider::StorageKeyProvider;
 use crate::reading_persistence::ReadingPersistence;
 
 pub(crate) const STORAGE_PATH_ENV: &str = "SIFTIVRA_STORAGE_PATH";
@@ -69,10 +70,15 @@ impl Handle {
     }
 }
 
-pub(crate) fn spawn(path: PathBuf, scope: StorageScope, notify: Notify) -> Handle {
+pub(crate) fn spawn(
+    path: PathBuf,
+    scope: StorageScope,
+    provider: Arc<dyn StorageKeyProvider>,
+    notify: Notify,
+) -> Handle {
     let (command_sender, command_receiver) = mpsc::sync_channel(COMMAND_CAPACITY);
     let (event_sender, event_receiver) = mpsc::channel();
-    thread::spawn(move || run_worker(path, scope, command_receiver, event_sender, notify));
+    thread::spawn(move || run_worker(path, scope, provider, command_receiver, event_sender, notify));
     Handle {
         sender: command_sender,
         receiver: event_receiver,
@@ -82,11 +88,23 @@ pub(crate) fn spawn(path: PathBuf, scope: StorageScope, notify: Notify) -> Handl
 fn run_worker(
     path: PathBuf,
     scope: StorageScope,
+    provider: Arc<dyn StorageKeyProvider>,
     command_receiver: mpsc::Receiver<Command>,
     event_sender: mpsc::Sender<Event>,
     notify: Notify,
 ) {
-    let mut persistence = match ReadingPersistence::open(path, scope) {
+    let key = match provider.get_or_create("default", "local") {
+        Ok(key) => key,
+        Err(error) => {
+            send_event(
+                &event_sender,
+                &notify,
+                Event::Error(format!("reading encryption error: {error}")),
+            );
+            return;
+        }
+    };
+    let mut persistence = match ReadingPersistence::open_encrypted(path, scope, &key) {
         Ok(persistence) => persistence,
         Err(error) => {
             send_event(&event_sender, &notify, Event::Error(format_storage_error(error)));

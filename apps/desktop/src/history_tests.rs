@@ -255,7 +255,7 @@ fn scene_started_worker_wakes_after_setup_installs_waker() {
         if wake_count.load(Ordering::SeqCst) >= 2 {
             break;
         }
-        thread::yield_now();
+        thread::sleep(Duration::from_millis(1));
     }
     assert!(wake_count.load(Ordering::SeqCst) >= 2);
     assert!(state.poll_remote());

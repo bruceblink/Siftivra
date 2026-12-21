@@ -12,6 +12,7 @@ use std::thread;
 use siftivra_api::ArticleSearchRequest;
 
 use crate::history_persistence::{HistoryPersistence, HistoryPersistenceError};
+use crate::key_provider::StorageKeyProvider;
 
 const COMMAND_CAPACITY: usize = 32;
 
@@ -85,10 +86,14 @@ impl Handle {
     }
 }
 
-pub(crate) fn spawn(path: PathBuf, notify: Notify) -> Handle {
+pub(crate) fn spawn(
+    path: PathBuf,
+    provider: Arc<dyn StorageKeyProvider>,
+    notify: Notify,
+) -> Handle {
     let (command_sender, command_receiver) = mpsc::sync_channel(COMMAND_CAPACITY);
     let (event_sender, event_receiver) = mpsc::channel();
-    thread::spawn(move || run_worker(path, command_receiver, event_sender, notify));
+    thread::spawn(move || run_worker(path, provider, command_receiver, event_sender, notify));
     Handle {
         sender: command_sender,
         receiver: event_receiver,
@@ -97,11 +102,23 @@ pub(crate) fn spawn(path: PathBuf, notify: Notify) -> Handle {
 
 fn run_worker(
     path: PathBuf,
+    provider: Arc<dyn StorageKeyProvider>,
     command_receiver: mpsc::Receiver<Command>,
     event_sender: mpsc::Sender<Event>,
     notify: Notify,
 ) {
-    let mut persistence = match HistoryPersistence::open(path) {
+    let key = match provider.get_or_create("default", "local") {
+        Ok(key) => key,
+        Err(error) => {
+            send_event(
+                &event_sender,
+                &notify,
+                Event::Error(format!("history encryption error: {error}")),
+            );
+            return;
+        }
+    };
+    let mut persistence = match HistoryPersistence::open_encrypted(path, &key) {
         Ok(persistence) => persistence,
         Err(error) => {
             send_event(&event_sender, &notify, Event::Error(format_error(error)));

@@ -9,10 +9,12 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use rune::TextEdit;
 use siftivra_api::ArticleSearchRequest;
 use siftivra_core::feed::FeedItem;
+use siftivra_storage::{STORAGE_KEY_BYTES, StorageError, StorageKey};
 
 use crate::feed::{FeedStatus, HistorySearchResult, HistorySnapshotWrite};
-use crate::history_persistence::{HistoryPersistence, history_scope};
+use crate::history_persistence::{HistoryPersistence, HistoryPersistenceError, history_scope};
 use crate::history_persistence_worker::{self, Event};
+use crate::key_provider::{MemoryKeyProvider, StorageKeyProvider};
 use crate::state::{State, Workspace};
 
 static TEMP_DATABASE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -84,6 +86,10 @@ fn notify() -> history_persistence_worker::Notify {
     Arc::new(|| {})
 }
 
+fn provider() -> Arc<dyn StorageKeyProvider> {
+    Arc::new(MemoryKeyProvider::default())
+}
+
 fn request(query: &str) -> ArticleSearchRequest {
     ArticleSearchRequest {
         query: query.to_owned(),
@@ -91,6 +97,10 @@ fn request(query: &str) -> ArticleSearchRequest {
         since: None,
         limit: 20,
     }
+}
+
+fn encryption_key(byte: u8) -> StorageKey {
+    StorageKey::from_bytes(&[byte; STORAGE_KEY_BYTES]).expect("valid encryption key")
 }
 
 fn payload_for(query: &str) -> Vec<u8> {
@@ -132,7 +142,7 @@ fn default_state_does_not_start_history_persistence_worker() {
 #[test]
 fn worker_saves_and_hydrates_validated_snapshot_after_reopen() {
     let database = TempDatabase::new();
-    let first = history_persistence_worker::spawn(database.path.clone(), notify());
+    let first = history_persistence_worker::spawn(database.path.clone(), provider(), notify());
     wait_ready(&first);
     first
         .try_save(
@@ -145,7 +155,7 @@ fn worker_saves_and_hydrates_validated_snapshot_after_reopen() {
     assert!(matches!(wait_event(&first), Event::WriteApplied));
     drop(first);
 
-    let reopened = history_persistence_worker::spawn(database.path.clone(), notify());
+    let reopened = history_persistence_worker::spawn(database.path.clone(), provider(), notify());
     wait_ready(&reopened);
     reopened
         .try_hydrate("https://fixture.test".to_owned(), request("rust"))
@@ -167,7 +177,7 @@ fn worker_saves_and_hydrates_validated_snapshot_after_reopen() {
 #[test]
 fn worker_keeps_queries_isolated() {
     let database = TempDatabase::new();
-    let worker = history_persistence_worker::spawn(database.path.clone(), notify());
+    let worker = history_persistence_worker::spawn(database.path.clone(), provider(), notify());
     wait_ready(&worker);
     for (query, payload) in [("rust", payload_for("rust")), ("cargo", payload_for("cargo"))] {
         worker
@@ -209,7 +219,7 @@ fn worker_keeps_queries_isolated() {
 #[test]
 fn invalid_payload_is_visible_and_not_persisted() {
     let database = TempDatabase::new();
-    let worker = history_persistence_worker::spawn(database.path.clone(), notify());
+    let worker = history_persistence_worker::spawn(database.path.clone(), provider(), notify());
     wait_ready(&worker);
     worker
         .try_save(
@@ -264,10 +274,49 @@ fn adapter_rejects_invalid_payload_without_storage_mutation() {
 }
 
 #[test]
+fn history_adapter_opens_encrypted_storage() {
+    let database = TempDatabase::new();
+    let key = encryption_key(0x77);
+    {
+        let mut persistence = HistoryPersistence::open_encrypted(&database.path, &key)
+            .expect("open encrypted storage");
+        persistence
+            .save(
+                "https://fixture.test",
+                &request("rust"),
+                1_780_000_000_000,
+                HISTORY_SEARCH_JSON,
+            )
+            .expect("save history snapshot");
+    }
+
+    let reopened = HistoryPersistence::open_encrypted(&database.path, &key)
+        .expect("reopen encrypted storage");
+    assert_eq!(
+        reopened
+            .hydrate("https://fixture.test", &request("rust"))
+            .expect("hydrate history snapshot")
+            .as_deref(),
+        Some(HISTORY_SEARCH_JSON)
+    );
+
+    let wrong_key = encryption_key(0x88);
+    assert!(matches!(
+        HistoryPersistence::open_encrypted(&database.path, &wrong_key),
+        Err(HistoryPersistenceError::Storage(
+            StorageError::EncryptedDatabaseRejected
+        ))
+    ));
+}
+
+#[test]
 fn explicit_setup_hydrates_history_without_using_the_ui_thread_for_storage() {
     let database = TempDatabase::new();
+    let provider = provider();
+    let key = provider.get_or_create("default", "local").unwrap();
     {
-        let mut persistence = HistoryPersistence::open(&database.path).expect("open storage");
+        let mut persistence =
+            HistoryPersistence::open_encrypted(&database.path, &key).expect("open storage");
         persistence
             .save(
                 "https://fixture.test",
@@ -283,7 +332,7 @@ fn explicit_setup_hydrates_history_without_using_the_ui_thread_for_storage() {
         remote_base_url: TextEdit::new("https://fixture.test"),
         ..State::default()
     };
-    state.setup_history_persistence(database.path.clone(), notify());
+    state.setup_history_persistence(database.path.clone(), provider, notify());
     for _ in 0..200 {
         state.poll_history_persistence();
         if state.feed_items.iter().any(|item| item.id == "history-1") {
@@ -298,7 +347,13 @@ fn explicit_setup_hydrates_history_without_using_the_ui_thread_for_storage() {
 #[test]
 fn opted_in_state_writes_successful_history_search_through_worker() {
     let database = TempDatabase::new();
-    let worker = history_persistence_worker::spawn(database.path.clone(), notify());
+    let provider = provider();
+    let key = provider.get_or_create("default", "local").unwrap();
+    let worker = history_persistence_worker::spawn(
+        database.path.clone(),
+        Arc::clone(&provider),
+        notify(),
+    );
     wait_ready(&worker);
     let mut state = State {
         history_persistence: Some(worker),
@@ -330,7 +385,8 @@ fn opted_in_state_writes_successful_history_search_through_worker() {
     assert!(matches!(wait_event(worker), Event::WriteApplied));
     drop(state);
 
-    let persistence = HistoryPersistence::open(&database.path).expect("reopen storage");
+    let persistence = HistoryPersistence::open_encrypted(&database.path, &key)
+        .expect("reopen storage");
     let hydrated = persistence
         .hydrate("https://fixture.test", &request("rust"))
         .expect("hydrate persisted history")

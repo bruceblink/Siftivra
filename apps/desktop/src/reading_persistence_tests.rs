@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use siftivra_core::reading::ReadingStatus;
-use siftivra_storage::{StorageError, StorageScope};
+use siftivra_storage::{STORAGE_KEY_BYTES, StorageError, StorageKey, StorageScope};
 
 use crate::reading_persistence::ReadingPersistence;
 
@@ -52,6 +52,10 @@ fn scope() -> StorageScope {
         .expect("valid desktop reading scope")
 }
 
+fn encryption_key(byte: u8) -> StorageKey {
+    StorageKey::from_bytes(&[byte; STORAGE_KEY_BYTES]).expect("valid encryption key")
+}
+
 #[test]
 fn explicit_reading_adapter_persists_statuses_after_reopen() {
     let database = TempDatabase::new();
@@ -82,6 +86,31 @@ fn explicit_reading_adapter_persists_statuses_after_reopen() {
         reopened.status("article-hidden").unwrap(),
         ReadingStatus::Hidden
     );
+}
+
+#[test]
+fn explicit_reading_adapter_opens_encrypted_storage() {
+    let database = TempDatabase::new();
+    let key = encryption_key(0x55);
+    {
+        let mut persistence =
+            ReadingPersistence::open_encrypted(&database.path, scope(), &key).unwrap();
+        persistence
+            .set("article-encrypted", ReadingStatus::Saved, 10)
+            .unwrap();
+    }
+
+    let reopened = ReadingPersistence::open_encrypted(&database.path, scope(), &key).unwrap();
+    assert_eq!(
+        reopened.status("article-encrypted").unwrap(),
+        ReadingStatus::Saved
+    );
+
+    let wrong_key = encryption_key(0x66);
+    assert!(matches!(
+        ReadingPersistence::open_encrypted(&database.path, scope(), &wrong_key),
+        Err(StorageError::EncryptedDatabaseRejected)
+    ));
 }
 
 #[test]

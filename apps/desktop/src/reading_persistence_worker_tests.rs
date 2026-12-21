@@ -11,6 +11,7 @@ use siftivra_storage::StorageScope;
 
 use crate::reading_persistence::ReadingPersistence;
 use crate::reading_persistence_worker::{self, Event, SendError};
+use crate::key_provider::{MemoryKeyProvider, StorageKeyProvider};
 use crate::state::State;
 
 static TEMP_DATABASE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -60,6 +61,10 @@ fn notify() -> reading_persistence_worker::Notify {
     Arc::new(|| {})
 }
 
+fn provider() -> Arc<dyn StorageKeyProvider> {
+    Arc::new(MemoryKeyProvider::default())
+}
+
 fn wait_event(handle: &reading_persistence_worker::Handle) -> Event {
     for _ in 0..200 {
         if let Some(event) = handle.try_event() {
@@ -78,14 +83,22 @@ fn default_state_does_not_start_persistence_worker() {
 #[test]
 fn worker_hydrates_and_writes_statuses_on_a_background_thread() {
     let database = TempDatabase::new();
+    let provider = provider();
+    let key = provider.get_or_create("default", "local").unwrap();
     {
-        let mut persistence = ReadingPersistence::open(&database.path, scope()).unwrap();
+        let mut persistence =
+            ReadingPersistence::open_encrypted(&database.path, scope(), &key).unwrap();
         persistence
             .set("article-existing", ReadingStatus::Saved, 10)
             .unwrap();
     }
 
-    let handle = reading_persistence_worker::spawn(database.path.clone(), scope(), notify());
+    let handle = reading_persistence_worker::spawn(
+        database.path.clone(),
+        scope(),
+        Arc::clone(&provider),
+        notify(),
+    );
     let hydrated = match wait_event(&handle) {
         Event::Hydrated(records) => records,
         other => panic!("unexpected first worker event: {}", event_name(&other)),
@@ -102,15 +115,18 @@ fn worker_hydrates_and_writes_statuses_on_a_background_thread() {
     assert!(matches!(wait_event(&handle), Event::WriteApplied));
     drop(handle);
 
-    let reopened = ReadingPersistence::open(&database.path, scope()).unwrap();
+    let reopened = ReadingPersistence::open_encrypted(&database.path, scope(), &key).unwrap();
     assert_eq!(reopened.status("article-new").unwrap(), ReadingStatus::Read);
 }
 
 #[test]
 fn hydration_does_not_override_a_pre_ready_user_update() {
     let database = TempDatabase::new();
+    let provider = provider();
+    let key = provider.get_or_create("default", "local").unwrap();
     {
-        let mut persistence = ReadingPersistence::open(&database.path, scope()).unwrap();
+        let mut persistence =
+            ReadingPersistence::open_encrypted(&database.path, scope(), &key).unwrap();
         persistence
             .set("article-existing", ReadingStatus::Saved, 10)
             .unwrap();
@@ -119,6 +135,7 @@ fn hydration_does_not_override_a_pre_ready_user_update() {
         reading_persistence: Some(reading_persistence_worker::spawn(
             database.path.clone(),
             scope(),
+            Arc::clone(&provider),
             notify(),
         )),
         reading_hydration_pending: true,
@@ -162,7 +179,7 @@ fn hydration_override_limit_rejects_without_queueing_the_extra_write() {
 #[test]
 fn worker_open_failure_is_visible_and_stops_later_writes() {
     let path = std::env::temp_dir();
-    let handle = reading_persistence_worker::spawn(path, scope(), notify());
+    let handle = reading_persistence_worker::spawn(path, scope(), provider(), notify());
     assert!(matches!(wait_event(&handle), Event::Error(_)));
     for _ in 0..100 {
         if handle.try_set("article".to_owned(), ReadingStatus::Saved, 10)

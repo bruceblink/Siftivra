@@ -13,6 +13,7 @@ use crate::feed::{
     validate_remote_base_url,
 };
 use crate::history_persistence_worker;
+use crate::key_provider::StorageKeyProvider;
 use crate::state::{RemotePayload, State, Workspace};
 
 impl State {
@@ -183,10 +184,11 @@ impl State {
     pub(crate) fn setup_history_persistence(
         &mut self,
         path: PathBuf,
+        provider: Arc<dyn StorageKeyProvider>,
         notify: history_persistence_worker::Notify,
     ) {
         self.history_persistence_enabled = true;
-        self.history_persistence = Some(history_persistence_worker::spawn(path, notify));
+        self.history_persistence = Some(history_persistence_worker::spawn(path, provider, notify));
         if self.workspace == Workspace::History {
             let base_url = self.remote_base_url.text.clone();
             let query = self.history_query.text.clone();
