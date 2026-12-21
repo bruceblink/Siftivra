@@ -2,7 +2,7 @@
 
 当前 S2。S1 阶段验收已通过，进入 S2 开发；原项目继续运行。S2 尚未完成，不得提前标记完成。工期为工程量级粗估，不是承诺。
 
-当前运行时代码已推进到 `8d7bf9a`（`fix(desktop): wire history event state`；前置 `c95ce72` 接入 registered History event 详情和分页）。显式 `SIFTIVRA_STORAGE_PATH` 的桌面 reading/history worker 已切换到有界 plain SQLite，运行路径不依赖 KeyProvider、Keychain 或 StorageKey；默认无环境变量继续为 `SessionOnly`。`PersistenceState` 仅表示 `SessionOnly/Starting/Ready/Unavailable`，worker stop、generation rollover/quiesce、旧事件丢弃、scope/query 隔离、错误可见和关闭重开边界保持不变；主线 Lock/Unlock 控件和未使用的 `account_session.rs` 已移除。当前 API tests 为 61/61，contract tests 为 55/55，storage tests 为 61/61，desktop tests 为 91/91，S2 前置切片计数为 95。SQLCipher、KeyProvider、Keychain 和加密导出/恢复代码保留为可选兼容能力，不作为当前 S2 退出条件。
+当前运行时代码已推进到 `3017ec9`（`fix(desktop): harden compact history layout`；前置 `f96345b` 堆叠紧凑 hero 状态，`87d82bb` 修复 named History scene workspace，`820fcf5` 验证 plain SQLite hydration 保留 eventId）。显式 `SIFTIVRA_STORAGE_PATH` 的桌面 reading/history worker 已切换到有界 plain SQLite，运行路径不依赖 KeyProvider、Keychain 或 StorageKey；默认无环境变量继续为 `SessionOnly`。`PersistenceState` 仅表示 `SessionOnly/Starting/Ready/Unavailable`，worker stop、generation rollover/quiesce、旧事件丢弃、scope/query 隔离、错误可见和关闭重开边界保持不变；主线 Lock/Unlock 控件和未使用的 `account_session.rs` 已移除。当前 API tests 为 61/61，contract tests 为 55/55，storage tests 为 61/61，desktop tests 为 91/91，S2 前置切片计数为 99。SQLCipher、KeyProvider、Keychain 和加密导出/恢复代码保留为可选兼容能力，不作为当前 S2 退出条件。
 
 范围调整（2026-12-21）：正式 account/login、Keychain 生命周期、桌面 app lock/unlock 和本机数据加密不属于当前主线。默认运行路径保持 `SessionOnly`；显式路径使用 plain SQLite。后续主线聚焦真实 UI/响应式验收、远端显式 opt-in、worker recovery 和完整服务兼容性。
 
@@ -11,6 +11,8 @@
 2026-12-21 后续主线增量：`118f067` 要求 SourceBatch 在显式 source 与 column/type selector 同发时，`filters.sourceIds` 必须包含每个调用方来源的 returned/omitted 记录，同时保留服务端来源扩展；新增缺失显式来源回归，contract tests 为 55/55。`1313178` 增加同一 query 在不同 `base_url` 下的 History worker save/hydrate 隔离回归，History worker 相关测试为 12/12。两项切片均不改变账户、Keychain 或本机加密范围。S2 仍未通过。
 
 2026-12-21 History 事件主线增量：`c95ce72` 保留 article-search 的 eventId 映射，并在 History 详情中显式加载 registered event 首屏和下一页；`8d7bf9a` 接通 `RemotePayload`、事件状态和离开 History 时的清理。事件分页复用 `ArchiveSession`，校验固定 limit、cursor、identity、去重和旧结果 fencing；事件行只保存在 State 内存，不写入 plain SQLite。新增合成回归覆盖 eventId 映射、首屏、下一页、身份变化、错误、旧结果 fencing 和状态清理，desktop tests 为 91/91。S2 仍未通过。
+
+2026-12-21 UI 与 hydration 主线增量：`87d82bb` 让 named `history` scene 在配置错误时仍进入 History workspace，三档 headless History tree（`1200x820`、`960x640`、`720x480`）均报告交通灯重叠为 0，并显示 History archive 与 history query；`820fcf5` 验证 plain SQLite search snapshot hydration 恢复 article eventId，dynamic event rows 仍不写入数据库；`f96345b` 在窄宽度下将 hero status pills 改为纵向布局；`3017ec9` 进一步堆叠紧凑 History 标题与操作并截断长状态文本，三档 tree 均为 `warnings=[]`、交通灯重叠为 0。desktop tests 保持 91/91，S2 仍未通过。
 
 2026-12-21 真实服务只读复验：在代码基线 `1313178`（文档提交前的 HEAD `74f22a7`）上，单源 `hackernews` 的 SourceBatch `limit=20, latest=true` 返回 HTTP 200，`decode_batch_for_request` PASS，`requested/resolved=1/1`、`items/unfiltered=20/30`、`partial=false`、`omitted=0`、`errors=0`、status=`Success`。同一基线的 History `article-search` 使用动态 enabled source、`q=rust`、`since=1700000000000`、`limit=20` 返回 HTTP 200，`decode_article_search` PASS，`status=Ok`、`searchMode=Like`、`items/itemCount=0/0`、`errors=0`，source/since/limit 回显匹配，`event_ids=0`，未发送事件请求。两次审查均无认证头/Cookie/token、无写入或维护请求，正文只在内存解析，临时 harness 已删除；证据只覆盖单源 latest 和 source+since 合法空结果，不代表完整服务或 History/事件兼容。S2 仍未通过。
 
