@@ -301,6 +301,8 @@ mod history_tests;
 mod migration_publish_tests;
 #[cfg(test)]
 mod recovery_tests;
+#[cfg(all(test, unix))]
+mod sigkill_recovery_tests;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]
