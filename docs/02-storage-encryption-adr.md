@@ -2,7 +2,7 @@
 
 状态：已批准方案，运行时部分实现。本文定义实现边界和验收条件；完整加密验收尚未完成，也不代表 S2 已通过。
 
-提案形成时的历史文档基线为 `3ab550b`，该提交只包含本提案；提案形成时的运行时代码基线为 `d203437`。当前文档状态以 `docs/development-plan.md` 和 `docs/s2-acceptance-record.md` 为准；当前参考运行时代码基线为 `59262d7`（`fix(storage): preserve encrypted data after disk full`）；前置 `c2f515b`（`feat(storage): export encrypted database files`）已实现 encrypted database-file export。现有明文 `siftivra-storage` 使用 SQLite/WAL；加密 Storage 使用 SQLCipher 和 DELETE rollback journal，并保留版本化 JSON export/import。已启用 SQLCipher encrypted Storage、32-byte StorageKey、macOS Keychain worker、显式 plaintext->encrypted migration、encrypted database-file export 和 explicit key rotation；真实隔离磁盘满恢复已通过，JSON export 仍为明文兼容格式，encrypted JSON envelope（若仍保留明文兼容）、Keychain system lock/unlock/app restart lifecycle 和跨设备 recovery 尚未完成。
+提案形成时的历史文档基线为 `3ab550b`，该提交只包含本提案；提案形成时的运行时代码基线为 `d203437`。当前文档状态以 `docs/development-plan.md` 和 `docs/s2-acceptance-record.md` 为准；当前参考运行时代码基线为 `59262d7`（`fix(storage): preserve encrypted data after disk full`）；前置 `c2f515b`（`feat(storage): export encrypted database files`）已实现 encrypted database-file export。现有明文 `siftivra-storage` 使用 SQLite/WAL；加密 Storage 使用 SQLCipher 和 DELETE rollback journal，并保留版本化 JSON export/import。已启用 SQLCipher encrypted Storage、32-byte StorageKey、macOS Keychain worker、显式 plaintext->encrypted migration、encrypted database-file export 和 explicit key rotation；真实隔离磁盘满、写入中断和受控崩溃重开已通过，JSON export 仍为明文兼容格式，encrypted JSON envelope（若仍保留明文兼容）、Keychain system lock/unlock/app restart lifecycle 和跨设备 recovery 尚未完成。
 
 ## 术语和命名规则
 
@@ -101,7 +101,7 @@
 4. 首期不承诺跨设备恢复。Keychain 不可用、密钥丢失、锁定或恢复失败时保持旧数据不变，返回结构化错误；恢复包和跨设备恢复需要另行设计和验收。
 5. 锁定、Keychain 不可用、删除和轮换失败必须清除 worker 可访问的临时密钥句柄，停止依赖解锁的读写，并保留旧密钥和旧数据，直到新状态完成校验。
 
-实现前必须冻结整库密文格式、KeyProvider 接口、密钥生命周期、明文迁移和失败回滚语义，并完成确定性测试和真实 macOS Keychain 验收。当前已实现 SQLCipher encrypted Storage、Keychain worker、explicit plaintext migration、encrypted database-file export 和 explicit key rotation；真实隔离磁盘满恢复已通过。encrypted JSON envelope（若仍保留明文兼容）、Keychain system lock/unlock/app restart lifecycle 和跨设备 recovery 尚未完成。未满足这些条件前，不得声称 encryption 已完成。
+实现前必须冻结整库密文格式、KeyProvider 接口、密钥生命周期、明文迁移和失败回滚语义，并完成确定性测试和真实 macOS Keychain 验收。当前已实现 SQLCipher encrypted Storage、Keychain worker、explicit plaintext migration、encrypted database-file export 和 explicit key rotation；真实隔离磁盘满、写入中断和受控崩溃重开已通过。encrypted JSON envelope（若仍保留明文兼容）、Keychain system lock/unlock/app restart lifecycle 和跨设备 recovery 尚未完成。未满足这些条件前，不得声称 encryption 已完成。
 
 ## 密文信封建议
 
@@ -133,6 +133,16 @@
 
 磁盘故障恢复使用不同的日志模式。加密 Storage 使用 SQLite `DELETE` rollback journal。真实 `ENOSPC` 可能在 SQLCipher WAL 中留下约 3.1 MiB 的部分 WAL，并导致原 key 关闭重开失败；`DELETE` journal 允许 SQLite 回滚失败事务并在释放空间后保留已提交数据。明文 Storage 继续使用 WAL，以保持既有读取行为。
 
+## 真实隔离故障恢复证据（2026-12-21）
+
+环境为 macOS `27.2.1 arm64`、Rust stable `1.100.1`、`aarch64-apple-darwin`。测试使用隔离的 16 MiB APFS image，原 32-byte key 仅在 harness 进程内使用。
+
+- **写入中断**：写入 `10 MiB` filler 后约 `5.6 MiB` 可用空间。writer 在 `in_write:1` 状态写入 `14 MiB` payload；强制卸载卷导致 `SIGKILL (137)`。重新挂载并释放 filler 后，原 key 重开成功，baseline cache/reading 保留，interrupted row 不存在。
+- **受控崩溃**：真实返回 `SQLITE_FULL`，marker 为 `error:0/DiskFull`，进程 abort 状态为 `134`。释放 filler 后原 key 重开成功，baseline 保留，失败 row 不存在。
+- **边界和清理**：另一次无 filler 的 kill 在 `in_write:0` 后行已提交，只记录为提交边界，不算失败事务恢复证据。所有卷均执行 `diskutil eject /dev/disk6`；临时 image 和 harness 已删除，无残留进程或卷。
+
+真实隔离磁盘满、写入中断和受控崩溃重开已通过。内核崩溃、跨版本迁移、完整导出恢复、正式 `com.bruceblink.siftivra.storage` service/account、Keychain system lock/unlock/app restart lifecycle 和跨设备 recovery 仍未完成，S2 仍未通过。
+
 ## 错误和日志边界
 
 建议引入结构化错误类型：`KeyUnavailable`、`KeychainLocked`、`WrongKey`、`AuthenticationFailed`、`UnsupportedEnvelopeVersion`、`UnsupportedAlgorithm`、`InvalidKdfParameters`、`CorruptCiphertext`、`AssociatedDataMismatch`、`ReencryptionFailed` 和 `RecoveryUnavailable`。用户界面显示可操作的短消息；日志只记录非敏感错误类别、`profile`/`key_id` 的脱敏标识和操作状态，绝不记录口令、密钥、nonce 与明文 payload。
@@ -159,4 +169,4 @@
 
 ## 当前结论
 
-本文是已批准、运行时部分实现的设计方案。提案形成时的运行时代码基线 `d203437` 没有运行时加密实现；历史文档基线 `3ab550b` 只记录本提案。当前参考运行时代码基线 `59262d7` 已实现 SQLCipher encrypted Storage、Keychain worker、explicit plaintext migration、encrypted database-file export、explicit key rotation 和磁盘满恢复修复；前置 `c2f515b` 已实现 encrypted database-file export；真实隔离磁盘满恢复已通过，临时 Keychain 的跨进程 set/get、锁定拒绝、解锁恢复和删除清理复验已通过。encrypted JSON envelope（若仍保留明文兼容）、正式 `com.bruceblink.siftivra.storage` service/account、Keychain system lock/unlock/app restart lifecycle 和跨设备 recovery 尚未完成，S2 仍未通过。已批准的 Keychain、整库保护、显式明文迁移、无隐式跨设备恢复和失败回滚语义仍需完成剩余验收，之后才能声称 encryption 已完成。
+本文是已批准、运行时部分实现的设计方案。提案形成时的运行时代码基线 `d203437` 没有运行时加密实现；历史文档基线 `3ab550b` 只记录本提案。当前参考运行时代码基线 `59262d7` 已实现 SQLCipher encrypted Storage、Keychain worker、explicit plaintext migration、encrypted database-file export、explicit key rotation 和磁盘满恢复修复；前置 `c2f515b` 已实现 encrypted database-file export；真实隔离磁盘满、写入中断和受控崩溃重开已通过，临时 Keychain 的跨进程 set/get、锁定拒绝、解锁恢复和删除清理复验已通过。encrypted JSON envelope（若仍保留明文兼容）、正式 `com.bruceblink.siftivra.storage` service/account、Keychain system lock/unlock/app restart lifecycle、跨版本迁移、完整导出恢复和跨设备 recovery 尚未完成，S2 仍未通过。已批准的 Keychain、整库保护、显式明文迁移、无隐式跨设备恢复和失败回滚语义仍需完成剩余验收，之后才能声称 encryption 已完成。
