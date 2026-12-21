@@ -296,7 +296,7 @@ fn feed_panel(
         .shrink()
         .min_w(0.0)
         .gap(10.0)
-        .child(hero_panel(state, visible_count, theme))
+        .child(hero_panel(state, visible_count, theme, compact_width))
         .child(toolbar(state, status, theme, compact_width))
         .child(
             col()

@@ -106,8 +106,31 @@ pub(super) fn refresh_action(state: &State, theme: tok::Theme) -> El {
         .child(text("↻ Refresh").color(theme.text))
 }
 
-pub(super) fn hero_panel(state: &State, visible_count: usize, theme: tok::Theme) -> El {
+pub(super) fn hero_panel(
+    state: &State,
+    visible_count: usize,
+    theme: tok::Theme,
+    compact_width: bool,
+) -> El {
     let (title, eyebrow, description) = workspace_copy(state.workspace);
+    let status_pills = if compact_width {
+        col()
+            .w_full()
+            .gap(7.0)
+            .children([
+                pill("● Read-only mode", true, theme),
+                pill(format!("{visible_count} visible"), false, theme),
+                pill(state.status.label(), false, theme),
+            ])
+    } else {
+        row()
+            .gap(7.0)
+            .children([
+                pill("● Read-only mode", true, theme),
+                pill(format!("{visible_count} visible"), false, theme),
+                pill(state.status.label(), false, theme),
+            ])
+    };
     col()
         .key("workspace-hero")
         .w_full()
@@ -130,13 +153,7 @@ pub(super) fn hero_panel(state: &State, visible_count: usize, theme: tok::Theme)
                 )
                 .child(refresh_action(state, theme)),
         )
-        .child(
-            row()
-                .gap(7.0)
-                .child(pill("● Read-only mode", true, theme))
-                .child(pill(format!("{visible_count} visible"), false, theme))
-                .child(pill(state.status.label(), false, theme)),
-        )
+        .child(status_pills)
 }
 
 pub(super) fn detail_panel(selected_item: Option<&FeedItem>, state: &State, theme: tok::Theme) -> El {
@@ -234,7 +251,7 @@ pub(super) fn history_event_panel(state: &State, theme: tok::Theme) -> El {
         .fill(theme.card)
         .child(text("Registered event").font(type_::BODY).color(theme.text));
     let Some(event_id) = state.history_event_id() else {
-        return panel.child(text("Select a history result to load its event.").color(theme.text_secondary));
+        return panel.child(text("Select a result to load its event.").color(theme.text_secondary));
     };
     panel = panel.child(text(format!("Event · {event_id}")).color(tok::accent(0, true)));
     if let Some(error) = &state.history_event_error {
