@@ -553,6 +553,36 @@ fn encrypted_restore_rejects_non_quiescent_source_without_destination() {
     fs::remove_file(sidecar).unwrap();
 }
 
+#[cfg(unix)]
+#[test]
+fn encrypted_restore_rejects_symlink_source_without_mutation() {
+    use std::os::unix::fs::symlink;
+
+    let source = TempDatabase::new();
+    let destination = TempDatabase::new();
+    fs::remove_file(&destination.path).unwrap();
+    let key = encryption_key(0xa1);
+    Storage::open_encrypted(&source.path, &key).unwrap();
+    let alias = source.path.with_extension("restore-alias.sqlite");
+    symlink(&source.path, &alias).unwrap();
+    let source_before = fs::read(&source.path).unwrap();
+    let sidecar = sqlite_sidecar_path(&source.path, "-wal");
+    fs::write(&sidecar, b"active journal").unwrap();
+    let sidecar_before = fs::read(&sidecar).unwrap();
+    let parent = destination.path.parent().unwrap();
+    let temporary_before = migration_temp_paths(parent);
+
+    assert!(matches!(
+        Storage::restore_encrypted_from(&alias, &destination.path, &key),
+        Err(StorageError::RestoreSourceNotQuiescent)
+    ));
+    assert_eq!(fs::read(&source.path).unwrap(), source_before);
+    assert_eq!(fs::read(&sidecar).unwrap(), sidecar_before);
+    assert!(!destination.path.exists());
+    assert_eq!(migration_temp_paths(parent), temporary_before);
+    fs::remove_file(alias).unwrap();
+}
+
 fn migration_temp_paths(parent: &std::path::Path) -> Vec<PathBuf> {
     fs::read_dir(parent)
         .unwrap()

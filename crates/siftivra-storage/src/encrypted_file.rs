@@ -121,6 +121,13 @@ pub(crate) fn sqlite_sidecar_path(path: &Path, suffix: &str) -> PathBuf {
 }
 
 fn ensure_restore_source_quiescent(source: &Path) -> Result<(), StorageError> {
+    // `fs::copy` follows symlinks. Rejecting them keeps the sidecar check
+    // attached to the actual source file instead of an alias path that could
+    // hide an active WAL, journal, or shared-memory file.
+    let metadata = fs::symlink_metadata(source)?;
+    if metadata.file_type().is_symlink() {
+        return Err(StorageError::RestoreSourceNotQuiescent);
+    }
     for suffix in ["-wal", "-shm", "-journal"] {
         if path_exists(&sqlite_sidecar_path(source, suffix))? {
             return Err(StorageError::RestoreSourceNotQuiescent);
