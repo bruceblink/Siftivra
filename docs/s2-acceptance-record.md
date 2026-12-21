@@ -481,6 +481,17 @@ cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -
 
 该证据只证明 node、sources 和两源 batch 的公开只读路径兼容，不代表完整来源、事件、History、partial/error 或全部服务兼容性。S2 仍未通过。
 
+## 2026-12-21 当前代码基线的单源 latest 与 History source/since 只读复验
+
+复验基于代码基线 `1313178`（文档提交前的 HEAD `74f22a7`），环境为 macOS arm64、Rust `1.100.1`、`aarch64-apple-darwin`。两次临时 harness 均使用现有 request builder 和 request-aware decoder，未携带认证头、Cookie 或 token，未调用写入、refresh、maintenance、force、clearCache 等接口；响应正文只在内存解析，harness 已删除。
+
+| 请求 | 结果 |
+| --- | --- |
+| 单源 SourceBatch `latest=true` | 先读取 `/api/v1/sources`，HTTP `200`、`12,913` bytes、`decode_sources` PASS；选择 enabled `hackernews` 后发送 `limit=20, latest=true`，HTTP `200`、`4,434` bytes、`decode_batch_for_request` PASS；`requested/resolved=1/1`、`items/unfiltered=20/30`、`partial=false`、`omitted=0`、`errors=0`、source status=`Success`。 |
+| History `article-search` source+since | `/api/v1/node` HTTP `200`、`13,701` bytes、`decode_node` PASS、id=`latestnews`、version=`0.9.3`、`errors=0`；`/api/v1/sources` HTTP `200`、`12,913` bytes、`decode_sources` PASS、`56` 个 source、`56` 个 enabled、`errors=0`；使用动态 enabled source、`q=rust`、`since=1700000000000`、`limit=20` 请求，HTTP `200`、`190` bytes、`decode_article_search` PASS，`status=Ok`、`searchMode=Like`、`items/itemCount=0/0`、`errors=0`，source/since/limit 回显匹配，`event_ids=0`，未发送事件 GET。 |
+
+该证据只覆盖单源 `latest=true` 和 History `source+since` 合法空结果，不代表完整来源、完整服务或 History/事件兼容。两次审查均未保存响应正文或真实账户数据。S2 仍未通过。
+
 
 ## 2026-12-20 selector 真实服务兼容审查
 
