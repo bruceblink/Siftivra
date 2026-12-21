@@ -540,7 +540,7 @@ cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -
 
 响应只在进程内解析，未保存响应正文、token 或账户数据；未发写入、`maintenance`、`refresh`、`force`、`clearCache` 请求，harness 和 `/tmp` 临时文件已清理。该证据只覆盖 `article-search`；事件分页、其他查询条件、`partial`/`error` 响应和完整 History 兼容均未验证。S2 仍未通过。
 
-## 2026-12-21 当前代码基线 `3017ec9` 的 `q=ai` 真实服务只读复验
+## 2026-12-21 当前代码基线 `3017ec9` 的 `q=ai` History 只读复验
 
 复验基于运行时代码基线 `3017ec9`，使用临时 Rust harness、`UreqTransport`、现有 request builder 和 request-aware decoder。请求均未携带认证头、Cookie 或 token，未调用写入、`refresh`、`maintenance`、`force`、`clearCache` 等接口；响应正文只在进程内解析，harness 已清理。
 
@@ -548,7 +548,7 @@ cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -
 | --- | --- |
 | `GET /api/v1/node` | HTTP `200`，`13,701` bytes；`decode_node` PASS；id=`latestnews`、version=`0.9.3`、`errors=0`。 |
 | `GET /api/v1/sources` | HTTP `200`，`12,913` bytes；`decode_sources` PASS；`56` 个 source、`56` 个 enabled、`errors=0`。 |
-| `GET /api/v1/articles/search?q=ai&limit=20` | HTTP `200`，`12,367` bytes；`decode_article_search` PASS；`status=Ok`、`searchMode=Like`、`items/itemCount=20/20`、`errors=0`、`limit=20`，`source`/`since` 未设置，`valid_event_ids=0`。 |
+| `GET /api/v1/articles/search?q=ai&limit=20` | HTTP `200`，`12,367` bytes；`decode_article_search` PASS；`status=Ok`、`mode=Like`（`searchMode=Like`）、`items=20`、`itemCount=20`、`errors=0`、`source`/`since` 未设置、`limit=20`、`valid_event_ids=0`。 |
 
 本次未发事件 GET，因此不能据此验收真实事件 endpoint。该证据只覆盖 node、sources 和 `q=ai` 的 article-search 公开只读路径，不代表完整 History/事件兼容或完整服务兼容。S2 仍未通过。
 
