@@ -4,16 +4,16 @@ use siftivra_core::reading::ArticleKey;
 use siftivra_storage::StorageScope;
 
 use crate::history_persistence_worker;
-use crate::key_provider::StorageKeyProvider;
 use crate::reading_persistence_worker;
 use crate::state::State;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum PersistenceState {
     SessionOnly,
-    Unlocking,
-    Unlocked,
-    Locked,
+    /// Persistence workers are opening the selected plain SQLite database.
+    Starting,
+    /// Both persistence workers are ready for bounded reads and writes.
+    Ready,
     Unavailable,
 }
 
@@ -145,67 +145,33 @@ impl State {
     }
 
     pub(crate) fn mark_persistence_unavailable(&mut self) {
-        if self.persistence_provider.is_some()
-            && matches!(
-                self.persistence_state,
-                PersistenceState::Unlocking | PersistenceState::Unlocked
-            )
-        {
+        if matches!(
+            self.persistence_state,
+            PersistenceState::Starting | PersistenceState::Ready
+        ) {
             self.persistence_state = PersistenceState::Unavailable;
             self.rollover_persistence_session();
         }
     }
 
     fn update_persistence_state(&mut self) {
-        if self.persistence_state == PersistenceState::Unlocking
+        if self.persistence_state == PersistenceState::Starting
             && self.reading_persistence_ready
             && self.history_persistence_ready
         {
-            self.persistence_state = PersistenceState::Unlocked;
+            self.persistence_state = PersistenceState::Ready;
         }
-    }
-
-    pub(crate) fn lock_persistence(&mut self) {
-        if self.persistence_state == PersistenceState::SessionOnly {
-            return;
-        }
-        self.persistence_state = PersistenceState::Locked;
-        self.rollover_persistence_session();
-    }
-
-    pub(crate) fn unlock_persistence(&mut self) -> bool {
-        if !matches!(
-            self.persistence_state,
-            PersistenceState::Locked | PersistenceState::Unavailable
-        ) || !self.persistence_workers_quiesced()
-        {
-            return false;
-        }
-        let Some(path) = self.persistence_path.clone() else {
-            self.persistence_state = PersistenceState::Unavailable;
-            return false;
-        };
-        let Some(provider) = self.persistence_provider.clone() else {
-            self.persistence_state = PersistenceState::Unavailable;
-            return false;
-        };
-        let Some(notify) = self.persistence_notify.clone() else {
-            self.persistence_state = PersistenceState::Unavailable;
-            return false;
-        };
-        self.start_persistence_workers(path, provider, notify)
     }
 
     pub(crate) fn start_persistence_workers(
         &mut self,
         path: std::path::PathBuf,
-        provider: Arc<dyn StorageKeyProvider>,
         notify: reading_persistence_worker::Notify,
     ) -> bool {
         if !self.persistence_workers_quiesced() {
             return false;
         }
-        self.persistence_state = PersistenceState::Unlocking;
+        self.persistence_state = PersistenceState::Starting;
         self.reading_persistence_ready = false;
         self.history_persistence_ready = false;
         let scope = StorageScope::new("desktop", "v1", "local", "default", "reading")
@@ -213,7 +179,6 @@ impl State {
         self.reading_persistence = Some(reading_persistence_worker::spawn(
             path.clone(),
             scope,
-            Arc::clone(&provider),
             Arc::clone(&notify),
             self.persistence_generation,
         ));
@@ -222,9 +187,8 @@ impl State {
     }
 
     fn start_history_persistence_if_needed(&mut self) {
-        if self.persistence_provider.is_none()
-            || self.history_persistence.is_some()
-            || self.persistence_state != PersistenceState::Unlocking
+        if self.history_persistence.is_some()
+            || self.persistence_state != PersistenceState::Starting
         {
             return;
         }
@@ -232,15 +196,11 @@ impl State {
             self.persistence_state = PersistenceState::Unavailable;
             return;
         };
-        let Some(provider) = self.persistence_provider.clone() else {
-            self.persistence_state = PersistenceState::Unavailable;
-            return;
-        };
         let Some(notify) = self.persistence_notify.clone() else {
             self.persistence_state = PersistenceState::Unavailable;
             return;
         };
-        self.setup_history_persistence(path, provider, notify);
+        self.setup_history_persistence(path, notify);
     }
 
     pub(crate) fn rollover_persistence_session(&mut self) -> u64 {

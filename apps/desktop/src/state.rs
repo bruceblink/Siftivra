@@ -20,7 +20,6 @@ use crate::feed::{
     source_options_for_items, validate_remote_base_url,
 };
 use crate::history_persistence_worker;
-use crate::key_provider::{PlatformKeyProvider, StorageKeyProvider};
 use crate::remote_feed_result::RemoteFeedResult;
 use crate::reading_persistence_worker::{self, STORAGE_PATH_ENV};
 
@@ -107,7 +106,6 @@ pub(crate) struct State {
     pub(crate) history_persistence_stop_pending: bool,
     pub(crate) persistence_state: PersistenceState,
     pub(crate) persistence_path: Option<std::path::PathBuf>,
-    pub(crate) persistence_provider: Option<Arc<dyn StorageKeyProvider>>,
     pub(crate) persistence_notify: Option<reading_persistence_worker::Notify>,
     pub(crate) reading_persistence_ready: bool,
     pub(crate) history_persistence_ready: bool,
@@ -150,7 +148,6 @@ impl Default for State {
             history_persistence_stop_pending: false,
             persistence_state: PersistenceState::SessionOnly,
             persistence_path: None,
-            persistence_provider: None,
             persistence_notify: None,
             reading_persistence_ready: false,
             history_persistence_ready: false,
@@ -468,13 +465,6 @@ impl State {
         let Some(article) = ArticleKey::new(article_id.to_owned()) else {
             return false;
         };
-        if self.persistence_provider.is_some()
-            && self.persistence_state != PersistenceState::Unlocked
-        {
-            self.reading_persistence_error =
-                Some("reading persistence is locked or unavailable".to_owned());
-            return false;
-        }
         if self.reading_hydration_pending
             && !self.reading_pending_overrides.contains_key(article_id)
             && self.reading_pending_overrides.len() >= MAX_PENDING_READING_OVERRIDES
@@ -523,24 +513,14 @@ pub(crate) fn setup(state: &mut State, waker: Waker) {
     if path.trim().is_empty() {
         return;
     }
-    if matches!(
-        state.persistence_state,
-        PersistenceState::Locked | PersistenceState::Unavailable
-    ) {
-        let _ = state.unlock_persistence();
-        return;
-    }
     if !state.persistence_workers_quiesced() {
-        state.lock_persistence();
         return;
     }
-    let provider: Arc<dyn StorageKeyProvider> = Arc::new(PlatformKeyProvider::default());
     let notify = Arc::new(move || waker()) as reading_persistence_worker::Notify;
     let path: std::path::PathBuf = path.into();
     state.persistence_path = Some(path.clone());
-    state.persistence_provider = Some(Arc::clone(&provider));
     state.persistence_notify = Some(Arc::clone(&notify));
-    let _ = state.start_persistence_workers(path, provider, notify);
+    let _ = state.start_persistence_workers(path, notify);
 }
 
 pub(crate) fn poll(state: &mut State, _: f64, _: &mut Tx) -> bool {

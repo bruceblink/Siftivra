@@ -13,7 +13,6 @@ use crate::feed::{
     validate_remote_base_url,
 };
 use crate::history_persistence_worker;
-use crate::key_provider::StorageKeyProvider;
 use crate::state::{RemotePayload, State, Workspace};
 
 impl State {
@@ -109,14 +108,6 @@ impl State {
 
     pub(crate) fn persist_history_snapshot(&mut self, snapshot: crate::feed::HistorySnapshotWrite) {
         if !self.history_persistence_enabled {
-            return;
-        }
-        if self.persistence_provider.is_some()
-            && self.persistence_state != crate::state::PersistenceState::Unlocked
-        {
-            if self.persistence_state == crate::state::PersistenceState::Unlocking {
-                self.history_pending_snapshot = Some(snapshot);
-            }
             return;
         }
         let Some(worker) = &self.history_persistence else {
@@ -260,7 +251,6 @@ impl State {
     pub(crate) fn setup_history_persistence(
         &mut self,
         path: PathBuf,
-        provider: Arc<dyn StorageKeyProvider>,
         notify: history_persistence_worker::Notify,
     ) {
         if self.history_persistence.is_some() {
@@ -269,7 +259,6 @@ impl State {
         self.history_persistence_enabled = true;
         self.history_persistence = Some(history_persistence_worker::spawn(
             path,
-            provider,
             notify,
             self.persistence_generation,
         ));

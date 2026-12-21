@@ -16,7 +16,7 @@ mod ui_components;
 
 use ui_components::{
     brand, detail_panel, hero_panel, pill, reading_summary, source_button, summary_panel,
-    persistence_control, workspace_copy, workspace_nav_button,
+    workspace_copy, workspace_nav_button,
 };
 
 const TITLEBAR_SAFE_INSET: f32 = 44.0;
@@ -148,9 +148,6 @@ fn sidebar(state: &State, theme: tok::Theme, compact_height: bool) -> El {
                 .child(text("LatestNews").color(theme.text))
                 .child(text("Remote opt-in only.").color(theme.text_secondary)),
         );
-    if let Some(control) = persistence_control(state, theme) {
-        sidebar = sidebar.child(control);
-    }
     if compact_height {
         sidebar = sidebar.scroll(ScrollSpec::default());
     }
@@ -434,28 +431,8 @@ pub(crate) fn view(state: &State, cx: &mut Cx<State>) -> El {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
-    use siftivra_storage::StorageKey;
-
     use super::{ResponsiveLayout, responsive_layout};
     use crate::{COMPACT_BREAKPOINT, WINDOW_INITIAL_SIZE, WINDOW_MIN_SIZE};
-    use crate::key_provider::{KeyProviderError, StorageKeyProvider};
-    use crate::state::{PersistenceState, State};
-
-    struct UiProvider;
-
-    impl StorageKeyProvider for UiProvider {
-        fn get_or_create(
-            &self,
-            _profile: &str,
-            _account_scope: &str,
-        ) -> Result<StorageKey, KeyProviderError> {
-            Err(KeyProviderError::SecureStore)
-        }
-
-        fn clear_cached_key(&self) {}
-    }
 
     #[test]
     fn responsive_thresholds_match_the_compact_breakpoint() {
@@ -504,58 +481,4 @@ mod tests {
         );
     }
 
-    #[test]
-    fn persistence_control_is_hidden_for_session_only_and_has_state_copy() {
-        let session_only = State::default();
-        assert!(super::ui_components::persistence_control_copy(&session_only).is_none());
-        assert!(super::ui_components::persistence_control(
-            &session_only,
-            rune::tok::theme(true)
-        )
-        .is_none());
-
-        let mut state = State {
-            persistence_provider: Some(Arc::new(UiProvider)),
-            ..State::default()
-        };
-        assert!(super::ui_components::persistence_control_copy(&state).is_none());
-        state.persistence_state = PersistenceState::Unlocked;
-        assert_eq!(
-            super::ui_components::persistence_control_copy(&state),
-            Some(("Lock local storage", true))
-        );
-        assert!(super::ui_components::persistence_control(&state, rune::tok::theme(true)).is_some());
-        state.persistence_state = PersistenceState::Locked;
-        assert_eq!(
-            super::ui_components::persistence_control_copy(&state),
-            Some(("Unlock local storage", true))
-        );
-        assert!(super::ui_components::persistence_control(&state, rune::tok::theme(true)).is_some());
-        state.persistence_state = PersistenceState::Unavailable;
-        assert_eq!(
-            super::ui_components::persistence_control_copy(&state),
-            Some(("Unlock local storage", true))
-        );
-        state.persistence_state = PersistenceState::Unlocking;
-        assert_eq!(
-            super::ui_components::persistence_control_copy(&state),
-            Some(("Unlocking local storage…", false))
-        );
-        assert!(super::ui_components::persistence_control(&state, rune::tok::theme(true)).is_some());
-    }
-
-    #[test]
-    fn persistence_control_action_locks_unlocked_state_and_ignores_unlocking() {
-        let mut state = State {
-            persistence_provider: Some(Arc::new(UiProvider)),
-            persistence_state: PersistenceState::Unlocked,
-            ..State::default()
-        };
-        super::ui_components::activate_persistence_control(&mut state);
-        assert_eq!(state.persistence_state, PersistenceState::Locked);
-
-        state.persistence_state = PersistenceState::Unlocking;
-        super::ui_components::activate_persistence_control(&mut state);
-        assert_eq!(state.persistence_state, PersistenceState::Unlocking);
-    }
 }

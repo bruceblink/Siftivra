@@ -11,7 +11,6 @@ use siftivra_api::ArticleSearchRequest;
 use siftivra_contract::{ArticleSearchResponse, HistoryValidationError, normalize_history_since};
 use siftivra_storage::{
     CacheWriteOutcome, HistorySearchScope, HistorySearchScopeInput, Storage, StorageError,
-    StorageKey,
 };
 
 const NODE_SCOPE: &str = "desktop";
@@ -46,20 +45,9 @@ pub(crate) struct HistoryPersistence {
 }
 
 impl HistoryPersistence {
-    #[cfg(test)]
     pub(crate) fn open(path: impl AsRef<Path>) -> Result<Self, HistoryPersistenceError> {
         Ok(Self {
             storage: Storage::open(path).map_err(HistoryPersistenceError::Storage)?,
-        })
-    }
-
-    pub(crate) fn open_encrypted(
-        path: impl AsRef<Path>,
-        key: &StorageKey,
-    ) -> Result<Self, HistoryPersistenceError> {
-        Ok(Self {
-            storage: Storage::open_encrypted(path, key)
-                .map_err(HistoryPersistenceError::Storage)?,
         })
     }
 

@@ -6,7 +6,6 @@
 #![cfg_attr(target_os = "macos", allow(linker_messages))]
 
 mod feed;
-pub mod account_session;
 mod history_persistence;
 mod history_persistence_worker;
 mod history_state;

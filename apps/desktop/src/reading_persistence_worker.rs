@@ -13,7 +13,6 @@ use std::thread;
 use siftivra_core::reading::ReadingStatus;
 use siftivra_storage::{StorageError, StorageScope};
 
-use crate::key_provider::StorageKeyProvider;
 use crate::reading_persistence::ReadingPersistence;
 
 pub(crate) const STORAGE_PATH_ENV: &str = "SIFTIVRA_STORAGE_PATH";
@@ -118,7 +117,6 @@ impl Drop for Handle {
 pub(crate) fn spawn(
     path: PathBuf,
     scope: StorageScope,
-    provider: Arc<dyn StorageKeyProvider>,
     notify: Notify,
     generation: u64,
 ) -> Handle {
@@ -130,7 +128,6 @@ pub(crate) fn spawn(
         run_worker(
             path,
             scope,
-            provider,
             command_receiver,
             event_sender,
             notify,
@@ -160,30 +157,15 @@ impl Handle {
 fn run_worker(
     path: PathBuf,
     scope: StorageScope,
-    provider: Arc<dyn StorageKeyProvider>,
     command_receiver: mpsc::Receiver<Command>,
     event_sender: mpsc::Sender<Event>,
     notify: Notify,
     terminated: Arc<AtomicBool>,
 ) {
-    let key = match provider.get_or_create("default", "local") {
-        Ok(key) => key,
-        Err(error) => {
-            send_event(
-                &event_sender,
-                &notify,
-                Event::Error(format!("reading encryption error: {error}")),
-            );
-            provider.clear_cached_key();
-            terminated.store(true, Ordering::Release);
-            return;
-        }
-    };
-    let mut persistence = match ReadingPersistence::open_encrypted(path, scope, &key) {
+    let mut persistence = match ReadingPersistence::open(path, scope) {
         Ok(persistence) => persistence,
         Err(error) => {
             send_event(&event_sender, &notify, Event::Error(format_storage_error(error)));
-            provider.clear_cached_key();
             terminated.store(true, Ordering::Release);
             return;
         }
@@ -192,7 +174,6 @@ fn run_worker(
         Ok(records) => send_event(&event_sender, &notify, Event::Hydrated(records)),
         Err(error) => {
             send_event(&event_sender, &notify, Event::Error(format_storage_error(error)));
-            provider.clear_cached_key();
             terminated.store(true, Ordering::Release);
             return;
         }
@@ -215,13 +196,11 @@ fn run_worker(
             },
             Command::Stop => {
                 send_event(&event_sender, &notify, Event::Stopped);
-                provider.clear_cached_key();
                 terminated.store(true, Ordering::Release);
                 return;
             }
         }
     }
-    provider.clear_cached_key();
     terminated.store(true, Ordering::Release);
 }
 

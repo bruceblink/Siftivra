@@ -13,7 +13,6 @@ use std::thread;
 use siftivra_api::ArticleSearchRequest;
 
 use crate::history_persistence::{HistoryPersistence, HistoryPersistenceError};
-use crate::key_provider::StorageKeyProvider;
 
 const COMMAND_CAPACITY: usize = 32;
 
@@ -143,7 +142,6 @@ impl Drop for Handle {
 
 pub(crate) fn spawn(
     path: PathBuf,
-    provider: Arc<dyn StorageKeyProvider>,
     notify: Notify,
     generation: u64,
 ) -> Handle {
@@ -154,7 +152,6 @@ pub(crate) fn spawn(
     thread::spawn(move || {
         run_worker(
             path,
-            provider,
             command_receiver,
             event_sender,
             notify,
@@ -183,30 +180,15 @@ impl Handle {
 
 fn run_worker(
     path: PathBuf,
-    provider: Arc<dyn StorageKeyProvider>,
     command_receiver: mpsc::Receiver<Command>,
     event_sender: mpsc::Sender<Event>,
     notify: Notify,
     terminated: Arc<AtomicBool>,
 ) {
-    let key = match provider.get_or_create("default", "local") {
-        Ok(key) => key,
-        Err(error) => {
-            send_event(
-                &event_sender,
-                &notify,
-                Event::Error(format!("history encryption error: {error}")),
-            );
-            provider.clear_cached_key();
-            terminated.store(true, Ordering::Release);
-            return;
-        }
-    };
-    let mut persistence = match HistoryPersistence::open_encrypted(path, &key) {
+    let mut persistence = match HistoryPersistence::open(path) {
         Ok(persistence) => persistence,
         Err(error) => {
             send_event(&event_sender, &notify, Event::Error(format_error(error)));
-            provider.clear_cached_key();
             terminated.store(true, Ordering::Release);
             return;
         }
@@ -245,13 +227,11 @@ fn run_worker(
             },
             Command::Stop => {
                 send_event(&event_sender, &notify, Event::Stopped);
-                provider.clear_cached_key();
                 terminated.store(true, Ordering::Release);
                 return;
             }
         }
     }
-    provider.clear_cached_key();
     terminated.store(true, Ordering::Release);
 }
 

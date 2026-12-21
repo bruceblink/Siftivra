@@ -2,14 +2,13 @@ use std::fs;
 use std::fs::OpenOptions;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use siftivra_core::reading::ReadingStatus;
-use siftivra_storage::{STORAGE_KEY_BYTES, StorageKey, StorageScope};
+use siftivra_storage::StorageScope;
 
-use crate::key_provider::{KeyProviderError, MemoryKeyProvider, StorageKeyProvider};
 use crate::reading_persistence::ReadingPersistence;
 use crate::reading_persistence_worker::{self, Event, SendError};
 use crate::state::{PersistenceState, State};
@@ -61,49 +60,6 @@ fn notify() -> reading_persistence_worker::Notify {
     Arc::new(|| {})
 }
 
-fn provider() -> Arc<dyn StorageKeyProvider> {
-    Arc::new(MemoryKeyProvider::default())
-}
-
-struct TrackingKeyProvider {
-    key: StorageKey,
-    cleared: Arc<AtomicBool>,
-}
-
-impl StorageKeyProvider for TrackingKeyProvider {
-    fn get_or_create(
-        &self,
-        _profile: &str,
-        _account_scope: &str,
-    ) -> Result<StorageKey, KeyProviderError> {
-        Ok(self.key.clone())
-    }
-
-    fn clear_cached_key(&self) {
-        self.cleared.store(true, Ordering::Release);
-    }
-}
-
-struct ToggleKeyProvider {
-    key: StorageKey,
-    unavailable: Arc<AtomicBool>,
-}
-
-impl StorageKeyProvider for ToggleKeyProvider {
-    fn get_or_create(
-        &self,
-        _profile: &str,
-        _account_scope: &str,
-    ) -> Result<StorageKey, KeyProviderError> {
-        if self.unavailable.load(Ordering::Acquire) {
-            return Err(KeyProviderError::SecureStore);
-        }
-        Ok(self.key.clone())
-    }
-
-    fn clear_cached_key(&self) {}
-}
-
 fn wait_event(handle: &reading_persistence_worker::Handle) -> Event {
     for _ in 0..200 {
         if let Some(event) = handle.try_event() {
@@ -124,11 +80,8 @@ fn default_state_does_not_start_persistence_worker() {
 #[test]
 fn worker_hydrates_and_writes_statuses_on_a_background_thread() {
     let database = TempDatabase::new();
-    let provider = provider();
-    let key = provider.get_or_create("default", "local").unwrap();
     {
-        let mut persistence =
-            ReadingPersistence::open_encrypted(&database.path, scope(), &key).unwrap();
+        let mut persistence = ReadingPersistence::open(&database.path, scope()).unwrap();
         persistence
             .set("article-existing", ReadingStatus::Saved, 10)
             .unwrap();
@@ -137,7 +90,6 @@ fn worker_hydrates_and_writes_statuses_on_a_background_thread() {
     let handle = reading_persistence_worker::spawn(
         database.path.clone(),
         scope(),
-        Arc::clone(&provider),
         notify(),
         0,
     );
@@ -157,18 +109,15 @@ fn worker_hydrates_and_writes_statuses_on_a_background_thread() {
     assert!(matches!(wait_event(&handle), Event::WriteApplied));
     drop(handle);
 
-    let reopened = ReadingPersistence::open_encrypted(&database.path, scope(), &key).unwrap();
+    let reopened = ReadingPersistence::open(&database.path, scope()).unwrap();
     assert_eq!(reopened.status("article-new").unwrap(), ReadingStatus::Read);
 }
 
 #[test]
 fn hydration_does_not_override_a_pre_ready_user_update() {
     let database = TempDatabase::new();
-    let provider = provider();
-    let key = provider.get_or_create("default", "local").unwrap();
     {
-        let mut persistence =
-            ReadingPersistence::open_encrypted(&database.path, scope(), &key).unwrap();
+        let mut persistence = ReadingPersistence::open(&database.path, scope()).unwrap();
         persistence
             .set("article-existing", ReadingStatus::Saved, 10)
             .unwrap();
@@ -177,7 +126,6 @@ fn hydration_does_not_override_a_pre_ready_user_update() {
         reading_persistence: Some(reading_persistence_worker::spawn(
             database.path.clone(),
             scope(),
-            Arc::clone(&provider),
             notify(),
             0,
         )),
@@ -202,11 +150,8 @@ fn hydration_does_not_override_a_pre_ready_user_update() {
 #[test]
 fn rollover_fences_old_generation_events_and_waits_for_worker_quiesce() {
     let database = TempDatabase::new();
-    let provider = provider();
-    let key = provider.get_or_create("default", "local").unwrap();
     {
-        let mut persistence =
-            ReadingPersistence::open_encrypted(&database.path, scope(), &key).unwrap();
+        let mut persistence = ReadingPersistence::open(&database.path, scope()).unwrap();
         persistence
             .set("article-existing", ReadingStatus::Saved, 10)
             .unwrap();
@@ -215,7 +160,6 @@ fn rollover_fences_old_generation_events_and_waits_for_worker_quiesce() {
         reading_persistence: Some(reading_persistence_worker::spawn(
             database.path.clone(),
             scope(),
-            Arc::clone(&provider),
             notify(),
             0,
         )),
@@ -236,153 +180,6 @@ fn rollover_fences_old_generation_events_and_waits_for_worker_quiesce() {
     assert!(state.persistence_workers_quiesced());
     assert_eq!(state.persistence_generation, 1);
     assert_eq!(state.reading_status("article-existing"), ReadingStatus::Unread);
-}
-
-#[test]
-fn lock_quiesces_worker_clears_provider_and_rejects_reading_writes() {
-    let database = TempDatabase::new();
-    let cleared = Arc::new(AtomicBool::new(false));
-    let provider: Arc<dyn StorageKeyProvider> = Arc::new(TrackingKeyProvider {
-        key: StorageKey::from_bytes(&[0xB8; STORAGE_KEY_BYTES]).expect("valid test key"),
-        cleared: Arc::clone(&cleared),
-    });
-    let key = provider.get_or_create("default", "local").unwrap();
-    let mut state = State {
-        reading_persistence: Some(reading_persistence_worker::spawn(
-            database.path.clone(),
-            scope(),
-            Arc::clone(&provider),
-            notify(),
-            0,
-        )),
-        persistence_state: PersistenceState::Unlocked,
-        persistence_path: Some(database.path.clone()),
-        persistence_provider: Some(Arc::clone(&provider)),
-        persistence_notify: Some(notify()),
-        ..State::default()
-    };
-
-    state.lock_persistence();
-    assert_eq!(state.persistence_state, PersistenceState::Locked);
-    assert!(!state.set_reading_status("locked-article", ReadingStatus::Saved));
-    for _ in 0..200 {
-        state.poll_reading_persistence();
-        if state.persistence_workers_quiesced() && cleared.load(Ordering::Acquire) {
-            break;
-        }
-        thread::sleep(Duration::from_millis(1));
-    }
-    assert!(state.persistence_workers_quiesced());
-    assert!(cleared.load(Ordering::Acquire));
-    let reopened = ReadingPersistence::open_encrypted(&database.path, scope(), &key).unwrap();
-    assert_eq!(reopened.status("locked-article").unwrap(), ReadingStatus::Unread);
-}
-
-#[test]
-fn unlock_starts_new_generation_and_hydrates_existing_reading_data() {
-    let database = TempDatabase::new();
-    let provider: Arc<dyn StorageKeyProvider> = Arc::new(TrackingKeyProvider {
-        key: StorageKey::from_bytes(&[0xC9; STORAGE_KEY_BYTES]).expect("valid test key"),
-        cleared: Arc::new(AtomicBool::new(false)),
-    });
-    let key = provider.get_or_create("default", "local").unwrap();
-    {
-        let mut persistence =
-            ReadingPersistence::open_encrypted(&database.path, scope(), &key).unwrap();
-        persistence
-            .set("unlock-article", ReadingStatus::Saved, 30)
-            .unwrap();
-    }
-    let mut state = State {
-        persistence_state: PersistenceState::Locked,
-        persistence_generation: 1,
-        persistence_path: Some(database.path.clone()),
-        persistence_provider: Some(Arc::clone(&provider)),
-        persistence_notify: Some(notify()),
-        ..State::default()
-    };
-
-    assert!(state.unlock_persistence());
-    assert_eq!(state.persistence_state, PersistenceState::Unlocking);
-    for _ in 0..400 {
-        state.poll_reading_persistence();
-        state.poll_history_persistence();
-        if state.persistence_state == PersistenceState::Unlocked
-            && state.reading_status("unlock-article") == ReadingStatus::Saved
-        {
-            break;
-        }
-        thread::sleep(Duration::from_millis(1));
-    }
-    assert_eq!(
-        state.persistence_state,
-        PersistenceState::Unlocked,
-        "reading error: {:?}; history error: {:?}",
-        state.reading_persistence_error,
-        state.history_persistence_error
-    );
-    assert_eq!(state.reading_status("unlock-article"), ReadingStatus::Saved);
-    assert_eq!(
-        state
-            .reading_persistence
-            .as_ref()
-            .expect("unlocked reading worker")
-            .generation(),
-        1
-    );
-    state.lock_persistence();
-    for _ in 0..200 {
-        state.poll_reading_persistence();
-        state.poll_history_persistence();
-        if state.persistence_workers_quiesced() {
-            break;
-        }
-        thread::sleep(Duration::from_millis(1));
-    }
-}
-
-#[test]
-fn failed_unlock_keeps_existing_database_data_and_enters_unavailable() {
-    let database = TempDatabase::new();
-    let unavailable = Arc::new(AtomicBool::new(false));
-    let provider = Arc::new(ToggleKeyProvider {
-        key: StorageKey::from_bytes(&[0xDA; STORAGE_KEY_BYTES]).expect("valid test key"),
-        unavailable: Arc::clone(&unavailable),
-    });
-    let key = provider.get_or_create("default", "local").unwrap();
-    {
-        let mut persistence =
-            ReadingPersistence::open_encrypted(&database.path, scope(), &key).unwrap();
-        persistence
-            .set("failed-unlock", ReadingStatus::Saved, 40)
-            .unwrap();
-    }
-    unavailable.store(true, Ordering::Release);
-    let provider: Arc<dyn StorageKeyProvider> = provider;
-    let mut state = State {
-        persistence_state: PersistenceState::Locked,
-        persistence_generation: 2,
-        persistence_path: Some(database.path.clone()),
-        persistence_provider: Some(Arc::clone(&provider)),
-        persistence_notify: Some(notify()),
-        ..State::default()
-    };
-
-    assert!(state.unlock_persistence());
-    for _ in 0..400 {
-        state.poll_reading_persistence();
-        state.poll_history_persistence();
-        if state.persistence_state == PersistenceState::Unavailable
-            && state.persistence_workers_quiesced()
-        {
-            break;
-        }
-        thread::sleep(Duration::from_millis(1));
-    }
-    assert_eq!(state.persistence_state, PersistenceState::Unavailable);
-    assert!(state.persistence_workers_quiesced());
-    let reopened = ReadingPersistence::open_encrypted(&database.path, scope(), &key).unwrap();
-    assert_eq!(reopened.status("failed-unlock").unwrap(), ReadingStatus::Saved);
 }
 
 #[test]
@@ -408,7 +205,7 @@ fn hydration_override_limit_rejects_without_queueing_the_extra_write() {
 #[test]
 fn worker_open_failure_is_visible_and_stops_later_writes() {
     let path = std::env::temp_dir();
-    let handle = reading_persistence_worker::spawn(path, scope(), provider(), notify(), 0);
+    let handle = reading_persistence_worker::spawn(path, scope(), notify(), 0);
     assert!(matches!(wait_event(&handle), Event::Error(_)));
     assert_eq!(handle.try_stop(), Err(SendError::WorkerStopped));
     for _ in 0..100 {
@@ -423,17 +220,11 @@ fn worker_open_failure_is_visible_and_stops_later_writes() {
 }
 
 #[test]
-fn worker_stop_drains_writes_rejects_follow_up_commands_and_clears_provider_cache() {
+fn worker_stop_drains_writes_and_rejects_follow_up_commands() {
     let database = TempDatabase::new();
-    let cleared = Arc::new(AtomicBool::new(false));
-    let provider: Arc<dyn StorageKeyProvider> = Arc::new(TrackingKeyProvider {
-        key: StorageKey::from_bytes(&[0xA7; STORAGE_KEY_BYTES]).expect("valid test key"),
-        cleared: Arc::clone(&cleared),
-    });
     let handle = reading_persistence_worker::spawn(
         database.path.clone(),
         scope(),
-        provider,
         notify(),
         0,
     );
@@ -451,14 +242,9 @@ fn worker_stop_drains_writes_rejects_follow_up_commands_and_clears_provider_cach
 
     assert!(matches!(wait_event(&handle), Event::WriteApplied));
     assert!(matches!(wait_event(&handle), Event::Stopped));
-    for _ in 0..200 {
-        if cleared.load(Ordering::Acquire) {
-            break;
-        }
-        thread::sleep(Duration::from_millis(1));
-    }
-    assert!(cleared.load(Ordering::Acquire));
     assert_eq!(handle.try_stop(), Err(SendError::WorkerStopped));
+    let reopened = ReadingPersistence::open(&database.path, scope()).unwrap();
+    assert_eq!(reopened.status("queued-article").unwrap(), ReadingStatus::Read);
 }
 
 fn event_name(event: &Event) -> &'static str {
