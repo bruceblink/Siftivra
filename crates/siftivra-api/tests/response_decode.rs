@@ -615,3 +615,57 @@ fn request_aware_batch_decode_checks_filter_echo_and_accepts_empty_partial() {
             if request_id == RequestId::new(12)
     ));
 }
+
+#[test]
+fn request_aware_decoders_preserve_unknown_error_code_diagnostics() {
+    let unknown_code = "FUTURE_SOURCE_ERROR";
+
+    let mut source_items = source_items_echo_value();
+    source_items["errors"] = serde_json::json!([{
+        "code": unknown_code,
+        "sourceId": "rss",
+        "message": "future diagnostic"
+    }]);
+    let source_request = SourceItemsRequest {
+        expected_source_id: "rss".into(),
+        since: Some(serde_json::json!(1_780_000_000_000_u64)),
+        limit: Some(20),
+        latest: false,
+    };
+    let decoded_source = decode_source_items_for_request(
+        response(
+            24,
+            200,
+            serde_json::to_vec(&source_items).expect("encode source-items fixture"),
+        ),
+        &source_request,
+    )
+    .expect("unknown source error code remains an opaque diagnostic");
+    assert_eq!(decoded_source.errors[0].code.as_deref(), Some(unknown_code));
+
+    let mut batch = batch_echo_value();
+    batch["meta"]["partial"] = Value::Bool(true);
+    batch["errors"] = serde_json::json!([{
+        "code": unknown_code,
+        "sourceId": "rss",
+        "message": "future diagnostic"
+    }]);
+    let batch_request = SourceBatchRequest {
+        source_ids: vec!["rss".into()],
+        columns: Vec::new(),
+        types: Vec::new(),
+        since: Some(serde_json::json!(1_780_000_000_000_u64)),
+        limit: Some(20),
+        latest: false,
+    };
+    let decoded_batch = decode_batch_for_request(
+        response(
+            25,
+            200,
+            serde_json::to_vec(&batch).expect("encode batch fixture"),
+        ),
+        &batch_request,
+    )
+    .expect("unknown batch error code remains an opaque diagnostic");
+    assert_eq!(decoded_batch.errors[0].code.as_deref(), Some(unknown_code));
+}
