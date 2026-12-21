@@ -10,6 +10,7 @@ mod history_persistence;
 mod history_persistence_worker;
 mod history_state;
 mod key_provider;
+mod persistence_session;
 pub mod reading_persistence;
 mod reading_persistence_worker;
 mod reading_ui;

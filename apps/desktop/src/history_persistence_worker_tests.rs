@@ -15,7 +15,7 @@ use crate::feed::{FeedStatus, HistorySearchResult, HistorySnapshotWrite};
 use crate::history_persistence::{HistoryPersistence, HistoryPersistenceError, history_scope};
 use crate::history_persistence_worker::{self, Event};
 use crate::key_provider::{KeyProviderError, MemoryKeyProvider, StorageKeyProvider};
-use crate::state::{State, Workspace};
+use crate::state::{PersistenceState, State, Workspace};
 
 static TEMP_DATABASE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
@@ -155,7 +155,9 @@ fn wait_ready(handle: &history_persistence_worker::Handle) {
 
 #[test]
 fn default_state_does_not_start_history_persistence_worker() {
-    assert!(State::default().history_persistence.is_none());
+    let state = State::default();
+    assert!(state.history_persistence.is_none());
+    assert_eq!(state.persistence_state, PersistenceState::SessionOnly);
 }
 
 #[test]
@@ -206,6 +208,27 @@ fn setup_keeps_existing_history_worker_until_quiesced() {
         .hydrate("https://fixture.test", &request("rust"))
         .expect("hydrate existing worker database")
         .is_some());
+}
+
+#[test]
+fn locked_history_save_is_rejected_without_starting_storage_io() {
+    let mut state = State {
+        persistence_state: PersistenceState::Locked,
+        persistence_provider: Some(provider()),
+        history_persistence_enabled: true,
+        ..State::default()
+    };
+    let snapshot = HistorySnapshotWrite {
+        base_url: "https://fixture.test".to_owned(),
+        request: request("rust"),
+        payload: HISTORY_SEARCH_JSON.to_vec(),
+        fetched_at_ms: 1_780_000_000_000,
+    };
+
+    state.persist_history_snapshot(snapshot);
+
+    assert!(state.history_persistence.is_none());
+    assert!(state.history_pending_snapshot.is_none());
 }
 
 #[test]

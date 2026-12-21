@@ -107,8 +107,16 @@ impl State {
         }
     }
 
-    fn persist_history_snapshot(&mut self, snapshot: crate::feed::HistorySnapshotWrite) {
+    pub(crate) fn persist_history_snapshot(&mut self, snapshot: crate::feed::HistorySnapshotWrite) {
         if !self.history_persistence_enabled {
+            return;
+        }
+        if self.persistence_provider.is_some()
+            && self.persistence_state != crate::state::PersistenceState::Unlocked
+        {
+            if self.persistence_state == crate::state::PersistenceState::Unlocking {
+                self.history_pending_snapshot = Some(snapshot);
+            }
             return;
         }
         let Some(worker) = &self.history_persistence else {
@@ -129,12 +137,20 @@ impl State {
 
     pub(crate) fn poll_history_persistence(&mut self) -> bool {
         let mut changed = false;
+        let current_worker_terminated = self
+            .history_persistence
+            .as_ref()
+            .filter(|worker| {
+                worker.generation() == self.persistence_generation
+                    && self.history_persistence_stop_pending
+            })
+            .is_some_and(history_persistence_worker::Handle::is_terminated);
         let stale_worker_terminated = self
             .history_persistence
             .as_ref()
             .filter(|worker| worker.generation() != self.persistence_generation)
             .is_some_and(history_persistence_worker::Handle::is_terminated);
-        if stale_worker_terminated {
+        if current_worker_terminated || stale_worker_terminated {
             self.history_persistence = None;
             self.history_persistence_stop_pending = false;
             changed = true;
@@ -166,6 +182,10 @@ impl State {
                         .as_ref()
                         .map(history_persistence_worker::Handle::generation)
                         == Some(event.generation)
+                    && self
+                        .history_persistence
+                        .as_ref()
+                        .is_some_and(history_persistence_worker::Handle::is_terminated)
                 {
                     self.history_persistence = None;
                     self.history_persistence_stop_pending = false;
@@ -200,6 +220,7 @@ impl State {
                     }
                 }
                 history_persistence_worker::Event::Ready => {
+                    self.mark_history_persistence_ready();
                     if let Some(snapshot) = self.history_pending_snapshot.take() {
                         self.persist_history_snapshot(snapshot);
                     }
@@ -209,16 +230,26 @@ impl State {
                     changed = true;
                 }
                 history_persistence_worker::Event::Stopped => {
-                    self.history_persistence = None;
-                    self.history_persistence_stop_pending = false;
+                    if self
+                        .history_persistence
+                        .as_ref()
+                        .is_some_and(history_persistence_worker::Handle::is_terminated)
+                    {
+                        self.history_persistence = None;
+                        self.history_persistence_stop_pending = false;
+                    } else {
+                        self.history_persistence_stop_pending = true;
+                    }
                     self.history_persistence_enabled = false;
                     self.history_pending_snapshot = None;
                     self.history_persistence_error =
                         Some("history persistence worker stopped".to_owned());
+                    self.mark_persistence_unavailable();
                     changed = true;
                 }
                 history_persistence_worker::Event::Error(error) => {
                     self.history_persistence_error = Some(error);
+                    self.mark_persistence_unavailable();
                     changed = true;
                 }
             }
