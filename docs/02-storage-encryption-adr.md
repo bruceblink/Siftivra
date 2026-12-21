@@ -2,7 +2,7 @@
 
 状态：已批准方案，运行时部分实现。本文定义实现边界和验收条件；完整加密验收尚未完成，也不代表 S2 已通过。
 
-提案形成时的历史文档基线为 `3ab550b`，该提交只包含本提案；提案形成时的运行时代码基线为 `d203437`。当前文档状态以 `docs/development-plan.md` 和 `docs/s2-acceptance-record.md` 为准；当前参考运行时代码基线为 `ed0b1f1`（`test(storage): verify SIGKILL recovery rollback`；前置 `1ce6cc9`、`d1809f9`）；当前已启用 SQLCipher encrypted Storage、32-byte StorageKey、macOS Keychain worker、显式 plaintext->encrypted migration、encrypted database-file export、整库 encrypted database-file restore 和 explicit key rotation；新增 restore schema v3 fail-closed、symlink restore source 拒绝、collision-safe profile/account KeyProvider identity 回归和 no-replace hard-link 发布语义，并保留 legacy identity 读取回退。`Storage::export_snapshot`/`import_snapshot` 的 JSON 仅是受字段、大小和事务边界保护的内部 plaintext compatibility snapshot，不是用户安全导出、加密备份或跨设备恢复包。安全导出和恢复继续使用 SQLCipher database-file export/restore。encrypted JSON envelope 是未来需要单独 ADR、格式冻结和验收的能力，当前未批准且不属于 S2 的安全导出要求；正式应用 account/登录 Keychain 生命周期、内核崩溃、跨版本迁移和跨设备 recovery 仍未完成。
+提案形成时的历史文档基线为 `3ab550b`，该提交只包含本提案；提案形成时的运行时代码基线为 `d203437`。当前文档状态以 `docs/development-plan.md` 和 `docs/s2-acceptance-record.md` 为准；当前参考运行时代码基线为 `05e8b2e`（`test(storage): cover encrypted export restore roundtrip`；前置 `ed0b1f1`、`1ce6cc9`、`d1809f9`）；当前已启用 SQLCipher encrypted Storage、32-byte StorageKey、macOS Keychain worker、显式 plaintext->encrypted migration、encrypted database-file export、整库 encrypted database-file restore 和 explicit key rotation；新增 restore schema v3 fail-closed、symlink restore source 拒绝、collision-safe profile/account KeyProvider identity 回归、no-replace hard-link 发布语义和 encrypted export/restore 端到端组合回归，并保留 legacy identity 读取回退。`Storage::export_snapshot`/`import_snapshot` 的 JSON 仅是受字段、大小和事务边界保护的内部 plaintext compatibility snapshot，不是用户安全导出、加密备份或跨设备恢复包。安全导出和恢复继续使用 SQLCipher database-file export/restore。encrypted JSON envelope 是未来需要单独 ADR、格式冻结和验收的能力，当前未批准且不属于 S2 的安全导出要求；正式应用 account/登录 Keychain 生命周期、内核崩溃、跨版本迁移和跨设备 recovery 仍未完成。
 
 ## 术语和命名规则
 
@@ -147,6 +147,10 @@
 
 `ed0b1f1` 增加 Unix-only 进程 SIGKILL recovery 回归：子进程在未提交事务内写入 marker，父进程通过 `Child::kill` 取得 signal 9，重开临时数据库后 baseline 保留且 partial rows 未发布。该证据覆盖进程 SIGKILL，不等同 kernel panic、断电、真实内核崩溃或完整主机故障恢复。
 
+## 端到端 encrypted export/restore 组合回归
+
+`05e8b2e` 使用隔离临时数据库先写入 cache/reading，再通过 `Storage::export_encrypted_to` 生成 SQLCipher backup，并使用 `Storage::restore_encrypted_from` 恢复到新目标。回归验证源文件和备份文件字节不变、备份没有明文 SQLite 头、目标 snapshot 与关闭重开后的 snapshot 一致，以及源目录和目标目录的 migration temp 文件清理。该确定性组合证据不等同 kernel panic、断电、跨设备 recovery 或完整主机故障恢复。
+
 磁盘故障恢复使用不同的日志模式。加密 Storage 使用 SQLite `DELETE` rollback journal。真实 `ENOSPC` 可能在 SQLCipher WAL 中留下约 3.1 MiB 的部分 WAL，并导致原 key 关闭重开失败；`DELETE` journal 允许 SQLite 回滚失败事务并在释放空间后保留已提交数据。明文 Storage 继续使用 WAL，以保持既有读取行为。
 
 ## 真实隔离故障恢复证据（2026-12-21）
@@ -187,4 +191,4 @@
 
 ## 当前结论
 
-本文是已批准、运行时部分实现的设计方案。提案形成时的运行时代码基线 `d203437` 没有运行时加密实现；历史文档基线 `3ab550b` 只记录本提案。当前参考运行时代码基线 `ed0b1f1` 已实现 SQLCipher encrypted Storage、Keychain worker、显式明文迁移、encrypted database-file export、`Storage::restore_encrypted_from` 整库恢复、explicit key rotation、restore schema v3 fail-closed、symlink restore source 拒绝、collision-safe profile/account KeyProvider identity、no-replace hard-link 发布语义、rekey 错误分类和进程 SIGKILL recovery 回归。当前 60/60 个 `siftivra-storage` tests 通过。内部 plaintext compatibility snapshot 不属于安全导出，未来 encrypted JSON envelope 未批准；真实应用 account、当前登录 Keychain/用户会话锁定与应用重启生命周期、内核崩溃、跨版本迁移和跨设备 recovery 尚未完成，S2 仍未通过。
+本文是已批准、运行时部分实现的设计方案。提案形成时的运行时代码基线 `d203437` 没有运行时加密实现；历史文档基线 `3ab550b` 只记录本提案。当前参考运行时代码基线 `05e8b2e` 已实现 SQLCipher encrypted Storage、Keychain worker、显式明文迁移、encrypted database-file export、`Storage::restore_encrypted_from` 整库恢复、explicit key rotation、restore schema v3 fail-closed、symlink restore source 拒绝、collision-safe profile/account KeyProvider identity、no-replace hard-link 发布语义、rekey 错误分类、进程 SIGKILL recovery 和 encrypted export/restore 端到端组合回归。当前 61/61 个 `siftivra-storage` tests 通过。内部 plaintext compatibility snapshot 不属于安全导出，未来 encrypted JSON envelope 未批准；真实应用 account、当前登录 Keychain/用户会话锁定与应用重启生命周期、内核崩溃、跨版本迁移和跨设备 recovery 尚未完成，S2 仍未通过。
