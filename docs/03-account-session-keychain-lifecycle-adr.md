@@ -1,8 +1,10 @@
 # ADR：桌面账户、会话和 Keychain 生命周期
 
-状态：待批准的正式账户设计；本地显式持久化 app lock 生命周期已实现。本文仍不代表正式 account/login/session 模型已经接入。
+状态：保留为可选设计，不属于当前主线；正式账户、Keychain 生命周期和本地 app lock 不在当前 S2 必需范围。本文不代表正式 account/login/session 模型已经接入。
 
-当前运行时代码基线为 `4532593`（`feat(desktop): add account session boundary`）。前置 `82de646` 在 `6aabd16` 的本地持久化状态机上增加 Rune 侧栏 `Local storage` 卡片；只有 `persistence_provider.is_some()`，也就是显式设置 `SIFTIVRA_STORAGE_PATH` 时显示。`SessionOnly` 默认隐藏，`Unlocked` 显示 `Lock local storage`，`Locked`/`Unavailable` 显示 `Unlock local storage`，`Unlocking` 显示不可重复触发的 `Unlocking local storage…`，动作复用 `State::lock_persistence` / `State::unlock_persistence`。`4532593` 的 `account_session.rs` 是不连接网络的内部边界骨架，只提供有界 `AccountScope`、内存 `LoginSession` 和 generation fencing 规则，不接入远端认证、State、KeyProvider、Keychain 或正式账户 UI。该功能仍只覆盖显式 `SIFTIVRA_STORAGE_PATH` 的本地持久化状态机，不创建正式账户，不处理系统 Keychain 原生锁定事件，也不提供正式账户 UI。
+当前运行时代码基线为 `aff6612`（`feat(desktop): use plain sqlite persistence`）。正式账户、Keychain 生命周期和本地 app lock 不属于当前主线。`aff6612` 的桌面显式 `SIFTIVRA_STORAGE_PATH` 运行路径使用 plain SQLite worker，默认无环境变量保持 `SessionOnly`；主线不接入远端认证、KeyProvider、Keychain 或账户 UI，也不显示 Lock/Unlock 控件。本文保留为未来可选设计和历史边界。
+
+范围调整（2026-12-21）：用户明确不要求正式 account/login、Keychain 生命周期、桌面 app lock/unlock 或本机数据加密。当前桌面主线保持 session-only；显式 `SIFTIVRA_STORAGE_PATH` 已使用有界 plain SQLite 本地存储。本文保留为未来可选设计和历史边界，不再作为当前 S2 的批准门禁或退出条件。未使用的 `account_session.rs` 已移除；当前主线不接入 State、KeyProvider、Keychain 或正式 UI。
 
 ## 术语和命名规则
 
@@ -23,7 +25,7 @@
 
 - 当前 `apps/desktop/src/state.rs` 在启用 `SIFTIVRA_STORAGE_PATH` 时固定使用 `profile=default`、`account_scope=local`。这两个值表示本地测试范围，不代表正式账户。
 - 当前 `PlatformKeyProvider` 在 identity 命中内存缓存时不再次访问 Keychain。系统 Keychain 锁定后，已有进程可能继续使用内存中的密钥。这个行为不能作为锁定安全语义。
-- 当前 desktop tests 通过 MemoryKeyProvider、fixture、直接 adapter 和 account/session 边界验证了 96 个测试。真实 Keychain 验收覆盖临时 Keychain、正式 service 字符串和临时 profile/account；它没有覆盖真实应用账户、登录会话、应用重启或当前登录 Keychain 生命周期。
+- 当前 desktop tests 为 82 个；plain SQLite worker 覆盖有界 hydration/write、worker stop、generation fence、scope 隔离、错误可见和关闭重开。SQLCipher/Keychain 验收仍是可选兼容能力，不代表当前桌面主线。
 - 当前 SQLCipher Storage、显式明文迁移、数据库文件导出/恢复和 key rotation 已有运行时代码。加密 JSON envelope、跨设备 recovery 和正式账户生命周期仍未完成。
 - 2026-12-21 的真实 Rune 原生复验使用隔离临时 app `Siftivra Native Acceptance` 和合成测试数据。AX 选择 Feed 文章后详情显示 source、title、published、article ID、status 和 Open article；Save 后 saved=1 且状态为 Saved，Read 后状态为 Read，Hide 后 Feed 为 3 条；Hidden workspace 显示 1 条，Unhide 后为 0 条，返回 Feed 后恢复 4 条。Open article 打开临时 Chrome 标签 `https://example.test/articles/rust-offline`，随后关闭；该合成链接返回 `ERR_CONNECTION_CLOSED`，未发真实 LatestNews 请求。该复验未执行手工拖动缩放，也不覆盖正式账户或系统 Keychain 生命周期。
 
@@ -110,9 +112,9 @@
 
 ## 当前实现状态和退出条件
 
-当前桌面仍没有正式 account/login/session API、账户切换流程或系统 Keychain 原生锁定/解锁事件。`account_session.rs` 只提供不连接网络的内部边界骨架：入口层校验 provider/subject，使用长度前缀形成稳定 `AccountScope`；`LoginSessionManager` 只保存 scope 和 generation，并为登录、切换、过期和注销提供内存状态转移。它不替换 `State::setup` 的本地 `default/local` identity，不保存 token/密码，也不接入 KeyProvider 或 UI。`State::setup` 在显式 `SIFTIVRA_STORAGE_PATH` 下使用本地 `default/local` identity，并由 `PersistenceState` 管理本地 app lock；Rune 侧栏仅在 `persistence_provider.is_some()` 时显示 `Local storage` 卡片，`SessionOnly` 隐藏，`Unlocking` 显示不可重复触发的状态文本，Lock/Unlock 动作复用 `State::lock_persistence` / `State::unlock_persistence`。无环境变量时仍为 `SessionOnly`。这组控件不等同正式账户 UI。现有真实 Keychain 证据只覆盖隔离临时 Keychain 和直接 provider/Cargo harness。正式账户运行时接入前必须先批准本 ADR，并完成正式账户和 macOS 原生生命周期矩阵。
+当前桌面不接入正式 account/login/session、账户切换或系统 Keychain 原生锁定/解锁事件。桌面主线使用 plain SQLite：显式 `SIFTIVRA_STORAGE_PATH` 启动有界 reading/history worker，状态仅表示 `SessionOnly/Starting/Ready/Unavailable`，worker 使用独立 generation 进行旧事件隔离。无环境变量时保持 `SessionOnly`。SQLCipher、KeyProvider、Keychain 和 app lock 只作为未来可选能力，正式账户设计不阻塞当前 S2 主线。
 
-S2 不能因为临时 Keychain 读写成功、MemoryKeyProvider 测试通过、本地 app lock 状态机或应用启动成功而标记账户生命周期完成。已完成本地显式持久化的 `SessionOnly/Unlocking/Unlocked/Locked/Unavailable` 状态、双 worker Ready 门槛、generation rollover/quiesce、停止时 key cache 清理和锁定写入拒绝，以及显式持久化下的 Rune 侧栏 Lock/Unlock 控件。未完成项包括正式账户身份来源、login session 认证边界、账户切换、系统 Keychain 原生锁定/解锁事件、正式账户 UI、应用重启、迁移和完整恢复。
+正式账户生命周期不属于当前 S2 退出条件。当前主线只要求默认 `SessionOnly`、显式 plain SQLite 路径、有界 worker IO、generation fence、关闭重开和错误可见；正式账户身份来源、login session 认证、账户切换、系统 Keychain 原生事件、正式账户 UI、应用重启和账户迁移继续保留为未来可选范围。
 
 ## 关联文档
 
