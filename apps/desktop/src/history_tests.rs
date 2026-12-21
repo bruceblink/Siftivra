@@ -179,6 +179,20 @@ fn history_fixture_scene_sets_history_and_event_state() {
 }
 
 #[test]
+fn history_article_without_event_id_has_no_load_target() {
+    let state = State {
+        workspace: Workspace::History,
+        feed_items: vec![history_item("history-without-event")],
+        selected_item: Some("history-without-event".to_owned()),
+        ..State::default()
+    };
+
+    assert!(state
+        .history_event_id_for_article("history-without-event")
+        .is_none());
+}
+
+#[test]
 fn history_scene_requires_explicit_base_and_nonempty_query() {
     let mut state = State::default();
 

@@ -218,24 +218,36 @@ pub(super) fn detail_panel(selected_item: Option<&FeedItem>, state: &State, them
         .child(text(format!("Published · {}", item.published_at)).color(theme.text_secondary))
         .child(text(format!("Article ID · {}", item.id)).color(theme.text_secondary))
         .child(text(format!("Status · {status_label}")).color(theme.text_secondary));
-    if state.workspace == Workspace::History
-        && state.history_event_id_for_article(&item.id).is_some()
-    {
-        let article_id = item.id.clone();
-        panel = panel.child(
-            el()
-                .key("history-event-load")
-                .role("button")
-                .label("Load registered event detail")
-                .focusable(true)
-                .h(38.0)
-                .w_full()
-                .center()
-                .radius(9.0)
-                .fill(tok::accent(0, true))
-                .on_press(move |state: &mut State| state.begin_history_event_refresh(&article_id))
-                .child(text("Load event detail").color(theme.text)),
-        );
+    if state.workspace == Workspace::History {
+        if state.history_event_id_for_article(&item.id).is_some() {
+            let article_id = item.id.clone();
+            panel = panel.child(
+                el()
+                    .key("history-event-load")
+                    .role("button")
+                    .label("Load registered event detail")
+                    .focusable(true)
+                    .h(38.0)
+                    .w_full()
+                    .center()
+                    .radius(9.0)
+                    .fill(tok::accent(0, true))
+                    .on_press(move |state: &mut State| {
+                        state.begin_history_event_refresh(&article_id)
+                    })
+                    .child(text("Load event detail").color(theme.text)),
+            );
+        } else {
+            panel = panel.child(
+                row()
+                    .key("history-event-unavailable")
+                    .w_full()
+                    .padding(8.0)
+                    .radius(8.0)
+                    .fill(theme.bg)
+                    .child(text("No registered event detail").color(theme.text_secondary)),
+            );
+        }
     }
     if let Some(url) = safe_external_url(&item.url) {
         panel = panel.child(
