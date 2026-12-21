@@ -14,6 +14,8 @@
 
 2026-12-21 UI 与 hydration 主线增量：`87d82bb` 让 named `history` scene 在配置错误时仍进入 History workspace，三档 headless History tree（`1200x820`、`960x640`、`720x480`）均报告交通灯重叠为 0，并显示 History archive 与 history query；`820fcf5` 验证 plain SQLite search snapshot hydration 恢复 article eventId，dynamic event rows 仍不写入数据库；`f96345b` 在窄宽度下将 hero status pills 改为纵向布局；`3017ec9` 进一步堆叠紧凑 History 标题与操作并截断长状态文本，三档 tree 均为 `warnings=[]`、交通灯重叠为 0。desktop tests 保持 91/91，S2 仍未通过。
 2026-12-21 离线 History 场景与文本响应式主线增量：`8372771` 注册 `history-fixture` 离线合成场景，预置 article、event、source 和事件详情，供原生窗口和渲染树验收使用；场景不请求网络、不写 SQLite。Feed 标题/元数据和事件详情文本启用按任意位置换行。`cargo fmt --all -- --check`、desktop tests 92/92、desktop strict Clippy、`cargo build --manifest-path apps/desktop/Cargo.toml --locked`、`cargo test --workspace --locked` 和 `cargo clippy --workspace --all-targets --locked -- -D warnings` 均通过；`1200x820`、`960x640`、`720x480` 的 headless tree 均为 `warnings=[]`、交通灯重叠为 0，且保留 `history-query`、`history-event-detail`、`history-event-load`、`history-event-next`。该场景不替代真实 LatestNews 兼容性、真实原生拖动缩放或事件 endpoint 验收，S2 仍未通过。
+2026-12-21 原生窗口最小尺寸只读验收（当前 HEAD `7eede76`，运行时代码基线 `8372771`）：使用 `cargo run --manifest-path apps/desktop/Cargo.toml --locked -- --scene history-fixture --size ...` 启动真实 macOS 窗口。请求 `720x480` 和 `960x640` 均被窗口约束为相同的 CGWindow bounds `864x577`（显示缩放约 `0.9`，对应逻辑 `960x640`），请求 `1200x820` 得到 `1080x739`，证明初始最小尺寸约束生效。`osascript` 返回 `-25211` 辅助访问权限错误；CGEvent 拖动未改变尺寸，黑色 `screencapture` 未作为证据；手工拖动仍未验收。检查结束后已清理进程和临时文件。
+2026-12-21 真实服务事件只读审查（当前 HEAD `7eede76`，运行时代码基线 `8372771`）：环境为 macOS arm64、Rust `1.100.1`。临时 harness 复用 `UreqTransport`/`decode_article_search`，只请求 `GET https://news.likanug.top/api/v1/articles/search?q=rust&limit=20`；HTTP `200`、响应 `7928` bytes、decoder PASS、`16` items、`event_ids=0`。请求未携带认证头或 Cookie，未发事件 GET、写入、`maintenance`、`refresh`、`force` 或 `clearCache`；响应只在内存中解析，harness 已清理。真实 event endpoint 仍不可验收，S2 仍未通过。
 
 2026-12-21 真实服务只读复验：在代码基线 `1313178`（文档提交前的 HEAD `74f22a7`）上，单源 `hackernews` 的 SourceBatch `limit=20, latest=true` 返回 HTTP 200，`decode_batch_for_request` PASS，`requested/resolved=1/1`、`items/unfiltered=20/30`、`partial=false`、`omitted=0`、`errors=0`、status=`Success`。同一基线的 History `article-search` 使用动态 enabled source、`q=rust`、`since=1700000000000`、`limit=20` 返回 HTTP 200，`decode_article_search` PASS，`status=Ok`、`searchMode=Like`、`items/itemCount=0/0`、`errors=0`，source/since/limit 回显匹配，`event_ids=0`，未发送事件请求。两次审查均无认证头/Cookie/token、无写入或维护请求，正文只在内存解析，临时 harness 已删除；证据只覆盖单源 latest 和 source+since 合法空结果，不代表完整服务或 History/事件兼容。S2 仍未通过。
 2026-12-21 真实服务增量：运行时代码基线 `3017ec9` 的 `q=ai` node/sources/article-search 均 HTTP `200`，响应为 `13,701/12,913/12,367` bytes，`decode_node`/`decode_sources`/`decode_article_search` 均 PASS；node 为 id=`latestnews`、version=`0.9.3`、`errors=0`，sources 为 `56` 个 source、`56` 个 enabled、`errors=0`，article-search 为 `status=Ok`、`mode=Like`（`searchMode=Like`）、`items=20`、`itemCount=20`、`errors=0`、`source`/`since` 未设置、`limit=20`、`valid_event_ids=0`。请求无认证且无写入，正文仅在内存解析，harness 已清理；未发事件 GET，不能验收真实事件 endpoint。S2 仍未通过。
@@ -142,7 +144,7 @@
 
 真实隔离磁盘满、写入中断和受控崩溃重开已通过；内核崩溃、跨版本迁移、完整导出恢复、正式 Keychain service/account、Keychain system lock/unlock/app restart lifecycle 和跨设备 recovery 仍未完成，S2 仍未通过。
 
-当前下一步：完成真实 UI/响应式验收、远端显式 opt-in 验收、plain SQLite worker recovery 和完整服务兼容性审查。正式 account/login、Keychain 生命周期和本机加密不阻塞当前主线。手工拖动缩放、跨版本/跨设备 recovery、内核崩溃证据和更广泛服务兼容性仍未完成。
+当前下一步：完成真实 UI/响应式验收的剩余手工拖动缩放、远端显式 opt-in 验收、plain SQLite worker recovery、真实 event endpoint 和完整服务兼容性审查。正式 account/login、Keychain 生命周期和本机加密不阻塞当前主线。跨版本/跨设备 recovery、内核崩溃证据和更广泛服务兼容性仍未完成。
 
 ## S3 性能与三桌面平台（1–2 周）
 
