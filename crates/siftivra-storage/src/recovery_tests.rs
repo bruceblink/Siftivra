@@ -6,6 +6,15 @@ use std::sync::atomic::Ordering;
 
 use rusqlite::ErrorCode;
 
+fn committed_history_scope(query: &str) -> HistorySearchScope {
+    HistorySearchScope::new(
+        HistorySearchScopeInput::new("node-process", "v1", "account", "profile", query, 30)
+            .with_source_key("hackernews")
+            .with_since_key("1700000000000"),
+    )
+    .unwrap()
+}
+
 #[test]
 fn interrupted_write_transaction_rolls_back_and_reopens_cleanly() {
     let database = TempDatabase::new();
@@ -196,6 +205,8 @@ fn independent_process_commits_are_visible_without_clearing_reading_state() {
     let database = TempDatabase::new();
     let process_scope = scope("node-process", "feed");
     let other_scope = scope("node-other", "feed");
+    let process_history_scope = committed_history_scope("rust");
+    let other_history_scope = committed_history_scope("other");
     let mut parent = Storage::open(&database.path).unwrap();
     parent
         .put_cache_snapshot(&other_scope, 5, b"other", true)
@@ -228,6 +239,20 @@ fn independent_process_commits_are_visible_without_clearing_reading_state() {
     );
     assert_eq!(
         parent
+            .get_history_search_snapshot(&process_history_scope)
+            .unwrap()
+            .unwrap()
+            .payload,
+        br#"{"status":"child"}"#
+    );
+    assert!(
+        parent
+            .get_history_search_snapshot(&other_history_scope)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        parent
             .get_cache_snapshot(&other_scope)
             .unwrap()
             .unwrap()
@@ -242,6 +267,12 @@ fn independent_process_commits_are_visible_without_clearing_reading_state() {
             .get_reading_state(&process_scope, "article-child")
             .unwrap(),
         ReadingStatus::Saved
+    );
+    assert!(
+        parent
+            .get_history_search_snapshot(&process_history_scope)
+            .unwrap()
+            .is_some()
     );
     assert!(parent.get_cache_snapshot(&other_scope).unwrap().is_some());
 }
@@ -465,5 +496,9 @@ fn committed_probe_child() {
         .unwrap();
     storage
         .set_reading_state(&process_scope, "article-child", ReadingStatus::Saved, 20)
+        .unwrap();
+    let history_scope = committed_history_scope("rust");
+    storage
+        .put_history_search_snapshot(&history_scope, 20, br#"{"status":"child"}"#, true)
         .unwrap();
 }
