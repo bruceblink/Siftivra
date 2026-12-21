@@ -136,11 +136,9 @@ fn valid_source_id(value: &str) -> bool {
     let Some(first) = chars.next() else {
         return false;
     };
-    value.chars().count() <= MAX_ID_LENGTH
+    value.encode_utf16().count() <= MAX_ID_LENGTH
         && first.is_ascii_alphanumeric()
-        && chars.all(|character| {
-            character.is_ascii_alphanumeric() || matches!(character, '.' | '_' | '-')
-        })
+        && chars.all(|character| !character.is_control() && !character.is_whitespace())
 }
 
 fn valid_event_id(value: &str) -> bool {
@@ -254,6 +252,19 @@ mod tests {
         let mut missing_source = row();
         missing_source["sourceIds"] = serde_json::json!([]);
         assert!(project_article_search_item(&missing_source).is_none());
+    }
+
+    #[test]
+    fn projection_matches_history_source_id_bounds() {
+        let mut valid = row();
+        valid["sourceIds"] = serde_json::json!(["rss/news"]);
+        assert!(project_article_search_item(&valid).is_some());
+
+        valid["sourceIds"] = serde_json::json!([format!("a{}", "😀".repeat(79))]);
+        assert!(project_article_search_item(&valid).is_some());
+
+        valid["sourceIds"] = serde_json::json!([format!("a{}", "😀".repeat(80))]);
+        assert!(project_article_search_item(&valid).is_none());
     }
 
     #[test]
