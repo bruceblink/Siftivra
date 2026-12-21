@@ -2,7 +2,7 @@
 
 状态：待批准的正式账户设计；本地显式持久化 app lock 生命周期已实现。本文仍不代表正式 account/login/session 模型已经接入。
 
-当前运行时代码基线为 `f70217e`（`test(desktop): tighten persistence control assertions`）。前置 `82de646` 在 `6aabd16` 的本地持久化状态机上增加 Rune 侧栏 `Local storage` 卡片；只有 `persistence_provider.is_some()`，也就是显式设置 `SIFTIVRA_STORAGE_PATH` 时显示。`SessionOnly` 默认隐藏，`Unlocked` 显示 `Lock local storage`，`Locked`/`Unavailable` 显示 `Unlock local storage`，`Unlocking` 显示不可重复触发的 `Unlocking local storage…`，动作复用 `State::lock_persistence` / `State::unlock_persistence`。当前工作树另有 `account_session.rs` 内部边界骨架，只提供有界 `AccountScope`、内存 `LoginSession` 和 generation fencing 规则，不接入远端认证、State、Keychain 或正式账户 UI。该功能仍只覆盖显式 `SIFTIVRA_STORAGE_PATH` 的本地持久化状态机，不创建正式账户，不处理系统 Keychain 原生锁定事件，也不提供正式账户 UI。
+当前运行时代码基线为 `4532593`（`feat(desktop): add account session boundary`）。前置 `82de646` 在 `6aabd16` 的本地持久化状态机上增加 Rune 侧栏 `Local storage` 卡片；只有 `persistence_provider.is_some()`，也就是显式设置 `SIFTIVRA_STORAGE_PATH` 时显示。`SessionOnly` 默认隐藏，`Unlocked` 显示 `Lock local storage`，`Locked`/`Unavailable` 显示 `Unlock local storage`，`Unlocking` 显示不可重复触发的 `Unlocking local storage…`，动作复用 `State::lock_persistence` / `State::unlock_persistence`。`4532593` 的 `account_session.rs` 是不连接网络的内部边界骨架，只提供有界 `AccountScope`、内存 `LoginSession` 和 generation fencing 规则，不接入远端认证、State、KeyProvider、Keychain 或正式账户 UI。该功能仍只覆盖显式 `SIFTIVRA_STORAGE_PATH` 的本地持久化状态机，不创建正式账户，不处理系统 Keychain 原生锁定事件，也不提供正式账户 UI。
 
 ## 术语和命名规则
 
@@ -25,6 +25,7 @@
 - 当前 `PlatformKeyProvider` 在 identity 命中内存缓存时不再次访问 Keychain。系统 Keychain 锁定后，已有进程可能继续使用内存中的密钥。这个行为不能作为锁定安全语义。
 - 当前 desktop tests 通过 MemoryKeyProvider、fixture、直接 adapter 和 account/session 边界验证了 96 个测试。真实 Keychain 验收覆盖临时 Keychain、正式 service 字符串和临时 profile/account；它没有覆盖真实应用账户、登录会话、应用重启或当前登录 Keychain 生命周期。
 - 当前 SQLCipher Storage、显式明文迁移、数据库文件导出/恢复和 key rotation 已有运行时代码。加密 JSON envelope、跨设备 recovery 和正式账户生命周期仍未完成。
+- 2026-12-21 的真实 Rune 原生复验使用隔离临时 app `Siftivra Native Acceptance` 和合成测试数据。AX 选择 Feed 文章后详情显示 source、title、published、article ID、status 和 Open article；Save 后 saved=1 且状态为 Saved，Read 后状态为 Read，Hide 后 Feed 为 3 条；Hidden workspace 显示 1 条，Unhide 后为 0 条，返回 Feed 后恢复 4 条。Open article 打开临时 Chrome 标签 `https://example.test/articles/rust-offline`，随后关闭；该合成链接返回 `ERR_CONNECTION_CLOSED`，未发真实 LatestNews 请求。该复验未执行手工拖动缩放，也不覆盖正式账户或系统 Keychain 生命周期。
 
 `6aabd16` 在显式 `SIFTIVRA_STORAGE_PATH` 持久化路径中加入 `PersistenceState`：默认无环境变量时保持 `SessionOnly`；setup 先启动 reading worker，收到 `Ready` 后再启动 history worker，避免同一 SQLCipher 数据库并发打开；两个 worker 都发送 `Ready` 后才进入 `Unlocked`。`State` 保存 path、provider 和 `Notify` 的 `Arc`，不保存 key bytes。lock 停止新写入、rollover/quiesce、清理 worker key cache，并进入 `Locked`；unlock 复用同一 provider/backing，使用新 generation 启动两个 worker，两个 `Ready` 到达后再进入 `Unlocked`。unlock 或 worker 失败进入 `Unavailable`，旧数据库数据不变；`Locked`/`Unavailable` 拒绝 reading/history Storage 写入。该状态机只服务本地显式持久化，不代表正式账户或登录状态。
 
