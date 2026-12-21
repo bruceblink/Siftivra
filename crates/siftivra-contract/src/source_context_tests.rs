@@ -261,3 +261,42 @@ fn selector_expansion_accepts_explicit_source_and_rejects_unscoped_mismatch() {
             .is_err()
     );
 }
+
+#[test]
+fn selector_expansion_rejects_missing_explicit_source() {
+    let response: BatchResponse = serde_json::from_value(serde_json::json!({
+        "data": [{
+            "id": "source-a",
+            "status": "empty",
+            "updatedTime": 1_780_000_000_000_u64,
+            "items": []
+        }],
+        "meta": {
+            "generatedAt": 1_780_000_000_000_u64,
+            "requestedSourceCount": 1,
+            "resolvedSourceCount": 1,
+            "partial": false,
+            "omittedSourceIds": [],
+            "itemCount": 0,
+            "unfilteredItemCount": 0,
+            "filters": {
+                "sourceIds": ["source-a"],
+                "columns": ["tech"],
+                "types": ["realtime"],
+                "limit": 20
+            }
+        },
+        "errors": []
+    }))
+    .expect("selector expansion fixture");
+    let request = SourceBatchRequest {
+        source_ids: vec!["source-missing".into()],
+        columns: vec!["tech".into()],
+        types: vec!["realtime".into()],
+        since: None,
+        limit: Some(20),
+        latest: false,
+    };
+
+    assert!(response.validate_for_request(&request).is_err());
+}

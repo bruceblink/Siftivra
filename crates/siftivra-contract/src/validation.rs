@@ -266,7 +266,10 @@ impl SourceBatchResponse {
         let explicit_source_scope = !expected_source_ids.is_empty()
             && expected_columns.is_empty()
             && expected_types.is_empty();
-        if (explicit_source_scope && expected_source_ids != returned_source_ids)
+        let missing_explicit_sources =
+            !expected_source_ids.is_empty() && !expected_source_ids.is_subset(&returned_source_ids);
+        if missing_explicit_sources
+            || (explicit_source_scope && expected_source_ids != returned_source_ids)
             || expected_columns != returned_columns
             || expected_types != returned_types
             || normalized_filter_since(request.since.as_ref()) != self.meta.filters.since
