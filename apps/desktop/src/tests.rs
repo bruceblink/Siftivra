@@ -354,6 +354,44 @@ fn remote_refresh_preserves_discovered_source_names() {
 }
 
 #[test]
+fn remote_refresh_preserves_selected_source_when_result_contains_it() {
+    let mut state = State {
+        selected_source: "hackernews".into(),
+        ..State::default()
+    };
+    state.begin_remote_refresh_with(|_| load_fixture_items());
+
+    for _ in 0..100 {
+        if state.poll_remote() {
+            break;
+        }
+        thread::sleep(std::time::Duration::from_millis(10));
+    }
+
+    assert_eq!(state.status, FeedStatus::RemoteRefreshed);
+    assert_eq!(state.selected_source, "hackernews");
+}
+
+#[test]
+fn remote_refresh_falls_back_to_all_sources_when_selection_disappears() {
+    let mut state = State {
+        selected_source: "missing-source".into(),
+        ..State::default()
+    };
+    state.begin_remote_refresh_with(|_| load_fixture_items());
+
+    for _ in 0..100 {
+        if state.poll_remote() {
+            break;
+        }
+        thread::sleep(std::time::Duration::from_millis(10));
+    }
+
+    assert_eq!(state.status, FeedStatus::RemoteRefreshed);
+    assert_eq!(state.selected_source, ALL_SOURCES);
+}
+
+#[test]
 fn source_discovery_failure_keeps_existing_sources_and_feed() {
     let mut state = State::default();
     state.refresh_fixture();

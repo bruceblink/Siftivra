@@ -343,6 +343,7 @@ impl State {
         match result {
             Ok(RemoteFeedResult::Complete(items)) => {
                 self.feed_items = items;
+                let previous_selection = self.selected_source.clone();
                 let previous_sources = self.source_options.clone();
                 let mut source_options = source_options_for_items(&self.feed_items);
                 for source in &mut source_options {
@@ -354,7 +355,16 @@ impl State {
                     }
                 }
                 self.source_options = source_options;
-                self.selected_source = ALL_SOURCES.to_owned();
+                self.selected_source = if previous_selection == ALL_SOURCES
+                    || self
+                        .source_options
+                        .iter()
+                        .any(|source| source.id == previous_selection)
+                {
+                    previous_selection
+                } else {
+                    ALL_SOURCES.to_owned()
+                };
                 self.refreshed = false;
                 self.status = FeedStatus::RemoteRefreshed;
                 self.retain_selected_item();
