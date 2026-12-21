@@ -123,6 +123,71 @@ fn encrypted_in_memory_storage_round_trips_data() {
 }
 
 #[test]
+fn plaintext_storage_migrates_to_encrypted_database() {
+    let source = TempDatabase::new();
+    let destination = TempDatabase::new();
+    fs::remove_file(&destination.path).unwrap();
+    let data_scope = scope("migration-node", "migration-feed");
+    let exported = {
+        let mut storage = Storage::open(&source.path).unwrap();
+        storage
+            .put_cache_snapshot(&data_scope, 10, b"migration-payload", true)
+            .unwrap();
+        storage
+            .set_reading_state(&data_scope, "migration-article", ReadingStatus::Saved, 20)
+            .unwrap();
+        storage.export_snapshot().unwrap()
+    };
+    let source_before = fs::read(&source.path).unwrap();
+    let key = encryption_key(0x55);
+
+    Storage::migrate_plaintext_to_encrypted(&source.path, &destination.path, &key).unwrap();
+
+    assert_eq!(fs::read(&source.path).unwrap(), source_before);
+    let encrypted = Storage::open_encrypted(&destination.path, &key).unwrap();
+    assert_eq!(encrypted.export_snapshot().unwrap(), exported);
+    assert!(
+        !fs::read(&destination.path)
+            .unwrap()
+            .starts_with(b"SQLite format 3\0")
+    );
+}
+
+#[test]
+fn plaintext_migration_rejects_wrong_key_after_successful_reopen() {
+    let source = TempDatabase::new();
+    let destination = TempDatabase::new();
+    fs::remove_file(&destination.path).unwrap();
+    let key = encryption_key(0x66);
+    Storage::open(&source.path).unwrap();
+    Storage::migrate_plaintext_to_encrypted(&source.path, &destination.path, &key).unwrap();
+
+    assert!(matches!(
+        Storage::open_encrypted(&destination.path, &encryption_key(0x77)),
+        Err(StorageError::EncryptedDatabaseRejected)
+    ));
+}
+
+#[test]
+fn plaintext_migration_rejects_existing_destination_without_mutation() {
+    let source = TempDatabase::new();
+    let destination = TempDatabase::new();
+    let source_before = fs::read(&source.path).unwrap();
+    let destination_before = fs::read(&destination.path).unwrap();
+
+    assert!(matches!(
+        Storage::migrate_plaintext_to_encrypted(
+            &source.path,
+            &destination.path,
+            &encryption_key(0x88),
+        ),
+        Err(StorageError::DestinationExists)
+    ));
+    assert_eq!(fs::read(&source.path).unwrap(), source_before);
+    assert_eq!(fs::read(&destination.path).unwrap(), destination_before);
+}
+
+#[test]
 fn wal_schema_and_reopen_are_idempotent() {
     let database = TempDatabase::new();
     {

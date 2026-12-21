@@ -10,7 +10,9 @@ mod history;
 
 pub use history::{HistorySearchScope, HistorySearchScopeInput, HistorySearchSnapshot};
 
-use std::path::Path;
+use std::fs::{self, OpenOptions};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use rusqlite::{Connection, DEFAULT_NAME, OptionalExtension, Transaction, params};
@@ -29,6 +31,7 @@ const MAX_HISTORY_PAYLOAD_BYTES: usize = 25 * 1024 * 1024;
 const MAX_HISTORY_SNAPSHOTS: usize = 100_000;
 const MAX_HISTORY_LIMIT: u32 = 100;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+static MIGRATION_TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 const SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS schema_version (
@@ -86,8 +89,11 @@ CREATE INDEX IF NOT EXISTS history_search_snapshot_scope_idx
 #[derive(Debug)]
 pub enum StorageError {
     Sqlite(rusqlite::Error),
+    Io(std::io::Error),
     InvalidEncryptionKeyLength { expected: usize, actual: usize },
     EncryptedDatabaseRejected,
+    DestinationExists,
+    MigrationVerificationFailed,
     UnsupportedSchemaVersion { version: i64 },
     ExportDecode,
     ExportUnsupportedVersion { version: u32 },
@@ -135,6 +141,12 @@ impl StorageKey {
 impl From<rusqlite::Error> for StorageError {
     fn from(error: rusqlite::Error) -> Self {
         Self::Sqlite(error)
+    }
+}
+
+impl From<std::io::Error> for StorageError {
+    fn from(error: std::io::Error) -> Self {
+        Self::Io(error)
     }
 }
 
@@ -274,6 +286,46 @@ impl Storage {
     /// unchanged.
     pub fn import_snapshot(&mut self, bytes: &[u8]) -> Result<(), StorageError> {
         export::import_snapshot(self, bytes)
+    }
+
+    /// Copies a plaintext database into a new encrypted database. The source
+    /// is only read. The destination is created through a same-directory
+    /// temporary file and is renamed into place only after a close/reopen
+    /// export check succeeds.
+    pub fn migrate_plaintext_to_encrypted(
+        source: impl AsRef<Path>,
+        destination: impl AsRef<Path>,
+        key: &StorageKey,
+    ) -> Result<(), StorageError> {
+        let source = source.as_ref();
+        let destination = destination.as_ref();
+        if path_exists(destination)? {
+            return Err(StorageError::DestinationExists);
+        }
+
+        let snapshot = {
+            let source_storage = Self::open(source)?;
+            source_storage.export_snapshot()?
+        };
+        let temporary = create_migration_temp_file(destination)?;
+        let result = (|| {
+            {
+                let mut encrypted = Self::open_encrypted(&temporary, key)?;
+                encrypted.import_snapshot(&snapshot)?;
+            }
+
+            let encrypted = Self::open_encrypted(&temporary, key)?;
+            if encrypted.export_snapshot()? != snapshot {
+                return Err(StorageError::MigrationVerificationFailed);
+            }
+            drop(encrypted);
+            fs::rename(&temporary, destination)?;
+            Ok(())
+        })();
+        if result.is_err() {
+            cleanup_migration_temp(&temporary);
+        }
+        result
     }
 
     pub fn journal_mode(&self) -> Result<String, StorageError> {
@@ -566,6 +618,44 @@ fn valid_text(value: &str, max_length: usize) -> bool {
         && value
             .chars()
             .all(|character| !character.is_control() && !character.is_whitespace())
+}
+
+fn path_exists(path: &Path) -> Result<bool, StorageError> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(StorageError::Io(error)),
+    }
+}
+
+fn create_migration_temp_file(destination: &Path) -> Result<PathBuf, StorageError> {
+    let directory = destination
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let process = std::process::id();
+    loop {
+        let sequence = MIGRATION_TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let temporary = directory.join(format!(".siftivra-migration-{process}-{sequence}.sqlite"));
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)
+        {
+            Ok(file) => {
+                drop(file);
+                return Ok(temporary);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(StorageError::Io(error)),
+        }
+    }
+}
+
+fn cleanup_migration_temp(path: &Path) {
+    let _ = fs::remove_file(path);
+    let _ = fs::remove_file(path.with_extension("sqlite-wal"));
+    let _ = fs::remove_file(path.with_extension("sqlite-shm"));
 }
 
 #[cfg(test)]
