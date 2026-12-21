@@ -543,7 +543,7 @@ pub(crate) fn setup(state: &mut State, waker: Waker) {
     }
     let scope = StorageScope::new("desktop", "v1", "local", "default", "reading")
         .expect("desktop reading storage scope is valid");
-    let provider: Arc<dyn StorageKeyProvider> = Arc::new(PlatformKeyProvider);
+    let provider: Arc<dyn StorageKeyProvider> = Arc::new(PlatformKeyProvider::default());
     let notify = Arc::new(move || waker()) as reading_persistence_worker::Notify;
     state.reading_persistence = Some(reading_persistence_worker::spawn(
         path.clone().into(),

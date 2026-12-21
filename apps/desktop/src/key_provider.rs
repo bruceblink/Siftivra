@@ -6,7 +6,6 @@
 use std::fmt;
 #[cfg(test)]
 use std::collections::BTreeMap;
-#[cfg(test)]
 use std::sync::{Arc, Mutex, PoisonError};
 
 use siftivra_storage::{STORAGE_KEY_BYTES, StorageKey};
@@ -97,8 +96,10 @@ fn deterministic_test_secret(profile: &str, account_scope: &str) -> Vec<u8> {
     secret.to_vec()
 }
 
-#[derive(Debug, Default, Clone, Copy)]
-pub(crate) struct PlatformKeyProvider;
+#[derive(Debug, Default, Clone)]
+pub(crate) struct PlatformKeyProvider {
+    key: Arc<Mutex<Option<StorageKey>>>,
+}
 
 #[cfg(target_os = "macos")]
 impl StorageKeyProvider for PlatformKeyProvider {
@@ -107,10 +108,14 @@ impl StorageKeyProvider for PlatformKeyProvider {
         profile: &str,
         account_scope: &str,
     ) -> Result<StorageKey, KeyProviderError> {
+        let mut cached = self.key.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(key) = cached.as_ref() {
+            return Ok(key.clone());
+        }
         let account = key_identity(profile, account_scope);
         let entry = keyring::Entry::new(KEYCHAIN_SERVICE, &account)
             .map_err(|_| KeyProviderError::SecureStore)?;
-        match entry.get_secret() {
+        let key = match entry.get_secret() {
             Ok(secret) => StorageKey::from_bytes(&secret).map_err(|error| match error {
                 siftivra_storage::StorageError::InvalidEncryptionKeyLength { expected, actual } => {
                     KeyProviderError::InvalidSecretLength { expected, actual }
@@ -126,7 +131,9 @@ impl StorageKeyProvider for PlatformKeyProvider {
                 StorageKey::from_bytes(&secret).map_err(|_| KeyProviderError::SecureStore)
             }
             Err(_) => Err(KeyProviderError::SecureStore),
-        }
+        }?;
+        *cached = Some(key.clone());
+        Ok(key)
     }
 }
 
