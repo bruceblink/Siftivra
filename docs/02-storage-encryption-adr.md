@@ -2,7 +2,7 @@
 
 状态：已批准方案，运行时部分实现。本文定义实现边界和验收条件；完整加密验收尚未完成，也不代表 S2 已通过。
 
-当前运行时代码基线已推进到 `0992ad5`（`feat(desktop): add persistence worker stop handshake`）。该切片在 `27b221c` 的进程内 key handle 缓存清理基础上，完成 persistence worker 的有序 Stop/Stopped 生命周期，但不等同 app/session lock 或 session generation。
+当前运行时代码基线已推进到 `420257e`（`test(desktop): preserve remote fixture teardown errors`）。前置 `7d2498f` 已完成 persistence worker session generation fencing，前置 `fcb7538` 已更新原生最小尺寸和响应式断点；`c0c2642` 和 `420257e` 只稳定 remote worker 测试。真实 `1280x860`/`960x640` 原生窗口启动尺寸已通过验收，但手工拖动缩放仍未执行。
 
 提案形成时的历史文档基线为 `3ab550b`，该提交只包含本提案；提案形成时的运行时代码基线为 `d203437`。当前文档状态以 `docs/development-plan.md` 和 `docs/s2-acceptance-record.md` 为准；前置运行时代码基线为 `05e8b2e`（`test(storage): cover encrypted export restore roundtrip`；前置 `ed0b1f1`、`1ce6cc9`、`d1809f9`）；当前已启用 SQLCipher encrypted Storage、32-byte StorageKey、macOS Keychain worker、显式 plaintext->encrypted migration、encrypted database-file export、整库 encrypted database-file restore 和 explicit key rotation；新增 restore schema v3 fail-closed、symlink restore source 拒绝、collision-safe profile/account KeyProvider identity 回归、no-replace hard-link 发布语义和 encrypted export/restore 端到端组合回归，并保留 legacy identity 读取回退。`Storage::export_snapshot`/`import_snapshot` 的 JSON 仅是受字段、大小和事务边界保护的内部 plaintext compatibility snapshot，不是用户安全导出、加密备份或跨设备恢复包。安全导出和恢复继续使用 SQLCipher database-file export/restore。encrypted JSON envelope 是未来需要单独 ADR、格式冻结和验收的能力，当前未批准且不属于 S2 的安全导出要求；正式应用 account/登录 Keychain 生命周期、内核崩溃、跨版本迁移和跨设备 recovery 仍未完成。
 
@@ -193,6 +193,6 @@
 
 ## 当前结论
 
-`27b221c` 的 `StorageKeyProvider::clear_cached_key()` 只清除进程内缓存并保留 secure-store backing secret；Memory/Platform provider 回归已通过。`0992ad5` 进一步让 reading/history `Handle` 提供有序 Stop：队列中的写入先完成，再发送 `Stopped`、清除 key cache 并退出；停止请求后拒绝新命令，`Handle::Drop` 尝试有序 Stop，`State`/History 收到 `Stopped` 后丢弃 worker 和 pending snapshot。当前 desktop tests 为 79/79，storage tests 为 61/61；该切片仍不实现 app/session lock 或 session generation。下一步是 State session generation fencing，再将缓存清理绑定到已确认的 quiesce 边界；内核崩溃、跨版本迁移和跨设备 recovery 仍未完成。
+`27b221c` 的 `StorageKeyProvider::clear_cached_key()` 只清除进程内缓存并保留 secure-store backing secret；Memory/Platform provider 回归已通过。`0992ad5` 让 reading/history `Handle` 提供有序 Stop，队列中的写入先完成，再发送 `Stopped`、清除 key cache 并退出。`7d2498f` 进一步为 worker event 加入 session generation、rollover/quiesce、旧事件丢弃和 terminated 处理，防止旧会话事件继续更新状态。当前 desktop tests 为 83/83，storage tests 为 61/61；该切片仍不实现 app/session lock。`fcb7538` 的 headless `960x640`、`1200x820` 和边界尺寸检查已通过；隔离临时 `.app` 的真实 `1280x860` 默认窗口和 `960x640` 启动窗口已通过 CUA AX/截图验收，未见交通灯或元素重叠，且未发真实远端请求。手工拖动缩放、完整 AX/点击交互和外链仍未完成。下一步是 app/session lock、手工拖动缩放和完整交互验收；内核崩溃、跨版本迁移和跨设备 recovery 仍未完成。
 
 本文是已批准、运行时部分实现的设计方案。提案形成时的运行时代码基线 `d203437` 没有运行时加密实现；历史文档基线 `3ab550b` 只记录本提案。当前参考运行时代码基线 `05e8b2e` 已实现 SQLCipher encrypted Storage、Keychain worker、显式明文迁移、encrypted database-file export、`Storage::restore_encrypted_from` 整库恢复、explicit key rotation、restore schema v3 fail-closed、symlink restore source 拒绝、collision-safe profile/account KeyProvider identity、no-replace hard-link 发布语义、rekey 错误分类、进程 SIGKILL recovery 和 encrypted export/restore 端到端组合回归。当前 61/61 个 `siftivra-storage` tests 通过。内部 plaintext compatibility snapshot 不属于安全导出，未来 encrypted JSON envelope 未批准；真实应用 account、当前登录 Keychain/用户会话锁定与应用重启生命周期、内核崩溃、跨版本迁移和跨设备 recovery 尚未完成，S2 仍未通过。
