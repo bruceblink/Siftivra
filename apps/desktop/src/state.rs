@@ -5,8 +5,10 @@ use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rune::{TextEdit, Tx, Waker};
+use siftivra_contract::ArticleEventResponse;
 use siftivra_api::{HttpTransport, RequestId, UreqTransport};
 use siftivra_core::feed::FeedItem;
+use siftivra_core::archive::Request as ArchiveRequest;
 use siftivra_core::reading::{ArticleKey, ReadingScope, ReadingStatus, ReadingStore};
 use siftivra_core::refresh::{RefreshGate, Ticket};
 use siftivra_core::virtual_feed::{ScrollAnchor, VirtualFeedWindow};
@@ -27,6 +29,10 @@ pub(crate) enum RemotePayload {
     Feed(Result<RemoteFeedResult, String>),
     Sources(Result<Vec<SourceOption>, String>),
     History(Result<HistorySearchResult, String>),
+    HistoryEvent {
+        request: ArchiveRequest,
+        result: Result<ArticleEventResponse, String>,
+    },
 }
 
 type RemoteMessage = (Ticket, RemotePayload);
@@ -39,7 +45,7 @@ pub(crate) struct RemoteTransportControl {
 }
 
 impl RemoteTransportControl {
-    fn new(transport: UreqTransport, request_id: RequestId) -> Self {
+    pub(crate) fn new(transport: UreqTransport, request_id: RequestId) -> Self {
         Self {
             transport,
             request_id,
@@ -84,7 +90,7 @@ pub(crate) struct State {
     #[cfg(test)]
     pub(crate) remote_control: Option<RemoteTransportControl>,
     #[cfg(not(test))]
-    remote_control: Option<RemoteTransportControl>,
+    pub(crate) remote_control: Option<RemoteTransportControl>,
     pub(crate) source_options: Vec<crate::feed::SourceOption>,
     pub(crate) feed_scroll_anchor: Option<ScrollAnchor>,
     pub(crate) feed_scroll_offset: f64,
@@ -109,6 +115,11 @@ pub(crate) struct State {
     pub(crate) persistence_notify: Option<reading_persistence_worker::Notify>,
     pub(crate) reading_persistence_ready: bool,
     pub(crate) history_persistence_ready: bool,
+    pub(crate) history_event_ids: BTreeMap<String, String>,
+    pub(crate) history_event_session: Option<siftivra_core::archive::Session>,
+    pub(crate) history_event_id: Option<String>,
+    pub(crate) history_event_items: Vec<FeedItem>,
+    pub(crate) history_event_error: Option<String>,
 }
 
 impl Default for State {
@@ -151,6 +162,11 @@ impl Default for State {
             persistence_notify: None,
             reading_persistence_ready: false,
             history_persistence_ready: false,
+            history_event_ids: BTreeMap::new(),
+            history_event_session: None,
+            history_event_id: None,
+            history_event_items: Vec::new(),
+            history_event_error: None,
         }
     }
 }
@@ -414,6 +430,9 @@ impl State {
                     RemotePayload::Feed(result) => self.apply_remote_result(result),
                     RemotePayload::Sources(result) => self.apply_remote_sources(result),
                     RemotePayload::History(result) => self.apply_history_result(result),
+                    RemotePayload::HistoryEvent { request, result } => {
+                        self.apply_history_event_result(request, result)
+                    }
                 }
                 true
             }
@@ -446,6 +465,12 @@ impl State {
             self.feed_scroll_anchor = None;
             self.feed_scroll_offset = 0.0;
             self.feed_scroll_scope.clear();
+            if workspace != Workspace::History {
+                self.history_event_session = None;
+                self.history_event_id = None;
+                self.history_event_items.clear();
+                self.history_event_error = None;
+            }
         }
     }
 
@@ -514,7 +539,6 @@ impl State {
             .filter(|id| self.feed_items.iter().any(|item| item.id == *id));
     }
 }
-
 pub(crate) fn setup(state: &mut State, waker: Waker) {
     state.set_waker(waker.clone());
     let Ok(path) = std::env::var(STORAGE_PATH_ENV) else {
