@@ -4,6 +4,7 @@ use rune::tok;
 use rune::{Cx, El, GrowthSpec, ScrollSpec, col, el, row, text, text_input};
 use siftivra_core::feed::FeedItem;
 
+use crate::WINDOW_MIN_SIZE;
 use crate::feed::{ALL_SOURCES, DEFAULT_REMOTE_BASE_URL};
 use crate::reading_ui::feed_item_row;
 use crate::state::{FEED_ROW_HEIGHT, State, Workspace};
@@ -19,8 +20,24 @@ use ui_components::{
 };
 
 const TITLEBAR_SAFE_INSET: f32 = 44.0;
-const COMPACT_WIDTH: f32 = 1_200.0;
-const COMPACT_HEIGHT: f32 = 820.0;
+
+/// Layout decisions derived from the native window dimensions.
+///
+/// The native minimum is the single source of truth for the responsive
+/// thresholds. Headless sizes below that bound remain useful diagnostics, so
+/// the renderer still needs an explicit compact layout for them.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct ResponsiveLayout {
+    pub(crate) compact_width: bool,
+    pub(crate) compact_height: bool,
+}
+
+pub(crate) fn responsive_layout(width: f32, height: f32) -> ResponsiveLayout {
+    ResponsiveLayout {
+        compact_width: width < WINDOW_MIN_SIZE.0,
+        compact_height: height < WINDOW_MIN_SIZE.1,
+    }
+}
 
 fn visible_items_for_view(state: &State) -> Arc<Vec<FeedItem>> {
     Arc::new(
@@ -387,8 +404,7 @@ fn workspace_layout(
 
 pub(crate) fn view(state: &State, cx: &mut Cx<State>) -> El {
     let theme = tok::theme(true);
-    let compact_width = cx.window_width() < COMPACT_WIDTH;
-    let compact_height = cx.window_height() < COMPACT_HEIGHT;
+    let layout = responsive_layout(cx.window_width(), cx.window_height());
     let visible_items = visible_items_for_view(state);
     let main = col()
         .grow(1.0)
@@ -397,14 +413,61 @@ pub(crate) fn view(state: &State, cx: &mut Cx<State>) -> El {
         .padding(14.0)
         .gap(12.0)
         .fill(theme.bg)
-        .child(topbar(state, theme, compact_width))
-        .child(workspace_layout(state, &visible_items, theme, compact_width));
+        .child(topbar(state, theme, layout.compact_width))
+        .child(workspace_layout(
+            state,
+            &visible_items,
+            theme,
+            layout.compact_width,
+        ));
     row()
         .w_full()
         .h_full()
         // Keep app content below native traffic lights. Compact heights scroll
         // the sidebar, while compact widths stack the detail rail below Feed.
         .pt(TITLEBAR_SAFE_INSET)
-        .child(sidebar(state, theme, compact_height))
+        .child(sidebar(state, theme, layout.compact_height))
         .child(main)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ResponsiveLayout, responsive_layout};
+    use crate::{WINDOW_INITIAL_SIZE, WINDOW_MIN_SIZE};
+
+    #[test]
+    fn responsive_thresholds_match_the_native_minimum() {
+        assert_eq!(
+            responsive_layout(WINDOW_MIN_SIZE.0, WINDOW_MIN_SIZE.1),
+            ResponsiveLayout {
+                compact_width: false,
+                compact_height: false,
+            }
+        );
+        assert_eq!(
+            responsive_layout(WINDOW_MIN_SIZE.0 - 1.0, WINDOW_MIN_SIZE.1),
+            ResponsiveLayout {
+                compact_width: true,
+                compact_height: false,
+            }
+        );
+        assert_eq!(
+            responsive_layout(WINDOW_MIN_SIZE.0, WINDOW_MIN_SIZE.1 - 1.0),
+            ResponsiveLayout {
+                compact_width: false,
+                compact_height: true,
+            }
+        );
+    }
+
+    #[test]
+    fn initial_window_uses_the_full_workbench_layout() {
+        assert_eq!(
+            responsive_layout(WINDOW_INITIAL_SIZE.0, WINDOW_INITIAL_SIZE.1),
+            ResponsiveLayout {
+                compact_width: false,
+                compact_height: false,
+            }
+        );
+    }
 }
