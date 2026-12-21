@@ -117,10 +117,12 @@ fn superseding_remote_refresh_cancels_transport_and_old_feed_cannot_win() {
     );
 
     let changed = poll_until_changed(&mut state, Duration::from_secs(1));
-    release_tx.send(()).expect("release old remote response");
-    worker.join().expect("old remote fixture worker");
+    let release_result = release_tx.send(());
+    let worker_result = worker.join();
     poll_until_changed(&mut state, Duration::from_millis(100));
     assert!(changed, "new remote worker did not publish a result");
+    release_result.expect("release old remote response");
+    worker_result.expect("old remote fixture worker");
     assert_eq!(state.feed_items, vec![new_item]);
     assert_eq!(state.status, FeedStatus::RemoteRefreshed);
 }
