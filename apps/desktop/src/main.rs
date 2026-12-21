@@ -44,10 +44,15 @@ use ui::{on_key, view};
 
 pub use feed::load_remote_items;
 
-/// Minimum content size for the three-column desktop workbench. Rune applies
-/// this bound to native resizing; smaller headless sizes remain useful as
-/// responsive-layout diagnostics only.
-pub(crate) const WINDOW_MIN_SIZE: (f32, f32) = (1200.0, 820.0);
+/// Minimum content size that keeps the native desktop window usable.
+///
+/// Rune applies this bound to native resizing. The compact layout remains
+/// available above this bound so a real window can transition before reaching
+/// the minimum size.
+pub(crate) const WINDOW_MIN_SIZE: (f32, f32) = (960.0, 640.0);
+/// Content size below which the desktop layout stacks the detail rail and
+/// wraps the toolbar controls into a compact, scrollable arrangement.
+pub(crate) const COMPACT_BREAKPOINT: (f32, f32) = (1200.0, 820.0);
 pub(crate) const WINDOW_INITIAL_SIZE: (f32, f32) = (1280.0, 860.0);
 
 fn main() {

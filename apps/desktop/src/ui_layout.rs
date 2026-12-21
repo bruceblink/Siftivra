@@ -4,7 +4,7 @@ use rune::tok;
 use rune::{Cx, El, GrowthSpec, ScrollSpec, col, el, row, text, text_input};
 use siftivra_core::feed::FeedItem;
 
-use crate::WINDOW_MIN_SIZE;
+use crate::COMPACT_BREAKPOINT;
 use crate::feed::{ALL_SOURCES, DEFAULT_REMOTE_BASE_URL};
 use crate::reading_ui::feed_item_row;
 use crate::state::{FEED_ROW_HEIGHT, State, Workspace};
@@ -23,9 +23,8 @@ const TITLEBAR_SAFE_INSET: f32 = 44.0;
 
 /// Layout decisions derived from the native window dimensions.
 ///
-/// The native minimum is the single source of truth for the responsive
-/// thresholds. Headless sizes below that bound remain useful diagnostics, so
-/// the renderer still needs an explicit compact layout for them.
+/// The compact breakpoint is independent from the native minimum so a real
+/// window can enter the responsive layout before it reaches the resize floor.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct ResponsiveLayout {
     pub(crate) compact_width: bool,
@@ -34,8 +33,8 @@ pub(crate) struct ResponsiveLayout {
 
 pub(crate) fn responsive_layout(width: f32, height: f32) -> ResponsiveLayout {
     ResponsiveLayout {
-        compact_width: width < WINDOW_MIN_SIZE.0,
-        compact_height: height < WINDOW_MIN_SIZE.1,
+        compact_width: width < COMPACT_BREAKPOINT.0,
+        compact_height: height < COMPACT_BREAKPOINT.1,
     }
 }
 
@@ -433,28 +432,39 @@ pub(crate) fn view(state: &State, cx: &mut Cx<State>) -> El {
 #[cfg(test)]
 mod tests {
     use super::{ResponsiveLayout, responsive_layout};
-    use crate::{WINDOW_INITIAL_SIZE, WINDOW_MIN_SIZE};
+    use crate::{COMPACT_BREAKPOINT, WINDOW_INITIAL_SIZE, WINDOW_MIN_SIZE};
 
     #[test]
-    fn responsive_thresholds_match_the_native_minimum() {
+    fn responsive_thresholds_match_the_compact_breakpoint() {
         assert_eq!(
-            responsive_layout(WINDOW_MIN_SIZE.0, WINDOW_MIN_SIZE.1),
+            responsive_layout(COMPACT_BREAKPOINT.0, COMPACT_BREAKPOINT.1),
             ResponsiveLayout {
                 compact_width: false,
                 compact_height: false,
             }
         );
         assert_eq!(
-            responsive_layout(WINDOW_MIN_SIZE.0 - 1.0, WINDOW_MIN_SIZE.1),
+            responsive_layout(COMPACT_BREAKPOINT.0 - 1.0, COMPACT_BREAKPOINT.1),
             ResponsiveLayout {
                 compact_width: true,
                 compact_height: false,
             }
         );
         assert_eq!(
-            responsive_layout(WINDOW_MIN_SIZE.0, WINDOW_MIN_SIZE.1 - 1.0),
+            responsive_layout(COMPACT_BREAKPOINT.0, COMPACT_BREAKPOINT.1 - 1.0),
             ResponsiveLayout {
                 compact_width: false,
+                compact_height: true,
+            }
+        );
+    }
+
+    #[test]
+    fn native_minimum_is_inside_the_compact_layout() {
+        assert_eq!(
+            responsive_layout(WINDOW_MIN_SIZE.0, WINDOW_MIN_SIZE.1),
+            ResponsiveLayout {
+                compact_width: true,
                 compact_height: true,
             }
         );
