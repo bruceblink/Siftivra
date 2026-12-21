@@ -1,0 +1,469 @@
+use super::test_support::{TempDatabase, scope};
+use super::*;
+use std::process::Command;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+
+use rusqlite::ErrorCode;
+
+#[test]
+fn interrupted_write_transaction_rolls_back_and_reopens_cleanly() {
+    let database = TempDatabase::new();
+    let cache_scope = scope("node", "feed");
+    let mut storage = Storage::open(&database.path).unwrap();
+    storage
+        .put_cache_snapshot(&cache_scope, 10, b"baseline", true)
+        .unwrap();
+    storage
+        .set_reading_state(&cache_scope, "article-before", ReadingStatus::Read, 10)
+        .unwrap();
+
+    // Interrupt a large insert through SQLite's deterministic progress hook.
+    // The production write helper must drop the transaction and roll it back.
+    const INTERRUPT_AFTER_OPS: usize = 1_000;
+    let progress_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let handler_calls = Arc::clone(&progress_calls);
+    storage
+        .connection
+        .progress_handler(
+            1,
+            Some(move || handler_calls.fetch_add(1, Ordering::Relaxed) >= INTERRUPT_AFTER_OPS),
+        )
+        .unwrap();
+    let interrupted = storage.write_transaction(|transaction| {
+        transaction.execute(
+            r#"
+                WITH RECURSIVE numbers(value) AS (
+                    SELECT 1
+                    UNION ALL
+                    SELECT value + 1 FROM numbers WHERE value < 1000
+                )
+                INSERT INTO cache_snapshot (
+                    node_scope, api_scope, account_scope, query_fingerprint,
+                    fetched_at_ms, payload, complete
+                )
+                SELECT
+                    'node', 'v1', 'account',
+                    printf('interrupted-%d-%d', first.value, second.value),
+                    20, randomblob(8), 1
+                FROM numbers AS first CROSS JOIN numbers AS second
+            "#,
+            [],
+        )?;
+        Ok(())
+    });
+    storage
+        .connection
+        .progress_handler(0, None::<fn() -> bool>)
+        .unwrap();
+
+    assert!(progress_calls.load(Ordering::Relaxed) >= INTERRUPT_AFTER_OPS);
+    assert!(matches!(
+        interrupted,
+        Err(StorageError::Sqlite(rusqlite::Error::SqliteFailure(error, _)))
+            if error.code == ErrorCode::OperationInterrupted
+    ));
+    assert_eq!(
+        storage
+            .get_cache_snapshot(&cache_scope)
+            .unwrap()
+            .unwrap()
+            .payload,
+        b"baseline"
+    );
+    assert_eq!(
+        storage
+            .get_reading_state(&cache_scope, "article-before")
+            .unwrap(),
+        ReadingStatus::Read
+    );
+    drop(storage);
+
+    let reopened = Storage::open(&database.path).unwrap();
+    assert_eq!(
+        reopened
+            .get_cache_snapshot(&cache_scope)
+            .unwrap()
+            .unwrap()
+            .payload,
+        b"baseline"
+    );
+    assert_eq!(
+        reopened
+            .get_reading_state(&cache_scope, "article-before")
+            .unwrap(),
+        ReadingStatus::Read
+    );
+    let interrupted_count: i64 = reopened
+        .connection
+        .query_row(
+            "SELECT COUNT(*) FROM cache_snapshot WHERE query_fingerprint LIKE 'interrupted-%'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(interrupted_count, 0);
+}
+
+#[test]
+fn cache_scope_isolation_and_incomplete_retention() {
+    let database = TempDatabase::new();
+    let mut storage = Storage::open(&database.path).unwrap();
+    let first = scope("node-a", "feed");
+    let second = scope("node-b", "feed");
+    storage
+        .put_cache_snapshot(&first, 10, b"complete", true)
+        .unwrap();
+    assert_eq!(
+        storage
+            .put_cache_snapshot(&first, 20, b"partial", false)
+            .unwrap(),
+        CacheWriteOutcome::RetainedComplete
+    );
+    assert_eq!(
+        storage.get_cache_snapshot(&first).unwrap().unwrap().payload,
+        b"complete"
+    );
+    storage
+        .put_cache_snapshot(&second, 30, b"other", true)
+        .unwrap();
+    assert_eq!(
+        storage
+            .get_cache_snapshot(&second)
+            .unwrap()
+            .unwrap()
+            .payload,
+        b"other"
+    );
+    assert!(storage.remove_cache_snapshot(&first).unwrap());
+    assert!(storage.get_cache_snapshot(&second).unwrap().is_some());
+}
+
+#[test]
+fn independent_connections_share_committed_cache_without_clearing_reading_state() {
+    let database = TempDatabase::new();
+    let first_scope = scope("node-a", "feed");
+    let second_scope = scope("node-b", "feed");
+    let mut writer = Storage::open(&database.path).unwrap();
+    let mut peer = Storage::open(&database.path).unwrap();
+
+    writer
+        .put_cache_snapshot(&first_scope, 10, b"complete", true)
+        .unwrap();
+    writer
+        .set_reading_state(&first_scope, "article-1", ReadingStatus::Read, 10)
+        .unwrap();
+    assert_eq!(
+        peer.get_cache_snapshot(&first_scope)
+            .unwrap()
+            .unwrap()
+            .payload,
+        b"complete"
+    );
+    assert_eq!(
+        peer.get_reading_state(&first_scope, "article-1").unwrap(),
+        ReadingStatus::Read
+    );
+
+    assert_eq!(
+        peer.put_cache_snapshot(&first_scope, 20, b"partial", false)
+            .unwrap(),
+        CacheWriteOutcome::RetainedComplete
+    );
+    assert_eq!(
+        writer
+            .get_cache_snapshot(&first_scope)
+            .unwrap()
+            .unwrap()
+            .payload,
+        b"complete"
+    );
+    peer.put_cache_snapshot(&second_scope, 30, b"other", true)
+        .unwrap();
+    assert!(writer.get_cache_snapshot(&second_scope).unwrap().is_some());
+
+    assert!(peer.remove_cache_snapshot(&first_scope).unwrap());
+    assert!(writer.get_cache_snapshot(&first_scope).unwrap().is_none());
+    assert_eq!(
+        writer.get_reading_state(&first_scope, "article-1").unwrap(),
+        ReadingStatus::Read
+    );
+    assert!(peer.get_cache_snapshot(&second_scope).unwrap().is_some());
+}
+
+#[test]
+fn independent_process_commits_are_visible_without_clearing_reading_state() {
+    let database = TempDatabase::new();
+    let process_scope = scope("node-process", "feed");
+    let other_scope = scope("node-other", "feed");
+    let mut parent = Storage::open(&database.path).unwrap();
+    parent
+        .put_cache_snapshot(&other_scope, 5, b"other", true)
+        .unwrap();
+
+    let status = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "recovery_tests::committed_probe_child",
+            "--nocapture",
+        ])
+        .env("SIFTIVRA_STORAGE_COMMITTED_PROBE", &database.path)
+        .status()
+        .expect("start committed storage probe child");
+    assert!(status.success(), "committed storage probe must succeed");
+
+    assert_eq!(
+        parent
+            .get_cache_snapshot(&process_scope)
+            .unwrap()
+            .unwrap()
+            .payload,
+        b"child"
+    );
+    assert_eq!(
+        parent
+            .get_reading_state(&process_scope, "article-child")
+            .unwrap(),
+        ReadingStatus::Saved
+    );
+    assert_eq!(
+        parent
+            .get_cache_snapshot(&other_scope)
+            .unwrap()
+            .unwrap()
+            .payload,
+        b"other"
+    );
+
+    assert!(parent.remove_cache_snapshot(&process_scope).unwrap());
+    assert!(parent.get_cache_snapshot(&process_scope).unwrap().is_none());
+    assert_eq!(
+        parent
+            .get_reading_state(&process_scope, "article-child")
+            .unwrap(),
+        ReadingStatus::Saved
+    );
+    assert!(parent.get_cache_snapshot(&other_scope).unwrap().is_some());
+}
+
+#[test]
+fn reading_state_persists_across_reopen_and_scope_isolation_holds() {
+    let database = TempDatabase::new();
+    let first = scope("node", "feed");
+    let second = StorageScope::new("node", "v1", "other", "profile", "feed").unwrap();
+    {
+        let mut storage = Storage::open(&database.path).unwrap();
+        storage
+            .set_reading_state(&first, "article-1", ReadingStatus::Read, 100)
+            .unwrap();
+    }
+    let mut reopened = Storage::open(&database.path).unwrap();
+    assert_eq!(
+        reopened.get_reading_state(&first, "article-1").unwrap(),
+        ReadingStatus::Read
+    );
+    assert_eq!(
+        reopened.get_reading_state(&second, "article-1").unwrap(),
+        ReadingStatus::Unread
+    );
+    reopened
+        .set_reading_state(&first, "article-1", ReadingStatus::Unread, 200)
+        .unwrap();
+    assert_eq!(
+        reopened.get_reading_state(&first, "article-1").unwrap(),
+        ReadingStatus::Unread
+    );
+}
+
+#[test]
+fn failed_write_transaction_rolls_back_prior_statement() {
+    let database = TempDatabase::new();
+    let mut storage = Storage::open(&database.path).unwrap();
+    let scope = scope("node", "feed");
+    let error: Result<(), StorageError> = storage.write_transaction(|transaction| {
+        transaction.execute(
+            "INSERT INTO reading_state (node_scope, account_scope, profile, article_key, status, updated_at_ms) VALUES ('node', 'account', 'profile', 'article', 'read', 1)",
+            [],
+        )?;
+        Err(StorageError::Aborted)
+    });
+    assert!(matches!(error, Err(StorageError::Aborted)));
+    assert_eq!(
+        storage.get_reading_state(&scope, "article").unwrap(),
+        ReadingStatus::Unread
+    );
+}
+
+#[test]
+fn sqlite_full_write_failure_preserves_previous_data_after_reopen() {
+    let database = TempDatabase::new();
+    let existing_scope = scope("node", "existing");
+    let failed_scope = scope("node", "failed");
+    let mut storage = Storage::open(&database.path).unwrap();
+    storage
+        .put_cache_snapshot(&existing_scope, 10, b"before", true)
+        .unwrap();
+    storage
+        .set_reading_state(&existing_scope, "article-before", ReadingStatus::Read, 10)
+        .unwrap();
+    let page_count: i64 = storage
+        .connection
+        .pragma_query_value(None, "page_count", |row| row.get(0))
+        .unwrap();
+    storage
+        .connection
+        .pragma_update(None, "max_page_count", page_count)
+        .unwrap();
+
+    let result = storage.put_cache_snapshot(&failed_scope, 20, &[b'x'; 16 * 1024], true);
+    assert!(matches!(
+        result,
+        Err(StorageError::Sqlite(rusqlite::Error::SqliteFailure(error, _)))
+            if error.code == ErrorCode::DiskFull
+    ));
+    assert_eq!(
+        storage
+            .get_cache_snapshot(&existing_scope)
+            .unwrap()
+            .unwrap()
+            .payload,
+        b"before"
+    );
+    assert_eq!(
+        storage
+            .get_reading_state(&existing_scope, "article-before")
+            .unwrap(),
+        ReadingStatus::Read
+    );
+    drop(storage);
+
+    let reopened = Storage::open(&database.path).unwrap();
+    assert_eq!(
+        reopened
+            .get_cache_snapshot(&existing_scope)
+            .unwrap()
+            .unwrap()
+            .payload,
+        b"before"
+    );
+    assert_eq!(
+        reopened
+            .get_reading_state(&existing_scope, "article-before")
+            .unwrap(),
+        ReadingStatus::Read
+    );
+    assert!(
+        reopened
+            .get_cache_snapshot(&failed_scope)
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
+fn failed_write_transaction_is_absent_after_reopen() {
+    let database = TempDatabase::new();
+    let scope = scope("node", "feed");
+    {
+        let mut storage = Storage::open(&database.path).unwrap();
+        let error: Result<(), StorageError> = storage.write_transaction(|transaction| {
+            transaction.execute(
+                "INSERT INTO reading_state (node_scope, account_scope, profile, article_key, status, updated_at_ms) VALUES ('node', 'account', 'profile', 'article', 'read', 1)",
+                [],
+            )?;
+            Err(StorageError::Aborted)
+        });
+        assert!(matches!(error, Err(StorageError::Aborted)));
+    }
+
+    let reopened = Storage::open(&database.path).unwrap();
+    assert_eq!(
+        reopened.get_reading_state(&scope, "article").unwrap(),
+        ReadingStatus::Unread
+    );
+}
+
+#[test]
+fn abrupt_process_exit_does_not_publish_partial_transaction() {
+    let database = TempDatabase::new();
+    let scope = scope("node", "feed");
+    {
+        let mut storage = Storage::open(&database.path).unwrap();
+        storage
+            .put_cache_snapshot(&scope, 10, b"before", true)
+            .unwrap();
+        storage
+            .set_reading_state(&scope, "article-before", ReadingStatus::Read, 10)
+            .unwrap();
+    }
+
+    let status = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "recovery_tests::crash_probe_child",
+            "--nocapture",
+        ])
+        .env("SIFTIVRA_STORAGE_CRASH_PROBE", &database.path)
+        .status()
+        .expect("start crash probe child");
+    assert!(!status.success(), "crash probe must terminate abnormally");
+
+    let reopened = Storage::open(&database.path).unwrap();
+    assert_eq!(
+        reopened
+            .get_cache_snapshot(&scope)
+            .unwrap()
+            .unwrap()
+            .payload,
+        b"before"
+    );
+    assert_eq!(
+        reopened
+            .get_reading_state(&scope, "article-before")
+            .unwrap(),
+        ReadingStatus::Read
+    );
+    assert_eq!(
+        reopened.get_reading_state(&scope, "article-after").unwrap(),
+        ReadingStatus::Unread
+    );
+}
+
+#[test]
+fn crash_probe_child() {
+    let Some(path) = std::env::var_os("SIFTIVRA_STORAGE_CRASH_PROBE") else {
+        return;
+    };
+    let mut storage = Storage::open(path).unwrap();
+    let result: Result<(), StorageError> = storage.write_transaction(|transaction| {
+            transaction.execute(
+                "INSERT OR REPLACE INTO cache_snapshot (node_scope, api_scope, account_scope, query_fingerprint, fetched_at_ms, payload, complete) VALUES ('node', 'v1', 'account', 'feed', 20, 'after', 1)",
+                [],
+            )?;
+            transaction.execute(
+                "UPDATE reading_state SET status = 'hidden', updated_at_ms = 20 WHERE node_scope = 'node' AND account_scope = 'account' AND profile = 'profile' AND article_key = 'article-before'",
+                [],
+            )?;
+            transaction.execute(
+                "INSERT INTO reading_state (node_scope, account_scope, profile, article_key, status, updated_at_ms) VALUES ('node', 'account', 'profile', 'article-after', 'saved', 20)",
+                [],
+            )?;
+            std::process::exit(101);
+        });
+    let _ = result;
+}
+
+#[test]
+fn committed_probe_child() {
+    let Some(path) = std::env::var_os("SIFTIVRA_STORAGE_COMMITTED_PROBE") else {
+        return;
+    };
+    let process_scope = scope("node-process", "feed");
+    let mut storage = Storage::open(path).unwrap();
+    storage
+        .put_cache_snapshot(&process_scope, 20, b"child", true)
+        .unwrap();
+    storage
+        .set_reading_state(&process_scope, "article-child", ReadingStatus::Saved, 20)
+        .unwrap();
+}
