@@ -175,6 +175,7 @@ fn history_fixture_scene_sets_history_and_event_state() {
         state.history_event_items[0].id,
         "history-fixture-event-item"
     );
+    assert!(!state.history_event_can_load_next());
 }
 
 #[test]
@@ -410,6 +411,7 @@ fn history_event_detail_loads_a_validated_first_page() {
         ["event-1", "event-2"]
     );
     assert!(!state.history_event_complete());
+    assert!(state.history_event_can_load_next());
 }
 
 #[test]
@@ -468,6 +470,7 @@ fn history_event_cursor_advances_and_identity_change_is_visible() {
     wait_for_poll(&mut state);
     assert_eq!(state.status, FeedStatus::HistoryEventRefreshed);
     assert!(state.history_event_complete());
+    assert!(!state.history_event_can_load_next());
     assert_eq!(state.history_event_items().len(), 2);
 
     state.begin_history_event_refresh_with("history-1", |_| {

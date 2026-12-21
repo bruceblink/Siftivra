@@ -150,6 +150,15 @@ impl State {
         matches!(self.status, FeedStatus::HistoryEventLoading)
     }
 
+    /// Reports whether the current event session can request another page.
+    /// Preloaded offline fixture rows have no session and must not expose a
+    /// button whose handler would have no effect.
+    pub(crate) fn history_event_can_load_next(&self) -> bool {
+        self.history_event_session.is_some()
+            && !self.history_event_complete()
+            && !self.history_event_busy()
+    }
+
     fn spawn_history_event_request<F>(
         &mut self,
         request: ArchiveRequest,

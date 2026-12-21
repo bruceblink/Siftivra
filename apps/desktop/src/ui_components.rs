@@ -294,7 +294,7 @@ pub(super) fn history_event_panel(state: &State, theme: tok::Theme) -> El {
                 ),
         );
     }
-    if !state.history_event_complete() && !state.history_event_busy() {
+    if state.history_event_can_load_next() {
         panel = panel.child(
             el()
                 .key("history-event-next")
