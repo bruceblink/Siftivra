@@ -100,6 +100,13 @@ fn payload_for(query: &str) -> Vec<u8> {
         .into_bytes()
 }
 
+fn payload_with_event_id() -> Vec<u8> {
+    let mut payload: serde_json::Value =
+        serde_json::from_slice(HISTORY_SEARCH_JSON).expect("history fixture is valid JSON");
+    payload["data"]["items"][0]["eventId"] = serde_json::json!("event-1");
+    serde_json::to_vec(&payload).expect("history event fixture serializes")
+}
+
 fn history_item(id: &str) -> FeedItem {
     FeedItem::new(
         id,
@@ -396,6 +403,7 @@ fn adapter_rejects_invalid_payload_without_storage_mutation() {
 #[test]
 fn explicit_setup_hydrates_history_without_using_the_ui_thread_for_storage() {
     let database = TempDatabase::new();
+    let payload = payload_with_event_id();
     {
         let mut persistence = HistoryPersistence::open(&database.path).expect("open storage");
         persistence
@@ -403,7 +411,7 @@ fn explicit_setup_hydrates_history_without_using_the_ui_thread_for_storage() {
                 "https://fixture.test",
                 &request("rust"),
                 1_780_000_000_000,
-                HISTORY_SEARCH_JSON,
+                &payload,
             )
             .expect("save history snapshot");
     }
@@ -423,6 +431,10 @@ fn explicit_setup_hydrates_history_without_using_the_ui_thread_for_storage() {
     }
     assert_eq!(state.status, FeedStatus::HistoryLoading);
     assert_eq!(state.feed_items[0].id, "history-1");
+    assert_eq!(
+        state.history_event_ids.get("history-1").map(String::as_str),
+        Some("event-1")
+    );
 }
 
 #[test]
