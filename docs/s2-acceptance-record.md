@@ -8,8 +8,8 @@
 - 分支：`main`
 - 当前文档基线：`8d47980`（`docs: record remaining UTF-16 bounds`；对齐最新 UTF-16 边界、selector scope 回归和当前验收记录）
 - 历史文档基线：`3ab550b`（`docs: propose storage encryption ADR`；提案形成时记录加密方向，不改变运行时代码）
-- 运行时代码基线：`9a23254`（`fix(contract): trim dates before UTF-16 bounds`；前置 `8133bba` 对齐 ID、source ID、date 和 URL 的 UTF-16 code unit 边界，覆盖 160/128/4096 限制；前置 `f978b93` 保持 selector-only expansion 与显式 source scope 扩大时 fail-closed。）
-- 当前验证计数：API 58、contract 52、storage 36、desktop 65。
+- 运行时代码基线：`4779348`（`feat(storage): migrate plaintext databases explicitly`；已实现 SQLCipher encrypted Storage、Keychain worker 和显式 plaintext migration；前置 `9a23254` 修正 trim 后日期计数，`8133bba` 对齐 ID、source ID、date 和 URL 的 UTF-16 code unit 边界，`f978b93` 保持 selector-only expansion 与显式 source scope 扩大时 fail-closed。）
+- 当前验证计数：API 59、contract 53、storage 42、desktop 70。
 - 历史运行时代码基线：`dad687d`（`fix(desktop): preserve feed on partial remote responses`；已覆盖 partial/errors fail-visible、旧 Feed 保留和 `remote_feed_tests.rs` 两项回归，desktop tests 达到 58 个；包含前置 `3808b2c` 的 request builder；已推送；新增 `SourceItemsRequest`/`SourceBatchRequest` 和 request-aware `decode_source_items_for_request`/`decode_batch_for_request`，在既有响应校验后检查 expected source ID、`since`、`limit`、显式 source scope 和 selector echo；旧 decoder 保留。contract tests 达到 39 个，API `response_decode` tests 达到 10 个。前置 `3808b2c` 切片未接入 LatestNews 或 desktop，未引入 dedicated error；显式 `null` optional 字段、unknown error code、完整 request echo/完整语义和真实服务兼容性仍未完成。 包含 `5c73efa` 的 canonical source timestamp 语义、`32d262c` 的 SourceBatch/SourceItems 过滤窗口校验、`1500572` 的 legacy v1 export 重开回归、`6c11c85` 的 v2 export fail-closed 和 import `SQLITE_FULL` 回滚、`d203437` 的显式 History snapshot 过期边界、`a44221b` 的 schema 迁移失败保护、`4adbdec` 的 History 导入回滚、`f319b2f` 的 export v1/v2 版本边界、`d9b5231` 的显式 opt-in History worker、`e64d83b` 的 bounded History archive storage foundation、`2cd5c84` 的 Storage export/recovery 边界、`06bff90` 的 Rune 响应式窗口修复、`201afcb` 的 LatestNews UI 对齐、`184377b` 的 hydration override limit、`47151be` 的 opt-in reading persistence worker、`3258faa` 的 query builder 单键边界、`2690333` 的显式 `ReadingPersistence` SQLite adapter、`58e04d5` 的 History archive workspace 和 `e253574` 的 export replacement reopen）。`8314cc8` 保留为 PR #1 的 R0 文档研究历史基线，不改变运行时代码。
 - Rust 工具链：Rust `1.100.1`，host `aarch64-apple-darwin`
 
@@ -352,7 +352,7 @@ cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -
 ## 当前已批准决策
 
 - **未知 error code**：使用不透明字符串向前兼容。未知 code 保留诊断，不单独拒绝整份响应；仍按 `partial`、`errors`、scope 和 request echo 规则处理。兼容回归尚未补齐。
-- **本地加密**：采用 macOS Keychain 和可移植 `KeyProvider`，目标是整库保护。没有受支持密钥提供者的平台保持 `encryption unavailable`，不回退明文。整库加密、显式明文迁移、失败回滚和真实 Keychain 验收尚未实现。
+- **本地加密**：采用 macOS Keychain 和可移植 `KeyProvider`，目标是整库保护。SQLCipher encrypted Storage、Keychain worker 和显式 plaintext migration 已实现。没有受支持密钥提供者的平台保持 `encryption unavailable`，不回退明文。encrypted export、rotation、real fault recovery 和真实 Keychain lifecycle 尚未完成。
 - **保留策略**：不启用自动 TTL。History 和 reading state 由用户显式删除；保留现有 caller-supplied cutoff 过期删除和 cache freshness 规则。
 - **恢复验收**：补做隔离、可重复的真实磁盘满、写入中断和崩溃重开检查；不得触碰系统磁盘或生产数据。确定性故障测试继续保留，全部恢复证据完成前 S2 不通过。
 
@@ -381,7 +381,7 @@ cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -
 
 ## 当前结论
 
-当前运行时代码基线为 `9a23254`；S2 已完成 71 个前置切片，当前计数为 API 58、contract 52、storage 36、desktop 65。`8133bba` 对齐 ID、source ID、date 和 URL 的 160/128/4096 UTF-16 units 边界，`9a23254` 修正 trim 后日期计数；`f978b93` 的 selector-only expansion 与显式 source scope fail-closed、`02436ac`、`96fe1c2` 和 `cae460b` 的已完成边界保持不变。2026-12-20 的多源和 selector 真实服务审查仍是低频只读证据，不代表全部来源或完整服务兼容。`clearCache`、unknown error code 已确定为 opaque forward-compatible、完整真实服务兼容性、完整 export/import 恢复、retention/encryption、真实主机故障和更广泛 TS/Rust 差分仍未完成，S2 仍未通过。
+当前运行时代码基线为 `4779348`；S2 已完成 71 个前置切片，当前计数为 API 59、contract 53、storage 42、desktop 70。`8133bba` 对齐 ID、source ID、date 和 URL 的 160/128/4096 UTF-16 units 边界，`9a23254` 修正 trim 后日期计数；`f978b93` 的 selector-only expansion 与显式 source scope fail-closed、`02436ac`、`96fe1c2` 和 `cae460b` 的已完成边界保持不变。SQLCipher encrypted Storage、Keychain worker 和显式 plaintext migration 已实现；encrypted export、rotation、real fault recovery 和真实 Keychain lifecycle 尚未完成。2026-12-20 的多源和 selector 真实服务审查仍是低频只读证据，不代表全部来源或完整服务兼容。`clearCache`、unknown error code 已确定为 opaque forward-compatible、完整真实服务兼容性、完整 export/import 恢复、retention、真实主机故障和更广泛 TS/Rust 差分仍未完成，S2 仍未通过。
 
 ## 2026-12-20 多源真实服务兼容审查
 
@@ -422,6 +422,20 @@ cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -
 | 事件请求 | 16 条结果均无 `eventId`，未发送事件 GET |
 
 响应只在进程内解析，没有保存正文、token、Cookie 或账户数据。该证据只证明当前 article-search 只读路径通过，不代表完整 History/事件接口或完整服务兼容性；事件分页、其他查询条件、服务端 partial/error 向量和全部来源仍未验证。
+
+## 2026-12-21 真实 macOS Keychain 验收
+
+环境为 Rust stable `1.100.1`、`aarch64-apple-darwin`、macOS `27.2.1 arm64`。临时 harness 使用唯一的临时 `service`/`account`，不接触正式 Siftivra 条目。
+
+| 项目 | 结果 |
+| --- | --- |
+| `set_secret` | 32-byte OS-random secret 设置成功。 |
+| `get_secret` | 连续两次读取逐字节匹配，结果稳定。 |
+| `delete_secret` | 删除成功；删除后读取返回 `NoEntry`。 |
+| harness 与 secret | harness 仅在 `/tmp` 使用；secret 未保存，执行后已清理。 |
+| 未执行 | 系统锁定/解锁、应用重启、正式 `service`/`account`。 |
+
+该证据只证明临时 Keychain 条目的设置、稳定读取和删除边界，不代表系统锁定/解锁、应用重启或正式 Siftivra Keychain 生命周期已经验收。
 
 ## 文档检查
 

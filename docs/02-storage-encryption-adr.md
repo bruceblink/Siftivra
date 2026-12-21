@@ -1,8 +1,8 @@
 # ADR：Storage 本地数据加密方案（提案）
 
-状态：已批准方案，运行时未实现。本文定义实现边界和验收条件，不代表运行时已经加密，也不代表 S2 已通过。
+状态：已批准方案，运行时部分实现。本文定义实现边界和验收条件；完整加密验收尚未完成，也不代表 S2 已通过。
 
-提案形成时的历史文档基线为 `3ab550b`，该提交只包含本提案；提案形成时的运行时代码基线为 `d203437`。当前文档状态以 `docs/development-plan.md` 和 `docs/s2-acceptance-record.md` 为准；当前参考运行时代码基线为 `9a23254`。现有 `siftivra-storage` 使用 SQLite/WAL 和版本化 JSON export/import。`Storage::export_snapshot`、`ReadingPersistence` 和 History worker 当前处理明文 bytes。仓库没有加密库、Keychain adapter、密钥版本、解锁流程或密文 envelope。
+提案形成时的历史文档基线为 `3ab550b`，该提交只包含本提案；提案形成时的运行时代码基线为 `d203437`。当前文档状态以 `docs/development-plan.md` 和 `docs/s2-acceptance-record.md` 为准；当前参考运行时代码基线为 `4779348`。现有 `siftivra-storage` 使用 SQLite/WAL 和版本化 JSON export/import。已启用 SQLCipher encrypted Storage、32-byte StorageKey、macOS Keychain worker 和显式 plaintext->encrypted migration；JSON export 仍为明文，rotation/recovery 仍未完成。
 
 ## 术语和命名规则
 
@@ -155,4 +155,4 @@
 
 ## 当前结论
 
-本文是已批准但尚未实现的设计方案。提案形成时的运行时代码基线 `d203437` 没有运行时加密实现；历史文档基线 `3ab550b` 只记录本提案。当前参考运行时代码基线 `9a23254` 仍没有运行时加密实现，S2 仍未通过。已批准的 Keychain、整库保护、显式明文迁移、无隐式跨设备恢复和失败回滚语义必须先落实并验收，之后才能声称 encryption 已完成。
+本文是已批准、运行时部分实现的设计方案。提案形成时的运行时代码基线 `d203437` 没有运行时加密实现；历史文档基线 `3ab550b` 只记录本提案。当前参考运行时代码基线 `4779348` 已实现 SQLCipher encrypted Storage、Keychain worker 和显式 plaintext migration；encrypted export、rotation、real fault recovery 和真实 Keychain lifecycle 尚未完成，S2 仍未通过。已批准的 Keychain、整库保护、显式明文迁移、无隐式跨设备恢复和失败回滚语义仍需完成剩余验收，之后才能声称 encryption 已完成。
