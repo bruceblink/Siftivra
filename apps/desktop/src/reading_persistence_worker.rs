@@ -101,6 +101,7 @@ fn run_worker(
                 &notify,
                 Event::Error(format!("reading encryption error: {error}")),
             );
+            provider.clear_cached_key();
             return;
         }
     };
@@ -108,6 +109,7 @@ fn run_worker(
         Ok(persistence) => persistence,
         Err(error) => {
             send_event(&event_sender, &notify, Event::Error(format_storage_error(error)));
+            provider.clear_cached_key();
             return;
         }
     };
@@ -115,6 +117,7 @@ fn run_worker(
         Ok(records) => send_event(&event_sender, &notify, Event::Hydrated(records)),
         Err(error) => {
             send_event(&event_sender, &notify, Event::Error(format_storage_error(error)));
+            provider.clear_cached_key();
             return;
         }
     }
@@ -136,6 +139,7 @@ fn run_worker(
             },
         }
     }
+    provider.clear_cached_key();
 }
 
 fn send_event(sender: &mpsc::Sender<Event>, notify: &Notify, event: Event) {

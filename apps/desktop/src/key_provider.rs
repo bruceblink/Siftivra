@@ -41,12 +41,17 @@ pub(crate) trait StorageKeyProvider: Send + Sync {
         profile: &str,
         account_scope: &str,
     ) -> Result<StorageKey, KeyProviderError>;
+
+    /// Drops the in-process key handle without deleting the secure-store entry.
+    /// Callers must quiesce workers before clearing a provider that they share.
+    fn clear_cached_key(&self);
 }
 
 #[cfg(test)]
 #[derive(Clone, Default)]
 pub(crate) struct MemoryKeyProvider {
     secrets: Arc<Mutex<BTreeMap<String, Vec<u8>>>>,
+    cached: Arc<Mutex<Option<CachedKey>>>,
 }
 
 #[cfg(test)]
@@ -60,6 +65,14 @@ impl MemoryKeyProvider {
             .insert(legacy_key_identity("default", "default"), secret.to_vec());
         provider
     }
+
+    #[cfg(test)]
+    fn replace_secret_for_test(&self, secret: &[u8]) {
+        self.secrets
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(legacy_key_identity("default", "default"), secret.to_vec());
+    }
 }
 
 #[cfg(test)]
@@ -70,6 +83,15 @@ impl StorageKeyProvider for MemoryKeyProvider {
         account_scope: &str,
     ) -> Result<StorageKey, KeyProviderError> {
         let identity = key_identity(profile, account_scope);
+        if let Some(key) = cached_key_for_identity(
+            self.cached
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref(),
+            &identity,
+        ) {
+            return Ok(key);
+        }
         let mut secrets = self.secrets.lock().unwrap_or_else(PoisonError::into_inner);
         let secret = if let Some(secret) = secrets.get(&identity) {
             secret.clone()
@@ -77,15 +99,24 @@ impl StorageKeyProvider for MemoryKeyProvider {
             secret.clone()
         } else {
             let secret = deterministic_test_secret(profile, account_scope);
-            secrets.insert(identity, secret.clone());
+            secrets.insert(identity.clone(), secret.clone());
             secret
         };
-        StorageKey::from_bytes(&secret).map_err(|error| match error {
+        let key = StorageKey::from_bytes(&secret).map_err(|error| match error {
             siftivra_storage::StorageError::InvalidEncryptionKeyLength { expected, actual } => {
                 KeyProviderError::InvalidSecretLength { expected, actual }
             }
             _ => KeyProviderError::SecureStore,
-        })
+        })?;
+        *self.cached.lock().unwrap_or_else(PoisonError::into_inner) = Some(CachedKey {
+            identity,
+            key: key.clone(),
+        });
+        Ok(key)
+    }
+
+    fn clear_cached_key(&self) {
+        *self.cached.lock().unwrap_or_else(PoisonError::into_inner) = None;
     }
 }
 
@@ -179,6 +210,10 @@ impl StorageKeyProvider for PlatformKeyProvider {
         *cached = Some(CachedKey { identity, key: key.clone() });
         Ok(key)
     }
+
+    fn clear_cached_key(&self) {
+        *self.key.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -190,6 +225,8 @@ impl StorageKeyProvider for PlatformKeyProvider {
     ) -> Result<StorageKey, KeyProviderError> {
         Err(KeyProviderError::EncryptionUnavailable)
     }
+
+    fn clear_cached_key(&self) {}
 }
 
 /// Returns the collision-free account name used for new Keychain records.
@@ -212,9 +249,10 @@ fn legacy_key_identity(profile: &str, account_scope: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        CachedKey, KeyProviderError, MemoryKeyProvider, StorageKeyProvider,
+        CachedKey, KeyProviderError, MemoryKeyProvider, PlatformKeyProvider, StorageKeyProvider,
         cached_key_for_identity, key_identity,
     };
+    use std::sync::{Arc, Mutex, PoisonError};
     use siftivra_storage::STORAGE_KEY_BYTES;
 
     #[test]
@@ -225,6 +263,44 @@ mod tests {
         let other = provider.get_or_create("profile", "other").unwrap();
         assert_eq!(first, second);
         assert_ne!(first, other);
+    }
+
+    #[test]
+    fn memory_provider_clear_drops_cache_and_reads_secure_store_again() {
+        let provider = MemoryKeyProvider::with_secret(&[0x44; STORAGE_KEY_BYTES]);
+        let first = provider.get_or_create("default", "default").unwrap();
+        provider.replace_secret_for_test(&[0x55; STORAGE_KEY_BYTES]);
+
+        provider.clear_cached_key();
+
+        let second = provider.get_or_create("default", "default").unwrap();
+        assert_eq!(
+            first,
+            siftivra_storage::StorageKey::from_bytes(&[0x44; STORAGE_KEY_BYTES]).unwrap()
+        );
+        assert_eq!(
+            second,
+            siftivra_storage::StorageKey::from_bytes(&[0x55; STORAGE_KEY_BYTES]).unwrap()
+        );
+    }
+
+    #[test]
+    fn platform_provider_clear_drops_cached_key_handle() {
+        let key = siftivra_storage::StorageKey::from_bytes(&[0x66; STORAGE_KEY_BYTES]).unwrap();
+        let provider = PlatformKeyProvider {
+            key: Arc::new(Mutex::new(Some(CachedKey {
+                identity: key_identity("profile", "account"),
+                key,
+            }))),
+        };
+
+        provider.clear_cached_key();
+
+        assert!(provider
+            .key
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_none());
     }
 
     #[test]

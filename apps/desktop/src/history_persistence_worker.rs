@@ -115,6 +115,7 @@ fn run_worker(
                 &notify,
                 Event::Error(format!("history encryption error: {error}")),
             );
+            provider.clear_cached_key();
             return;
         }
     };
@@ -122,6 +123,7 @@ fn run_worker(
         Ok(persistence) => persistence,
         Err(error) => {
             send_event(&event_sender, &notify, Event::Error(format_error(error)));
+            provider.clear_cached_key();
             return;
         }
     };
@@ -159,6 +161,7 @@ fn run_worker(
             },
         }
     }
+    provider.clear_cached_key();
 }
 
 fn map_send_error(error: TrySendError<Command>) -> SendError {
