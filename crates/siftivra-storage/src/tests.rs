@@ -197,6 +197,61 @@ fn encrypted_schema_v1_migrates_to_v2_and_reopens_with_data() {
 }
 
 #[test]
+fn encrypted_restore_migrates_schema_v1_and_reopens_with_data() {
+    let source = TempDatabase::new();
+    let destination = TempDatabase::new();
+    fs::remove_file(&destination.path).unwrap();
+    let key = encryption_key(0x95);
+    let legacy_scope = scope("restore-v1-node", "restore-v1-feed");
+    create_encrypted_schema_v1(&source.path, &key, &legacy_scope);
+    let source_before = fs::read(&source.path).unwrap();
+
+    Storage::restore_encrypted_from(&source.path, &destination.path, &key).unwrap();
+
+    assert_eq!(fs::read(&source.path).unwrap(), source_before);
+    assert!(
+        !fs::read(&destination.path)
+            .unwrap()
+            .starts_with(b"SQLite format 3\0")
+    );
+    {
+        let restored = Storage::open_encrypted(&destination.path, &key).unwrap();
+        assert_eq!(restored.schema_version().unwrap(), SCHEMA_VERSION);
+        assert_eq!(
+            restored
+                .get_cache_snapshot(&legacy_scope)
+                .unwrap()
+                .unwrap()
+                .payload,
+            b"encrypted-v1-cache"
+        );
+        assert_eq!(
+            restored
+                .get_reading_state(&legacy_scope, "encrypted-v1-article")
+                .unwrap(),
+            ReadingStatus::Saved
+        );
+    }
+
+    let reopened = Storage::open_encrypted(&destination.path, &key).unwrap();
+    assert_eq!(reopened.schema_version().unwrap(), SCHEMA_VERSION);
+    assert_eq!(
+        reopened
+            .get_cache_snapshot(&legacy_scope)
+            .unwrap()
+            .unwrap()
+            .payload,
+        b"encrypted-v1-cache"
+    );
+    assert_eq!(
+        reopened
+            .get_reading_state(&legacy_scope, "encrypted-v1-article")
+            .unwrap(),
+        ReadingStatus::Saved
+    );
+}
+
+#[test]
 fn encrypted_unsupported_schema_preserves_file_bytes() {
     let database = TempDatabase::new();
     let key = encryption_key(0x94);
