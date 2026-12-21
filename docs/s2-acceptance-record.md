@@ -425,7 +425,7 @@ cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -
 
 ## 2026-12-21 真实 macOS Keychain 验收
 
-环境为 Rust stable `1.100.1`、`aarch64-apple-darwin`、macOS `27.2.1 arm64`。临时 harness 使用唯一的临时 `service`/`account`，不接触正式 Siftivra 条目。
+环境为 Rust stable `1.100.1`、`aarch64-apple-darwin`、macOS `27.2.1 arm64`，`keyring` `3.6.3` 使用 `apple-native`。临时 harness 使用唯一的临时 `service`/`account`，不接触正式 Siftivra 条目。
 
 | 项目 | 结果 |
 | --- | --- |
@@ -436,6 +436,20 @@ cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -
 | 未执行 | 系统锁定/解锁、应用重启、正式 `service`/`account`。 |
 
 该证据只证明临时 Keychain 条目的设置、稳定读取和删除边界，不代表系统锁定/解锁、应用重启或正式 Siftivra Keychain 生命周期已经验收。
+
+## 2026-12-21 临时 Keychain 锁定、解锁和进程重启复验
+
+在同一环境中创建临时 Keychain `/tmp/siftivra-acceptance-<pid>.keychain-db`，将其临时加入用户搜索列表并设为默认条目。测试结束后恢复原来的 login Keychain 搜索列表和默认设置。
+
+| 项目 | 结果 |
+| --- | --- |
+| 独立进程 set/get | 通过；`set_secret` 后由独立 cargo 进程读取两次，均为逐字节匹配。 |
+| 临时 Keychain 锁定 | 通过；锁定临时 Keychain 后，新的 cargo 进程读取以非零状态失败。 |
+| 临时 Keychain 解锁 | 通过；解锁后新的 cargo 进程读取恢复并逐字节匹配。 |
+| 删除和清理 | 通过；凭据删除成功，临时 Keychain、harness 和残留凭据均已清理，原用户 Keychain 设置已恢复。 |
+| 未执行 | 正式 `com.bruceblink.siftivra.storage` service/account、当前登录 Keychain 的锁定/解锁和用户会话锁定。 |
+
+该复验只证明临时 Keychain 的跨进程读取、锁定拒绝和解锁恢复边界。它不代表正式 Siftivra service/account 或系统登录 Keychain 生命周期已经验收，S2 仍未通过。
 
 ## 2026-12-21 隔离真实磁盘满验收（首次运行，历史失败）
 

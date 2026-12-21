@@ -155,6 +155,8 @@
 - Windows/Linux/移动/Web：每个平台独立选择 adapter 和生命周期，不假设 macOS 行为自动成立。
 - 发布测试：依赖许可证、签名、日志脱敏、导出文件权限、升级/回滚和恢复说明分别验收。
 
+已在 macOS `27.2.1 arm64`、Rust `1.100.1`、`keyring` `3.6.3` 上使用临时 Keychain 完成跨独立 cargo 进程的 set/get、锁定拒绝、解锁恢复和删除清理复验。该复验没有使用正式 `com.bruceblink.siftivra.storage` service/account，也没有锁定当前登录 Keychain 或用户会话；它不替代正式 Siftivra Keychain 生命周期验收。
+
 ## 当前结论
 
-本文是已批准、运行时部分实现的设计方案。提案形成时的运行时代码基线 `d203437` 没有运行时加密实现；历史文档基线 `3ab550b` 只记录本提案。当前参考运行时代码基线 `59262d7` 已实现 SQLCipher encrypted Storage、Keychain worker、explicit plaintext migration、encrypted database-file export、explicit key rotation 和磁盘满恢复修复；前置 `c2f515b` 已实现 encrypted database-file export；真实隔离磁盘满恢复已通过。encrypted JSON envelope（若仍保留明文兼容）、Keychain system lock/unlock/app restart lifecycle 和跨设备 recovery 尚未完成，S2 仍未通过。已批准的 Keychain、整库保护、显式明文迁移、无隐式跨设备恢复和失败回滚语义仍需完成剩余验收，之后才能声称 encryption 已完成。
+本文是已批准、运行时部分实现的设计方案。提案形成时的运行时代码基线 `d203437` 没有运行时加密实现；历史文档基线 `3ab550b` 只记录本提案。当前参考运行时代码基线 `59262d7` 已实现 SQLCipher encrypted Storage、Keychain worker、explicit plaintext migration、encrypted database-file export、explicit key rotation 和磁盘满恢复修复；前置 `c2f515b` 已实现 encrypted database-file export；真实隔离磁盘满恢复已通过，临时 Keychain 的跨进程 set/get、锁定拒绝、解锁恢复和删除清理复验已通过。encrypted JSON envelope（若仍保留明文兼容）、正式 `com.bruceblink.siftivra.storage` service/account、Keychain system lock/unlock/app restart lifecycle 和跨设备 recovery 尚未完成，S2 仍未通过。已批准的 Keychain、整库保护、显式明文迁移、无隐式跨设备恢复和失败回滚语义仍需完成剩余验收，之后才能声称 encryption 已完成。
