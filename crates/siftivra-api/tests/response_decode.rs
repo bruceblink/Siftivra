@@ -617,6 +617,84 @@ fn request_aware_batch_decode_checks_filter_echo_and_accepts_empty_partial() {
 }
 
 #[test]
+fn request_aware_batch_decode_accepts_source_expansion_for_selectors() {
+    let mut body = serde_json::json!({
+        "data": [
+            {
+                "id": "source-a",
+                "status": "empty",
+                "updatedTime": 1780000000000_u64,
+                "items": []
+            },
+            {
+                "id": "source-b",
+                "status": "empty",
+                "updatedTime": 1780000000000_u64,
+                "items": []
+            }
+        ],
+        "meta": {
+            "generatedAt": 1780000000000_u64,
+            "requestedSourceCount": 2,
+            "resolvedSourceCount": 2,
+            "partial": false,
+            "omittedSourceIds": [],
+            "itemCount": 0,
+            "unfilteredItemCount": 0,
+            "filters": {
+                "sourceIds": ["source-a", "source-b"],
+                "columns": ["tech"],
+                "types": ["realtime"],
+                "limit": 20
+            }
+        },
+        "errors": []
+    });
+    let selector_request = SourceBatchRequest {
+        source_ids: vec!["source-a".into()],
+        columns: vec!["tech".into()],
+        types: vec!["realtime".into()],
+        since: None,
+        limit: Some(20),
+        latest: false,
+    };
+    assert!(
+        decode_batch_for_request(
+            response(
+                26,
+                200,
+                serde_json::to_vec(&body).expect("encode selector expansion fixture")
+            ),
+            &selector_request,
+        )
+        .is_ok()
+    );
+
+    body["meta"]["filters"]["columns"] = serde_json::json!([]);
+    body["meta"]["filters"]["types"] = serde_json::json!([]);
+    let source_only_request = SourceBatchRequest {
+        source_ids: vec!["source-a".into()],
+        columns: Vec::new(),
+        types: Vec::new(),
+        since: None,
+        limit: Some(20),
+        latest: false,
+    };
+    assert!(matches!(
+        decode_batch_for_request(
+            response(
+                27,
+                200,
+                serde_json::to_vec(&body).expect("encode source scope fixture")
+            ),
+            &source_only_request,
+        ),
+        Err(DecodeError::ContractViolation { request_id, .. })
+            if request_id == RequestId::new(27)
+    ));
+}
+
+#[test]
 fn request_aware_decoders_preserve_unknown_error_code_diagnostics() {
     let unknown_code = "FUTURE_SOURCE_ERROR";
 

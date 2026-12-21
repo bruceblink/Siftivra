@@ -259,7 +259,13 @@ impl SourceBatchResponse {
         let returned_columns = normalize_selector_echo(&self.meta.filters.columns);
         let expected_types = normalize_selector_echo(&request.types);
         let returned_types = normalize_selector_echo(&self.meta.filters.types);
-        let explicit_source_scope = !request.source_ids.is_empty();
+        // Column/type selectors are expanded by the remote catalog. In that
+        // mode the response may contain more source IDs than the caller named;
+        // an explicit source scope is strict only when no expanding selector
+        // was sent.
+        let explicit_source_scope = !expected_source_ids.is_empty()
+            && expected_columns.is_empty()
+            && expected_types.is_empty();
         if (explicit_source_scope && expected_source_ids != returned_source_ids)
             || expected_columns != returned_columns
             || expected_types != returned_types

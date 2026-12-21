@@ -185,7 +185,7 @@ fn batch_request_context_checks_selector_echo_and_accepts_partial_empty_result()
 }
 
 #[test]
-fn selector_only_expansion_accepts_partial_sources_but_explicit_scope_rejects_it() {
+fn selector_expansion_accepts_explicit_source_and_rejects_unscoped_mismatch() {
     let response: BatchResponse = serde_json::from_value(serde_json::json!({
         "data": [
             {
@@ -234,9 +234,30 @@ fn selector_only_expansion_accepts_partial_sources_but_explicit_scope_rejects_it
     };
     assert!(response.validate_for_request(&selector_only).is_ok());
 
-    let explicit_source = SourceBatchRequest {
+    let explicit_source_with_selector = SourceBatchRequest {
         source_ids: vec!["source-a".into()],
         ..selector_only
     };
-    assert!(response.validate_for_request(&explicit_source).is_err());
+    assert!(
+        response
+            .validate_for_request(&explicit_source_with_selector)
+            .is_ok()
+    );
+
+    let mut source_only_response = response;
+    source_only_response.meta.filters.columns.clear();
+    source_only_response.meta.filters.types.clear();
+    let source_only_request = SourceBatchRequest {
+        source_ids: vec!["source-a".into()],
+        columns: Vec::new(),
+        types: Vec::new(),
+        since: None,
+        limit: Some(20),
+        latest: false,
+    };
+    assert!(
+        source_only_response
+            .validate_for_request(&source_only_request)
+            .is_err()
+    );
 }
