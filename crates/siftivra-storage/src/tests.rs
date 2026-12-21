@@ -314,6 +314,82 @@ fn encrypted_export_rejects_existing_destination_without_mutation() {
     assert_eq!(fs::read(&destination.path).unwrap(), destination_before);
 }
 
+#[test]
+fn encrypted_restore_reopens_and_preserves_source_bytes() {
+    let source = TempDatabase::new();
+    let destination = TempDatabase::new();
+    fs::remove_file(&destination.path).unwrap();
+    let data_scope = scope("restore-node", "restore-feed");
+    let key = encryption_key(0x9c);
+    let expected = {
+        let mut storage = Storage::open_encrypted(&source.path, &key).unwrap();
+        storage
+            .put_cache_snapshot(&data_scope, 40, b"restore-cache", true)
+            .unwrap();
+        storage
+            .set_reading_state(&data_scope, "restore-article", ReadingStatus::Saved, 50)
+            .unwrap();
+        storage.export_snapshot().unwrap()
+    };
+    let source_before = fs::read(&source.path).unwrap();
+    let parent = destination.path.parent().unwrap();
+    let temporary_before = migration_temp_paths(parent);
+
+    Storage::restore_encrypted_from(&source.path, &destination.path, &key).unwrap();
+
+    assert_eq!(fs::read(&source.path).unwrap(), source_before);
+    assert_eq!(
+        Storage::open_encrypted(&destination.path, &key)
+            .unwrap()
+            .export_snapshot()
+            .unwrap(),
+        expected
+    );
+    assert!(
+        !fs::read(&destination.path)
+            .unwrap()
+            .starts_with(b"SQLite format 3\0")
+    );
+    assert_eq!(migration_temp_paths(parent), temporary_before);
+}
+
+#[test]
+fn encrypted_restore_rejects_wrong_key_without_mutation_or_temp_files() {
+    let source = TempDatabase::new();
+    let destination = TempDatabase::new();
+    fs::remove_file(&destination.path).unwrap();
+    let key = encryption_key(0x9d);
+    Storage::open_encrypted(&source.path, &key).unwrap();
+    let source_before = fs::read(&source.path).unwrap();
+    let parent = destination.path.parent().unwrap();
+    let temporary_before = migration_temp_paths(parent);
+
+    assert!(matches!(
+        Storage::restore_encrypted_from(&source.path, &destination.path, &encryption_key(0x9e)),
+        Err(StorageError::EncryptedDatabaseRejected)
+    ));
+    assert_eq!(fs::read(&source.path).unwrap(), source_before);
+    assert!(!destination.path.exists());
+    assert_eq!(migration_temp_paths(parent), temporary_before);
+}
+
+#[test]
+fn encrypted_restore_rejects_existing_destination_without_mutation() {
+    let source = TempDatabase::new();
+    let destination = TempDatabase::new();
+    let key = encryption_key(0x9f);
+    Storage::open_encrypted(&source.path, &key).unwrap();
+    let source_before = fs::read(&source.path).unwrap();
+    let destination_before = fs::read(&destination.path).unwrap();
+
+    assert!(matches!(
+        Storage::restore_encrypted_from(&source.path, &destination.path, &key),
+        Err(StorageError::DestinationExists)
+    ));
+    assert_eq!(fs::read(&source.path).unwrap(), source_before);
+    assert_eq!(fs::read(&destination.path).unwrap(), destination_before);
+}
+
 fn migration_temp_paths(parent: &std::path::Path) -> Vec<PathBuf> {
     fs::read_dir(parent)
         .unwrap()

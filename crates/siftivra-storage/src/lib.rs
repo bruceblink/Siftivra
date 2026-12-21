@@ -94,6 +94,7 @@ pub enum StorageError {
     EncryptedDatabaseRejected,
     DestinationExists,
     MigrationVerificationFailed,
+    RestoreSourceNotQuiescent,
     UnsupportedSchemaVersion { version: i64 },
     ExportDecode,
     ExportUnsupportedVersion { version: u32 },
@@ -305,6 +306,38 @@ impl Storage {
     ) -> Result<(), StorageError> {
         let snapshot = self.export_snapshot()?;
         write_encrypted_snapshot(&snapshot, destination.as_ref(), key)
+    }
+
+    /// Restores a SQLCipher database file into a new destination.
+    ///
+    /// The source must be a closed, quiescent SQLCipher file. It is copied
+    /// without opening or mutating it. The destination must not exist; the
+    /// copied file is opened with the supplied key and verified after a
+    /// close/reopen before it is atomically renamed into place. A failed
+    /// restore leaves the source and destination unchanged.
+    pub fn restore_encrypted_from(
+        source: impl AsRef<Path>,
+        destination: impl AsRef<Path>,
+        key: &StorageKey,
+    ) -> Result<(), StorageError> {
+        let source = source.as_ref();
+        let destination = destination.as_ref();
+        if path_exists(destination)? {
+            return Err(StorageError::DestinationExists);
+        }
+        ensure_restore_source_quiescent(source)?;
+
+        let temporary = create_migration_temp_file(destination)?;
+        let result = (|| {
+            fs::copy(source, &temporary)?;
+            verify_encrypted_file(&temporary, key)?;
+            fs::rename(&temporary, destination)?;
+            Ok(())
+        })();
+        if result.is_err() {
+            cleanup_migration_temp(&temporary);
+        }
+        result
     }
 
     /// Validates and atomically replaces cache and reading tables from a
@@ -682,8 +715,50 @@ fn create_migration_temp_file(destination: &Path) -> Result<PathBuf, StorageErro
 
 fn cleanup_migration_temp(path: &Path) {
     let _ = fs::remove_file(path);
-    let _ = fs::remove_file(path.with_extension("sqlite-wal"));
-    let _ = fs::remove_file(path.with_extension("sqlite-shm"));
+    for suffix in ["-wal", "-shm", "-journal"] {
+        let _ = fs::remove_file(sqlite_sidecar_path(path, suffix));
+    }
+}
+
+fn sqlite_sidecar_path(path: &Path, suffix: &str) -> PathBuf {
+    let mut sidecar = path.as_os_str().to_os_string();
+    sidecar.push(suffix);
+    PathBuf::from(sidecar)
+}
+
+fn ensure_restore_source_quiescent(source: &Path) -> Result<(), StorageError> {
+    for suffix in ["-wal", "-shm", "-journal"] {
+        if path_exists(&sqlite_sidecar_path(source, suffix))? {
+            return Err(StorageError::RestoreSourceNotQuiescent);
+        }
+    }
+    Ok(())
+}
+
+fn verify_encrypted_file(path: &Path, key: &StorageKey) -> Result<(), StorageError> {
+    let snapshot = {
+        let encrypted = Storage::open_encrypted(path, key)?;
+        encrypted.export_snapshot()?
+    };
+    verify_encrypted_snapshot(path, key, &snapshot)
+}
+
+fn verify_encrypted_snapshot(
+    path: &Path,
+    key: &StorageKey,
+    expected: &[u8],
+) -> Result<(), StorageError> {
+    let encrypted = Storage::open_encrypted(path, key)?;
+    if encrypted.export_snapshot()? != expected {
+        return Err(StorageError::MigrationVerificationFailed);
+    }
+    drop(encrypted);
+
+    let reopened = Storage::open_encrypted(path, key)?;
+    if reopened.export_snapshot()? != expected {
+        return Err(StorageError::MigrationVerificationFailed);
+    }
+    Ok(())
 }
 
 fn write_encrypted_snapshot(
@@ -702,11 +777,7 @@ fn write_encrypted_snapshot(
             encrypted.import_snapshot(snapshot)?;
         }
 
-        let encrypted = Storage::open_encrypted(&temporary, key)?;
-        if encrypted.export_snapshot()? != snapshot {
-            return Err(StorageError::MigrationVerificationFailed);
-        }
-        drop(encrypted);
+        verify_encrypted_snapshot(&temporary, key, snapshot)?;
         fs::rename(&temporary, destination)?;
         Ok(())
     })();
