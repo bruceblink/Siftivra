@@ -2,7 +2,7 @@
 
 状态：待批准的正式账户设计；本地显式持久化 app lock 生命周期已实现。本文仍不代表正式 account/login/session 模型已经接入。
 
-当前运行时代码基线为 `495335b`（`fix(desktop): serialize persistence worker startup`）。该提交在 `6aabd16` 的基础上让 reading worker `Ready` 后再启动 history worker，避免同一 SQLCipher 数据库并发打开；该功能仍只覆盖显式 `SIFTIVRA_STORAGE_PATH` 的本地持久化状态机，不创建正式账户，不处理系统 Keychain 原生锁定事件，也不提供 UI lock/unlock 操作。
+当前运行时代码基线为 `f70217e`（`test(desktop): tighten persistence control assertions`）。前置 `82de646` 在 `6aabd16` 的本地持久化状态机上增加 Rune 侧栏 `Local storage` 卡片；只有 `persistence_provider.is_some()`，也就是显式设置 `SIFTIVRA_STORAGE_PATH` 时显示。`SessionOnly` 默认隐藏，`Unlocked` 显示 `Lock local storage`，`Locked`/`Unavailable` 显示 `Unlock local storage`，`Unlocking` 显示不可重复触发的 `Unlocking local storage…`，动作复用 `State::lock_persistence` / `State::unlock_persistence`。该功能仍只覆盖显式 `SIFTIVRA_STORAGE_PATH` 的本地持久化状态机，不创建正式账户，不处理系统 Keychain 原生锁定事件，也不提供正式账户 UI。
 
 ## 术语和命名规则
 
@@ -23,7 +23,7 @@
 
 - 当前 `apps/desktop/src/state.rs` 在启用 `SIFTIVRA_STORAGE_PATH` 时固定使用 `profile=default`、`account_scope=local`。这两个值表示本地测试范围，不代表正式账户。
 - 当前 `PlatformKeyProvider` 在 identity 命中内存缓存时不再次访问 Keychain。系统 Keychain 锁定后，已有进程可能继续使用内存中的密钥。这个行为不能作为锁定安全语义。
-- 当前 desktop tests 通过 MemoryKeyProvider、fixture 和直接 adapter 验证了 87 个测试。真实 Keychain 验收覆盖临时 Keychain、正式 service 字符串和临时 profile/account；它没有覆盖真实应用账户、登录会话、应用重启或当前登录 Keychain 生命周期。
+- 当前 desktop tests 通过 MemoryKeyProvider、fixture 和直接 adapter 验证了 89 个测试。真实 Keychain 验收覆盖临时 Keychain、正式 service 字符串和临时 profile/account；它没有覆盖真实应用账户、登录会话、应用重启或当前登录 Keychain 生命周期。
 - 当前 SQLCipher Storage、显式明文迁移、数据库文件导出/恢复和 key rotation 已有运行时代码。加密 JSON envelope、跨设备 recovery 和正式账户生命周期仍未完成。
 
 `6aabd16` 在显式 `SIFTIVRA_STORAGE_PATH` 持久化路径中加入 `PersistenceState`：默认无环境变量时保持 `SessionOnly`；setup 先启动 reading worker，收到 `Ready` 后再启动 history worker，避免同一 SQLCipher 数据库并发打开；两个 worker 都发送 `Ready` 后才进入 `Unlocked`。`State` 保存 path、provider 和 `Notify` 的 `Arc`，不保存 key bytes。lock 停止新写入、rollover/quiesce、清理 worker key cache，并进入 `Locked`；unlock 复用同一 provider/backing，使用新 generation 启动两个 worker，两个 `Ready` 到达后再进入 `Unlocked`。unlock 或 worker 失败进入 `Unavailable`，旧数据库数据不变；`Locked`/`Unavailable` 拒绝 reading/history Storage 写入。该状态机只服务本地显式持久化，不代表正式账户或登录状态。
@@ -109,9 +109,9 @@
 
 ## 当前实现状态和退出条件
 
-当前桌面仍没有正式 account/login/session API、账户切换流程、系统 Keychain 原生锁定/解锁事件或 UI lock/unlock 操作。`State::setup` 在显式 `SIFTIVRA_STORAGE_PATH` 下使用本地 `default/local` identity，并由 `PersistenceState` 管理本地 app lock；无环境变量时仍为 `SessionOnly`。现有真实 Keychain 证据只覆盖隔离临时 Keychain 和直接 provider/Cargo harness。正式账户运行时接入前必须先批准本 ADR，并完成正式账户和 macOS 原生生命周期矩阵。
+当前桌面仍没有正式 account/login/session API、账户切换流程或系统 Keychain 原生锁定/解锁事件。`State::setup` 在显式 `SIFTIVRA_STORAGE_PATH` 下使用本地 `default/local` identity，并由 `PersistenceState` 管理本地 app lock；Rune 侧栏仅在 `persistence_provider.is_some()` 时显示 `Local storage` 卡片，`SessionOnly` 隐藏，`Unlocking` 显示不可重复触发的状态文本，Lock/Unlock 动作复用 `State::lock_persistence` / `State::unlock_persistence`。无环境变量时仍为 `SessionOnly`。这组控件不等同正式账户 UI。现有真实 Keychain 证据只覆盖隔离临时 Keychain 和直接 provider/Cargo harness。正式账户运行时接入前必须先批准本 ADR，并完成正式账户和 macOS 原生生命周期矩阵。
 
-S2 不能因为临时 Keychain 读写成功、MemoryKeyProvider 测试通过、本地 app lock 状态机或应用启动成功而标记账户生命周期完成。已完成本地显式持久化的 `SessionOnly/Unlocking/Unlocked/Locked/Unavailable` 状态、双 worker Ready 门槛、generation rollover/quiesce、停止时 key cache 清理和锁定写入拒绝。未完成项包括正式账户身份来源、login session 认证边界、账户切换、系统 Keychain 原生锁定/解锁事件、UI lock/unlock 操作、应用重启、迁移和完整恢复。
+S2 不能因为临时 Keychain 读写成功、MemoryKeyProvider 测试通过、本地 app lock 状态机或应用启动成功而标记账户生命周期完成。已完成本地显式持久化的 `SessionOnly/Unlocking/Unlocked/Locked/Unavailable` 状态、双 worker Ready 门槛、generation rollover/quiesce、停止时 key cache 清理和锁定写入拒绝，以及显式持久化下的 Rune 侧栏 Lock/Unlock 控件。未完成项包括正式账户身份来源、login session 认证边界、账户切换、系统 Keychain 原生锁定/解锁事件、正式账户 UI、应用重启、迁移和完整恢复。
 
 ## 关联文档
 
