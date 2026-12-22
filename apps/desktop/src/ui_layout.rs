@@ -20,8 +20,6 @@ use ui_components::{
     summary_panel, workspace_copy, workspace_nav_button,
 };
 
-const TITLEBAR_SAFE_INSET: f32 = 44.0;
-
 /// Layout decisions derived from the native window dimensions.
 ///
 /// The compact breakpoint is independent from the native minimum so a real
@@ -74,60 +72,23 @@ fn bounded_error_suffix(error: Option<&str>) -> String {
 }
 
 fn remote_context(state: &State, theme: tok::Theme) -> El {
-    let discover_button = el()
-        .key("remote-discover")
-        .role("button")
-        .label("Discover remote sources (explicit opt-in)")
-        .focusable(true)
-        .h(30.0)
-        .px(6.0)
-        .center()
-        .radius(5.0)
-        .border(1.0, theme.separator)
-        .fill(theme.bg)
-        .on_press(|state: &mut State| state.begin_source_discovery())
-        .child(text("Discover").color(theme.text));
-    let remote_button = el()
-        .key("remote-refresh")
-        .role("button")
-        .label("Connect to real service (explicit opt-in)")
-        .focusable(true)
-        .h(30.0)
-        .px(6.0)
-        .center()
-        .radius(5.0)
-        .border(1.0, tok::accent(0, true))
-        .fill(theme.bg)
-        .on_press(|state: &mut State| state.begin_remote_refresh())
-        .child(text("Connect").color(theme.text));
+    let catalog_status = status_label(state.crawler_catalog);
     col()
         .key("remote-status")
+        .role("status")
+        .label(format!("LatestNews remote access explicit opt-in · {catalog_status}"))
         .w_full()
-        .padding(8.0)
-        .gap(6.0)
-        .radius(6.0)
+        .padding(14.0)
+        .gap(4.0)
+        .radius(14.0)
         .border(1.0, theme.separator)
         .fill(theme.bg)
+        .child(text("LatestNews").color(theme.text))
         .child(
-            row()
-                .w_full()
-                .gap(5.0)
-                .children([
-                    text("Remote opt-in").color(theme.text),
-                    text("Explicit only").color(theme.text_secondary),
-                ]),
+            text("Remote access is explicit opt-in.")
+                .color(theme.text_secondary)
+                .wrap_anywhere(),
         )
-        .child(
-            text_input(&state.remote_base_url, tok::type_::BODY)
-                .key("remote-base-url")
-                .label("Remote base URL (explicit opt-in)")
-                .placeholder(DEFAULT_REMOTE_BASE_URL, theme.text_secondary)
-                .single_line()
-                .w_full()
-                .h(32.0)
-                .on_edit(|state: &mut State| &mut state.remote_base_url),
-        )
-        .child(row().w_full().gap(5.0).children([discover_button, remote_button]))
 }
 
 fn status_notice_label(status: &FeedStatus) -> Option<(&'static str, String)> {
@@ -174,34 +135,19 @@ fn sidebar(state: &State, theme: tok::Theme, compact_height: bool) -> El {
                 "Select all sources"
             })
             .focusable(true)
-            // Rune's default focus-selected paint is a saturated fill. Keep
-            // selection visible through the explicit border and accessible
-            // label so the source rail uses one visual language.
             .focus_selected(false)
-            .h(34.0)
+            .h(46.0)
             .w_full()
-            .px(10.0)
+            .px(14.0)
             .center_y()
-        .radius(6.0)
-        .border(
-            if state.selected_source == ALL_SOURCES {
-                1.0
-            } else {
-                0.0
-            },
-            if state.selected_source == ALL_SOURCES {
-                tok::accent(0, true)
-            } else {
-                theme.separator
-            },
-        )
-        .fill(theme.bg)
-            .on_press(|state: &mut State| state.selected_source = ALL_SOURCES.to_owned())
-        .child(text("All sources").color(if state.selected_source == ALL_SOURCES {
+        .radius(12.0)
+        .fill(if state.selected_source == ALL_SOURCES {
             tok::accent(0, true)
         } else {
-            theme.text
-        })),
+            theme.bg
+        })
+            .on_press(|state: &mut State| state.selected_source = ALL_SOURCES.to_owned())
+        .child(text("All sources").color(theme.text)),
     )
     .chain(
         state
@@ -231,7 +177,7 @@ fn sidebar(state: &State, theme: tok::Theme, compact_height: bool) -> El {
         .key("source-list")
         .w_full()
         .min_h(if compact_height { 110.0 } else { 0.0 })
-        .gap(4.0)
+        .gap(7.0)
         .scroll(ScrollSpec::default())
         .children(source_buttons);
     if !compact_height {
@@ -239,12 +185,12 @@ fn sidebar(state: &State, theme: tok::Theme, compact_height: bool) -> El {
     }
     let mut sidebar = col()
         .key("workspace-sidebar")
-        .w(220.0)
+        .w(244.0)
         .shrink()
-        .min_w(220.0)
+        .min_w(244.0)
         .h_full()
-        .padding(14.0)
-        .gap(9.0)
+        .padding(20.0)
+        .gap(12.0)
         .border(1.0, theme.separator)
         .fill(theme.card)
         .child(brand(theme))
@@ -255,36 +201,7 @@ fn sidebar(state: &State, theme: tok::Theme, compact_height: bool) -> El {
         .child(hidden_nav)
         .child(text("SOURCES").color(theme.text_secondary))
         .child(source_list)
-        .child(remote_context(state, theme))
-        .child(
-            col()
-                .key("crawler-status")
-                .role("status")
-                .label(status_label(state.crawler_catalog))
-                .w_full()
-                .padding(9.0)
-                .gap(2.0)
-                .radius(9.0)
-                .fill(theme.bg)
-                .child(text("Crawler sources").color(theme.text))
-                .child(
-                    text(status_label(state.crawler_catalog))
-                        .color(theme.text_secondary)
-                        .wrap_anywhere(),
-                )
-                .child(
-                    text(
-                        state
-                            .crawler_catalog
-                            .iter()
-                            .map(|source| source.label)
-                            .collect::<Vec<_>>()
-                            .join(" · "),
-                    )
-                    .color(theme.text_secondary)
-                    .wrap_anywhere(),
-                ),
-        );
+        .child(remote_context(state, theme));
     if compact_height {
         sidebar = sidebar.scroll(ScrollSpec::default());
     }
@@ -324,6 +241,59 @@ fn toolbar(
             .h(36.0)
             .on_edit(|state: &mut State| &mut state.history_query)
     });
+    let remote_base_input = text_input(&state.remote_base_url, tok::type_::BODY)
+        .key("remote-base-url")
+        .label("Remote base URL (explicit opt-in)")
+        .placeholder(DEFAULT_REMOTE_BASE_URL, theme.text_secondary)
+        .single_line()
+        .w_full()
+        .h(40.0)
+        .on_edit(|state: &mut State| &mut state.remote_base_url);
+    let remote_discover_button = el()
+        .key("remote-discover")
+        .role("button")
+        .label("Discover remote sources (explicit opt-in)")
+        .focusable(true)
+        .size(180.0, 44.0)
+        .radius(12.0)
+        .center()
+        .fill(theme.bg)
+        .on_press(|state: &mut State| state.begin_source_discovery())
+        .child(text("Discover sources").color(theme.text));
+    let remote_connect_button = el()
+        .key("remote-refresh")
+        .role("button")
+        .label("Connect to real service (explicit opt-in)")
+        .focusable(true)
+        .size(180.0, 44.0)
+        .radius(12.0)
+        .center()
+        .fill(theme.bg)
+        .on_press(|state: &mut State| state.begin_remote_refresh())
+        .child(text("Connect service").color(theme.text));
+    let remote_controls = if compact_width {
+        col()
+            .w_full()
+            .gap(8.0)
+            .child(remote_base_input)
+            .child(
+                row()
+                    .w_full()
+                    .gap(8.0)
+                    .children([remote_discover_button, remote_connect_button]),
+            )
+    } else {
+        col()
+            .w_full()
+            .gap(10.0)
+            .child(remote_base_input)
+            .child(
+                row()
+                    .w_full()
+                    .gap(10.0)
+                    .children([remote_discover_button, remote_connect_button]),
+            )
+    };
     let mut action_buttons = Vec::new();
     if let Some(retry_persistence_button) = retry_persistence_button {
         action_buttons.push(retry_persistence_button);
@@ -366,6 +336,8 @@ fn toolbar(
         .fill(theme.bg)
         .child(scope_row)
         .child(filter_row)
+        .child(text("Remote access · explicit opt-in").color(theme.text_secondary))
+        .child(remote_controls)
         .children(history_query_input)
         .child(row().gap(8.0).children(action_buttons))
 }
@@ -426,7 +398,10 @@ fn feed_panel(
                 .key("feed-items")
                 .w_full()
                 .grow(1.0)
-                .min_h(0.0)
+                // Keep a measurable viewport when the compact workspace is
+                // itself scrollable. Without this bound Rune can resolve the
+                // nested scroll area to a zero-height viewport at small sizes.
+                .min_h(if compact_width { 220.0 } else { 0.0 })
                 .gap(5.0)
                 .scroll(ScrollSpec::default())
                 .on_scroll_offset_state::<State>(move |state, pos, _tx| {
@@ -460,7 +435,7 @@ fn right_rail(
         .and_then(|id| visible_items.iter().find(|item| item.id == id));
     let mut rail = col()
         .key("detail-inspector")
-        .w(250.0)
+        .w(286.0)
         .shrink()
         .min_w(200.0)
         .gap(6.0)
@@ -477,22 +452,26 @@ fn right_rail(
 }
 
 fn topbar(state: &State, theme: tok::Theme, compact_width: bool) -> El {
+    let search = text_input(&state.filter_text, tok::type_::BODY)
+        .key("global-search")
+        .label("Search title or source")
+        .placeholder("Search title or source", theme.text_secondary)
+        .single_line()
+        .w(if compact_width { 320.0 } else { 420.0 })
+        .h(40.0)
+        .on_edit(|state: &mut State| &mut state.filter_text);
     let mut bar = row()
         .w_full()
         .gap(10.0)
         .center_y()
-        .child(
-            text_input(&state.filter_text, tok::type_::BODY)
-                .key("global-search")
-                .label("Search title or source")
-                .placeholder("Search title or source", theme.text_secondary)
-                .single_line()
-                .w(if compact_width { 320.0 } else { 420.0 })
-                .h(40.0)
-                .on_edit(|state: &mut State| &mut state.filter_text),
-        );
+        .child(search);
     if !compact_width {
-        bar = bar.child(text("Siftivra / LatestNews reference").color(theme.text_secondary));
+        bar = bar.child(
+            col()
+                .grow(1.0)
+                .center()
+                .child(text("Siftivra / LatestNews reference").color(theme.text_secondary)),
+        );
     }
     bar
 }
@@ -511,7 +490,7 @@ fn workspace_layout(
             .w_full()
             .grow(1.0)
             .min_h(0.0)
-            .gap(12.0)
+            .gap(18.0)
             .scroll(ScrollSpec::default())
             .child(feed)
             .child(rail)
@@ -520,7 +499,7 @@ fn workspace_layout(
             .key("workspace-content")
             .w_full()
             .grow(1.0)
-            .gap(12.0)
+            .gap(18.0)
             .child(feed)
             .child(rail)
     }
@@ -534,8 +513,8 @@ pub(crate) fn view(state: &State, cx: &mut Cx<State>) -> El {
         .grow(1.0)
         .h_full()
         .min_w(0.0)
-        .padding(14.0)
-        .gap(12.0)
+        .padding(18.0)
+        .gap(14.0)
         .fill(theme.bg)
         .child(topbar(state, theme, layout.compact_width))
         .child(workspace_layout(
@@ -547,9 +526,9 @@ pub(crate) fn view(state: &State, cx: &mut Cx<State>) -> El {
     row()
         .w_full()
         .h_full()
-        // Keep app content below native traffic lights. Compact heights scroll
-        // the sidebar, while compact widths stack the detail rail below Feed.
-        .pt(TITLEBAR_SAFE_INSET)
+        // The reference places the native traffic lights over the brand block.
+        // Compact heights scroll the sidebar, while compact widths stack the
+        // detail rail below Feed.
         .child(sidebar(state, theme, layout.compact_height))
         .child(main)
 }

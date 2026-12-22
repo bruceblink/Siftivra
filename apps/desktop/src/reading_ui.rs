@@ -5,37 +5,59 @@ use siftivra_core::reading::ReadingStatus;
 
 use crate::state::{FEED_ROW_HEIGHT, State};
 
+#[derive(Clone, Copy)]
+struct ReadingActionContext {
+    current_status: ReadingStatus,
+    selected: bool,
+    theme: tok::Theme,
+}
+
 fn reading_action_button(
     item_id: &str,
     action: &str,
     label: &str,
     display: &str,
     status: ReadingStatus,
-    theme: tok::Theme,
+    context: ReadingActionContext,
 ) -> El {
     let item_id = item_id.to_owned();
+    let ReadingActionContext {
+        current_status,
+        selected,
+        theme,
+    } = context;
+    let active = match action {
+        "save" => current_status == ReadingStatus::Saved,
+        "read" => current_status == ReadingStatus::Read,
+        "hide" => current_status == ReadingStatus::Hidden,
+        _ => false,
+    };
+    let button_fill = if selected {
+        theme.bg
+    } else if action == "save" || active {
+        tok::accent(0, true)
+    } else {
+        theme.bg
+    };
+    let button_text = if selected || active || action == "save" {
+        theme.text
+    } else {
+        theme.text_secondary
+    };
     el()
         .key(format!("reading-{action}-{item_id}"))
         .role("button")
         .label(label.to_owned())
         .focusable(true)
-        .h(28.0)
-        .px(6.0)
+        .size(30.0, 30.0)
         .center()
-        .radius(4.0)
-        .border(
-            if status == ReadingStatus::Saved { 1.0 } else { 0.0 },
-            if status == ReadingStatus::Saved {
-                tok::accent(0, true)
-            } else {
-                theme.separator
-            },
-        )
-        .fill(theme.bg)
+        .radius(7.0)
+        .border(0.0, theme.separator)
+        .fill(button_fill)
         .on_press(move |state: &mut State| {
             state.set_reading_status(&item_id, status);
         })
-        .child(text(display.to_owned()).color(theme.text))
+        .child(text(display.to_owned()).color(button_text))
 }
 
 pub(crate) fn feed_item_row(
@@ -60,14 +82,15 @@ pub(crate) fn feed_item_row(
         .focus_selected(selected)
         .w_full()
         .h(FEED_ROW_HEIGHT as f32)
-        .gap(5.0)
-        .padding(10.0)
-        .radius(6.0)
-        .border(
-            if selected { 1.0 } else { 0.0 },
-            if selected { tok::accent(0, true) } else { theme.separator },
-        )
-        .fill(theme.card)
+        .gap(4.0)
+        .padding(12.0)
+        .radius(10.0)
+        .border(1.0, theme.separator)
+        .fill(if selected {
+            tok::accent(0, true)
+        } else {
+            theme.card
+        })
         // Selecting a row is local. Opening an external URL remains explicit in
         // the detail rail or keyboard Enter path, so reading actions cannot
         // accidentally navigate away from the workspace.
@@ -109,18 +132,26 @@ pub(crate) fn feed_item_row(
         ReadingStatus::Hidden => "Hidden",
     };
     item_row
-        .child(text(item.title.clone()).color(theme.text).wrap_anywhere())
+        .child(
+            text(item.title.clone())
+                .color(theme.text)
+                .wrap_anywhere(),
+        )
         .child(
             text(format!(
                 "Source: {source_names} · Time: {} · Status: {status_label}",
                 item.published_at,
             ))
-            .color(theme.text)
+            .color(if selected {
+                theme.text
+            } else {
+                theme.text_secondary
+            })
             .wrap_anywhere(),
         )
         .child(
             row()
-                .gap(4.0)
+                .gap(6.0)
                 .children([
                     reading_action_button(
                         &item.id,
@@ -132,7 +163,11 @@ pub(crate) fn feed_item_row(
                             "☆"
                         },
                         save_status,
-                        theme,
+                        ReadingActionContext {
+                            current_status: reading_status,
+                            selected,
+                            theme,
+                        },
                     ),
                     reading_action_button(
                         &item.id,
@@ -140,7 +175,11 @@ pub(crate) fn feed_item_row(
                         read_label,
                         "✓",
                         read_status,
-                        theme,
+                        ReadingActionContext {
+                            current_status: reading_status,
+                            selected,
+                            theme,
+                        },
                     ),
                     reading_action_button(
                         &item.id,
@@ -148,9 +187,13 @@ pub(crate) fn feed_item_row(
                         hide_label,
                         "×",
                         hide_status,
-                        theme,
+                        ReadingActionContext {
+                            current_status: reading_status,
+                            selected,
+                            theme,
+                        },
                     ),
                 ])
-                .h(28.0),
+                .h(30.0),
         )
 }

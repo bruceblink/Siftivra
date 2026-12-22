@@ -62,6 +62,12 @@
 - `1920x1080`、`1280x820`、`960x640`、`720x480` headless viewport 均正确，tree `warnings=[]`，交通灯重叠均为 `0`。desktop tests `118/118`、workspace tests、workspace/desktop strict Clippy、格式和 diff check 通过。
 - 原生拖动尺寸、真实来源请求、逐端点 rights approval、source UI opt-in 和生产网络仍未执行。该切片只证明软件渲染和现有离线行为，S2 不标记完成。
 
+### LatestNews 原型视觉对齐增量（2026-12-22）
+
+- 最新 UI 对齐记录见 [`docs/ui-prototype-alignment-2026-12-22.md`](ui-prototype-alignment-2026-12-22.md)。该切片恢复蓝色整块选中态、原型卡片间距和圆角、主区 Scope/Filters 内的显式远程操作、右侧三张信息卡以及紧凑宽度下的纵向 Hero 和 Feed 滚动区。
+- 1920x1080、1280x820、960x640、720x480 的 headless tree `warnings` 均为空；真实窗口截图确认未选中和 Down 后选中状态。交通灯覆盖品牌块是原型效果，因此 `--chrome` 日志保留对应提示。
+- 刷新后的默认状态继续不选中文章，以保持现有键盘 Down 和 Escape 语义。真实来源请求、手工拖动窗口和逐端点授权仍属于后续或非阻塞边界，S2 不标记完成。
+
 范围调整（2026-12-21）：正式 account/login、Keychain 生命周期、桌面 app lock/unlock 和本机数据加密不属于当前主线。默认运行路径保持 `SessionOnly`；显式路径使用 plain SQLite。公开 LatestNews article-search 的 `q=rust` 与 `q=rust&source=hackernews` 样本均返回 `event_ids=0`，因此未发送 event GET；这是公开测试数据限制。事件 endpoint 未执行，仅保留为 eventId 出现后的可选后续审查，不作为当前 S2 必需验收；本地 contract/fixture 已完成事件分页验证。后续主线聚焦真实 UI/响应式验收、远端显式 opt-in、worker recovery 和完整服务兼容性。
 
 ## 软件层与平台层验收分层（2026-12-21）

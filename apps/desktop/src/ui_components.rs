@@ -16,25 +16,15 @@ pub(super) fn source_button(source: &SourceOption, state: &State, theme: tok::Th
         .role("button")
         .label(format!("Select source {}", source.name))
         .focusable(true)
-        .focus_selected(selected)
-        .h(34.0)
+        .focus_selected(false)
+        .h(46.0)
         .w_full()
-        .px(10.0)
+        .px(14.0)
         .center_y()
-        .radius(6.0)
-        .border(
-            if selected { 1.0 } else { 0.0 },
-            if selected { tok::accent(0, true) } else { theme.separator },
-        )
-        .fill(theme.bg)
+        .radius(12.0)
+        .fill(if selected { tok::accent(0, true) } else { theme.bg })
         .on_press(move |state: &mut State| state.selected_source = source_id.clone())
-        .child(
-            text(source.name.clone()).color(if selected {
-                tok::accent(0, true)
-            } else {
-                theme.text
-            }),
-        )
+        .child(text(source.name.clone()).color(theme.text))
 }
 
 pub(super) fn workspace_nav_button(icon: &str, label: &str, active: bool, theme: tok::Theme) -> El {
@@ -42,24 +32,14 @@ pub(super) fn workspace_nav_button(icon: &str, label: &str, active: bool, theme:
         .role("button")
         .label(format!("Open {label} workspace"))
         .focusable(true)
-        .focus_selected(active)
-        .h(38.0)
+        .focus_selected(false)
+        .h(50.0)
         .w_full()
-        .px(10.0)
+        .px(14.0)
         .center_y()
-        .radius(6.0)
-        .border(
-            if active { 1.0 } else { 0.0 },
-            if active { tok::accent(0, true) } else { theme.separator },
-        )
-        .fill(theme.card)
-        .child(
-            text(format!("{icon}  {label}")).color(if active {
-                tok::accent(0, true)
-            } else {
-                theme.text
-            }),
-        )
+        .radius(12.0)
+        .fill(if active { tok::accent(0, true) } else { theme.card })
+        .child(text(format!("{icon}  {label}")).color(theme.text))
 }
 
 pub(super) fn pill(label: impl Into<String>, active: bool, theme: tok::Theme) -> El {
@@ -67,12 +47,8 @@ pub(super) fn pill(label: impl Into<String>, active: bool, theme: tok::Theme) ->
         .h(28.0)
         .px(10.0)
         .center_y()
-        .radius(6.0)
-        .border(
-            if active { 1.0 } else { 0.0 },
-            if active { tok::accent(0, true) } else { theme.separator },
-        )
-        .fill(theme.bg)
+        .radius(999.0)
+        .fill(if active { tok::accent(0, true) } else { theme.bg })
         .child(text(label.into()).color(theme.text))
 }
 
@@ -108,8 +84,8 @@ pub(super) fn refresh_action(state: &State, theme: tok::Theme) -> El {
             .role("button")
             .label("Search remote history (explicit opt-in)")
             .focusable(true)
-            .size(150.0, 38.0)
-            .radius(9.0)
+            .size(180.0, 44.0)
+            .radius(12.0)
             .center()
             .fill(tok::accent(0, true))
             .on_press(|state: &mut State| {
@@ -123,8 +99,8 @@ pub(super) fn refresh_action(state: &State, theme: tok::Theme) -> El {
         .role("button")
         .label("Refresh local fixture")
         .focusable(true)
-        .size(150.0, 38.0)
-        .radius(9.0)
+        .size(180.0, 44.0)
+        .radius(12.0)
         .center()
         .fill(tok::accent(0, true))
         .on_press(|state: &mut State| state.refresh_fixture())
@@ -135,7 +111,7 @@ pub(super) fn hero_panel(
     state: &State,
     visible_count: usize,
     theme: tok::Theme,
-    _compact_width: bool,
+    compact_width: bool,
 ) -> El {
     let (title, eyebrow, description) = workspace_copy(state.workspace);
     let title_block = col()
@@ -143,11 +119,19 @@ pub(super) fn hero_panel(
         .child(text(eyebrow).color(tok::accent(0, true)))
         .child(text(title).font(type_::TITLE).color(theme.text))
         .child(text(description).color(theme.text_secondary));
-    let heading = row()
-        .w_full()
-        .gap(10.0)
-        .child(title_block.grow(1.0))
-        .child(refresh_action(state, theme));
+    let heading = if compact_width {
+        col()
+            .w_full()
+            .gap(10.0)
+            .child(title_block)
+            .child(refresh_action(state, theme).w_full())
+    } else {
+        row()
+            .w_full()
+            .gap(10.0)
+            .child(title_block.grow(1.0))
+            .child(refresh_action(state, theme))
+    };
     let status_label = bounded_status_label(state);
     let status_pills = row()
         .w_full()
@@ -160,11 +144,11 @@ pub(super) fn hero_panel(
     col()
         .key("workspace-hero")
         .w_full()
-        .padding(10.0)
-        .gap(6.0)
-        .radius(8.0)
+        .padding(20.0)
+        .gap(10.0)
+        .radius(16.0)
         .border(1.0, theme.separator)
-        .fill(theme.bg)
+        .fill(theme.card)
         .child(heading)
         .child(status_pills)
 }
@@ -184,14 +168,14 @@ fn bounded_status_label(state: &State) -> String {
 pub(super) fn detail_panel(selected_item: Option<&FeedItem>, state: &State, theme: tok::Theme) -> El {
     let mut panel = col()
         .key("article-detail")
-        .w(250.0)
+        .w(286.0)
         .shrink()
         .min_w(200.0)
-        .padding(10.0)
-        .gap(7.0)
-        .radius(8.0)
+        .padding(16.0)
+        .gap(10.0)
+        .radius(16.0)
         .border(1.0, theme.separator)
-        .fill(theme.bg)
+        .fill(theme.card)
         .child(
             row()
                 .w_full()
@@ -205,9 +189,9 @@ pub(super) fn detail_panel(selected_item: Option<&FeedItem>, state: &State, them
             col()
                 .key("detail-empty")
                 .w_full()
-                .padding(10.0)
+                .padding(12.0)
                 .gap(4.0)
-                .radius(6.0)
+                .radius(10.0)
                 .border(1.0, theme.separator)
                 .fill(theme.card)
                 .child(text("Select an article").color(theme.text))
@@ -247,10 +231,10 @@ pub(super) fn detail_panel(selected_item: Option<&FeedItem>, state: &State, them
                     .role("button")
                     .label("Load registered event detail")
                     .focusable(true)
-                    .h(38.0)
+                    .h(44.0)
                     .w_full()
                     .center()
-                    .radius(9.0)
+                    .radius(12.0)
                     .fill(tok::accent(0, true))
                     .on_press(move |state: &mut State| {
                         state.begin_history_event_refresh(&article_id)
@@ -276,10 +260,10 @@ pub(super) fn detail_panel(selected_item: Option<&FeedItem>, state: &State, them
                 .role("button")
                 .label("Open selected article")
                 .focusable(true)
-                .h(38.0)
+                .h(44.0)
                 .w_full()
                 .center()
-                .radius(9.0)
+                .radius(12.0)
                 .fill(tok::accent(0, true))
                 .href(url.to_owned())
                 .child(text("↗ Open article").color(theme.text)),
@@ -348,10 +332,10 @@ pub(super) fn history_event_panel(state: &State, theme: tok::Theme) -> El {
 fn summary_row(label: String, count: usize, theme: tok::Theme) -> El {
     row()
         .w_full()
-        .h(30.0)
-        .px(8.0)
+        .h(40.0)
+        .px(12.0)
         .center_y()
-        .radius(8.0)
+        .radius(10.0)
         .fill(theme.bg)
         .child(text(format!("{label} · {count}")).color(theme.text))
 }
@@ -360,14 +344,14 @@ pub(super) fn summary_panel(items: &[FeedItem], theme: tok::Theme) -> El {
     let summaries = source_summary(items);
     let mut panel = col()
         .key("source-summary")
-        .w(250.0)
+        .w(286.0)
         .shrink()
         .min_w(200.0)
-        .padding(10.0)
-        .gap(7.0)
-        .radius(8.0)
+        .padding(16.0)
+        .gap(10.0)
+        .radius(16.0)
         .border(1.0, theme.separator)
-        .fill(theme.bg)
+        .fill(theme.card)
         .child(
             row()
                 .w_full()
@@ -397,12 +381,12 @@ pub(super) fn reading_summary(items: &[FeedItem], state: &State, theme: tok::The
     }
     col()
         .key("reading-summary")
-        .w(250.0)
+        .w(286.0)
         .shrink()
         .min_w(200.0)
-        .padding(14.0)
-        .gap(7.0)
-        .radius(12.0)
+        .padding(16.0)
+        .gap(10.0)
+        .radius(16.0)
         .border(1.0, theme.separator)
         .fill(theme.card)
         .child(text("Reading state").font(type_::BODY).color(theme.text))
