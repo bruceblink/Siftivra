@@ -90,15 +90,18 @@ fn status_notice_label(status: &FeedStatus) -> Option<(&'static str, String)> {
 
 fn status_notice(state: &State, theme: tok::Theme) -> Option<El> {
     let (category, message) = status_notice_label(&state.status)?;
+    let label = format!("{category} · {message}");
     Some(
         row()
             .key("status-notice")
+            .role("status")
+            .label(label.clone())
             .w_full()
             .padding(10.0)
             .radius(9.0)
             .border(1.0, theme.separator)
             .fill(theme.bg)
-            .child(text(format!("{category} · {message}")).color(theme.text).wrap_anywhere()),
+            .child(text(label).color(theme.text).wrap_anywhere()),
     )
 }
 
