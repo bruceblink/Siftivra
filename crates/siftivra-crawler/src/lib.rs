@@ -6,15 +6,21 @@
 //! and retry policy are separate adapter concerns.
 #![forbid(unsafe_code)]
 
+mod contract_projection;
 mod github;
 mod hackernews;
 mod http_adapter;
 mod parser;
+mod source_registry;
 mod url;
 
 use serde_json::Value;
 use siftivra_contract::NewsItem;
 
+pub use contract_projection::{
+    MAX_PROJECTED_SOURCE_ITEMS, ProjectionError, project_source_items_response,
+    project_source_response, project_source_responses,
+};
 pub use github::{
     GITHUB_COMMIT_API_PARSER_VERSION, GITHUB_COMMIT_ATOM_PARSER_VERSION,
     GITHUB_RELEASE_API_PARSER_VERSION, GITHUB_RELEASE_ATOM_PARSER_VERSION, GitHubFeedKind,
@@ -30,6 +36,10 @@ pub use http_adapter::{
     TransportStatus, UnreachableReason, apply_response,
 };
 pub use parser::parse_feed;
+pub use source_registry::{
+    RegistryError, SourceEndpointPolicy, SourcePolicy, SourceRegistry, SourceRightsStatus,
+    SubscriptionState,
+};
 
 /// The parser contract version persisted with a crawl result.
 pub const PARSER_VERSION: &str = "rss-atom-v1";
@@ -219,5 +229,7 @@ pub(crate) fn date_value(value: Option<String>) -> Option<Value> {
 mod github_tests;
 #[cfg(test)]
 mod http_adapter_tests;
+#[cfg(test)]
+mod source_registry_tests;
 #[cfg(test)]
 mod tests;

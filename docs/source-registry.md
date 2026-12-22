@@ -1,6 +1,6 @@
 # Source Registry 数据规范（提案 v1）
 
-本规范定义 Siftivra 独立来源目录。当前没有新增运行时 Registry。实施前需通过 [阶段计划](information-pipeline-plan.md) 的门禁和 ADR。现有 LatestNews SourceMetadataItem 与 wire DTO 不变。Registry 是本地、独立、版本化的目录与权限控制层，不是远端 API 的替代。
+本规范定义 Siftivra 独立来源目录。当前已实现最小的内存 policy boundary：`siftivra-crawler::SourceRegistry` 只负责来源状态、端点身份和用户显式 opt-in 检查，不持久化目录、不执行网络请求，也不替代远端 API。完整的持久化 catalog、RightsReview 存储和迁移仍需通过 [阶段计划](information-pipeline-plan.md) 的门槛和 ADR。现有 LatestNews SourceMetadataItem 与 wire DTO 不变。Registry 是本地、独立、版本化的目录与权限控制层，不是远端 API 的替代。
 
 ## 1. 数据对象及身份
 
@@ -51,3 +51,18 @@
 candidate → reviewed → approved（逐用途、审核证据齐备）→ active（用户明确 opt-in）是两个独立状态机；blocked/revoked/expired 立即关闭读取或相关用途，取消任务并 bump generation。执行前、接收后、持久化前和导出前重新校验，防止已撤销任务写回。旧数据按删除/保存义务执行清理并记结果；私密笔记不作为内容许可的一部分。用户权限、publisher policy 不由远端目录更新覆盖。导出预览可显示被排除条目和原因。发现流程：输入→网络安全与授权检查→发现候选→重复提示→审核→手动订阅→一次预览→用户确认调度。
 
 核查要求：使用合成 fixtures 验证拒绝未知政策/版本、重复导入、改名迁址、同名不同身份、凭据脱敏、撤销竞争、重定向到私网、429、304、合法空、失败回滚、跨 profile 隔离和缓存清理不删笔记。不得为通过测试放开真实网站或修改 LatestNews 协议。
+
+## 4. 当前运行时实现边界（2026-12-22）
+
+`siftivra-crawler::SourceRegistry` 已实现以下最小策略：
+
+- `SourceRightsStatus` 固定为 `candidate`、`reviewed`、`approved`、`blocked`、`revoked`。状态只能按审核顺序推进；进入 `blocked` 或 `revoked` 时，已保存的 endpoint opt-in 会被清除。
+- `SourceEndpointPolicy` 保存 source/endpoint identity、URL、parser kind/version、允许主机、重定向策略、请求上限和 active 状态。GitHub release 与 commit 使用不同 endpoint identity，不会互相 fallback。
+- `opt_in` 和 `endpoint_for_schedule` 都要求 rights status 为 `approved`、审核未过期、endpoint active，并且同一个 source/endpoint 具有 `OptedIn` 状态。未审核、过期、撤销、停用或 host/parser 不匹配的 policy 不会生成 `CrawlerEndpoint`。
+- Registry 只存在于内存中。它不持久化 `RightsReview`、不保存 credential_ref、不创建网络任务，也不代表任何真实来源已经获准。真实端点仍需逐端点审核和独立 opt-in。
+
+本实现的合成回归覆盖状态转换、显式 opt-in、过期与撤销、source/endpoint 隔离、端点 identity 和 GitHub release/commit 独立性。持久化 catalog、用户 profile 绑定、rights evidence、真实 transport、scheduler 和 UI 联调仍按阶段计划执行。
+
+## 5. 尚未完成的目录工作
+
+未逐条核实 894（上游宣称）/375/201 对应的站点授权和健康；未从第三方取得书面许可；没有批准新增连接器。已验证的是独立博客原始目录 MIT、Sip NOTICE、部分平台公开政策及实际源码路径。后续若条款变动，以执行时重新审核为准。所有信息源候选的准入状态在创建真实 Registry 时必须重新验证。
