@@ -5,13 +5,11 @@
 //! boundaries that a reviewed source will use later. No socket, credential or
 //! LatestNews data directory is involved.
 
-use siftivra_contract::SourceResponse;
 use siftivra_core::feed::{ApplyOutcome, FeedItem, Reducer, Scope, SourceResult};
-use siftivra_crawler::{
-    CrawlBatch, CrawlLimits, parse_feed, parse_hackernews, project_source_responses,
-};
+use siftivra_crawler::{CrawlBatch, CrawlLimits, CrawlerOutcome, parse_feed, parse_hackernews};
 
-use crate::feed::source_items_to_feed;
+use crate::crawler_outcome::outcome_to_feed_result;
+use crate::remote_feed_result::RemoteFeedResult;
 
 const OBSERVED_AT_MILLIS: u64 = 1_797_735_600_000;
 
@@ -74,14 +72,18 @@ fn parse_batches(rss: &[u8], hackernews: &[u8]) -> Result<Vec<CrawlBatch>, Strin
 }
 
 fn project_batches(batches: &[CrawlBatch]) -> Result<Vec<FeedItem>, String> {
-    let sources = project_source_responses(batches, OBSERVED_AT_MILLIS)
-        .map_err(|error| format!("crawler contract projection failed: {error}"))?;
-    validate_sources(&sources)?;
-
-    let items = sources
-        .into_iter()
-        .flat_map(source_items_to_feed)
-        .collect::<Vec<_>>();
+    let mut items = Vec::new();
+    for batch in batches {
+        let outcome = CrawlerOutcome::Parsed {
+            batch: batch.clone(),
+        };
+        let RemoteFeedResult::Complete(mut source_items) =
+            outcome_to_feed_result(&outcome, &[], OBSERVED_AT_MILLIS)?
+        else {
+            return Err("crawler fixture produced a degraded source result".to_owned());
+        };
+        items.append(&mut source_items);
+    }
     let scope = Scope::from("offline-crawler-fixture");
     let mut reducer = Reducer::default();
     if reducer.apply(scope.clone(), SourceResult::complete(items)) != ApplyOutcome::Applied {
@@ -93,19 +95,10 @@ fn project_batches(batches: &[CrawlBatch]) -> Result<Vec<FeedItem>, String> {
         .ok_or_else(|| "crawler fixture feed reducer produced no snapshot".to_owned())
 }
 
-fn validate_sources(sources: &[SourceResponse]) -> Result<(), String> {
-    for source in sources {
-        source
-            .validate()
-            .map_err(|error| format!("crawler source contract validation failed: {error:?}"))?;
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use siftivra_core::feed::FeedItem;
-    use siftivra_crawler::{CrawlHealth, CrawlStatus};
+    use siftivra_crawler::{CrawlHealth, CrawlStatus, project_source_responses};
 
     use super::*;
     use crate::feed::{FeedStatus, apply_fixture_result};
