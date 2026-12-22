@@ -569,7 +569,7 @@ TS/Rust 差分扩展记录见 [`docs/ts-rust-diff-audit-2026-12-21.md`](ts-rust-
 
 ## 2026-12-21 恢复边界审计
 
-恢复边界记录见 [`docs/recovery-boundary-audit-2026-12-21.md`](recovery-boundary-audit-2026-12-21.md)。`siftivra-storage` 测试 `61/61` 通过，仓库声明的 schema v1→v2、legacy export v1→v2、事务回滚、encrypted restore 和 unsupported version 边界均有确定性证据。外部旧版/跨版本迁移未执行，因为没有可追溯旧格式、样本和迁移协议；跨设备恢复未执行，因为没有 key wrapping、身份绑定、冲突处理和 recovery protocol；kernel panic、断电和完整主机恢复未执行。后续需要独立 ADR 和明确协议输入，不能新增猜测性迁移代码。S2 仍未通过。
+恢复边界记录见 [`docs/recovery-boundary-audit-2026-12-21.md`](recovery-boundary-audit-2026-12-21.md)。`siftivra-storage` 测试 `61/61` 通过；schema v1→v2、legacy export v1→v2、rollback、encrypted restore 和 unsupported version 均通过。外部旧版/跨版本迁移未执行，因为没有可追溯旧格式、样本和迁移协议；跨设备恢复未执行，因为没有 key wrapping、身份绑定、冲突处理和 recovery protocol；kernel panic、断电和完整主机恢复未执行。后续需要独立 ADR 和明确协议输入，不能新增猜测性迁移代码。S2 仍未通过。
 
 ## 当前结论
 
