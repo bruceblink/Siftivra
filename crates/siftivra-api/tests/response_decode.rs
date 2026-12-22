@@ -814,6 +814,40 @@ fn request_aware_batch_decode_preserves_generic_partial_error_without_source() {
 }
 
 #[test]
+fn request_aware_batch_decode_rejects_unrelated_source_error() {
+    let mut body = batch_echo_value();
+    body["meta"]["partial"] = Value::Bool(true);
+    body["errors"] = serde_json::json!([{
+        "code": "SOURCE_ERROR",
+        "sourceId": "unrelated-source",
+        "message": "unrelated source failed"
+    }]);
+
+    let request = SourceBatchRequest {
+        source_ids: vec!["rss".into()],
+        columns: Vec::new(),
+        types: Vec::new(),
+        since: Some(serde_json::json!(1_780_000_000_000_u64)),
+        limit: Some(20),
+        latest: false,
+    };
+    let error = decode_batch_for_request(
+        response(
+            34,
+            200,
+            serde_json::to_vec(&body).expect("encode unrelated source error fixture"),
+        ),
+        &request,
+    )
+    .expect_err("unrelated source errors must fail closed");
+    assert!(matches!(
+        error,
+        DecodeError::ContractViolation { request_id, .. }
+            if request_id == RequestId::new(34)
+    ));
+}
+
+#[test]
 fn request_aware_decoders_preserve_unknown_error_code_diagnostics() {
     let unknown_code = "FUTURE_SOURCE_ERROR";
 

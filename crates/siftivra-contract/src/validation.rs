@@ -259,6 +259,11 @@ impl SourceBatchResponse {
         let returned_columns = normalize_selector_echo(&self.meta.filters.columns);
         let expected_types = normalize_selector_echo(&request.types);
         let returned_types = normalize_selector_echo(&self.meta.filters.types);
+        let has_unrelated_source_error = self.errors.iter().any(|error| {
+            error.source_id.as_deref().is_some_and(|source_id| {
+                !expected_source_ids.contains(source_id) && !returned_source_ids.contains(source_id)
+            })
+        });
         // Column/type selectors are expanded by the remote catalog. In that
         // mode the response may contain more source IDs than the caller named;
         // an explicit source scope is strict only when no expanding selector
@@ -274,6 +279,7 @@ impl SourceBatchResponse {
             || expected_types != returned_types
             || normalized_filter_since(request.since.as_ref()) != self.meta.filters.since
             || self.meta.filters.limit != request.effective_limit()
+            || has_unrelated_source_error
             || request.limit.is_some_and(|limit| limit == 0)
             || request
                 .since

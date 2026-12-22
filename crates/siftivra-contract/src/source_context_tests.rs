@@ -1,4 +1,4 @@
-use super::{BatchResponse, SourceBatchRequest, SourceItemsRequest, SourceItemsResponse};
+use super::{ApiError, BatchResponse, SourceBatchRequest, SourceItemsRequest, SourceItemsResponse};
 
 fn source_items_response() -> SourceItemsResponse {
     serde_json::from_value(serde_json::json!({
@@ -182,6 +182,21 @@ fn batch_request_context_checks_selector_echo_and_accepts_partial_empty_result()
             .validate_for_request(&batch_request())
             .is_ok()
     );
+}
+
+#[test]
+fn batch_request_context_rejects_unrelated_source_errors() {
+    let mut response = batch_response(false);
+    response.meta.partial = true;
+    response.errors = vec![ApiError {
+        code: Some("SOURCE_ERROR".into()),
+        source_id: Some("unrelated-source".into()),
+        message: "unrelated source failed".into(),
+    }];
+    assert!(response.validate_for_request(&batch_request()).is_err());
+
+    response.errors[0].source_id = Some("rss".into());
+    assert!(response.validate_for_request(&batch_request()).is_ok());
 }
 
 #[test]
