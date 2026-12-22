@@ -9,7 +9,7 @@
 - 当前文档基线：`6debf3d`（`docs: record schema and platform keychain acceptance`；前置运行时代码基线为 `8bf8453`）
 - 历史文档基线：`3ab550b`（`docs: propose storage encryption ADR`；提案形成时记录加密方向，不改变运行时代码）
 - 历史运行时代码基线：`b262327`（`fix(desktop): make key identities collision safe`；前置 `d1cbe98`（`fix(storage): reject symlink restore sources`）；前置 `90b6990`、`60a534d`、`3def26e`、`de862eb`；已实现 SQLCipher encrypted Storage、整库 encrypted restore、explicit key rotation，并补充 restore schema v3 fail-closed、symlink source 拒绝和 collision-safe profile/account KeyProvider identity 回归。）
-- 当前验收基线：`a323189`（运行时代码基线为 `62e7b2e`，最新文档基线为 `dcebb11`；前置 `0d0726c`、`efb2e96`、`d6ca40f`、`d091409`、`8372771`、`3017ec9`、`f96345b`、`87d82bb` 和 `820fcf5`）。显式 `SIFTIVRA_STORAGE_PATH` 的 reading/history worker 使用 plain SQLite，不依赖 KeyProvider、Keychain 或 StorageKey；`PersistenceState` 为 `SessionOnly/Starting/Ready/Unavailable`，主线 Lock/Unlock 控件和未使用的 account/session 骨架已移除。
+- 当前验收基线：`1064f76`（运行时代码基线为 `62e7b2e`，最新文档基线为 `dcebb11`；前置 `0d0726c`、`efb2e96`、`d6ca40f`、`d091409`、`8372771`、`3017ec9`、`f96345b`、`87d82bb` 和 `820fcf5`）。显式 `SIFTIVRA_STORAGE_PATH` 的 reading/history worker 使用 plain SQLite，不依赖 KeyProvider、Keychain 或 StorageKey；`PersistenceState` 为 `SessionOnly/Starting/Ready/Unavailable`，主线 Lock/Unlock 控件和未使用的 account/session 骨架已移除。
 - 当前验证计数：API 61、contract 55、storage 61、desktop 96。
 - 范围调整（2026-12-21）：正式 account/login、Keychain 生命周期、桌面 app lock/unlock 和本机存储加密不属于当前 S2 必需功能。默认路径保持 `SessionOnly`；显式 `SIFTIVRA_STORAGE_PATH` 已使用有界 plain SQLite worker。SQLCipher/Keychain/加密导出恢复代码和历史证据保留为可选兼容能力，不作为 S2 退出条件。
 
@@ -21,7 +21,7 @@
 - 历史运行时代码基线：`dad687d`（`fix(desktop): preserve feed on partial remote responses`；已覆盖 partial/errors fail-visible、旧 Feed 保留和 `remote_feed_tests.rs` 两项回归，desktop tests 达到 58 个；包含前置 `3808b2c` 的 request builder；已推送；新增 `SourceItemsRequest`/`SourceBatchRequest` 和 request-aware `decode_source_items_for_request`/`decode_batch_for_request`，在既有响应校验后检查 expected source ID、`since`、`limit`、显式 source scope 和 selector echo；旧 decoder 保留。contract tests 达到 39 个，API `response_decode` tests 达到 10 个。前置 `3808b2c` 切片未接入 LatestNews 或 desktop，未引入 dedicated error；显式 `null` optional 字段、unknown error code、完整 request echo/完整语义和真实服务兼容性仍未完成。 包含 `5c73efa` 的 canonical source timestamp 语义、`32d262c` 的 SourceBatch/SourceItems 过滤窗口校验、`1500572` 的 legacy v1 export 重开回归、`6c11c85` 的 v2 export fail-closed 和 import `SQLITE_FULL` 回滚、`d203437` 的显式 History snapshot 过期边界、`a44221b` 的 schema 迁移失败保护、`4adbdec` 的 History 导入回滚、`f319b2f` 的 export v1/v2 版本边界、`d9b5231` 的显式 opt-in History worker、`e64d83b` 的 bounded History archive storage foundation、`2cd5c84` 的 Storage export/recovery 边界、`06bff90` 的 Rune 响应式窗口修复、`201afcb` 的 LatestNews UI 对齐、`184377b` 的 hydration override limit、`47151be` 的 opt-in reading persistence worker、`3258faa` 的 query builder 单键边界、`2690333` 的显式 `ReadingPersistence` SQLite adapter、`58e04d5` 的 History archive workspace 和 `e253574` 的 export replacement reopen）。`8314cc8` 保留为 PR #1 的 R0 文档研究历史基线，不改变运行时代码。
 - Rust 工具链：Rust `1.100.1`，host `aarch64-apple-darwin`
 
-本记录覆盖 S2 的一百一十二个前置切片：前 89 个切片保持不变；本轮将未使用的 account/session 骨架移除，完成桌面显式 plain SQLite persistence 主线切换，并补充远端显式 opt-in、plain SQLite 磁盘故障组合验收、公开服务兼容性扩展审查、TS/Rust 差分扩展审计和恢复边界审计。`aff6612` 保留 SessionOnly 默认路径、显式 `SIFTIVRA_STORAGE_PATH`、有界后台 IO、worker stop、generation fence、scope/query 隔离、错误可见和关闭重开；主线不接入 KeyProvider、Keychain、账户 UI 或 Lock/Unlock 控件。随后 `fafe2b5` 对齐 History archive 行字段映射的 `source_id` 校验边界，`86d99a4` 保留远端刷新前的来源筛选并在来源消失时回退到 `All sources`；`118f067` 要求显式来源出现在 SourceBatch 的 returned/omitted `filters.sourceIds` 中；`1313178` 验证相同 query 在不同 `base_url` 下的 History worker 缓存隔离。headless `960x640`、`1200x820` 和边界尺寸检查已通过；真实 Rune AX 已覆盖 Feed 文章选择、Save/Read/Hide、Hidden/Unhide、详情和合成外链。用户选择不要求手工改变尺寸，该项不属于当前验收。正式 account/login、Keychain 生命周期和本机加密不属于当前 S2 必需范围。
+本记录覆盖 S2 的一百一十三个前置切片：前 89 个切片保持不变；本轮将未使用的 account/session 骨架移除，完成桌面显式 plain SQLite persistence 主线切换，并补充远端显式 opt-in、plain SQLite 磁盘故障组合验收、公开服务兼容性扩展审查、TS/Rust 差分扩展审计和恢复边界审计。`aff6612` 保留 SessionOnly 默认路径、显式 `SIFTIVRA_STORAGE_PATH`、有界后台 IO、worker stop、generation fence、scope/query 隔离、错误可见和关闭重开；主线不接入 KeyProvider、Keychain、账户 UI 或 Lock/Unlock 控件。随后 `fafe2b5` 对齐 History archive 行字段映射的 `source_id` 校验边界，`86d99a4` 保留远端刷新前的来源筛选并在来源消失时回退到 `All sources`；`118f067` 要求显式来源出现在 SourceBatch 的 returned/omitted `filters.sourceIds` 中；`1313178` 验证相同 query 在不同 `base_url` 下的 History worker 缓存隔离。headless `960x640`、`1200x820` 和边界尺寸检查已通过；真实 Rune AX 已覆盖 Feed 文章选择、Save/Read/Hide、Hidden/Unhide、详情和合成外链。用户选择不要求手工改变尺寸，该项不属于当前验收。正式 account/login、Keychain 生命周期和本机加密不属于当前 S2 必需范围。
 
 `e64d83b` 增加 bounded History archive storage foundation：schema v1 幂等迁移到 v2 并保留已有 cache/reading；`HistorySearchScopeInput` 经 `HistorySearchScope::new` 形成 scope identity，`HistorySearchSnapshot` 保存已验证 article-search payload 的有界 opaque bytes；`history_search_snapshot` 以 scope、query、source、since、limit 组合键隔离记录。export v2 包含 history snapshot，并显式兼容 v1 import；稳定排序、atomic replacement 和 reopen 回归覆盖旧数据保留及新行恢复。
 
@@ -582,6 +582,8 @@ TS/Rust 差分扩展记录见 [`docs/ts-rust-diff-audit-2026-12-21.md`](ts-rust-
 本段只记录软件层只读审查。selector、latest、event 和故障注入属于软件层未执行项；窗口点击属于平台层未执行项。S2 仍未通过。
 
 ## 当前结论
+
+报告见 [software-s2-gate-audit-2026-12-21.md](software-s2-gate-audit-2026-12-21.md)。软件层 gate 审计完成，未覆盖软件 vectors 仍 partial；平台项 nonblocking；S2 未通过。
 
 ## 2026-12-21 完整来源矩阵低负载只读审查
 
