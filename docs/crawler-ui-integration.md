@@ -1,0 +1,42 @@
+# Crawler 到 Rune UI 本地联调
+
+状态：已完成本地合成 fixture 联调，未执行真实来源请求。
+
+## 数据流
+
+桌面默认 Feed 使用 `apps/desktop/src/crawler_fixture.rs` 的合成数据。数据流固定为：
+
+1. RSS 和 Hacker News JSON 由 `siftivra-crawler` parser 读取。
+2. `CrawlBatch` 由 `project_source_responses` 投影为 `SourceResponse`。
+3. 每个 `SourceResponse` 先执行现有 contract `validate()`。
+4. 已验证的来源条目通过 `source_items_to_feed` 转为 core `FeedItem`。
+5. `Reducer` 以 `offline-crawler-fixture` scope 生成 Feed snapshot。
+6. Rune `State::refresh_fixture` 使用该 snapshot 更新界面。
+
+该路径不打开 socket，不读取 LatestNews 数据目录，不使用凭据，也不调用 native crawler transport。真实来源仍需通过 Source Registry、rights review 和显式 opt-in。
+
+## fixture 内容
+
+- `rust-blog` 使用两个 RSS 条目。
+- `hackernews` 使用两个官方故事格式的 JSON 条目。parser 保留官方数字 ID，因此 UI fixture 使用 `1` 和 `2` 作为文章身份。
+- 四个条目的标题、来源、URL 和时间顺序保持 LatestNews 参考原型的展示内容。
+- 观察时间只写入来源 envelope。缺少 `pubDate` 的文章保持 `None`；现有 desktop 映射按既有契约回退到来源 `updatedTime`。
+
+## 回归边界
+
+本地 desktop 测试覆盖：
+
+- 四条 crawler fixture 经过 contract 和 reducer 后进入 Feed；
+- 空 Hacker News 响应和无日期 RSS 条目不伪造文章发布时间；
+- 损坏 RSS/JSON 返回明确错误，`apply_fixture_result` 保留旧 Feed；
+- contract 拒绝不安全 URL 时，数据不进入 Feed；
+- 来源筛选、键盘选择、外链和阅读状态继续使用 crawler 生成的文章 ID。
+
+验证命令：
+
+```sh
+cargo test --manifest-path apps/desktop/Cargo.toml --locked -- --test-threads=1
+cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -D warnings
+```
+
+当前桌面测试为 107/107。真实 HTTPS/TLS、DNS/IP rebinding、真实来源显式 opt-in、原生窗口手工操作和真实服务 UI 联调仍未执行。

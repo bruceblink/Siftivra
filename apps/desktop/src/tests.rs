@@ -608,7 +608,7 @@ fn title_filter_matches_case_insensitively() {
     let visible = filtered_items(&items, ALL_SOURCES, "RELIABLE");
 
     assert_eq!(visible.len(), 1);
-    assert_eq!(visible[0].id, "fixture-rust-offline");
+    assert_eq!(visible[0].id, "1");
 }
 
 #[test]
@@ -650,9 +650,9 @@ fn keyboard_handler_updates_selection_and_clears_with_escape() {
     let mut tx = Tx::default();
 
     assert!(on_key(&mut state, &KeyEvent::from(Key::Down), &mut tx));
-    assert_eq!(state.selected_item.as_deref(), Some("fixture-rust-offline"));
+    assert_eq!(state.selected_item.as_deref(), Some("1"));
     assert!(on_key(&mut state, &KeyEvent::from(Key::Down), &mut tx));
-    assert_eq!(state.selected_item.as_deref(), Some("fixture-cargo-lock"));
+    assert_eq!(state.selected_item.as_deref(), Some("2"));
     assert!(on_key(&mut state, &KeyEvent::from(Key::Escape), &mut tx));
     assert!(state.selected_item.is_none());
 }
@@ -661,7 +661,7 @@ fn keyboard_handler_updates_selection_and_clears_with_escape() {
 fn enter_requests_the_selected_safe_external_url() {
     let mut state = State::default();
     state.refresh_fixture();
-    state.selected_item = Some("fixture-rust-offline".to_owned());
+    state.selected_item = Some("1".to_owned());
     let mut tx = Tx::default();
 
     assert!(on_key(&mut state, &KeyEvent::from(Key::Enter), &mut tx));

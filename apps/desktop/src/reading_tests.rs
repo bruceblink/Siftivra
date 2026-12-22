@@ -7,8 +7,8 @@ use crate::ui::filtered_items_for_state;
 fn reading_list_filters_saved_items_and_hides_hidden_items() {
     let mut state = State::default();
     state.refresh_fixture();
-    let saved_id = "fixture-rust-offline";
-    let read_id = "fixture-cargo-lock";
+    let saved_id = "1";
+    let read_id = "2";
 
     assert!(state.set_reading_status(saved_id, ReadingStatus::Saved));
     assert!(state.set_reading_status(read_id, ReadingStatus::Read));
@@ -39,7 +39,7 @@ fn reading_list_filters_saved_items_and_hides_hidden_items() {
 #[test]
 fn reading_status_rejects_invalid_article_keys_and_workspace_resets_selection() {
     let mut state = State {
-        selected_item: Some("fixture-rust-offline".to_owned()),
+        selected_item: Some("1".to_owned()),
         feed_scroll_scope: "feed".to_owned(),
         feed_scroll_offset: 64.0,
         ..State::default()

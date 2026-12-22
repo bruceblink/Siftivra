@@ -16,7 +16,7 @@
 
 1. **先完成桌面 UI**：`3fc516a` 已补齐工作区选中状态、加载/错误/部分状态提示、长文本换行和响应式 headless 验收；`2651ee3` 进一步为状态提示增加 `role=status` 和完整可访问性 label。UI 第一阶段已完成；后续 UI 只继续补产品界面缺口，不接入新的爬虫数据。
 2. **再实现数据源爬虫**：通用 RSS/Atom、Hacker News 官方 API、GitHub 官方 Atom/API 的有界解析器已完成。当前工作树还完成了 policy-only HTTP adapter、最小内存 Source Registry 和独立的 `siftivra-crawler-transport`，用于统一端点、重定向、响应上限、条件请求头、状态分类、rights 状态、显式 endpoint opt-in 和有界 GET。后续只对已完成权限审核的一手来源增加独立 source policy；每个 adapter 都要有权限记录、边界、限速、fixture 和错误回归。
-3. **最后做爬虫与 UI 联调**：数据先通过 contract/core 和 Feed reducer，再进入 Rune UI；联调使用本地 fixture 和明确 opt-in 的低频只读服务，不能把 LatestNews `remote_node` 适配误称为爬虫。
+3. **最后做爬虫与 UI 联调**：本地 crawler fixture 已通过 contract/core 和 Feed reducer 进入 Rune UI；真实来源仍需明确 opt-in 的低频只读服务复核，不能把 LatestNews `remote_node` 适配误称为爬虫。
 
 当前 UI 第一阶段已收口，主线进入第二步的爬虫准备与实现；不提前实现爬虫与 UI 联调。P2 未授权来源不开发；用户 RSS/Atom/OPML 使用预览、确认和显式订阅流程。
 
@@ -26,8 +26,9 @@
 - [`docs/crawler-http-adapter.md`](crawler-http-adapter.md) 对应的 policy-only HTTP adapter 已实现并有本地 fixture 回归。它覆盖 HTTPS 公共主机、同主机或显式允许主机重定向、15 秒请求截止元数据、25 MiB 响应上限、`ETag`/`Last-Modified`、`304` 保留、`401/403/404/429/5xx`、timeout/cancel、解析失败和 cursor/最近成功状态不推进。
 - [`docs/source-registry.md`](source-registry.md) 对应的最小内存 Source Registry 已实现。`candidate → reviewed → approved` 状态转换、`blocked/revoked` 撤销、review 过期、endpoint active、parser version/host 校验和 source/endpoint 隔离均有合成回归；只有 approved、未过期、active 且显式 opt-in 的 endpoint 才能生成 `CrawlerEndpoint`。持久化 catalog、rights evidence 和真实来源授权仍未实现。
 - [`docs/crawler-transport.md`](crawler-transport.md) 对应的 `siftivra-crawler-transport` 已实现有界只读 GET、手动重定向、ETag/Last-Modified、Retry-After、25 MiB 响应上限和 cancellation/fencing。transport 本地测试为 5/5；真实 HTTPS/TLS、DNS/IP rebinding 和服务端状态矩阵仍未验收。
-- 当前仍未实现调度器以及 contract/core→Feed reducer→Rune UI 联调。Source Registry 的逐端点 rights review、真实来源显式 opt-in、真实 HTTPS/TLS/DNS 验收和 UI 联调仍未完成。下一步顺序固定为：逐端点 rights review → scheduler → contract/core 映射 → Rune UI 本地 fixture 联调 → 低频只读真实服务复核。
-- 本阶段本地验证为 `cargo fmt --all -- --check`、`cargo test -p siftivra-crawler --locked -- --test-threads=1`（51/51）、`cargo test -p siftivra-crawler-transport --locked -- --test-threads=1`（5/5）、`cargo clippy --workspace --all-targets --locked -- -D warnings` 和 `cargo test --workspace --locked -- --test-threads=1`；真实 HTTPS/TLS、DNS/IP rebinding、Source Registry 持久化和 Rune UI 联调未执行。
+- [`docs/crawler-ui-integration.md`](crawler-ui-integration.md) 对应的本地 crawler→contract→core→Rune UI 联调已实现。桌面默认 fixture 使用 RSS 和 Hacker News 合成响应，经过 parser、contract projection、`SourceResponse::validate` 和 Feed reducer 后再进入 UI；坏 XML/JSON、非法 URL、空结果和旧 Feed 保留均有回归。桌面串行测试为 107/107，真实来源 opt-in、真实 HTTPS/TLS/DNS 和原生窗口操作仍未执行。
+- 当前仍未实现调度器、逐端点真实 rights review 和真实来源 UI 联调。下一步顺序固定为：逐端点 rights review → scheduler → 低频只读真实服务 transport 复核 → Rune UI 真实 opt-in 验收。
+- 本阶段本地验证为 `cargo fmt --all -- --check`、`cargo test -p siftivra-crawler --locked -- --test-threads=1`（51/51）、`cargo test -p siftivra-crawler-transport --locked -- --test-threads=1`（5/5）、`cargo test --workspace --locked -- --test-threads=1`、`cargo clippy --workspace --all-targets --locked -- -D warnings`、`cargo test --manifest-path apps/desktop/Cargo.toml --locked -- --test-threads=1`（107/107）和 desktop strict Clippy；真实 HTTPS/TLS、DNS/IP rebinding、Source Registry 持久化、真实来源 UI 联调未执行。
 
 范围调整（2026-12-21）：正式 account/login、Keychain 生命周期、桌面 app lock/unlock 和本机数据加密不属于当前主线。默认运行路径保持 `SessionOnly`；显式路径使用 plain SQLite。公开 LatestNews article-search 的 `q=rust` 与 `q=rust&source=hackernews` 样本均返回 `event_ids=0`，因此未发送 event GET；这是公开测试数据限制。事件 endpoint 未执行，仅保留为 eventId 出现后的可选后续审查，不作为当前 S2 必需验收；本地 contract/fixture 已完成事件分页验证。后续主线聚焦真实 UI/响应式验收、远端显式 opt-in、worker recovery 和完整服务兼容性。
 

@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use siftivra_api::{
-    ArticleSearchRequest, FixtureTransport, HistoryClient, HttpRequest, HttpTransport, RequestId,
-    SourceBatchRequest, UreqTransport, build_source_batch_request, decode_batch,
+    ArticleSearchRequest, HistoryClient, HttpRequest, HttpTransport, RequestId, SourceBatchRequest,
+    UreqTransport, build_source_batch_request,
     decode_batch_for_request, decode_sources,
 };
 use siftivra_contract::{
@@ -48,6 +48,7 @@ impl HistorySearchResult {
     }
 }
 
+#[cfg(test)]
 pub(crate) const FIXTURE_BATCH_JSON: &[u8] = br#"{
     "data": [{
         "id": "hackernews",
@@ -245,17 +246,7 @@ impl FeedStatus {
 }
 
 pub(crate) fn load_fixture_items() -> Result<Vec<FeedItem>, String> {
-    let mut transport = FixtureTransport::new().batch(FIXTURE_BATCH_JSON);
-    let request = HttpRequest::post(RequestId::new(1), transport.batch_url(), b"{}");
-    let response = transport
-        .send(request)
-        .map_err(|error| format!("fixture request failed: {error}"))?;
-    let batch = decode_batch(response)
-        .map_err(|error| format!("fixture response decode failed: {error}"))?;
-
-    let items: Vec<_> = batch.data.into_iter().flat_map(source_items_to_feed).collect();
-    let scope = Scope::from("offline-fixture");
-    reduce_items(scope, items, "fixture")
+    crate::crawler_fixture::load_crawler_fixture_items()
 }
 
 /// Loads a validated feed from an explicitly selected LatestNews base URL.

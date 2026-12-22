@@ -11,6 +11,7 @@ publish = false
 
 [dependencies]
 siftivra-api = { path = "../../crates/siftivra-api" }
+siftivra-crawler = { path = "../../crates/siftivra-crawler" }
 siftivra-contract = { path = "../../crates/siftivra-contract" }
 siftivra-core = { path = "../../crates/siftivra-core" }
 siftivra-storage = { path = "../../crates/siftivra-storage" }
