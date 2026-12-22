@@ -473,9 +473,9 @@ cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -
 
 - **原生窗口最小尺寸**：使用 `cargo run --manifest-path apps/desktop/Cargo.toml --locked -- --scene history-fixture --size ...` 启动真实窗口。请求 `720x480` 和 `960x640` 均被约束为相同的 CGWindow bounds `864x577`（显示缩放约 `0.9`，对应逻辑 `960x640`）；请求 `1200x820` 得到 `1080x739`。该结果证明初始最小尺寸约束生效。`osascript` 返回 `-25211` 辅助访问权限错误；CGEvent 拖动未改变尺寸，黑色 `screencapture` 未作为证据；手工拖动仍未验收。进程和临时文件已清理。
 - **当前 HEAD `5d01072` 的拖动复验**：启动 `cargo run --manifest-path apps/desktop/Cargo.toml --locked -- --scene history-fixture --size 1200x820`。CGWindowList 识别 `Siftivra · prototype` bounds `1080x739`（逻辑约 `1200x820`，显示缩放约 `0.9`）。一次 CGEvent 将右下角拖到物理坐标 `1044x582`（低于逻辑 `960x640` 目标）后，bounds 仍为 `1080x739`，尺寸未改变；System Events 窗口数为 `0`，辅助访问权限仍不可用。检查结束后使用 Ctrl-C，`pgrep` 无 Siftivra/Cargo 残留。该结果补充了初始最小尺寸证据，但手工拖动仍未验收。
-- **真实服务事件只读审查**：临时 harness 复用 `UreqTransport`/`decode_article_search`，只请求 `GET https://news.likanug.top/api/v1/articles/search?q=rust&limit=20`。HTTP `200`、响应 `7928` bytes、decoder PASS、`16` items、`event_ids=0`。请求未携带认证头或 Cookie，未发事件 GET、写入、`maintenance`、`refresh`、`force` 或 `clearCache`；响应只在内存中解析，harness 已清理。由于 `event_ids=0`，真实 event endpoint 仍不可验收。
+- **真实服务事件只读审查**：临时 harness 复用 `UreqTransport`/`decode_article_search`，只请求 `GET https://news.likanug.top/api/v1/articles/search?q=rust&limit=20`。HTTP `200`、响应 `7928` bytes、decoder PASS、`16` items、`event_ids=0`。请求未携带认证头或 Cookie，未发事件 GET、写入、`maintenance`、`refresh`、`force` 或 `clearCache`；响应只在内存中解析，harness 已清理。公开样本没有 eventId，事件 endpoint 未执行，仅保留为可选后续审查，不作为当前 S2 必需验收。
 
-上述证据只覆盖真实窗口启动尺寸约束和一次真实 article-search 只读请求，不替代手工拖动缩放、真实事件分页或完整服务兼容性。S2 仍未通过。
+上述证据覆盖真实窗口启动尺寸约束和一次真实 article-search 只读请求。用户选择不要求手工改变尺寸；该项未执行且不属于当前验收，最小尺寸和响应式 headless 检查已作为证据。本地 contract/fixture 事件分页测试已完成，真实事件 endpoint 仅保留为可选后续审查。S2 仍未通过。
 
 ## 2026-12-21 plain SQLite worker 重试验收
 
@@ -491,7 +491,7 @@ cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -
 - `cargo clippy --workspace --all-targets --locked -- -D warnings`：通过。
 - 测试覆盖失败路径修复、Ready、写入、关闭重开和无路径拒绝；`SIFTIVRA_STORAGE_PATH=/tmp` 的 invalid-path headless tree 为 `warnings=[]`，并包含 `retry-persistence`。
 
-该切片只验证有界 worker 的用户触发重试和错误显示边界，不替代真实 event endpoint、手工拖动缩放或完整服务兼容性验收。S2 仍未通过。
+该切片只验证有界 worker 的用户触发重试和错误显示边界，不替代真实 event endpoint 或完整服务兼容性验收。用户选择不要求手工改变尺寸；该项未执行且不属于当前验收，最小尺寸和响应式 headless 检查已作为证据。S2 仍未通过。
 
 ## 2026-12-21 History 分页可用性验收
 
@@ -507,7 +507,7 @@ cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -
 - `cargo clippy --workspace --all-targets --locked -- -D warnings`：通过。
 - 三档 `history-fixture` headless tree：均为 `warnings=[]`、交通灯重叠为 `0`；保留 `history-query`、`history-event-detail`、`history-event-load`，且不包含 `history-event-next`。
 
-该切片只验证事件分页控件的状态边界，不替代真实 event endpoint、手工拖动缩放或完整服务兼容性验收。S2 仍未通过。
+该切片只验证事件分页控件的状态边界，不替代真实 event endpoint 或完整服务兼容性验收。用户选择不要求手工改变尺寸；该项未执行且不属于当前验收，最小尺寸和响应式 headless 检查已作为证据。S2 仍未通过。
 
 ## 2026-12-21 当前 HEAD `4b8a150` 的 History 只读回归
 
@@ -515,7 +515,7 @@ cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -
 
 结果为 HTTP `200`、响应 `7928` bytes、decoder PASS、`16` items、`event_ids=0`，输出 `EVENT_STATUS=NOT_REQUESTED/NO_EVENT_ID`，因此未发送 event GET。请求未携带认证头或 Cookie，未发送写入、`maintenance`、`refresh`、`force` 或 `clearCache`；正文仅在内存解析，临时 harness 已清理。
 
-该回归证明当前 article-search 只读路径可用，但真实 event endpoint 仍不可验收；手工拖动缩放和完整服务兼容性也仍未完成。S2 仍未通过。
+该回归证明当前 article-search 只读路径可用。公开样本没有 eventId，事件 endpoint 未执行，仅保留为可选后续审查，不作为当前 S2 必需验收。用户选择不要求手工改变尺寸；该项未执行且不属于当前验收，最小尺寸和响应式 headless 检查已作为证据。完整服务兼容性仍未完成。S2 仍未通过。
 
 ## 2026-12-21 当前 HEAD 的 History 来源筛选只读回归
 
@@ -523,7 +523,7 @@ cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -
 
 结果为 HTTP `200`、响应 `2526` bytes、decoder PASS、`5` items、`searchMode=Like`、`event_ids=0`，输出 `EVENT=NOT_REQUESTED/REASON=NO_EVENT_ID`，因此未发送 event GET。请求未携带认证头或 Cookie，未发送写入、`maintenance`、`refresh`、`force` 或 `clearCache`；正文仅在内存解析，临时 harness 已清理。
 
-来源筛选未得到事件 ID，真实 event endpoint 仍不可验收；手工拖动缩放和完整服务兼容性也仍未完成。S2 仍未通过。
+来源筛选未得到事件 ID。公开样本没有 eventId，事件 endpoint 未执行，仅保留为可选后续审查，不作为当前 S2 必需验收。用户选择不要求手工改变尺寸；该项未执行且不属于当前验收，最小尺寸和响应式 headless 检查已作为证据。完整服务兼容性仍未完成。S2 仍未通过。
 
 ## 2026-12-21 固定 LatestNews revision 只读 TS/Rust 差分
 
@@ -537,7 +537,7 @@ cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -
 
 本次验收基于代码提交 `efb2e96`，环境为 macOS arm64、Rust `1.100.1`。回归确认 `retry_persistence()` 在修正显式存储路径后同时启动 reading/history worker；两个 worker 达到 Ready，History persistence 处于 enabled 状态，合法 History snapshot 写入成功，generation rollover 后关闭重开仍可 hydration 原 payload。
 
-验证结果：`cargo fmt --all -- --check`、desktop tests `95/95`、desktop strict Clippy、desktop build、workspace tests 和 workspace strict Clippy 均通过。该切片不替代真实 plain SQLite 故障恢复、真实 event endpoint、手工拖动缩放或完整服务兼容性验收。
+验证结果：`cargo fmt --all -- --check`、desktop tests `95/95`、desktop strict Clippy、desktop build、workspace tests 和 workspace strict Clippy 均通过。该切片不替代真实 plain SQLite 故障恢复、真实 event endpoint 或完整服务兼容性验收。用户选择不要求手工改变尺寸；该项未执行且不属于当前验收，最小尺寸和响应式 headless 检查已作为证据。
 
 ## 2026-12-21 plain SQLite 真实磁盘写满复验
 
@@ -549,11 +549,11 @@ cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -
 
 本次验收基于代码提交 `0d0726c`，环境为 macOS arm64、Rust `1.100.1`。History 文章没有 `eventId` 时，详情栏显示稳定 key `history-event-unavailable` 和非交互文案 `No registered event detail`，不发送网络请求；有 `eventId` 时保留 `history-event-load`。
 
-新增回归验证无事件 ID 时没有加载目标。`cargo fmt --all -- --check`、desktop tests `96/96`、desktop strict Clippy、desktop build、workspace tests 和 workspace strict Clippy 均通过。该切片不替代真实 event endpoint、手工拖动缩放或完整服务兼容性验收。S2 仍未通过。
+新增回归验证无事件 ID 时没有加载目标。`cargo fmt --all -- --check`、desktop tests `96/96`、desktop strict Clippy、desktop build、workspace tests 和 workspace strict Clippy 均通过。该切片不替代完整服务兼容性验收。用户选择不要求手工改变尺寸；该项未执行且不属于当前验收，最小尺寸和响应式 headless 检查已作为证据。事件 endpoint 因公开样本没有 eventId 未执行，仅保留为可选后续审查。S2 仍未通过。
 
 ## 当前结论
 
-当前代码基线为 `0d0726c`，API tests 61/61、contract tests 55/55、storage tests 61/61、desktop tests 96/96。显式 `SIFTIVRA_STORAGE_PATH` 已切换到 plain SQLite worker；默认无环境变量保持 `SessionOnly`。`PersistenceState` 只表示 `SessionOnly/Starting/Ready/Unavailable`，worker stop、generation fence、scope/query 隔离、错误可见和关闭重开边界保留；在 `Unavailable` 且旧 generation 完全 quiesced 时，用户可通过 `retry-persistence` 和 `State::retry_persistence()` 重新启动有界 worker，默认 SessionOnly 或无显式路径不显示控件。错误摘要限制为 24 个字符并使用省略号。`efb2e96` 还验证 History worker 在 retry 后达到 Ready、保存 snapshot 并在关闭重开后恢复。`d6ca40f` 进一步让 `State::history_event_can_load_next()` 只在活动 event session 未完成且非 loading 时允许下一页；离线 fixture 无 session，不显示 `history-event-next`，真实首屏有 cursor 时显示，完成页隐藏。`fafe2b5` 对齐 History archive 行字段映射的 `source_id` 校验与 History 请求边界；`86d99a4` 保留远端刷新前的来源筛选，来源消失时才回退到 `All sources`；`118f067` 拒绝遗漏显式来源的 SourceBatch 回显；`1313178` 验证不同 `base_url` 的 History worker 缓存隔离；`c95ce72` 接入 registered History event 详情首屏和下一页；`8d7bf9a` 接通事件状态、旧结果 fencing，并在离开 History 时清理动态事件数据；`87d82bb` 修复 named History scene workspace；`820fcf5` 验证 hydration 保留 eventId；`f96345b` 和 `3017ec9` 完善紧凑 History 响应式布局；`8372771` 注册离线合成 `history-fixture` 场景，预置 article/event/source 和事件详情，并为 Feed 与事件详情文本启用按任意位置换行。事件行只保存在 State 内存，不写入 plain SQLite。主线不依赖 KeyProvider/Keychain，不显示 Lock/Unlock 控件，不接入正式账户。SQLCipher/Keychain/加密导出恢复只作为可选兼容能力和历史证据保留。真实 Rune AX 交互已通过；真实窗口初始尺寸约束已在 `7eede76` 验收，手工拖动仍未验收；真实 `article-search` 只读请求已通过，但 `event_ids=0`，真实 event endpoint 仍不可验收。后续聚焦远端显式 opt-in、剩余响应式/真实 UI 验收、plain worker recovery、真实 event endpoint 和完整服务兼容性。S2 仍未通过。
+当前代码基线为 `0d0726c`，API tests 61/61、contract tests 55/55、storage tests 61/61、desktop tests 96/96。显式 `SIFTIVRA_STORAGE_PATH` 已切换到 plain SQLite worker；默认无环境变量保持 `SessionOnly`。`PersistenceState` 只表示 `SessionOnly/Starting/Ready/Unavailable`，worker stop、generation fence、scope/query 隔离、错误可见和关闭重开边界保留；在 `Unavailable` 且旧 generation 完全 quiesced 时，用户可通过 `retry-persistence` 和 `State::retry_persistence()` 重新启动有界 worker，默认 SessionOnly 或无显式路径不显示控件。错误摘要限制为 24 个字符并使用省略号。`efb2e96` 还验证 History worker 在 retry 后达到 Ready、保存 snapshot 并在关闭重开后恢复。`d6ca40f` 进一步让 `State::history_event_can_load_next()` 只在活动 event session 未完成且非 loading 时允许下一页；离线 fixture 无 session，不显示 `history-event-next`，真实首屏有 cursor 时显示，完成页隐藏。`fafe2b5` 对齐 History archive 行字段映射的 `source_id` 校验与 History 请求边界；`86d99a4` 保留远端刷新前的来源筛选，来源消失时才回退到 `All sources`；`118f067` 拒绝遗漏显式来源的 SourceBatch 回显；`1313178` 验证不同 `base_url` 的 History worker 缓存隔离；`c95ce72` 接入 registered History event 详情首屏和下一页；`8d7bf9a` 接通事件状态、旧结果 fencing，并在离开 History 时清理动态事件数据；`87d82bb` 修复 named History scene workspace；`820fcf5` 验证 hydration 保留 eventId；`f96345b` 和 `3017ec9` 完善紧凑 History 响应式布局；`8372771` 注册离线合成 `history-fixture` 场景，预置 article/event/source 和事件详情，并为 Feed 与事件详情文本启用按任意位置换行。事件行只保存在 State 内存，不写入 plain SQLite。主线不依赖 KeyProvider/Keychain，不显示 Lock/Unlock 控件，不接入正式账户。SQLCipher/Keychain/加密导出恢复只作为可选兼容能力和历史证据保留。真实 Rune AX 交互已通过；真实窗口初始尺寸约束已在 `7eede76` 验收，手工拖动仍未验收；真实 `article-search` 只读请求已通过，`q=rust` 与 `q=rust&source=hackernews` 的公开样本均为 `event_ids=0`，因此未发送事件 GET。该结果属于公开测试数据限制；事件 endpoint 未执行，仅保留为可选后续审查，不作为当前 S2 必需验收。本地 contract/fixture 事件分页测试已完成。后续聚焦远端显式 opt-in、剩余响应式/真实 UI 验收、plain worker recovery 和完整服务兼容性。S2 仍未通过。
 
 历史运行时代码基线为 `05e8b2e`（`test(storage): cover encrypted export restore roundtrip`；前置 `ed0b1f1`、`1ce6cc9`、`d1809f9`、`b262327`、`d1cbe98`、`90b6990`、`60a534d`、`3def26e`、`de862eb`、`314c525`）；S2 已完成 83 个前置切片，当前计数为 API 61、contract 53、storage 61、desktop 75。`8133bba` 对齐 ID、source ID、date 和 URL 的 160/128/4096 UTF-16 units 边界，`9a23254` 修正 trim 后日期计数；`f978b93` 的 selector-only expansion 与显式 source scope fail-closed、`02436ac`、`96fe1c2` 和 `cae460b` 的已完成边界保持不变。`13ac752` 已补充 request-aware unknown `error code` 回归；`314c525` 已统一 `WINDOW_MIN_SIZE` 与响应式阈值并补充窗口边界测试；`de862eb` 已允许显式 source 与 `column/type` selector 同发时的远端来源目录扩展，source-only 请求仍严格校验 returned/omitted source IDs；`3def26e` 已补充跨进程 History snapshot 可见性、scope 隔离和仅缓存清理回归。SQLCipher encrypted Storage、Keychain worker、explicit plaintext migration、encrypted database-file export、`Storage::restore_encrypted_from` 整库 restore 和 explicit key rotation 已实现；实际 SQLCipher schema v1→v2 fixture 迁移和 restore 后 schema v1→v2 组合回归均通过，后者验证 cache/reading 保留、关闭重开、源文件字节不变和目标不以明文 SQLite 头开头；`05e8b2e` 进一步验证从 source encrypted DB 生成 backup、恢复到新 destination、destination snapshot 与关闭重开后的 snapshot 相等、source 与 backup 文件字节不变，以及临时路径清理。该确定性 encrypted export/restore/reopen 组合证据不等同 kernel panic、断电、跨设备 recovery 或完整主机故障恢复。加密 Storage 使用 DELETE rollback journal，真实隔离磁盘满恢复、d1809f9 的同目录 no-replace hard-link 发布、1ce6cc9 的 rekey 错误分类和 ed0b1f1 的进程 SIGKILL recovery 已通过，目标后来出现时不覆盖已有目标，hard link 是提交点，临时链接清理为 best-effort，同文件系统 hard-link 失败返回错误且目标不变；正式 service 常量 `com.bruceblink.siftivra.storage` 配合唯一临时 account 的隔离验收已通过。内部 plaintext compatibility snapshot 不属于安全导出，未来 encrypted JSON envelope 需独立 ADR 批准；正式应用 account、当前登录 Keychain/用户会话锁定与应用重启生命周期、kernel panic/断电、跨版本迁移和跨设备 recovery 尚未完成。2026-12-21 首次隔离磁盘满验收的失败证据仍保留：SQLCipher WAL 留下约 3.1 MiB 的部分内容，原 key 关闭重开返回 `EncryptedDatabaseRejected`；修复后真实复验已通过（16 MiB APFS、约 4 MiB reserve、`disk_full_attempt=62`，baseline cache/reading 保留）。2026-12-20 的多源和 selector 真实服务审查仍是低频只读证据，不代表全部来源或完整服务兼容。`clearCache` 保持禁止，unknown error code 已确定为 opaque forward-compatible、完整真实服务兼容性、export/import 跨版本迁移与完整 recovery、retention、内核崩溃、跨设备 recovery 和更广泛 TS/Rust 差分仍未完成；完整跨进程崩溃恢复、完整 History/事件兼容和 S2 仍未通过。
 
