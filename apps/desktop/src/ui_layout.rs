@@ -5,7 +5,7 @@ use rune::{Cx, El, GrowthSpec, ScrollSpec, col, el, row, text, text_input};
 use siftivra_core::feed::FeedItem;
 
 use crate::COMPACT_BREAKPOINT;
-use crate::feed::{ALL_SOURCES, DEFAULT_REMOTE_BASE_URL};
+use crate::feed::{ALL_SOURCES, DEFAULT_REMOTE_BASE_URL, FeedStatus};
 use crate::reading_ui::feed_item_row;
 use crate::state::{FEED_ROW_HEIGHT, PersistenceState, State, Workspace};
 
@@ -70,6 +70,36 @@ fn bounded_error_suffix(error: Option<&str>) -> String {
         bounded
     };
     format!(" · {suffix}")
+}
+
+fn status_notice_label(status: &FeedStatus) -> Option<(&'static str, String)> {
+    let category = match status {
+        FeedStatus::RemoteLoading
+        | FeedStatus::RemoteSourcesLoading
+        | FeedStatus::HistoryLoading
+        | FeedStatus::HistoryEventLoading => "Loading",
+        FeedStatus::RemoteError(_)
+        | FeedStatus::RemoteSourcesError(_)
+        | FeedStatus::HistoryError(_)
+        | FeedStatus::HistoryEventError(_) => "Error",
+        FeedStatus::RemoteDegraded(_) => "Partial",
+        _ => return None,
+    };
+    Some((category, status.label()))
+}
+
+fn status_notice(state: &State, theme: tok::Theme) -> Option<El> {
+    let (category, message) = status_notice_label(&state.status)?;
+    Some(
+        row()
+            .key("status-notice")
+            .w_full()
+            .padding(10.0)
+            .radius(9.0)
+            .border(1.0, theme.separator)
+            .fill(theme.bg)
+            .child(text(format!("{category} · {message}")).color(theme.text).wrap_anywhere()),
+    )
 }
 
 fn sidebar(state: &State, theme: tok::Theme, compact_height: bool) -> El {
@@ -324,6 +354,7 @@ fn feed_panel(
         .min_w(0.0)
         .gap(10.0)
         .child(hero_panel(state, visible_count, theme, compact_width))
+        .children(status_notice(state, theme))
         .child(toolbar(state, status, theme, compact_width))
         .child(
             col()
@@ -459,8 +490,9 @@ pub(crate) fn view(state: &State, cx: &mut Cx<State>) -> El {
 
 #[cfg(test)]
 mod tests {
-    use super::{ResponsiveLayout, responsive_layout};
+    use super::{ResponsiveLayout, responsive_layout, status_notice_label};
     use crate::{COMPACT_BREAKPOINT, WINDOW_INITIAL_SIZE, WINDOW_MIN_SIZE};
+    use crate::feed::FeedStatus;
 
     #[test]
     fn responsive_thresholds_match_the_compact_breakpoint() {
@@ -507,6 +539,32 @@ mod tests {
                 compact_height: false,
             }
         );
+    }
+
+    #[test]
+    fn status_notice_is_visible_for_loading_error_and_partial_states() {
+        assert_eq!(
+            status_notice_label(&FeedStatus::RemoteLoading)
+                .map(|(category, _)| category),
+            Some("Loading")
+        );
+        assert_eq!(
+            status_notice_label(&FeedStatus::RemoteError("offline".to_owned()))
+                .map(|(category, _)| category),
+            Some("Error")
+        );
+        assert_eq!(
+            status_notice_label(&FeedStatus::RemoteDegraded(
+                crate::remote_feed_result::RemoteDegradedState {
+                    items: Vec::new(),
+                    errors: Vec::new(),
+                    omitted_source_ids: vec!["source".to_owned()],
+                },
+            ))
+            .map(|(category, _)| category),
+            Some("Partial")
+        );
+        assert!(status_notice_label(&FeedStatus::RemoteRefreshed).is_none());
     }
 
 }

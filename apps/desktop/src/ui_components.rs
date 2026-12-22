@@ -32,6 +32,7 @@ pub(super) fn workspace_nav_button(icon: &str, label: &str, active: bool, theme:
         .role("button")
         .label(format!("Open {label} workspace"))
         .focusable(true)
+        .focus_selected(active)
         .h(38.0)
         .w_full()
         .px(10.0)
