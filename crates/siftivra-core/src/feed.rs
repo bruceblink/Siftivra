@@ -298,8 +298,9 @@ fn reduce_items(items: Vec<FeedItem>) -> Vec<FeedItem> {
             }
             std::collections::btree_map::Entry::Occupied(mut entry) => {
                 let existing = entry.get_mut();
+                let should_replace = prefer_item(&item, existing);
                 existing.source_ids.extend(item.source_ids.iter().cloned());
-                if prefer_item(&item, existing) {
+                if should_replace {
                     let source_ids = std::mem::take(&mut existing.source_ids);
                     let mut replacement = item;
                     replacement.source_ids.extend(source_ids);
@@ -320,10 +321,24 @@ fn reduce_items(items: Vec<FeedItem>) -> Vec<FeedItem> {
 }
 
 fn prefer_item(candidate: &FeedItem, current: &FeedItem) -> bool {
-    compare_published_at(&candidate.published_at, &current.published_at) == Ordering::Less
-        || (compare_published_at(&candidate.published_at, &current.published_at) == Ordering::Equal
-            && (candidate.id.as_str(), candidate.title.as_str())
-                < (current.id.as_str(), current.title.as_str()))
+    let candidate_source = candidate
+        .source_ids
+        .iter()
+        .next()
+        .map(String::as_str)
+        .unwrap_or_default();
+    let current_source = current
+        .source_ids
+        .iter()
+        .next()
+        .map(String::as_str)
+        .unwrap_or_default();
+    compare_published_at(&candidate.published_at, &current.published_at)
+        .then_with(|| candidate_source.cmp(current_source))
+        .then_with(|| candidate.id.cmp(&current.id))
+        .then_with(|| candidate.title.cmp(&current.title))
+        .then_with(|| candidate.url.cmp(&current.url))
+        == Ordering::Less
 }
 
 fn canonical_url(raw: &str) -> Option<String> {
