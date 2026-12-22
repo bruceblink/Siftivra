@@ -11,6 +11,7 @@ mod github;
 mod hackernews;
 mod http_adapter;
 mod parser;
+mod scheduler;
 mod source_registry;
 mod url;
 
@@ -36,6 +37,7 @@ pub use http_adapter::{
     TransportStatus, UnreachableReason, apply_response,
 };
 pub use parser::parse_feed;
+pub use scheduler::{CrawlLease, CrawlerScheduler, SchedulerError};
 pub use source_registry::{
     RegistryError, SourceEndpointPolicy, SourcePolicy, SourceRegistry, SourceRightsStatus,
     SubscriptionState,
@@ -229,6 +231,8 @@ pub(crate) fn date_value(value: Option<String>) -> Option<Value> {
 mod github_tests;
 #[cfg(test)]
 mod http_adapter_tests;
+#[cfg(test)]
+mod scheduler_tests;
 #[cfg(test)]
 mod source_registry_tests;
 #[cfg(test)]
