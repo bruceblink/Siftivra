@@ -14,11 +14,11 @@
 
 用户已确定按以下顺序推进：
 
-1. **先完成桌面 UI**：`3fc516a` 已补齐工作区选中状态、加载/错误/部分状态提示、长文本换行和响应式 headless 验收；后续 UI 只继续补产品界面缺口，不接入新的爬虫数据。
+1. **先完成桌面 UI**：`3fc516a` 已补齐工作区选中状态、加载/错误/部分状态提示、长文本换行和响应式 headless 验收；`2651ee3` 进一步为状态提示增加 `role=status` 和完整可访问性 label。UI 第一阶段已完成；后续 UI 只继续补产品界面缺口，不接入新的爬虫数据。
 2. **再实现数据源爬虫**：优先通用 RSS/Atom adapter，其次 Hacker News 官方 API、GitHub 官方 Atom/API，再逐个接入已完成权限审核的一手来源；每个 adapter 都要有权限记录、边界、限速、fixture 和错误回归。
 3. **最后做爬虫与 UI 联调**：数据先通过 contract/core 和 Feed reducer，再进入 Rune UI；联调使用本地 fixture 和明确 opt-in 的低频只读服务，不能把 LatestNews `remote_node` 适配误称为爬虫。
 
-当前阶段只进入第一步之后的爬虫准备，不提前实现联调。P2 未授权来源不开发；用户 RSS/Atom/OPML 使用预览、确认和显式订阅流程。
+当前 UI 第一阶段已收口，主线进入第二步的爬虫准备与实现；不提前实现爬虫与 UI 联调。P2 未授权来源不开发；用户 RSS/Atom/OPML 使用预览、确认和显式订阅流程。
 
 范围调整（2026-12-21）：正式 account/login、Keychain 生命周期、桌面 app lock/unlock 和本机数据加密不属于当前主线。默认运行路径保持 `SessionOnly`；显式路径使用 plain SQLite。公开 LatestNews article-search 的 `q=rust` 与 `q=rust&source=hackernews` 样本均返回 `event_ids=0`，因此未发送 event GET；这是公开测试数据限制。事件 endpoint 未执行，仅保留为 eventId 出现后的可选后续审查，不作为当前 S2 必需验收；本地 contract/fixture 已完成事件分页验证。后续主线聚焦真实 UI/响应式验收、远端显式 opt-in、worker recovery 和完整服务兼容性。
 
