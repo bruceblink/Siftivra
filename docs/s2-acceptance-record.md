@@ -15,7 +15,7 @@
 - 最新真实服务复核指针：[`docs/remote-limit-clamp-101-audit-2026-12-22.md`](remote-limit-clamp-101-audit-2026-12-22.md)。该报告补充 raw `limit=101` 被 builder 规范化为 wire/echo `limit=100` 的成功证据。
 - 最新 since 归一化真实服务报告：[`docs/remote-since-timezone-normalization-audit-2026-12-22.md`](remote-since-timezone-normalization-audit-2026-12-22.md)。raw 显式时区 `since=2023-11-14T00:00:00+08:00` 已归一化为 `1699891200000` UTC 毫秒 wire/echo，HTTP200/request-aware PASS；前序日期-only 报告见 [`docs/remote-since-date-normalization-audit-2026-12-22.md`](remote-since-date-normalization-audit-2026-12-22.md)，秒级报告见 [`docs/remote-since-seconds-normalization-audit-2026-12-22.md`](remote-since-seconds-normalization-audit-2026-12-22.md)。
 - 最新完整 TS/Rust 差分套件报告：[`docs/ts-rust-full-suite-audit-2026-12-22.md`](ts-rust-full-suite-audit-2026-12-22.md)。固定上游 revision 的完整 Vitest 套件通过 `147` 个文件、`1288` 个测试。
-- 当前验证计数：API 69、contract 61、core 43、storage 61、crawler 73、crawler transport 12、desktop 117。
+- 当前验证计数：API 69、contract 61、core 43、storage 61、crawler 76、crawler transport 12、desktop 118。
 - 范围调整（2026-12-21）：正式 account/login、Keychain 生命周期、桌面 app lock/unlock 和本机存储加密不属于当前 S2 必需功能。默认路径保持 `SessionOnly`；显式 `SIFTIVRA_STORAGE_PATH` 已使用有界 plain SQLite worker。SQLCipher/Keychain/加密导出恢复代码和历史证据保留为可选兼容能力，不作为 S2 退出条件。
 
 ## 软件层与平台层验收分层
@@ -900,6 +900,50 @@ cargo run --manifest-path apps/desktop/Cargo.toml --locked -- --scene refreshed 
 | `720x480` | `[]` | `0` |
 
 默认截图显示 `4 visible`、`Local fixture refreshed.`、三项来源 `Reviewed · approval required · metadata-only`，以及 `2026-12-20T02:45:00Z` 等 RFC 3339 UTC 时间。该检查提供 headless 软件渲染证据，不证明原生拖动窗口尺寸操作。真实来源请求、权限批准和显式 source UI opt-in 仍未执行；S2 仍未整体完成。
+
+## 2026-12-22 Hacker News 请求计划与运行时到 UI 联调增量
+
+本轮补充两个纯软件边界。`HackerNewsEndpoint` 和 `HackerNewsRequestPlan` 固定官方 `topstories.json` 与 `item/<positive-id>.json` URL，使用独立的 topstories/item parser identity，限制 `u64` 正整数 ID、请求数量和路径边界，并保留输入顺序与重复诊断。请求计划只描述请求，不打开 socket、不重试、不批准来源。
+
+桌面测试只在 dev-dependency 中使用 `siftivra-crawler-transport`。测试构造合成 approved+opt-in GitHub release endpoint，执行 `SourceRegistry → CrawlerRuntime::start/finish → CrawlerOutcome → outcome_to_feed_result → contract/core FeedItem`，并核验 item 与 cursor。默认 UI fixture 仍保持离线，不创建真实网络任务。
+
+本轮验证命令及结果：
+
+```text
+cargo fmt --all -- --check                                      PASS
+cargo test -p siftivra-crawler --locked -- --test-threads=1      76/76 PASS
+cargo test -p siftivra-crawler-transport --locked -- --test-threads=1  12/12 PASS
+cargo test --manifest-path apps/desktop/Cargo.toml --locked -- --test-threads=1  118/118 PASS
+cargo test --workspace --locked -- --test-threads=1              PASS
+cargo clippy --workspace --all-targets --locked -- -D warnings  PASS
+cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -D warnings  PASS
+git diff --check                                                   PASS
+```
+
+真实网络/TLS、逐端点 rights approval、source UI opt-in、生产配额、服务端故障矩阵和原生拖动仍未执行；这些项不能写成已通过，S2 仍未整体完成。
+
+## 2026-12-22 Rune UI 第一批 OpenCode 风格重构
+
+本轮只借鉴公开 OpenCode Rune 的工作台交互原则，没有复制其源码、测试、素材或品牌。Siftivra 继续使用 AGPL-3.0-only。
+
+- 来源范围栏、工作区导航、Feed 时间线和详情检查器的层级已重新整理。
+- 来源与工作区选中态使用细边框和语义 label，Feed 行与阅读动作减少高饱和蓝色填充。
+- hero、命令条和详情表面降低间距与圆角；未选文章时详情检查器显示紧凑空状态。
+- 远端地址、Discover 和 Connect 控件移动到侧栏 `Remote opt-in` 上下文，默认离线 fixture 和显式 opt-in 业务行为保持不变。
+- Feed 筛选、键盘选择、Enter 外链、Escape 清除选择、阅读状态、crawler status 和响应式断点保持不变。
+
+当前软件验收结果：
+
+```text
+cargo fmt --all -- --check                                      PASS
+cargo test --manifest-path apps/desktop/Cargo.toml --locked -- --test-threads=1  118/118 PASS
+cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -D warnings  PASS
+cargo test --workspace --locked -- --test-threads=1              PASS
+cargo clippy --workspace --all-targets --locked -- -D warnings  PASS
+git diff --check                                                   PASS
+```
+
+Rune headless `1920x1080`、`1280x820`、`960x640`、`720x480` viewport 均正确，tree `warnings=[]`，交通灯重叠均为 `0`。该证据属于软件渲染检查，不证明原生拖动尺寸操作。真实来源请求、rights approval、source UI opt-in 和生产网络仍未执行；S2 仍未整体完成。
 
 ## 文档检查
 

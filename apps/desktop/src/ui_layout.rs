@@ -73,6 +73,63 @@ fn bounded_error_suffix(error: Option<&str>) -> String {
     format!(" · {suffix}")
 }
 
+fn remote_context(state: &State, theme: tok::Theme) -> El {
+    let discover_button = el()
+        .key("remote-discover")
+        .role("button")
+        .label("Discover remote sources (explicit opt-in)")
+        .focusable(true)
+        .h(30.0)
+        .px(6.0)
+        .center()
+        .radius(5.0)
+        .border(1.0, theme.separator)
+        .fill(theme.bg)
+        .on_press(|state: &mut State| state.begin_source_discovery())
+        .child(text("Discover").color(theme.text));
+    let remote_button = el()
+        .key("remote-refresh")
+        .role("button")
+        .label("Connect to real service (explicit opt-in)")
+        .focusable(true)
+        .h(30.0)
+        .px(6.0)
+        .center()
+        .radius(5.0)
+        .border(1.0, tok::accent(0, true))
+        .fill(theme.bg)
+        .on_press(|state: &mut State| state.begin_remote_refresh())
+        .child(text("Connect").color(theme.text));
+    col()
+        .key("remote-status")
+        .w_full()
+        .padding(8.0)
+        .gap(6.0)
+        .radius(6.0)
+        .border(1.0, theme.separator)
+        .fill(theme.bg)
+        .child(
+            row()
+                .w_full()
+                .gap(5.0)
+                .children([
+                    text("Remote opt-in").color(theme.text),
+                    text("Explicit only").color(theme.text_secondary),
+                ]),
+        )
+        .child(
+            text_input(&state.remote_base_url, tok::type_::BODY)
+                .key("remote-base-url")
+                .label("Remote base URL (explicit opt-in)")
+                .placeholder(DEFAULT_REMOTE_BASE_URL, theme.text_secondary)
+                .single_line()
+                .w_full()
+                .h(32.0)
+                .on_edit(|state: &mut State| &mut state.remote_base_url),
+        )
+        .child(row().w_full().gap(5.0).children([discover_button, remote_button]))
+}
+
 fn status_notice_label(status: &FeedStatus) -> Option<(&'static str, String)> {
     let category = match status {
         FeedStatus::RemoteLoading
@@ -111,21 +168,40 @@ fn sidebar(state: &State, theme: tok::Theme, compact_height: bool) -> El {
         row()
             .key("source-all")
             .role("button")
-            .label("Select all sources")
+            .label(if state.selected_source == ALL_SOURCES {
+                "Select all sources (selected)"
+            } else {
+                "Select all sources"
+            })
             .focusable(true)
-            .focus_selected(state.selected_source == ALL_SOURCES)
+            // Rune's default focus-selected paint is a saturated fill. Keep
+            // selection visible through the explicit border and accessible
+            // label so the source rail uses one visual language.
+            .focus_selected(false)
             .h(34.0)
             .w_full()
             .px(10.0)
             .center_y()
-            .radius(9.0)
-            .fill(if state.selected_source == ALL_SOURCES {
+        .radius(6.0)
+        .border(
+            if state.selected_source == ALL_SOURCES {
+                1.0
+            } else {
+                0.0
+            },
+            if state.selected_source == ALL_SOURCES {
                 tok::accent(0, true)
             } else {
-                theme.bg
-            })
+                theme.separator
+            },
+        )
+        .fill(theme.bg)
             .on_press(|state: &mut State| state.selected_source = ALL_SOURCES.to_owned())
-            .child(text("All sources").color(theme.text)),
+        .child(text("All sources").color(if state.selected_source == ALL_SOURCES {
+            tok::accent(0, true)
+        } else {
+            theme.text
+        })),
     )
     .chain(
         state
@@ -179,17 +255,7 @@ fn sidebar(state: &State, theme: tok::Theme, compact_height: bool) -> El {
         .child(hidden_nav)
         .child(text("SOURCES").color(theme.text_secondary))
         .child(source_list)
-        .child(
-            col()
-                .key("remote-status")
-                .w_full()
-                .padding(9.0)
-                .gap(2.0)
-                .radius(9.0)
-                .fill(theme.bg)
-                .child(text("LatestNews").color(theme.text))
-                .child(text("Remote opt-in only.").color(theme.text_secondary)),
-        )
+        .child(remote_context(state, theme))
         .child(
             col()
                 .key("crawler-status")
@@ -231,28 +297,6 @@ fn toolbar(
     theme: tok::Theme,
     compact_width: bool,
 ) -> El {
-    let discover_button = el()
-        .key("remote-discover")
-        .role("button")
-        .label("Discover remote sources (explicit opt-in)")
-        .focusable(true)
-        .size(170.0, 36.0)
-        .radius(9.0)
-        .center()
-        .fill(theme.bg)
-        .on_press(|state: &mut State| state.begin_source_discovery())
-        .child(text("Discover sources").color(theme.text));
-    let remote_button = el()
-        .key("remote-refresh")
-        .role("button")
-        .label("Connect to real service (explicit opt-in)")
-        .focusable(true)
-        .size(170.0, 36.0)
-        .radius(9.0)
-        .center()
-        .fill(theme.bg)
-        .on_press(|state: &mut State| state.begin_remote_refresh())
-        .child(text("Connect service").color(theme.text));
     let retry_persistence_button = (state.persistence_state == PersistenceState::Unavailable
         && state.persistence_path.is_some())
         .then(|| {
@@ -280,11 +324,7 @@ fn toolbar(
             .h(36.0)
             .on_edit(|state: &mut State| &mut state.history_query)
     });
-    let mut action_buttons = if state.workspace == Workspace::History {
-        vec![]
-    } else {
-        vec![discover_button, remote_button]
-    };
+    let mut action_buttons = Vec::new();
     if let Some(retry_persistence_button) = retry_persistence_button {
         action_buttons.push(retry_persistence_button);
     }
@@ -297,7 +337,8 @@ fn toolbar(
             col()
                 .w_full()
                 .gap(5.0)
-                .children([label, workspace, source, status])
+                .child(row().w_full().gap(7.0).children([label, workspace, source]))
+                .child(status)
         } else {
             row()
                 .w_full()
@@ -318,23 +359,13 @@ fn toolbar(
     col()
         .key("feed-toolbar")
         .w_full()
-        .padding(12.0)
-        .gap(8.0)
-        .radius(12.0)
+        .padding(10.0)
+        .gap(6.0)
+        .radius(8.0)
         .border(1.0, theme.separator)
-        .fill(theme.card)
+        .fill(theme.bg)
         .child(scope_row)
         .child(filter_row)
-        .child(
-            text_input(&state.remote_base_url, tok::type_::BODY)
-                .key("remote-base-url")
-                .label("Remote base URL (explicit opt-in)")
-                .placeholder(DEFAULT_REMOTE_BASE_URL, theme.text_secondary)
-                .single_line()
-                .w_full()
-                .h(36.0)
-                .on_edit(|state: &mut State| &mut state.remote_base_url),
-        )
         .children(history_query_input)
         .child(row().gap(8.0).children(action_buttons))
 }
@@ -386,7 +417,7 @@ fn feed_panel(
         .grow(1.0)
         .shrink()
         .min_w(0.0)
-        .gap(10.0)
+        .gap(6.0)
         .child(hero_panel(state, visible_count, theme, compact_width))
         .children(status_notice(state, theme))
         .child(toolbar(state, status, theme, compact_width))
@@ -396,7 +427,7 @@ fn feed_panel(
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
-                .gap(8.0)
+                .gap(5.0)
                 .scroll(ScrollSpec::default())
                 .on_scroll_offset_state::<State>(move |state, pos, _tx| {
                     state.record_feed_scroll(
@@ -410,7 +441,7 @@ fn feed_panel(
                 .child(feed_rows),
         );
     if compact_width {
-        panel = panel.min_h(620.0);
+        panel = panel.min_h(420.0);
     } else {
         panel = panel.h_full();
     }
@@ -428,10 +459,11 @@ fn right_rail(
         .as_deref()
         .and_then(|id| visible_items.iter().find(|item| item.id == id));
     let mut rail = col()
+        .key("detail-inspector")
         .w(250.0)
         .shrink()
         .min_w(200.0)
-        .gap(10.0)
+        .gap(6.0)
         .child(detail_panel(selected_item, state, theme))
         .children((state.workspace == Workspace::History).then(|| history_event_panel(state, theme)))
         .child(reading_summary(visible_items, state, theme))
@@ -523,82 +555,5 @@ pub(crate) fn view(state: &State, cx: &mut Cx<State>) -> El {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{ResponsiveLayout, responsive_layout, status_notice_label};
-    use crate::{COMPACT_BREAKPOINT, WINDOW_INITIAL_SIZE, WINDOW_MIN_SIZE};
-    use crate::feed::FeedStatus;
-
-    #[test]
-    fn responsive_thresholds_match_the_compact_breakpoint() {
-        assert_eq!(
-            responsive_layout(COMPACT_BREAKPOINT.0, COMPACT_BREAKPOINT.1),
-            ResponsiveLayout {
-                compact_width: false,
-                compact_height: false,
-            }
-        );
-        assert_eq!(
-            responsive_layout(COMPACT_BREAKPOINT.0 - 1.0, COMPACT_BREAKPOINT.1),
-            ResponsiveLayout {
-                compact_width: true,
-                compact_height: false,
-            }
-        );
-        assert_eq!(
-            responsive_layout(COMPACT_BREAKPOINT.0, COMPACT_BREAKPOINT.1 - 1.0),
-            ResponsiveLayout {
-                compact_width: false,
-                compact_height: true,
-            }
-        );
-    }
-
-    #[test]
-    fn native_minimum_is_inside_the_compact_layout() {
-        assert_eq!(
-            responsive_layout(WINDOW_MIN_SIZE.0, WINDOW_MIN_SIZE.1),
-            ResponsiveLayout {
-                compact_width: true,
-                compact_height: true,
-            }
-        );
-    }
-
-    #[test]
-    fn initial_window_uses_the_full_workbench_layout() {
-        assert_eq!(
-            responsive_layout(WINDOW_INITIAL_SIZE.0, WINDOW_INITIAL_SIZE.1),
-            ResponsiveLayout {
-                compact_width: false,
-                compact_height: false,
-            }
-        );
-    }
-
-    #[test]
-    fn status_notice_is_visible_for_loading_error_and_partial_states() {
-        assert_eq!(
-            status_notice_label(&FeedStatus::RemoteLoading)
-                .map(|(category, _)| category),
-            Some("Loading")
-        );
-        assert_eq!(
-            status_notice_label(&FeedStatus::RemoteError("offline".to_owned()))
-                .map(|(category, _)| category),
-            Some("Error")
-        );
-        assert_eq!(
-            status_notice_label(&FeedStatus::RemoteDegraded(
-                crate::remote_feed_result::RemoteDegradedState {
-                    items: Vec::new(),
-                    errors: Vec::new(),
-                    omitted_source_ids: vec!["source".to_owned()],
-                },
-            ))
-            .map(|(category, _)| category),
-            Some("Partial")
-        );
-        assert!(status_notice_label(&FeedStatus::RemoteRefreshed).is_none());
-    }
-
-}
+#[path = "ui_layout_tests.rs"]
+mod tests;

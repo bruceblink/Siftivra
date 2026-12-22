@@ -21,10 +21,20 @@ pub(super) fn source_button(source: &SourceOption, state: &State, theme: tok::Th
         .w_full()
         .px(10.0)
         .center_y()
-        .radius(9.0)
-        .fill(if selected { tok::accent(0, true) } else { theme.bg })
+        .radius(6.0)
+        .border(
+            if selected { 1.0 } else { 0.0 },
+            if selected { tok::accent(0, true) } else { theme.separator },
+        )
+        .fill(theme.bg)
         .on_press(move |state: &mut State| state.selected_source = source_id.clone())
-        .child(text(source.name.clone()).color(theme.text))
+        .child(
+            text(source.name.clone()).color(if selected {
+                tok::accent(0, true)
+            } else {
+                theme.text
+            }),
+        )
 }
 
 pub(super) fn workspace_nav_button(icon: &str, label: &str, active: bool, theme: tok::Theme) -> El {
@@ -37,9 +47,19 @@ pub(super) fn workspace_nav_button(icon: &str, label: &str, active: bool, theme:
         .w_full()
         .px(10.0)
         .center_y()
-        .radius(10.0)
-        .fill(if active { tok::accent(0, true) } else { theme.card })
-        .child(text(format!("{icon}  {label}")).color(theme.text))
+        .radius(6.0)
+        .border(
+            if active { 1.0 } else { 0.0 },
+            if active { tok::accent(0, true) } else { theme.separator },
+        )
+        .fill(theme.card)
+        .child(
+            text(format!("{icon}  {label}")).color(if active {
+                tok::accent(0, true)
+            } else {
+                theme.text
+            }),
+        )
 }
 
 pub(super) fn pill(label: impl Into<String>, active: bool, theme: tok::Theme) -> El {
@@ -47,8 +67,12 @@ pub(super) fn pill(label: impl Into<String>, active: bool, theme: tok::Theme) ->
         .h(28.0)
         .px(10.0)
         .center_y()
-        .radius(14.0)
-        .fill(if active { tok::accent(0, true) } else { theme.bg })
+        .radius(6.0)
+        .border(
+            if active { 1.0 } else { 0.0 },
+            if active { tok::accent(0, true) } else { theme.separator },
+        )
+        .fill(theme.bg)
         .child(text(label.into()).color(theme.text))
 }
 
@@ -111,54 +135,36 @@ pub(super) fn hero_panel(
     state: &State,
     visible_count: usize,
     theme: tok::Theme,
-    compact_width: bool,
+    _compact_width: bool,
 ) -> El {
     let (title, eyebrow, description) = workspace_copy(state.workspace);
     let title_block = col()
-        .gap(4.0)
+        .gap(2.0)
         .child(text(eyebrow).color(tok::accent(0, true)))
         .child(text(title).font(type_::TITLE).color(theme.text))
         .child(text(description).color(theme.text_secondary));
-    let heading = if compact_width {
-        col()
-            .w_full()
-            .gap(10.0)
-            .child(title_block)
-            .child(refresh_action(state, theme))
-    } else {
-        row()
-            .w_full()
-            .gap(12.0)
-            .child(title_block.grow(1.0))
-            .child(refresh_action(state, theme))
-    };
+    let heading = row()
+        .w_full()
+        .gap(10.0)
+        .child(title_block.grow(1.0))
+        .child(refresh_action(state, theme));
     let status_label = bounded_status_label(state);
-    let status_pills = if compact_width {
-        col()
-            .w_full()
-            .gap(7.0)
-            .children([
-                pill("● Read-only mode", true, theme),
-                pill(format!("{visible_count} visible"), false, theme),
-                pill(status_label, false, theme),
-            ])
-    } else {
-        row()
-            .gap(7.0)
-            .children([
-                pill("● Read-only mode", true, theme),
-                pill(format!("{visible_count} visible"), false, theme),
-                pill(status_label, false, theme),
-            ])
-    };
+    let status_pills = row()
+        .w_full()
+        .gap(6.0)
+        .children([
+            pill("● Read-only mode", true, theme),
+            pill(format!("{visible_count} visible"), false, theme),
+            pill(status_label, false, theme),
+        ]);
     col()
         .key("workspace-hero")
         .w_full()
-        .padding(14.0)
-        .gap(10.0)
-        .radius(12.0)
+        .padding(10.0)
+        .gap(6.0)
+        .radius(8.0)
         .border(1.0, theme.separator)
-        .fill(theme.card)
+        .fill(theme.bg)
         .child(heading)
         .child(status_pills)
 }
@@ -181,11 +187,11 @@ pub(super) fn detail_panel(selected_item: Option<&FeedItem>, state: &State, them
         .w(250.0)
         .shrink()
         .min_w(200.0)
-        .padding(14.0)
-        .gap(8.0)
-        .radius(12.0)
+        .padding(10.0)
+        .gap(7.0)
+        .radius(8.0)
         .border(1.0, theme.separator)
-        .fill(theme.card)
+        .fill(theme.bg)
         .child(
             row()
                 .w_full()
@@ -196,7 +202,20 @@ pub(super) fn detail_panel(selected_item: Option<&FeedItem>, state: &State, them
         );
     let Some(item) = selected_item else {
         return panel.child(
-            text("Use Up or Down to select an article.").color(theme.text_secondary),
+            col()
+                .key("detail-empty")
+                .w_full()
+                .padding(10.0)
+                .gap(4.0)
+                .radius(6.0)
+                .border(1.0, theme.separator)
+                .fill(theme.card)
+                .child(text("Select an article").color(theme.text))
+                .child(
+                    text("Use Up or Down to inspect source, time and reading actions.")
+                        .color(theme.text_secondary)
+                        .wrap_anywhere(),
+                ),
         );
     };
     let source_names = item
@@ -275,11 +294,11 @@ pub(super) fn history_event_panel(state: &State, theme: tok::Theme) -> El {
         .w(250.0)
         .shrink()
         .min_w(200.0)
-        .padding(14.0)
+        .padding(10.0)
         .gap(7.0)
-        .radius(12.0)
+        .radius(8.0)
         .border(1.0, theme.separator)
-        .fill(theme.card)
+        .fill(theme.bg)
         .child(text("Registered event").font(type_::BODY).color(theme.text));
     let Some(event_id) = state.history_event_id() else {
         return panel.child(text("Select a result to load its event.").color(theme.text_secondary));
@@ -344,11 +363,11 @@ pub(super) fn summary_panel(items: &[FeedItem], theme: tok::Theme) -> El {
         .w(250.0)
         .shrink()
         .min_w(200.0)
-        .padding(14.0)
+        .padding(10.0)
         .gap(7.0)
-        .radius(12.0)
+        .radius(8.0)
         .border(1.0, theme.separator)
-        .fill(theme.card)
+        .fill(theme.bg)
         .child(
             row()
                 .w_full()

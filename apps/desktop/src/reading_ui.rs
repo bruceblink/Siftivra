@@ -23,11 +23,15 @@ fn reading_action_button(
         .px(6.0)
         .center()
         .radius(4.0)
-        .fill(if status == ReadingStatus::Saved {
-            tok::accent(0, true)
-        } else {
-            theme.bg
-        })
+        .border(
+            if status == ReadingStatus::Saved { 1.0 } else { 0.0 },
+            if status == ReadingStatus::Saved {
+                tok::accent(0, true)
+            } else {
+                theme.separator
+            },
+        )
+        .fill(theme.bg)
         .on_press(move |state: &mut State| {
             state.set_reading_status(&item_id, status);
         })
@@ -57,13 +61,13 @@ pub(crate) fn feed_item_row(
         .w_full()
         .h(FEED_ROW_HEIGHT as f32)
         .gap(5.0)
-        .padding(12.0)
-        .radius(10.0)
-        .fill(if selected {
-            tok::accent(0, true)
-        } else {
-            theme.card
-        })
+        .padding(10.0)
+        .radius(6.0)
+        .border(
+            if selected { 1.0 } else { 0.0 },
+            if selected { tok::accent(0, true) } else { theme.separator },
+        )
+        .fill(theme.card)
         // Selecting a row is local. Opening an external URL remains explicit in
         // the detail rail or keyboard Enter path, so reading actions cannot
         // accidentally navigate away from the workspace.
