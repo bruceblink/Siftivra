@@ -19,7 +19,7 @@
 | 检查 | 结果 |
 | --- | --- |
 | `cargo fmt --all -- --check` | 通过 |
-| `cargo test --manifest-path apps/desktop/Cargo.toml --locked` | 102/102 通过 |
+| `cargo test --manifest-path apps/desktop/Cargo.toml --locked -- --test-threads=1` | 102/102 通过 |
 | `cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -D warnings` | 通过 |
 | `cargo build --manifest-path apps/desktop/Cargo.toml --locked` | 通过 |
 | `cargo test --workspace --locked` | 通过 |
