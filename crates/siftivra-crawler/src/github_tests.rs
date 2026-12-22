@@ -249,12 +249,21 @@ fn text_and_depth_bounds_apply_to_retained_metadata() {
 }
 
 #[test]
-fn release_created_at_can_supply_draft_publication_time() {
+fn draft_release_can_have_unknown_publication_time_without_fabrication() {
     let input = br#"[{"id": 1, "tag_name": "draft", "html_url": "https://github.com/o/r/releases/draft", "draft": true, "published_at": null, "created_at": "2026-12-20T00:00:00Z"}]"#;
     let batch = parse_github_release_api("github-release", input, CrawlLimits::default())
         .expect("draft release fixture parses");
+    assert_eq!(batch.items[0].item.pub_date, None);
+}
+
+#[test]
+fn published_release_requires_published_at_even_when_created_at_exists() {
+    let input = br#"[{"id": 1, "tag_name": "published", "html_url": "https://github.com/o/r/releases/published", "created_at": "2026-12-20T00:00:00Z"}]"#;
     assert_eq!(
-        batch.items[0].item.pub_date,
-        Some(serde_json::json!("2026-12-20T00:00:00Z"))
+        parse_github_release_api("github-release", input, CrawlLimits::default()),
+        Err(CrawlError::MissingField {
+            item_index: 0,
+            field: "published_at"
+        })
     );
 }

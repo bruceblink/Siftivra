@@ -22,7 +22,7 @@
 - JSON 允许官方列表、单对象和合法 `null` 空结果。未知 JSON 字段忽略，缺少必需字段、类型错误、损坏 JSON、越界输入 fail-closed。
 - Atom 只接受 `feed` 根元素和完整 `entry`。未知元素跳过，损坏 XML、DOCTYPE、实体错误、缺少 ID、标题、链接或时间直接返回错误。
 - 规范 URL 重复项只保留首条，并返回 `CrawlDiagnostic::Duplicate`。输入顺序保持不变；乱序不被重新排序。
-- 发布 API 的 `published_at` 为空时，草稿可以使用 `created_at` 作为观察时间。提交时间优先使用 `commit.author.date`，缺失时使用 `commit.committer.date`。
+- 发布 API 的草稿可以有空的 `published_at`，此时保持时间为 `null`，不把 `created_at` 冒充发布时间。非草稿必须有 `published_at`。提交时间优先使用 `commit.author.date`，缺失时使用 `commit.committer.date`。
 
 ## 权利和 HTTP 边界
 

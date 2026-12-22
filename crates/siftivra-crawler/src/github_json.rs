@@ -69,11 +69,11 @@ fn parse_release_json(
     })?;
     let raw_url = required_json_text(fields, "html_url", item_index, "url", limits, 4_096)?;
     let url = github_url(&raw_url).ok_or(CrawlError::InvalidUrl { item_index })?;
-    let date = release_date(fields, item_index, limits)?;
-    let author = nested_login(fields.get("author"), item_index, limits)?;
     let draft = optional_bool(fields.get("draft"), item_index, "draft")?.unwrap_or(false);
     let prerelease =
         optional_bool(fields.get("prerelease"), item_index, "prerelease")?.unwrap_or(false);
+    let date = release_date(fields, item_index, limits, draft)?;
+    let author = nested_login(fields.get("author"), item_index, limits)?;
     Ok(CrawledArticle {
         source_id: String::new(),
         item: NewsItem {
@@ -81,7 +81,7 @@ fn parse_release_json(
             title,
             url: url.clone(),
             mobile_url: None,
-            pub_date: Some(Value::String(date)),
+            pub_date: date.map(Value::String),
             extra: Some(json!({"draft": draft, "prerelease": prerelease})),
         },
         canonical_key: url,
@@ -148,12 +148,29 @@ fn release_date(
     fields: &Map<String, Value>,
     item_index: usize,
     limits: &CrawlLimits,
-) -> Result<String, CrawlError> {
-    let value = fields
-        .get("published_at")
-        .filter(|value| !value.is_null())
-        .or_else(|| fields.get("created_at").filter(|value| !value.is_null()));
-    required_value_text(value, item_index, "published_at", limits, 128)
+    draft: bool,
+) -> Result<Option<String>, CrawlError> {
+    let Some(value) = fields.get("published_at") else {
+        return if draft {
+            Ok(None)
+        } else {
+            Err(CrawlError::MissingField {
+                item_index,
+                field: "published_at",
+            })
+        };
+    };
+    if value.is_null() {
+        return if draft {
+            Ok(None)
+        } else {
+            Err(CrawlError::MissingField {
+                item_index,
+                field: "published_at",
+            })
+        };
+    }
+    required_value_text(Some(value), item_index, "published_at", limits, 128).map(Some)
 }
 
 fn commit_date(
@@ -224,10 +241,22 @@ fn required_object_text(
     key: &'static str,
     item_index: usize,
 ) -> Result<String, CrawlError> {
-    let Some(Value::String(value)) = fields.get(key) else {
+    let Some(value) = fields.get(key) else {
         return Err(CrawlError::MissingField {
             item_index,
             field: key,
+        });
+    };
+    if value.is_null() {
+        return Err(CrawlError::MissingField {
+            item_index,
+            field: key,
+        });
+    }
+    let Value::String(value) = value else {
+        return Err(CrawlError::InvalidItem {
+            item_index,
+            message: format!("{key} must be a string"),
         });
     };
     let value = value.trim().to_owned();
@@ -247,8 +276,17 @@ fn required_value_text(
     limits: &CrawlLimits,
     contract_max: usize,
 ) -> Result<String, CrawlError> {
-    let Some(Value::String(value)) = value else {
+    let Some(value) = value else {
         return Err(CrawlError::MissingField { item_index, field });
+    };
+    if value.is_null() {
+        return Err(CrawlError::MissingField { item_index, field });
+    }
+    let Value::String(value) = value else {
+        return Err(CrawlError::InvalidItem {
+            item_index,
+            message: format!("{field} must be a string"),
+        });
     };
     let value = value.trim().to_owned();
     if value.is_empty() {
