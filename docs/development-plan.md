@@ -34,7 +34,7 @@
 
 2026-12-22 Source item extra 字段边界回归：`696f684` 对齐已知 `extra` 字段 schema。`hover` 的 UTF-16 长度不超过 8192，`date` 接受有限数字或 trim 后 1–128 字符串，`info` 接受 `false` 或不超过 1024 个 UTF-16 单元的字符串，`diff` 接受有限数字，`icon` 接受 `false`、trim 后非空且不超过 4096 个 UTF-16 单元的字符串或 `url`/`scale` 对象；未知字段继续保留。contract tests 达到 `61/61`，API tests 达到 `68/68`，严格 Clippy 通过。
 
-2026-12-22 TS/Rust 差分审查报告：`c566a7d / docs/ts-rust-diff-audit-2026-12-22.md`；固定 revision 差分已对齐 URL authority、重复 URL 代表选择、日期回退、`NewsItem.extra`、History errors、unrelated source error；保留 event limit=30、严格 source-name、未知 extra 字段有意差异；完整服务矩阵和完整上游测试未执行，S2 未完成。
+2026-12-22 TS/Rust 差分审查报告：`c566a7d / docs/ts-rust-diff-audit-2026-12-22.md`；已对齐行为；event limit=30、严格 source/name、未知 extra 字段是有意差异；完整服务矩阵/完整上游测试未执行，S2 未完成。
 
 2026-12-21 主线增量：`fafe2b5` 统一 History archive 行字段映射与 History 请求的 `source_id` 校验，使用首字符 ASCII 字母数字、控制/空白字符拒绝和 UTF-16 ≤160 边界，并通过 `cargo test -p siftivra-contract --locked`（54/54）；`86d99a4` 保留远端完整刷新前的来源筛选，来源在新结果中消失时才回退到 `All sources`，新增两条桌面回归测试并通过 desktop 84/84。两项修复均不改变账户、Keychain 或本机加密范围。S2 仍未通过。
 

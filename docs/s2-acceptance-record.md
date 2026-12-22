@@ -71,7 +71,7 @@
 
 `dad687d` 收紧 desktop remote Feed 的降级边界：request-aware SourceBatch 解码成功后，`meta.partial=true` 或非空 `errors` 会返回 `RemoteError`，沿用现有状态路径保留旧 Feed，并阻止不完整响应进入 `RemoteRefreshed`。新增 `apps/desktop/src/remote_feed_tests.rs`，覆盖 source-specific 和 generic error。desktop tests 达到 58 个；该历史切片只验证错误可见和旧 Feed 保留，transport cancel/fence、source ID builder bounds、`clearCache`、真实服务兼容性和更广泛 TS/Rust 差分仍未完成；正数 limit clamp 由后续 `74cfd81` 对齐。
 
-2026-12-22 TS/Rust 差分审查报告：`c566a7d / docs/ts-rust-diff-audit-2026-12-22.md`；固定 revision 差分已对齐 URL authority、重复 URL 代表选择、日期回退、`NewsItem.extra`、History errors、unrelated source error；保留 event limit=30、严格 source-name、未知 extra 字段有意差异；完整服务矩阵和完整上游测试未执行，S2 未完成。
+2026-12-22 TS/Rust 差分审查报告：`c566a7d / docs/ts-rust-diff-audit-2026-12-22.md`；已对齐行为；event limit=30、严格 source/name、未知 extra 字段是有意差异；完整服务矩阵/完整上游测试未执行，S2 未完成。
 
 ## 已完成切片
 
