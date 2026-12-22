@@ -15,7 +15,7 @@
 - 最新真实服务复核指针：[`docs/remote-limit-clamp-101-audit-2026-12-22.md`](remote-limit-clamp-101-audit-2026-12-22.md)。该报告补充 raw `limit=101` 被 builder 规范化为 wire/echo `limit=100` 的成功证据。
 - 最新 since 归一化真实服务报告：[`docs/remote-since-timezone-normalization-audit-2026-12-22.md`](remote-since-timezone-normalization-audit-2026-12-22.md)。raw 显式时区 `since=2023-11-14T00:00:00+08:00` 已归一化为 `1699891200000` UTC 毫秒 wire/echo，HTTP200/request-aware PASS；前序日期-only 报告见 [`docs/remote-since-date-normalization-audit-2026-12-22.md`](remote-since-date-normalization-audit-2026-12-22.md)，秒级报告见 [`docs/remote-since-seconds-normalization-audit-2026-12-22.md`](remote-since-seconds-normalization-audit-2026-12-22.md)。
 - 最新完整 TS/Rust 差分套件报告：[`docs/ts-rust-full-suite-audit-2026-12-22.md`](ts-rust-full-suite-audit-2026-12-22.md)。固定上游 revision 的完整 Vitest 套件通过 `147` 个文件、`1288` 个测试。
-- 当前验证计数：API 69、contract 61、core 43、storage 61、desktop 101。
+- 当前验证计数：API 69、contract 61、core 43、storage 61、crawler 73、crawler transport 12、desktop 117。
 - 范围调整（2026-12-21）：正式 account/login、Keychain 生命周期、桌面 app lock/unlock 和本机存储加密不属于当前 S2 必需功能。默认路径保持 `SessionOnly`；显式 `SIFTIVRA_STORAGE_PATH` 已使用有界 plain SQLite worker。SQLCipher/Keychain/加密导出恢复代码和历史证据保留为可选兼容能力，不作为 S2 退出条件。
 
 ## 软件层与平台层验收分层
@@ -859,6 +859,29 @@ TS/Rust 差分扩展记录见 [`docs/ts-rust-diff-audit-2026-12-21.md`](ts-rust-
 另一次无 filler 的 kill 在 `in_write:0` 后该行已经提交。该次只记录为提交边界，不算失败事务恢复证据。所有场景结束后均执行 `diskutil eject /dev/disk6`；临时 image 和 harness 已删除，无残留进程或卷。
 
 真实隔离磁盘满、写入中断和受控崩溃重开已通过；内核崩溃、跨版本迁移、完整导出恢复、正式 Keychain `service`/`account`、Keychain system lock/unlock/app restart lifecycle 和跨设备 recovery 仍未完成，S2 仍未通过。
+
+## 2026-12-22 Rust 原生数据源适配与桌面联调增量
+
+本轮完成三个已审核来源的 Rust 原生软件切片。实现没有逐行翻译 LatestNews TypeScript，也没有打开真实网络任务。
+
+- GitHub：`GitHubRepository`、`GitHubEndpointKind` 和 `GitHubPageRequest` 表达仓库、release/commit endpoint 和分页请求；API 页大小限制为 `1..=100`，Atom endpoint 不伪造 API 分页；跨页合并按输入顺序保留、按规范 URL 去重，并拒绝 source/parser identity 不一致和总条目超过上限。
+- Rust Blog：`RustBlogFeed::{Main,InsideRust,Tag}` 表达官方 feed；tag slug 使用受限的小写 ASCII 规则；endpoint 只构造 `blog.rust-lang.org` HTTPS feed；文章 URL 必须保持官方 host，正文、描述、作者和 descendants 在 source boundary 清除。
+- 桌面联调：fixture 使用 `RustBlogFeed::Main`，Hacker News 继续使用官方两步 API 合成响应，并增加 GitHub release parser→contract→core→Feed 回归。桌面显示层把通过契约归一化的 Unix 秒/毫秒转换为有界 UTC RFC 3339；非法、越界和缺失值不伪造时间。
+
+本轮本地验证命令及结果：
+
+```text
+cargo fmt --all -- --check                         PASS
+cargo test -p siftivra-crawler --locked -- --test-threads=1  73/73 PASS
+cargo test -p siftivra-crawler-transport --locked -- --test-threads=1  12/12 PASS
+cargo test --manifest-path apps/desktop/Cargo.toml --locked -- --test-threads=1  117/117 PASS
+cargo test --workspace --locked -- --test-threads=1  PASS
+cargo clippy --workspace --all-targets --locked -- -D warnings  PASS
+cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -D warnings  PASS
+git diff --check                                      PASS
+```
+
+三项来源仍为 `reviewed`，没有人工 rights approval，也没有创建默认网络任务。真实来源请求、生产配额、HTTPS/TLS、DNS/IP rebinding、真实 source UI opt-in、原生窗口拖动和完整服务故障矩阵未执行；这些事实不阻塞当前软件切片，但不能写成已通过。S2 仍未整体完成。
 
 ## 文档检查
 

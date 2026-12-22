@@ -6,7 +6,9 @@
 //! LatestNews data directory is involved.
 
 use siftivra_core::feed::{ApplyOutcome, FeedItem, Reducer, Scope, SourceResult};
-use siftivra_crawler::{CrawlBatch, CrawlLimits, CrawlerOutcome, parse_feed, parse_hackernews};
+use siftivra_crawler::{
+    CrawlBatch, CrawlLimits, CrawlerOutcome, RustBlogFeed, parse_hackernews, parse_rust_blog,
+};
 
 use crate::crawler_outcome::outcome_to_feed_result;
 use crate::remote_feed_result::RemoteFeedResult;
@@ -20,13 +22,13 @@ const RSS_FIXTURE: &[u8] = br#"
     <item>
       <guid>fixture-filter-composition</guid>
       <title>Traits make filters composable</title>
-      <link>https://example.test/articles/filter-composition</link>
+      <link>https://blog.rust-lang.org/2026/12/20/filter-composition.html</link>
       <pubDate>2026-12-20T02:20:00Z</pubDate>
     </item>
     <item>
       <guid>fixture-gui-reading</guid>
       <title>A small GUI for offline reading</title>
-      <link>https://example.test/articles/gui-reading</link>
+      <link>https://blog.rust-lang.org/2026/12/20/gui-reading.html</link>
       <pubDate>2026-12-20T02:10:00Z</pubDate>
     </item>
   </channel>
@@ -64,7 +66,7 @@ fn load_crawler_items_from_inputs(rss: &[u8], hackernews: &[u8]) -> Result<Vec<F
 
 fn parse_batches(rss: &[u8], hackernews: &[u8]) -> Result<Vec<CrawlBatch>, String> {
     let limits = CrawlLimits::default();
-    let rss = parse_feed("rust-blog", rss, limits)
+    let rss = parse_rust_blog(&RustBlogFeed::Main, rss, limits)
         .map_err(|error| format!("RSS crawler parse failed: {error}"))?;
     let hackernews = parse_hackernews("hackernews", hackernews, limits)
         .map_err(|error| format!("Hacker News crawler parse failed: {error}"))?;
@@ -98,10 +100,27 @@ fn project_batches(batches: &[CrawlBatch]) -> Result<Vec<FeedItem>, String> {
 #[cfg(test)]
 mod tests {
     use siftivra_core::feed::FeedItem;
-    use siftivra_crawler::{CrawlHealth, CrawlStatus, project_source_responses};
+    use siftivra_crawler::{
+        CrawlHealth, CrawlStatus, parse_github_release_api, project_source_responses,
+    };
 
     use super::*;
     use crate::feed::{FeedStatus, apply_fixture_result};
+
+    const GITHUB_RELEASE_FIXTURE: &[u8] = br#"
+[
+  {
+    "id": 101,
+    "tag_name": "v1.2.3",
+    "name": "Siftivra 1.2.3",
+    "html_url": "https://github.com/Example/Repo/releases/tag/v1.2.3",
+    "published_at": "2026-12-20T03:00:00Z",
+    "draft": false,
+    "prerelease": false,
+    "body": "This body is intentionally ignored."
+  }
+]
+"#;
 
     fn previous_item() -> FeedItem {
         FeedItem::new(
@@ -126,6 +145,24 @@ mod tests {
     }
 
     #[test]
+    fn github_source_adapter_projects_metadata_into_the_feed_boundary() {
+        let batch = parse_github_release_api(
+            "github-release",
+            GITHUB_RELEASE_FIXTURE,
+            CrawlLimits::default(),
+        )
+        .expect("GitHub release fixture should parse");
+        let items = project_batches(&[batch]).expect("GitHub batch should enter the feed boundary");
+
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].id, "101");
+        assert_eq!(items[0].title, "Siftivra 1.2.3");
+        assert_eq!(items[0].source_ids.len(), 1);
+        assert!(items[0].source_ids.contains("github-release"));
+        assert_eq!(items[0].published_at, "2026-12-20T03:00:00Z");
+    }
+
+    #[test]
     fn legacy_latestnews_fixture_remains_a_valid_test_constant() {
         serde_json::from_slice::<serde_json::Value>(crate::feed::FIXTURE_BATCH_JSON)
             .expect("legacy fixture JSON should remain available for remote tests");
@@ -133,8 +170,8 @@ mod tests {
 
     #[test]
     fn empty_or_undated_rows_do_not_receive_observation_time() {
-        let input = br#"<rss><channel><item><guid>undated</guid><title>Undated</title><link>https://example.test/undated</link></item></channel></rss>"#;
-        let batch = parse_feed("rust-blog", input, CrawlLimits::default())
+        let input = br#"<rss><channel><item><guid>undated</guid><title>Undated</title><link>https://blog.rust-lang.org/undated</link></item></channel></rss>"#;
+        let batch = parse_rust_blog(&RustBlogFeed::Main, input, CrawlLimits::default())
             .expect("undated RSS row should parse");
         assert_eq!(batch.status, CrawlStatus::Complete);
         assert_eq!(batch.health, CrawlHealth::Healthy);
@@ -181,7 +218,7 @@ mod tests {
 
     #[test]
     fn contract_rejection_does_not_enter_the_feed() {
-        let mut batch = parse_feed("rust-blog", RSS_FIXTURE, CrawlLimits::default())
+        let mut batch = parse_rust_blog(&RustBlogFeed::Main, RSS_FIXTURE, CrawlLimits::default())
             .expect("RSS fixture should parse");
         batch.items[0].item.url = "javascript:alert(1)".to_owned();
         let error = project_batches(&[

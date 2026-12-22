@@ -6,7 +6,7 @@
 
 桌面默认 Feed 使用 `apps/desktop/src/crawler_fixture.rs` 的合成数据。数据流固定为：
 
-1. RSS 和 Hacker News JSON 由 `siftivra-crawler` parser 读取。
+1. Rust Blog RSS、Hacker News JSON 由 `siftivra-crawler` 的 source-specific Rust parser 读取；GitHub release/commit parser 通过独立的 crawler 回归验证。
 2. `CrawlBatch` 由 `project_source_responses` 投影为 `SourceResponse`。
 3. 每个 `SourceResponse` 先执行现有 contract `validate()`。
 4. 已验证的来源条目通过 `source_items_to_feed` 转为 core `FeedItem`。
@@ -22,9 +22,11 @@
 ## fixture 内容
 
 - `rust-blog` 使用两个 RSS 条目。
+- `rust-blog` fixture 通过 `RustBlogFeed::Main` 和 `parse_rust_blog` 读取。source adapter 限制官方主机，并在进入 contract 前清除 summary、author 和 descendants。
 - `hackernews` 使用两个官方故事格式的 JSON 条目。parser 保留官方数字 ID，因此 UI fixture 使用 `1` 和 `2` 作为文章身份。
 - 四个条目的标题、来源、URL 和时间顺序保持 LatestNews 参考原型的展示内容。
 - 观察时间只写入来源 envelope。缺少 `pubDate` 的文章保持 `None`；现有 desktop 映射按既有契约回退到来源 `updatedTime`。
+- UI 映射保留合法字符串日期。对通过契约归一化的 Unix 秒或毫秒值，桌面层使用有界的 Rust Gregorian 日期转换显示为 UTC RFC 3339；非法值或超出四位年份显示范围的值保留原始值，不能伪造时间。
 
 ## 回归边界
 
@@ -43,4 +45,4 @@ cargo test --manifest-path apps/desktop/Cargo.toml --locked -- --test-threads=1
 cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -D warnings
 ```
 
-当前桌面测试为 114/114。真实 HTTPS/TLS、DNS/IP rebinding、真实来源显式 opt-in、原生窗口手工操作和真实服务 UI 联调仍未执行。
+当前桌面测试为 117/117。真实 HTTPS/TLS、DNS/IP rebinding、真实来源显式 opt-in、原生窗口手工操作和真实服务 UI 联调仍未执行。
