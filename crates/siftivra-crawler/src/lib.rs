@@ -14,6 +14,7 @@ mod http_adapter;
 mod parser;
 mod rust_blog;
 mod scheduler;
+mod source_catalog;
 mod source_registry;
 mod url;
 
@@ -49,6 +50,10 @@ pub use http_adapter::{
 pub use parser::parse_feed;
 pub use rust_blog::{RustBlogFeed, parse_rust_blog};
 pub use scheduler::{CrawlLease, CrawlerScheduler, SchedulerError};
+pub use source_catalog::{
+    ReviewedEndpointDefinition, ReviewedEndpointKind, SourceCatalogError, catalog_is_reviewed_only,
+    reviewed_source_catalog,
+};
 pub use source_registry::{
     RegistryError, SourceEndpointPolicy, SourcePolicy, SourceRegistry, SourceRightsStatus,
     SubscriptionState,
