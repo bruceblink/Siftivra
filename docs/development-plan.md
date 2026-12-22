@@ -2,7 +2,7 @@
 
 当前 S2。S1 阶段验收已通过，进入 S2 开发；原项目继续运行。S2 尚未完成，不得提前标记完成。工期为工程量级粗估，不是承诺。
 
-当前验收基线为 `652f5f3`（最新运行时代码基线为 `173c290`；桌面数据映射切片为 `e984e46`；最新只读审查报告为 `59a3dd6`；URL 安全校验实现为 `04a1e41`）。显式 `SIFTIVRA_STORAGE_PATH` 的桌面 reading/history worker 已切换到有界 plain SQLite，运行路径不依赖 KeyProvider、Keychain 或 StorageKey；默认无环境变量继续为 `SessionOnly`。`PersistenceState` 仅表示 `SessionOnly/Starting/Ready/Unavailable`，worker stop、generation rollover/quiesce、旧事件丢弃、scope/query 隔离、错误可见和关闭重开边界保持不变；主线 Lock/Unlock 控件和未使用的 `account_session.rs` 已移除。当前 API tests 为 65/65，contract tests 为 58/58，core tests 为 43/43，storage tests 为 61/61，desktop tests 为 98/98，S2 前置切片计数为 123。SQLCipher、KeyProvider、Keychain 和加密导出/恢复代码保留为可选兼容能力，不作为当前 S2 退出条件。
+当前验收基线为 `652f5f3`（最新运行时代码基线为 `173c290`；桌面数据映射切片为 `e984e46`；最新只读审查报告为 `59a3dd6`；URL 安全校验实现为 `04a1e41`）。显式 `SIFTIVRA_STORAGE_PATH` 的桌面 reading/history worker 已切换到有界 plain SQLite，运行路径不依赖 KeyProvider、Keychain 或 StorageKey；默认无环境变量继续为 `SessionOnly`。`PersistenceState` 仅表示 `SessionOnly/Starting/Ready/Unavailable`，worker stop、generation rollover/quiesce、旧事件丢弃、scope/query 隔离、错误可见和关闭重开边界保持不变；主线 Lock/Unlock 控件和未使用的 `account_session.rs` 已移除。当前 API tests 为 65/65，contract tests 为 58/58，core tests 为 43/43，storage tests 为 61/61，desktop tests 为 99/99，S2 前置切片计数为 123。SQLCipher、KeyProvider、Keychain 和加密导出/恢复代码保留为可选兼容能力，不作为当前 S2 退出条件。
 
 范围调整（2026-12-21）：正式 account/login、Keychain 生命周期、桌面 app lock/unlock 和本机数据加密不属于当前主线。默认运行路径保持 `SessionOnly`；显式路径使用 plain SQLite。公开 LatestNews article-search 的 `q=rust` 与 `q=rust&source=hackernews` 样本均返回 `event_ids=0`，因此未发送 event GET；这是公开测试数据限制。事件 endpoint 未执行，仅保留为 eventId 出现后的可选后续审查，不作为当前 S2 必需验收；本地 contract/fixture 已完成事件分页验证。后续主线聚焦真实 UI/响应式验收、远端显式 opt-in、worker recovery 和完整服务兼容性。
 
@@ -20,7 +20,7 @@
 
 2026-12-22 Desktop 软件回归增量：`981be67` 让 fixture 和 remote SourceBatch 共用 `source_items_to_feed` 映射；缺少 `pubDate` 时回退到 source `updatedTime`，保留无日期条目，并保持反转输入顺序下的稳定排序。workspace 与 desktop 格式、测试、严格 Clippy 和构建均通过，desktop tests 更新为 `97/97`。该切片不改变硬件验收边界，S2 仍未完成。
 
-2026-12-22 Desktop 日期回退增量：`e984e46` 将 source item 时间映射对齐为 `pubDate → extra.date → source.updatedTime`；合法 `extra.date` 优先于来源更新时间，无效 `extra.date` 回退到 `updatedTime`。新增桌面回归，desktop tests 更新为 `98/98`，workspace 测试和严格 Clippy 通过。该切片不改变硬件验收边界，S2 仍未完成。
+2026-12-22 Desktop 日期回退增量：`e984e46` 将 source item 时间映射对齐为 `pubDate → extra.date → source.updatedTime`；合法 `extra.date` 优先于来源更新时间，无效 `extra.date` 回退到 `updatedTime`。新增桌面回归，desktop tests 更新为 `99/99`，workspace 测试和严格 Clippy 通过。该切片不改变硬件验收边界，S2 仍未完成。
 
 2026-12-22 API/contract 错误范围增量：`173c290` 让 request-aware SourceBatch 拒绝带 `sourceId` 且既不属于调用方显式 `sourceIds`、也不属于响应 `filters.sourceIds` 的错误诊断；没有 `sourceId` 的 generic error 继续保留。contract tests 为 `58/58`，API tests 为 `65/65`，严格 Clippy 通过。该切片不改变硬件验收边界，S2 仍未完成。
 

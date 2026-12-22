@@ -10,7 +10,7 @@
 - 历史文档基线：`3ab550b`（`docs: propose storage encryption ADR`；提案形成时记录加密方向，不改变运行时代码）
 - 历史运行时代码基线：`b262327`（`fix(desktop): make key identities collision safe`；前置 `d1cbe98`（`fix(storage): reject symlink restore sources`）；前置 `90b6990`、`60a534d`、`3def26e`、`de862eb`；已实现 SQLCipher encrypted Storage、整库 encrypted restore、explicit key rotation，并补充 restore schema v3 fail-closed、symlink source 拒绝和 collision-safe profile/account KeyProvider identity 回归。）
 - 当前验收基线：`652f5f3`（运行时代码基线为 `173c290`，桌面数据映射切片为 `e984e46`，最新只读审查报告为 `59a3dd6`，URL 安全校验实现为 `04a1e41`；前置 `0d0726c`、`efb2e96`、`d6ca40f`、`d091409`、`8372771`、`3017ec9`、`f96345b`、`87d82bb` 和 `820fcf5`）。显式 `SIFTIVRA_STORAGE_PATH` 的 reading/history worker 使用 plain SQLite，不依赖 KeyProvider、Keychain 或 StorageKey；`PersistenceState` 为 `SessionOnly/Starting/Ready/Unavailable`，主线 Lock/Unlock 控件和未使用的 account/session 骨架已移除。
-- 当前验证计数：API 65、contract 58、core 43、storage 61、desktop 98。
+- 当前验证计数：API 65、contract 58、core 43、storage 61、desktop 99。
 - 范围调整（2026-12-21）：正式 account/login、Keychain 生命周期、桌面 app lock/unlock 和本机存储加密不属于当前 S2 必需功能。默认路径保持 `SessionOnly`；显式 `SIFTIVRA_STORAGE_PATH` 已使用有界 plain SQLite worker。SQLCipher/Keychain/加密导出恢复代码和历史证据保留为可选兼容能力，不作为 S2 退出条件。
 
 ## 软件层与平台层验收分层
@@ -35,7 +35,7 @@
 
 `3e44798` 修复 core 的重复 URL 代表选择顺序。相同规范 URL、相同发布时间时按 `sourceId → item.id → title → url` 稳定选择代表，并在合并 `source_ids` 前比较，反转输入来源顺序仍得到相同代表。`cargo test -p siftivra-core --locked` 通过 `28` 个单元测试、`14` 个 feed 测试和 `1` 个代表选择回归，严格 Clippy 通过。该切片不改变硬件平台边界，S2 仍未完成。
 
-`e984e46` 修复桌面 source item 日期映射。有效 `pubDate` 优先，其次使用可归一化的 `extra.date`，最后回退到 source `updatedTime`；无效 `extra.date` 不会污染排序时间。desktop tests 为 `98/98`，workspace 测试和严格 Clippy 通过。该切片不改变硬件平台边界，S2 仍未完成。
+`e984e46` 修复桌面 source item 日期映射。有效 `pubDate` 优先，其次使用可归一化的 `extra.date`，最后回退到 source `updatedTime`；无效 `extra.date` 不会污染排序时间。desktop tests 为 `99/99`，workspace 测试和严格 Clippy 通过。该切片不改变硬件平台边界，S2 仍未完成。
 
 `173c290` 收紧 request-aware SourceBatch 错误范围。有 `sourceId` 的错误必须属于请求显式来源或响应 `filters.sourceIds`；没有 `sourceId` 的 generic error 继续保留。contract tests 为 `58/58`，API tests 为 `65/65`，严格 Clippy 通过。该切片不改变硬件平台边界，S2 仍未完成。
 
