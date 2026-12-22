@@ -12,6 +12,7 @@ use crate::feed::{
     apply_fixture_result, load_fixture_items, load_remote_sources, safe_external_url,
     source_items_to_feed, validate_remote_base_url,
 };
+use crate::crawler_catalog::{reviewed_sources, status_label};
 use crate::load_remote_items;
 use crate::state::{State, discover_remote_sources_with_base_url};
 use crate::ui::{filtered_items, next_selected_item, on_key};
@@ -106,6 +107,15 @@ fn fixture_refresh_changes_state() {
     assert!(!state.refreshed);
     state.refresh_fixture();
     assert!(state.refreshed);
+}
+
+#[test]
+fn default_state_keeps_crawler_sources_reviewed_without_starting_network_work() {
+    let state = State::default();
+    assert_eq!(state.crawler_catalog, reviewed_sources());
+    assert!(status_label(state.crawler_catalog).contains("approval required"));
+    assert!(state.remote_result.is_none());
+    assert!(state.remote_control.is_none());
 }
 
 #[test]

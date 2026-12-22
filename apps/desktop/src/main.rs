@@ -6,6 +6,7 @@
 #![cfg_attr(target_os = "macos", allow(linker_messages))]
 
 mod feed;
+mod crawler_catalog;
 mod crawler_fixture;
 mod history_event;
 mod history_event_state;

@@ -15,6 +15,8 @@
 
 该路径不打开 socket，不读取 LatestNews 数据目录，不使用凭据，也不调用 native crawler transport。真实来源仍需通过 Source Registry、rights review 和显式 opt-in。
 
+桌面侧栏还显示只读的 `crawler-status` 区域。它列出 Hacker News、GitHub 和 Rust Blog 的 `reviewed` metadata-only 状态，并明确显示 `approval required`。该区域不接受任意 URL，不创建 worker，也不改变默认离线行为。只有完成人工批准后，后续切片才可以把对应 endpoint 交给 `CrawlerRuntime`。
+
 ## fixture 内容
 
 - `rust-blog` 使用两个 RSS 条目。

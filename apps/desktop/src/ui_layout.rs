@@ -5,6 +5,7 @@ use rune::{Cx, El, GrowthSpec, ScrollSpec, col, el, row, text, text_input};
 use siftivra_core::feed::FeedItem;
 
 use crate::COMPACT_BREAKPOINT;
+use crate::crawler_catalog::status_label;
 use crate::feed::{ALL_SOURCES, DEFAULT_REMOTE_BASE_URL, FeedStatus};
 use crate::reading_ui::feed_item_row;
 use crate::state::{FEED_ROW_HEIGHT, PersistenceState, State, Workspace};
@@ -150,6 +151,16 @@ fn sidebar(state: &State, theme: tok::Theme, compact_height: bool) -> El {
     .on_press(|state: &mut State| state.set_workspace(Workspace::ReadingList));
     let hidden_nav = workspace_nav_button("×", "Hidden", state.workspace == Workspace::Hidden, theme)
         .on_press(|state: &mut State| state.set_workspace(Workspace::Hidden));
+    let mut source_list = col()
+        .key("source-list")
+        .w_full()
+        .min_h(if compact_height { 110.0 } else { 0.0 })
+        .gap(4.0)
+        .scroll(ScrollSpec::default())
+        .children(source_buttons);
+    if !compact_height {
+        source_list = source_list.grow(1.0);
+    }
     let mut sidebar = col()
         .key("workspace-sidebar")
         .w(220.0)
@@ -167,16 +178,7 @@ fn sidebar(state: &State, theme: tok::Theme, compact_height: bool) -> El {
         .child(reading_nav)
         .child(hidden_nav)
         .child(text("SOURCES").color(theme.text_secondary))
-        .child(
-            col()
-                .key("source-list")
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .gap(4.0)
-                .scroll(ScrollSpec::default())
-                .children(source_buttons),
-        )
+        .child(source_list)
         .child(
             col()
                 .key("remote-status")
@@ -187,6 +189,35 @@ fn sidebar(state: &State, theme: tok::Theme, compact_height: bool) -> El {
                 .fill(theme.bg)
                 .child(text("LatestNews").color(theme.text))
                 .child(text("Remote opt-in only.").color(theme.text_secondary)),
+        )
+        .child(
+            col()
+                .key("crawler-status")
+                .role("status")
+                .label(status_label(state.crawler_catalog))
+                .w_full()
+                .padding(9.0)
+                .gap(2.0)
+                .radius(9.0)
+                .fill(theme.bg)
+                .child(text("Crawler sources").color(theme.text))
+                .child(
+                    text(status_label(state.crawler_catalog))
+                        .color(theme.text_secondary)
+                        .wrap_anywhere(),
+                )
+                .child(
+                    text(
+                        state
+                            .crawler_catalog
+                            .iter()
+                            .map(|source| source.label)
+                            .collect::<Vec<_>>()
+                            .join(" · "),
+                    )
+                    .color(theme.text_secondary)
+                    .wrap_anywhere(),
+                ),
         );
     if compact_height {
         sidebar = sidebar.scroll(ScrollSpec::default());

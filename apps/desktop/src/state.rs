@@ -21,6 +21,7 @@ use crate::feed::{
     load_remote_items_for_source_with_transport, load_remote_sources_with_transport,
     source_options_for_items, validate_remote_base_url,
 };
+use crate::crawler_catalog::{CrawlerSourceSummary, reviewed_sources};
 use crate::history_persistence_worker;
 use crate::remote_feed_result::RemoteFeedResult;
 use crate::reading_persistence_worker::{self, STORAGE_PATH_ENV};
@@ -92,6 +93,10 @@ pub(crate) struct State {
     #[cfg(not(test))]
     pub(crate) remote_control: Option<RemoteTransportControl>,
     pub(crate) source_options: Vec<crate::feed::SourceOption>,
+    /// Sources with documented metadata review. This catalog is read-only;
+    /// reviewed entries still require explicit approval before any crawler
+    /// runtime can be created.
+    pub(crate) crawler_catalog: &'static [CrawlerSourceSummary],
     pub(crate) feed_scroll_anchor: Option<ScrollAnchor>,
     pub(crate) feed_scroll_offset: f64,
     pub(crate) feed_scroll_scope: String,
@@ -140,6 +145,7 @@ impl Default for State {
             remote_waker: Arc::new(Mutex::new(None)),
             remote_control: None,
             source_options: fixture_sources(),
+            crawler_catalog: reviewed_sources(),
             feed_scroll_anchor: None,
             feed_scroll_offset: 0.0,
             feed_scroll_scope: String::new(),
