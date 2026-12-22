@@ -186,6 +186,32 @@ fn parser_error_does_not_replace_previous_state() {
 }
 
 #[test]
+fn transport_error_releases_lease_without_advancing_state() {
+    let mut runtime = runtime();
+    let lease = runtime
+        .start("source-a", "rss", NOW)
+        .expect("first request starts");
+    let mut accepted = response(200, RSS);
+    accepted.headers.etag = Some("bad\nheader".to_owned());
+    runtime
+        .finish(lease, &accepted, NOW, Some("cursor-1"))
+        .expect("fixture response is accepted");
+
+    let next = NOW + 120_000;
+    let error = runtime
+        .run_once("source-a", "rss", next, None, Some("cursor-2"))
+        .expect_err("invalid conditional header must stop before network I/O");
+    assert_eq!(
+        error,
+        RuntimeError::Transport(TransportError::InvalidValidator)
+    );
+    let state = runtime.state("source-a", "rss").unwrap();
+    assert_eq!(state.cursor.as_deref(), Some("cursor-1"));
+    assert_eq!(state.last_success_at_millis, Some(NOW));
+    assert_eq!(state.last_batch.as_ref().unwrap().items.len(), 1);
+}
+
+#[test]
 fn revocation_makes_an_existing_lease_stale_before_writeback() {
     let mut runtime = runtime();
     let lease = runtime

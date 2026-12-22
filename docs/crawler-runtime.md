@@ -26,6 +26,7 @@ runtime fixture 覆盖：
 - 未批准 endpoint 在构造阶段拒绝；
 - success、合法空结果、304、503 和 parser error；
 - cancellation 通过 bounded `CrawlerHttpResponse` 分类；
+- structural `TransportError` 在写回前释放 lease 且不推进旧状态；
 - cursor、validators、last_success 和旧 batch 保留；
 - revoke 后旧 lease 不能写回。
 
