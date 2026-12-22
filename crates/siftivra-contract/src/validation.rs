@@ -93,6 +93,9 @@ impl NewsItem {
         {
             return Err(ValidationError::InvalidItemPublishedAt);
         }
+        if self.extra.as_ref().is_some_and(|extra| !extra.is_object()) {
+            return Err(ValidationError::InvalidItemExtra);
+        }
         Ok(())
     }
 }

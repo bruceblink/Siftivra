@@ -232,6 +232,69 @@ fn batch_rejects_non_http_news_item_url() {
 }
 
 #[test]
+fn batch_rejects_non_object_news_item_extra() {
+    for extra in [
+        serde_json::json!("invalid"),
+        serde_json::json!(["invalid"]),
+        serde_json::json!(42),
+    ] {
+        let response: BatchResponse = serde_json::from_value(serde_json::json!({
+            "data": [{
+                "id": "rss",
+                "status": "success",
+                "updatedTime": 1_780_000_000_000_u64,
+                "items": [{
+                    "id": "article-1",
+                    "title": "A useful article",
+                    "url": "https://example.test/article-1",
+                    "extra": extra
+                }]
+            }],
+            "meta": {
+                "generatedAt": 1_780_000_000_000_u64,
+                "requestedSourceCount": 1,
+                "resolvedSourceCount": 1,
+                "partial": false,
+                "omittedSourceIds": [],
+                "itemCount": 1,
+                "unfilteredItemCount": 1,
+                "filters": {"sourceIds": ["rss"], "columns": [], "types": []}
+            },
+            "errors": []
+        }))
+        .expect("non-object extra must deserialize for validation");
+
+        assert_eq!(response.validate(), Err(ValidationError::InvalidItemExtra));
+    }
+
+    let mut null_extra = serde_json::json!({
+        "data": [{
+            "id": "rss",
+            "status": "success",
+            "updatedTime": 1_780_000_000_000_u64,
+            "items": [{
+                "id": "article-1",
+                "title": "A useful article",
+                "url": "https://example.test/article-1",
+                "extra": null
+            }]
+        }],
+        "meta": {
+            "generatedAt": 1_780_000_000_000_u64,
+            "requestedSourceCount": 1,
+            "resolvedSourceCount": 1,
+            "partial": false,
+            "omittedSourceIds": [],
+            "itemCount": 1,
+            "unfilteredItemCount": 1,
+            "filters": {"sourceIds": ["rss"], "columns": [], "types": []}
+        },
+        "errors": []
+    });
+    assert!(serde_json::from_value::<BatchResponse>(null_extra.take()).is_err());
+}
+
+#[test]
 fn batch_rejects_more_than_one_hundred_sources() {
     let source = valid_source_response("rss");
     let response = BatchResponse {

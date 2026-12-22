@@ -137,7 +137,7 @@ pub struct NewsItem {
     pub mobile_url: Option<String>,
     #[serde(default)]
     pub pub_date: Option<serde_json::Value>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_optional_non_null")]
     pub extra: Option<serde_json::Value>,
 }
 
@@ -298,5 +298,6 @@ pub enum ValidationError {
     InvalidItemTitle,
     InvalidItemUrl,
     InvalidItemPublishedAt,
+    InvalidItemExtra,
     InvalidItemSourceId,
 }

@@ -108,6 +108,27 @@ fn contract_violation_returns_a_contract_decode_error() {
 }
 
 #[test]
+fn response_decoder_rejects_non_object_news_item_extra() {
+    let mut body: Value = serde_json::from_slice(valid_batch_body()).expect("batch fixture JSON");
+    body["data"][0]["items"][0]["extra"] = serde_json::json!("invalid");
+    let error = decode_batch(response(
+        35,
+        200,
+        serde_json::to_vec(&body).expect("encode invalid extra fixture"),
+    ))
+    .unwrap_err();
+
+    assert!(matches!(
+        error,
+        DecodeError::ContractViolation {
+            request_id,
+            error: ValidationError::InvalidItemExtra,
+            ..
+        } if request_id == RequestId::new(35)
+    ));
+}
+
+#[test]
 fn non_success_status_is_rejected_before_json_decode() {
     let error = decode_batch(response(4, 503, b"not-json")).unwrap_err();
 
