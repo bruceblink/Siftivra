@@ -29,6 +29,10 @@ runtime fixture 覆盖：
 - structural `TransportError` 在写回前释放 lease 且不推进旧状态；
 - cursor、validators、last_success 和旧 batch 保留；
 - revoke 后旧 lease 不能写回。
+- 桌面测试还使用合成的已批准 GitHub release endpoint 调用
+  `CrawlerRuntime::start/finish`，再把 `CrawlerOutcome` 交给
+  `outcome_to_feed_result`，验证 contract、core reducer 和 `FeedItem` 的连续边界。
+  该路径只存在于测试，不会改变默认离线启动或创建真实网络任务。
 
 测试不打开网络。真实 HTTPS/TLS、DNS/IP rebinding、持久化健康状态、scheduler worker 和真实来源 UI opt-in 仍按开发计划执行。
 
@@ -38,4 +42,5 @@ runtime fixture 覆盖：
 cargo fmt --all -- --check
 cargo test -p siftivra-crawler-transport --locked -- --test-threads=1
 cargo clippy -p siftivra-crawler-transport --all-targets --locked -- -D warnings
+cargo test --manifest-path apps/desktop/Cargo.toml --locked -- --test-threads=1
 ```

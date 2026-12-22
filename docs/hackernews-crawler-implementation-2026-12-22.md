@@ -19,19 +19,21 @@
 
 每个 ID 后续对应一个 `item/<id>.json` 请求。`parse_hackernews_item_responses` 接收已经通过 transport 的单对象 JSON 响应，也接受对象数组和 `null` 空响应。它按响应顺序合并对象，限制响应总字节、响应数量、合并条目数量和 JSON 深度，再调用现有 `parse_hackernews`。评论、deleted/dead 记录和缺少 URL 的 story 继续按既有诊断规则跳过；结果的 `source_id` 使用调用方提供的来源 ID。
 
+`HackerNewsEndpoint` 和 `HackerNewsRequestPlan` 是纯值请求描述层。它们固定使用 `https://hacker-news.firebaseio.com/v0`，把 `topstories.json` 与 `item/<positive-id>.json` 分成不同 endpoint/parser identity，并从已验证的 `HackerNewsStoryIds` 生成有界、保序的 item URL 列表。ID 只以 `u64` 进入路径，不能注入路径、查询或主机；重复诊断从 ID 解析结果保留。请求计划不打开 socket、不重试、不批准来源，也不把 topstories ID 响应当作 story batch。
+
 这两个函数是纯值边界。它们不打开 socket、不生成 URL、不执行重试，也不替代 HTTP adapter、scheduler 或 Source Registry。当前没有执行真实 Hacker News 请求、配额验收、服务端故障矩阵或真实来源 opt-in；这些检查必须在来源权限批准后由独立的低频只读 transport 切片完成。
 
 ## 权利和网络边界
 
-官方 API 的可访问性不等于评论、外链正文或再分发授权。本切片只处理获批准范围内的 story 元数据。HTTP 超时、状态码、`ETag`、`Last-Modified`、`304`、`429`、重定向、限速和权限策略属于下一步独立 HTTP adapter；在来源权利审核和用户明确启用前不发出请求。
+官方 API 的可访问性不等于评论、外链正文或再分发授权。本切片只处理获批准范围内的 story 元数据。HTTP 超时、状态码、`ETag`、`Last-Modified`、`304`、`429`、重定向、限速和权限策略已经由独立 HTTP adapter、scheduler 和 Source Registry 负责；在来源权利审核和用户明确启用前不发出请求。
 
 ## 验证
 
 - `cargo fmt --all -- --check`
-- `cargo test -p siftivra-crawler --locked -- --test-threads=1`（RSS/Atom + Hacker News 共 64 个本地回归）
+- `cargo test -p siftivra-crawler --locked -- --test-threads=1`（当前 crawler suite 76/76，本地回归包含 RSS/Atom、Hacker News 两步 API/request plan、GitHub 和 Rust Blog）
 - `cargo test --workspace --locked`
 - `cargo clippy --workspace --all-targets --locked -- -D warnings`
 
-fixture 覆盖 story、deleted/dead/comment/poll、缺少 URL/title/time、重复/乱序、malformed JSON、unknown fields、条目/字节/文本边界和无效时间。真实服务、网络失败和 UI 联调未执行。
+fixture 覆盖 story、deleted/dead/comment/poll、缺少 URL/title/time、重复/乱序、malformed JSON、unknown fields、条目/字节/文本边界、无效时间，以及请求计划的官方 URL、空列表、最大数字 ID、ID/path 注入和总条目上限。真实服务、网络失败和 UI 联调未执行。
 
-下一切片：在来源权限审核通过后，增加有界 HTTP adapter；所有数据源 adapter 完成后，才进入 adapter→core→Rune UI 联调。
+下一切片：在来源权限审核通过后，执行低频只读 transport 复核，并在显式 source UI opt-in 下完成真实 adapter→core→Rune UI 联调。当前不执行真实请求或默认网络任务。

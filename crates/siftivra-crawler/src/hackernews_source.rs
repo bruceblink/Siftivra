@@ -12,8 +12,112 @@ use serde_json::{Value, from_slice, to_vec};
 use crate::hackernews::check_json_depth;
 use crate::{CrawlBatch, CrawlDiagnostic, CrawlError, CrawlLimits, parse_hackernews};
 
+/// The official public Hacker News API base URL.
+pub const HACKERNEWS_API_BASE_URL: &str = "https://hacker-news.firebaseio.com/v0";
+/// Stable source identity shared by the two steps of the official API.
+pub const HACKERNEWS_SOURCE_ID: &str = "hackernews";
+/// Endpoint identity for the ordered story ID response.
+pub const HACKERNEWS_TOPSTORIES_ENDPOINT_ID: &str = "topstories";
+/// Endpoint identity for one story metadata response.
+pub const HACKERNEWS_ITEM_ENDPOINT_ID: &str = "item";
+
 /// Parser version for the official topstories ID-list shape.
 pub const HACKERNEWS_STORY_IDS_PARSER_VERSION: &str = "hackernews-topstories-v1";
+
+/// One official Hacker News request endpoint.
+///
+/// `TopStories` and `Item` have separate parser identities. Keeping the item
+/// ID numeric prevents a caller from injecting a path, query, or authority
+/// into the generated URL.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HackerNewsEndpoint {
+    TopStories,
+    Item { id: u64 },
+}
+
+impl HackerNewsEndpoint {
+    /// Creates one item endpoint from a positive official story ID.
+    pub fn item(id: u64) -> Result<Self, CrawlError> {
+        if id == 0 {
+            return Err(CrawlError::InvalidItem {
+                item_index: 0,
+                message: "Hacker News item ID must be a positive integer".to_owned(),
+            });
+        }
+        Ok(Self::Item { id })
+    }
+
+    pub const fn source_id(self) -> &'static str {
+        HACKERNEWS_SOURCE_ID
+    }
+
+    pub const fn endpoint_id(self) -> &'static str {
+        match self {
+            Self::TopStories => HACKERNEWS_TOPSTORIES_ENDPOINT_ID,
+            Self::Item { .. } => HACKERNEWS_ITEM_ENDPOINT_ID,
+        }
+    }
+
+    pub const fn parser_version(self) -> &'static str {
+        match self {
+            Self::TopStories => HACKERNEWS_STORY_IDS_PARSER_VERSION,
+            Self::Item { .. } => crate::HACKERNEWS_PARSER_VERSION,
+        }
+    }
+
+    /// Builds the fixed official HTTPS URL for this endpoint.
+    pub fn url(self) -> String {
+        match self {
+            Self::TopStories => format!("{HACKERNEWS_API_BASE_URL}/topstories.json"),
+            Self::Item { id } => format!("{HACKERNEWS_API_BASE_URL}/item/{id}.json"),
+        }
+    }
+}
+
+/// A bounded, ordered request plan for the official two-step API.
+///
+/// The plan only describes requests. It does not perform I/O, retry, schedule
+/// or approve a source. `item_endpoints` follows the first occurrence order
+/// from [`HackerNewsStoryIds`], while duplicate diagnostics are retained.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct HackerNewsRequestPlan {
+    pub topstories: HackerNewsEndpoint,
+    pub item_endpoints: Vec<HackerNewsEndpoint>,
+    pub diagnostics: Vec<CrawlDiagnostic>,
+}
+
+impl HackerNewsRequestPlan {
+    pub fn from_story_ids(
+        story_ids: &HackerNewsStoryIds,
+        max_items: usize,
+    ) -> Result<Self, CrawlError> {
+        if story_ids.parser_version != HACKERNEWS_STORY_IDS_PARSER_VERSION {
+            return Err(CrawlError::InvalidItem {
+                item_index: 0,
+                message: "Hacker News story ID parser version is unsupported".to_owned(),
+            });
+        }
+        if story_ids.ids.len() > max_items {
+            return Err(CrawlError::ItemLimitExceeded { max: max_items });
+        }
+
+        let mut item_endpoints = Vec::with_capacity(story_ids.ids.len());
+        for (item_index, id) in story_ids.ids.iter().copied().enumerate() {
+            item_endpoints.push(HackerNewsEndpoint::item(id).map_err(|error| match error {
+                CrawlError::InvalidItem { message, .. } => CrawlError::InvalidItem {
+                    item_index,
+                    message,
+                },
+                other => other,
+            })?);
+        }
+        Ok(Self {
+            topstories: HackerNewsEndpoint::TopStories,
+            item_endpoints,
+            diagnostics: story_ids.diagnostics.clone(),
+        })
+    }
+}
 
 /// A bounded, ordered topstories result. Duplicate IDs are removed after the
 /// first occurrence and retained as non-fatal diagnostics.

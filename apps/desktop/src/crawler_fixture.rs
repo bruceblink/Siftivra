@@ -101,8 +101,11 @@ fn project_batches(batches: &[CrawlBatch]) -> Result<Vec<FeedItem>, String> {
 mod tests {
     use siftivra_core::feed::FeedItem;
     use siftivra_crawler::{
-        CrawlHealth, CrawlStatus, parse_github_release_api, project_source_responses,
+        CrawlHealth, CrawlStatus, CrawlerHttpResponse, CrawlerSourceKind, SourceEndpointPolicy,
+        SourcePolicy, SourceRegistry, SourceRightsStatus, parse_github_release_api,
+        project_source_responses,
     };
+    use siftivra_crawler_transport::CrawlerRuntime;
 
     use super::*;
     use crate::feed::{FeedStatus, apply_fixture_result};
@@ -160,6 +163,63 @@ mod tests {
         assert_eq!(items[0].source_ids.len(), 1);
         assert!(items[0].source_ids.contains("github-release"));
         assert_eq!(items[0].published_at, "2026-12-20T03:00:00Z");
+    }
+
+    #[test]
+    fn crawler_runtime_outcome_projects_github_release_into_feed() {
+        const NOW: u64 = 1_797_735_600_000;
+        const ENDPOINT_URL: &str = "https://api.github.com/Example/Repo/releases";
+
+        let mut policy = SourcePolicy::new("github", "GitHub");
+        policy
+            .add_endpoint(SourceEndpointPolicy::new(
+                "github",
+                "release-api",
+                ENDPOINT_URL,
+                CrawlerSourceKind::GitHubReleaseApi,
+            ))
+            .expect("GitHub endpoint policy should be valid");
+        let mut registry = SourceRegistry::default();
+        registry
+            .register(policy)
+            .expect("GitHub source policy should register");
+        registry
+            .transition_status("github", SourceRightsStatus::Reviewed)
+            .expect("review status should be accepted");
+        registry
+            .transition_status("github", SourceRightsStatus::Approved)
+            .expect("approval status should be accepted in this synthetic fixture");
+        registry
+            .opt_in("github", "release-api", NOW)
+            .expect("synthetic fixture endpoint should be explicitly opted in");
+
+        let mut runtime = CrawlerRuntime::from_registry(registry, "github", "release-api", NOW)
+            .expect("approved synthetic endpoint should create a runtime");
+        let lease = runtime
+            .start("github", "release-api", NOW)
+            .expect("runtime should start one synthetic lease");
+        let response = CrawlerHttpResponse::status(200, ENDPOINT_URL, GITHUB_RELEASE_FIXTURE);
+        let outcome = runtime
+            .finish(lease, &response, NOW, Some("page-1"))
+            .expect("runtime should parse the synthetic GitHub response");
+        let RemoteFeedResult::Complete(items) =
+            outcome_to_feed_result(&outcome, &[], OBSERVED_AT_MILLIS)
+                .expect("runtime outcome should cross the desktop feed boundary")
+        else {
+            panic!("successful runtime outcome should produce a complete feed");
+        };
+
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].id, "101");
+        assert_eq!(items[0].title, "Siftivra 1.2.3");
+        assert!(items[0].source_ids.contains("github"));
+        assert_eq!(items[0].published_at, "2026-12-20T03:00:00Z");
+        assert_eq!(
+            runtime
+                .state("github", "release-api")
+                .and_then(|state| state.cursor.as_deref()),
+            Some("page-1")
+        );
     }
 
     #[test]

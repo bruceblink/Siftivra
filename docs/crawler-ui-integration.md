@@ -15,6 +15,11 @@
 
 该路径不打开 socket，不读取 LatestNews 数据目录，不使用凭据，也不调用 native crawler transport。真实来源仍需通过 Source Registry、rights review 和显式 opt-in。
 
+桌面测试另外保留一条 runtime 合成回归：使用已批准且显式 opt-in 的 GitHub release
+测试策略调用 `CrawlerRuntime::start/finish`，把 `CrawlerOutcome` 交给
+`outcome_to_feed_result`，再经过 contract、core reducer 和 `FeedItem`。该策略和响应只在
+测试中创建，默认 UI 仍使用离线 fixture，不启动网络任务。
+
 桌面侧栏还显示只读的 `crawler-status` 区域。它列出 Hacker News、GitHub 和 Rust Blog 的 `reviewed` metadata-only 状态，并明确显示 `approval required`。该区域不接受任意 URL，不创建 worker，也不改变默认离线行为。只有完成人工批准后，后续切片才可以把对应 endpoint 交给 `CrawlerRuntime`。
 
 `apps/desktop/src/crawler_outcome.rs` 定义了 crawler 结果到 Feed 的映射边界：`Parsed` 先经过 contract projection、`SourceResponse::validate` 和 core reducer；合法空结果替换为空 Feed；`NotModified` 保留旧 Feed；HTTP、解析、重定向、取消、限速和撤销失败都返回结构化 degraded 结果并保留旧 Feed。非法 URL 在 contract 层拒绝，不进入界面。
@@ -45,7 +50,7 @@ cargo test --manifest-path apps/desktop/Cargo.toml --locked -- --test-threads=1
 cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -D warnings
 ```
 
-当前桌面测试为 117/117。真实 HTTPS/TLS、DNS/IP rebinding、真实来源显式 opt-in、原生窗口手工操作和真实服务 UI 联调仍未执行。
+当前桌面测试为 118/118。真实 HTTPS/TLS、DNS/IP rebinding、真实来源显式 opt-in、原生窗口手工操作和真实服务 UI 联调仍未执行。
 
 ## 当前提交的 Rune headless 验收
 
