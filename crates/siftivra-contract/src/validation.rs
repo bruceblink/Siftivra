@@ -416,12 +416,51 @@ fn valid_wire_date(value: &serde_json::Value) -> bool {
 }
 
 fn valid_http_url(value: &str) -> bool {
+    if value
+        .chars()
+        .any(|character| character.is_control() || character == '\\')
+    {
+        return false;
+    }
     let trimmed = value.trim();
     let Some((scheme, remainder)) = trimmed.split_once("://") else {
         return false;
     };
-    (scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https"))
-        && !remainder.is_empty()
-        && trimmed.encode_utf16().count() <= MAX_URL_LENGTH
-        && !remainder.chars().any(char::is_whitespace)
+    if !(scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https"))
+        || remainder.is_empty()
+        || trimmed.encode_utf16().count() > MAX_URL_LENGTH
+        || remainder.chars().any(|character| {
+            character.is_whitespace() || character.is_control() || character == '\\'
+        })
+    {
+        return false;
+    }
+    let authority = remainder.split(['/', '?', '#']).next().unwrap_or_default();
+    if authority.is_empty() || authority.contains('@') {
+        return false;
+    }
+    if authority.starts_with('[') {
+        let Some(close) = authority.find(']') else {
+            return false;
+        };
+        let suffix = &authority[close + 1..];
+        if !suffix.is_empty() {
+            let Some(port) = suffix.strip_prefix(':') else {
+                return false;
+            };
+            if port.is_empty() || port.parse::<u16>().is_err() {
+                return false;
+            }
+        }
+    } else {
+        if authority.matches(':').count() > 1 {
+            return false;
+        }
+        if let Some((host, port)) = authority.rsplit_once(':')
+            && (host.is_empty() || port.is_empty() || port.parse::<u16>().is_err())
+        {
+            return false;
+        }
+    }
+    true
 }

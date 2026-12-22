@@ -24,4 +24,6 @@ mod source_context_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod url_policy_tests;
+#[cfg(test)]
 mod utf16_bounds_tests;
