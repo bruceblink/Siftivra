@@ -6,13 +6,15 @@
 
 最新真实服务复核指针已追加到 [`docs/remote-multi-source-selector-since-limit1-audit-2026-12-22.md`](remote-multi-source-selector-since-limit1-audit-2026-12-22.md)。该报告覆盖两个显式来源与 selector、since、latest=false、limit=1 的低负载请求。
 
+最新完整 TS/Rust 差分套件报告为 [`docs/ts-rust-full-suite-audit-2026-12-22.md`](ts-rust-full-suite-audit-2026-12-22.md)。固定 LatestNews revision 的完整 Vitest 套件已通过 `147` 个文件、`1288` 个测试；此前“完整上游测试未执行”的证据缺口已关闭。
+
 范围调整（2026-12-21）：正式 account/login、Keychain 生命周期、桌面 app lock/unlock 和本机数据加密不属于当前主线。默认运行路径保持 `SessionOnly`；显式路径使用 plain SQLite。公开 LatestNews article-search 的 `q=rust` 与 `q=rust&source=hackernews` 样本均返回 `event_ids=0`，因此未发送 event GET；这是公开测试数据限制。事件 endpoint 未执行，仅保留为 eventId 出现后的可选后续审查，不作为当前 S2 必需验收；本地 contract/fixture 已完成事件分页验证。后续主线聚焦真实 UI/响应式验收、远端显式 opt-in、worker recovery 和完整服务兼容性。
 
 ## 软件层与平台层验收分层（2026-12-21）
 
-2026-12-22 selector-only 远端矩阵最终验收：报告见 [`docs/selector-last-two-recheck-2026-12-22.md`](selector-last-two-recheck-2026-12-22.md)。7 个 column-only、3 个 type-only 和 21 个 column+type 组合全部 HTTP `200`，均通过 `decode_batch_for_request`，并核验来源计数、`partial/errors` 和 `column/type/limit` echo；31/31 行的 selector-only 硬门槛已通过。显式 source 与 selector 混合、`since`、其他 limit、服务端故障注入和完整上游测试仍未执行，S2 仍未整体完成。
+2026-12-22 selector-only 远端矩阵最终验收：报告见 [`docs/selector-last-two-recheck-2026-12-22.md`](selector-last-two-recheck-2026-12-22.md)。7 个 column-only、3 个 type-only 和 21 个 column+type 组合全部 HTTP `200`，均通过 `decode_batch_for_request`，并核验来源计数、`partial/errors` 和 `column/type/limit` echo；31/31 行的 selector-only 硬门槛已通过。显式 source 与 selector 混合、`since`、其他 limit 和服务端故障注入仍按计划记录，完整上游套件已在 [`docs/ts-rust-full-suite-audit-2026-12-22.md`](ts-rust-full-suite-audit-2026-12-22.md) 通过；S2 仍未整体完成。
 
-当前 S2 软件门槛包括 contract/API/core/desktop worker 的确定性测试、local fixture、低频只读服务兼容、plain SQLite 的确定性与隔离故障检查，以及软件 `partial/error`、selector 和 request echo 向量。selector-only `latest=true、limit=1` 的 31 行远端矩阵、显式 source+selector+since 的 `latest=true/false` `limit=20` 组合、单源 source-only+since `latest=false、limit=20` 和显式 source+selector+since `latest=false、limit=1` 已完成；多个显式 source、其他 since、其他 limit、服务端故障注入和完整上游测试仍未执行。kernel panic、断电、完整主机恢复、真实硬件窗口拖动和跨设备实机操作属于平台后续证据，不阻塞当前软件层开发；这些检查保留未执行事实和风险，不写成通过。跨版本和跨设备恢复在缺少旧格式、密钥包装、身份绑定、冲突处理或恢复协议时属于未定义的软件产品范围，必须先有独立 ADR 和协议输入，不实现猜测性迁移。
+当前 S2 软件门槛包括 contract/API/core/desktop worker 的确定性测试、local fixture、低频只读服务兼容、plain SQLite 的确定性与隔离故障检查，以及软件 `partial/error`、selector 和 request echo 向量。selector-only `latest=true、limit=1` 的 31 行远端矩阵、显式 source+selector+since 的 `latest=true/false` `limit=20` 组合、单源 source-only+since `latest=false、limit=20`、显式 source+selector+since `latest=false、limit=1`、多显式来源组合和线上 limit clamp 已完成；固定 revision 的完整 TS/Rust 上游测试套件也已通过。其他 since、服务端故障注入和其他未覆盖的软件错误向量仍未执行。kernel panic、断电、完整主机恢复、真实硬件窗口拖动和跨设备实机操作属于平台后续证据，不阻塞当前软件层开发；这些检查保留未执行事实和风险，不写成通过。跨版本和跨设备恢复在缺少旧格式、密钥包装、身份绑定、冲突处理或恢复协议时属于未定义的软件产品范围，必须先有独立 ADR 和协议输入，不实现猜测性迁移。
 
 2026-12-22 显式 source、selector 与 since 真实服务验收：报告见 [`docs/remote-source-selector-since-audit-2026-12-22.md`](remote-source-selector-since-audit-2026-12-22.md)。动态选择 `36kr-quick`、`tech`、`realtime`，发送 `sources=[36kr-quick]`、`column=[tech]`、`type=[realtime]`、`latest=true`、`limit=20`、`since=1700000000000`；HTTP `200`，`decode_batch_for_request` PASS，requested/resolved=`23/23`、returned/omitted=`23/0`、items/unfiltered=`159/459`、partial=`true`、errors=`9`，`sourceIds/columns/types/since/limit` echo 全部匹配。该维度已通过；多个显式 source、其他 since、`latest=false`、其他 limit、故障注入和 event endpoint 仍未执行，S2 仍未整体完成。
 
@@ -24,7 +26,7 @@
 
 2026-12-22 多显式来源、selector、since 与 `latest=false`/`limit=1` 真实服务验收：报告见 [`docs/remote-multi-source-selector-since-limit1-audit-2026-12-22.md`](remote-multi-source-selector-since-limit1-audit-2026-12-22.md)。选择 `4hou`、`anquanke`，共同使用 `column=china`、`type=hottest`；请求为 `sources=[4hou,anquanke]`、`column=[china]`、`type=[hottest]`、`latest=false`、`limit=1`、`since=1700000000000`。HTTP `200`，`decode_batch_for_request` PASS，requested/resolved=`40/37`、returned/omitted=`37/3`、items/unfiltered=`12/772`、partial=`true`、errors=`2`，所有 source/selector/since/limit echo 匹配。该多显式来源维度已通过；其他 since/limit、故障注入和 event endpoint 仍未执行，S2 仍未整体完成。
 
-2026-12-22 远端 `limit` clamp 真实服务验收：报告见 [`docs/remote-limit-clamp-101-audit-2026-12-22.md`](remote-limit-clamp-101-audit-2026-12-22.md)。复用 `36kr-quick`、`tech`、`realtime`、`latest=false` 和 `since=1700000000000`，调用方 raw `limit=101`；builder 生成的 wire body 为 `limit=100`。请求 HTTP `200`，响应 `86825` bytes，`decode_batch_for_request` PASS，requested/resolved=`23/22`、returned/omitted=`22/1`、items/unfiltered=`249/499`、partial=`true`、errors=`0`，source/selector/since/limit echo 全部匹配且 limit=`100`。线上 limit clamp 维度已通过；其他 since、故障注入和完整上游测试仍未执行，S2 仍未整体完成。
+2026-12-22 远端 `limit` clamp 真实服务验收：报告见 [`docs/remote-limit-clamp-101-audit-2026-12-22.md`](remote-limit-clamp-101-audit-2026-12-22.md)。复用 `36kr-quick`、`tech`、`realtime`、`latest=false` 和 `since=1700000000000`，调用方 raw `limit=101`；builder 生成的 wire body 为 `limit=100`。请求 HTTP `200`，响应 `86825` bytes，`decode_batch_for_request` PASS，requested/resolved=`23/22`、returned/omitted=`22/1`、items/unfiltered=`249/499`、partial=`true`、errors=`0`，source/selector/since/limit echo 全部匹配且 limit=`100`。线上 limit clamp 维度已通过；其他 since 和故障注入仍未执行，完整上游套件已通过，S2 仍未整体完成。
 
 2026-12-21 软件层 S2 gate 审计（报告见 [`docs/software-s2-gate-audit-2026-12-21.md`](software-s2-gate-audit-2026-12-21.md)）：软件测试、contract/API/core、desktop worker（96/96）、storage（61/61）、local History/event fixture、node/sources 及完整 source batch `limit=1/20` 覆盖通过；selector/latest/partial/error/request echo 全向量及 TS/Rust 100% 覆盖仍为 partial。平台检查为 nonblocking；跨版本/跨设备协议未定义，不猜测实现。当前下一步是补齐软件向量。
 
@@ -52,7 +54,7 @@
 
 2026-12-22 API 软件回归增量：`b5921b7` 增加本地 7×3 selector cartesian regression，覆盖所有 column/type 组合、request-aware echo、partial/generic error 和错误 echo fail-closed；`cargo test -p siftivra-api --locked --test response_decode` 通过 `26/26`，API tests 更新为 `69/69`。完整远端矩阵仍未完成，S2 仍未完成。
 
-2026-12-22 TS/Rust 差分审查报告：`c566a7d / docs/ts-rust-diff-audit-2026-12-22.md`；已对齐行为；event limit=30、严格 source/name、未知 extra 字段是有意差异；完整服务矩阵/完整上游测试未执行，S2 未完成。
+2026-12-22 TS/Rust 差分审查报告：`c566a7d / docs/ts-rust-diff-audit-2026-12-22.md` 已记录已对齐行为；event limit=30、严格 source/name、未知 extra 字段是有意差异。后续完整套件报告见 [`docs/ts-rust-full-suite-audit-2026-12-22.md`](ts-rust-full-suite-audit-2026-12-22.md)：固定 revision 的 `pnpm exec vitest -c vitest.config.ts run` 通过 `147` 个文件和 `1288` 个测试，完整上游测试证据已补齐。S2 仍未整体完成。
 
 2026-12-22 selector 有界矩阵只读审查：`31972df` 报告 [`docs/full-selector-matrix-audit-2026-12-22.md`](full-selector-matrix-audit-2026-12-22.md)，覆盖 3 个 column-only、3 个 type-only 和 1 个 column+type 请求；全部 HTTP `200`、request-aware decode PASS，`latest=true, limit=1`，并记录 `partial`、`error` 和 request echo。这是有界矩阵，完整 selector、显式 source/since 和故障注入仍未执行。
 
