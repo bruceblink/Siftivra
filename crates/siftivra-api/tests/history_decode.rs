@@ -126,6 +126,45 @@ fn article_event_success_is_decoded_with_cursor() {
 }
 
 #[test]
+fn history_decoders_reject_missing_errors_array() {
+    let search_request = search_request();
+    let mut search: serde_json::Value =
+        serde_json::from_str(&search_body("ok", "fts", "", 0)).expect("search fixture");
+    search
+        .as_object_mut()
+        .expect("search envelope object")
+        .remove("errors");
+    assert!(matches!(
+        decode_article_search(
+            response(9, 200, serde_json::to_vec(&search).expect("search JSON")),
+            &search_request,
+        ),
+        Err(DecodeError::InvalidJson { request_id, .. })
+            if request_id == RequestId::new(9)
+    ));
+
+    let event_request = ArticleEventRequest {
+        event_id: "event".into(),
+        after: None,
+        expected_identity: None,
+    };
+    let mut event: serde_json::Value =
+        serde_json::from_str(&event_body(None)).expect("event fixture");
+    event
+        .as_object_mut()
+        .expect("event envelope object")
+        .remove("errors");
+    assert!(matches!(
+        decode_article_event(
+            response(10, 200, serde_json::to_vec(&event).expect("event JSON")),
+            &event_request,
+        ),
+        Err(DecodeError::InvalidJson { request_id, .. })
+            if request_id == RequestId::new(10)
+    ));
+}
+
+#[test]
 fn history_decode_reuses_status_empty_and_json_boundaries() {
     let request = search_request();
     assert_eq!(

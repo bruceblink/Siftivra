@@ -75,7 +75,6 @@ pub struct ArticleSearchMeta {
 pub struct ArticleSearchResponse {
     pub data: ArticleSearchData,
     pub meta: ArticleSearchMeta,
-    #[serde(default)]
     pub errors: Vec<ApiError>,
 }
 
@@ -112,7 +111,6 @@ pub struct ArticleEventMeta {
 pub struct ArticleEventResponse {
     pub data: ArticleEventData,
     pub meta: ArticleEventMeta,
-    #[serde(default)]
     pub errors: Vec<ApiError>,
 }
 
