@@ -1,6 +1,6 @@
 # Hacker News 官方 API 元数据解析器
 
-状态：第二阶段第二个数据源切片已完成。该切片只解析本地合成 JSON，不发送网络请求，不读取 Cookie 或 token，不接入 Rune UI，也不写入 LatestNews。
+状态：第二阶段 Hacker News 数据源切片已完成。该切片只解析本地合成 JSON，不发送网络请求，不读取 Cookie 或 token，不接入 Rune UI，也不写入 LatestNews。
 
 ## 范围
 
@@ -13,6 +13,14 @@
 - 规范 URL 去除 fragment，并使用 crawler 统一 HTTP(S) canonical 规则。重复 URL 只保留第一条并返回诊断。
 - JSON 字节、条目、对象深度、UTF-16 文本和时间溢出均有界；损坏 JSON、非法 ID、缺失标题/时间和越界输入 fail-closed。
 
+## 官方两步 API 适配边界
+
+官方 `topstories.json` 返回有序的正整数 ID 数组。`parse_hackernews_story_ids` 只接受数组根节点，限制输入字节、ID 数量和 JSON 深度，拒绝负数、小数、字符串、布尔值、零和其他根类型。重复 ID 只保留第一次出现的位置，并返回 `Duplicate` 诊断；结果带有固定 parser version `hackernews-topstories-v1`。
+
+每个 ID 后续对应一个 `item/<id>.json` 请求。`parse_hackernews_item_responses` 接收已经通过 transport 的单对象 JSON 响应，也接受对象数组和 `null` 空响应。它按响应顺序合并对象，限制响应总字节、响应数量、合并条目数量和 JSON 深度，再调用现有 `parse_hackernews`。评论、deleted/dead 记录和缺少 URL 的 story 继续按既有诊断规则跳过；结果的 `source_id` 使用调用方提供的来源 ID。
+
+这两个函数是纯值边界。它们不打开 socket、不生成 URL、不执行重试，也不替代 HTTP adapter、scheduler 或 Source Registry。当前没有执行真实 Hacker News 请求、配额验收、服务端故障矩阵或真实来源 opt-in；这些检查必须在来源权限批准后由独立的低频只读 transport 切片完成。
+
 ## 权利和网络边界
 
 官方 API 的可访问性不等于评论、外链正文或再分发授权。本切片只处理获批准范围内的 story 元数据。HTTP 超时、状态码、`ETag`、`Last-Modified`、`304`、`429`、重定向、限速和权限策略属于下一步独立 HTTP adapter；在来源权利审核和用户明确启用前不发出请求。
@@ -20,7 +28,7 @@
 ## 验证
 
 - `cargo fmt --all -- --check`
-- `cargo test -p siftivra-crawler --locked`（RSS/Atom + Hacker News 共 16 个本地回归）
+- `cargo test -p siftivra-crawler --locked -- --test-threads=1`（RSS/Atom + Hacker News 共 64 个本地回归）
 - `cargo test --workspace --locked`
 - `cargo clippy --workspace --all-targets --locked -- -D warnings`
 

@@ -9,6 +9,7 @@
 mod contract_projection;
 mod github;
 mod hackernews;
+mod hackernews_source;
 mod http_adapter;
 mod parser;
 mod scheduler;
@@ -29,6 +30,10 @@ pub use github::{
     parse_github_release_atom,
 };
 pub use hackernews::parse_hackernews;
+pub use hackernews_source::{
+    HACKERNEWS_STORY_IDS_PARSER_VERSION, HackerNewsStoryIds, parse_hackernews_item_responses,
+    parse_hackernews_story_ids,
+};
 pub use http_adapter::{
     CrawlerEndpoint, CrawlerHttpResponse, CrawlerOutcome, CrawlerRequestPolicy,
     CrawlerResponseHeaders, CrawlerSourceKind, CrawlerState, DEFAULT_MIN_INTERVAL,
@@ -229,6 +234,8 @@ pub(crate) fn date_value(value: Option<String>) -> Option<Value> {
 
 #[cfg(test)]
 mod github_tests;
+#[cfg(test)]
+mod hackernews_source_tests;
 #[cfg(test)]
 mod http_adapter_tests;
 #[cfg(test)]

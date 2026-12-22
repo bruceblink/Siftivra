@@ -321,7 +321,7 @@ fn field_limit(field: &str, limits: &CrawlLimits) -> usize {
     limits.max_text_utf16.min(contract_limit)
 }
 
-fn check_json_depth(root: &Value, max: usize) -> Result<(), CrawlError> {
+pub(crate) fn check_json_depth(root: &Value, max: usize) -> Result<(), CrawlError> {
     let mut pending = vec![(root, 1_usize)];
     while let Some((value, depth)) = pending.pop() {
         if depth > max {
