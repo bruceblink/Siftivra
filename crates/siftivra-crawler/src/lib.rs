@@ -8,6 +8,7 @@
 
 mod github;
 mod hackernews;
+mod http_adapter;
 mod parser;
 mod url;
 
@@ -21,6 +22,13 @@ pub use github::{
     parse_github_release_atom,
 };
 pub use hackernews::parse_hackernews;
+pub use http_adapter::{
+    CrawlerEndpoint, CrawlerHttpResponse, CrawlerOutcome, CrawlerRequestPolicy,
+    CrawlerResponseHeaders, CrawlerSourceKind, CrawlerState, DEFAULT_MIN_INTERVAL,
+    DEFAULT_REQUEST_DEADLINE, DEFAULT_RESPONSE_BODY_LIMIT, EndpointError, RedirectHop,
+    RedirectPolicy, RedirectRejection, ResponseRejection, ResponseValidators, RetryAfter,
+    TransportStatus, UnreachableReason, apply_response,
+};
 pub use parser::parse_feed;
 
 /// The parser contract version persisted with a crawl result.
@@ -209,5 +217,7 @@ pub(crate) fn date_value(value: Option<String>) -> Option<Value> {
 
 #[cfg(test)]
 mod github_tests;
+#[cfg(test)]
+mod http_adapter_tests;
 #[cfg(test)]
 mod tests;
