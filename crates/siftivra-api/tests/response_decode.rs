@@ -961,3 +961,61 @@ fn request_aware_decoders_preserve_unknown_error_code_diagnostics() {
     .expect("unknown batch error code remains an opaque diagnostic");
     assert_eq!(decoded_batch.errors[0].code.as_deref(), Some(unknown_code));
 }
+
+#[test]
+fn selector_cartesian_echo_matrix_is_deterministic() {
+    let columns = [
+        "china", "finance", "hottest", "tech", "life", "video", "other",
+    ];
+    let types = ["hottest", "normal", "realtime"];
+
+    for (index, (column, source_type)) in columns
+        .iter()
+        .flat_map(|column| types.iter().map(move |source_type| (*column, *source_type)))
+        .enumerate()
+    {
+        let request_id = 100 + index as u64 * 2;
+        let mut body = batch_echo_value();
+        body["data"][0]["id"] = serde_json::json!("source-a");
+        body["meta"]["requestedSourceCount"] = serde_json::json!(1);
+        body["meta"]["resolvedSourceCount"] = serde_json::json!(1);
+        body["meta"]["partial"] = Value::Bool(true);
+        body["meta"]["filters"]["sourceIds"] = serde_json::json!(["source-a"]);
+        body["meta"]["filters"]["columns"] = serde_json::json!([column]);
+        body["meta"]["filters"]["types"] = serde_json::json!([source_type]);
+        body["errors"] = serde_json::json!([{
+            "code": "UPSTREAM_UNAVAILABLE",
+            "message": "remote service unavailable"
+        }]);
+
+        let request = SourceBatchRequest {
+            source_ids: Vec::new(),
+            columns: vec![column.into()],
+            types: vec![source_type.into()],
+            since: Some(serde_json::json!(1_780_000_000_000_u64)),
+            limit: Some(20),
+            latest: true,
+        };
+        let encoded = serde_json::to_vec(&body).expect("encode selector matrix fixture");
+        assert!(
+            decode_batch_for_request(response(request_id, 200, encoded), &request).is_ok(),
+            "selector echo should decode for column={column}, type={source_type}"
+        );
+
+        body["meta"]["filters"]["types"] = serde_json::json!(["wrong"]);
+        let error = decode_batch_for_request(
+            response(
+                request_id + 1,
+                200,
+                serde_json::to_vec(&body).expect("encode mismatched selector fixture"),
+            ),
+            &request,
+        )
+        .expect_err("mismatched type echo must fail");
+        assert!(matches!(
+            error,
+            DecodeError::ContractViolation { request_id: actual, .. }
+                if actual == RequestId::new(request_id + 1)
+        ));
+    }
+}
