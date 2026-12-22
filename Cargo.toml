@@ -4,6 +4,7 @@ members = [
     "crates/siftivra-contract",
     "crates/siftivra-core",
     "crates/siftivra-crawler",
+    "crates/siftivra-crawler-transport",
     "crates/siftivra-storage",
 ]
 exclude = ["apps/desktop"]

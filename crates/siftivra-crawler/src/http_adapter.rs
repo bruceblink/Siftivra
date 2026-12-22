@@ -236,6 +236,19 @@ impl CrawlerEndpoint {
         self.parser_limits = limits;
         Ok(self)
     }
+
+    /// Validates a response URL before a transport follows or accepts it.
+    ///
+    /// This is public so a native transport can reject an unsafe redirect
+    /// before opening the next connection. The same policy is applied again
+    /// by [`apply_response`] after the transport returns its redirect chain.
+    pub fn validate_redirect_url(&self, candidate: &str) -> Result<(), RedirectRejection> {
+        let endpoint_host = parse_url(&self.url)
+            .ok_or(RedirectRejection::InvalidUrl)?
+            .host;
+        let parsed = parse_url(candidate).ok_or(RedirectRejection::InvalidUrl)?;
+        validate_redirect_host(self, &endpoint_host, &parsed)
+    }
 }
 
 /// A response validator returned by a source. Values are retained only after
@@ -546,22 +559,17 @@ fn validate_response_urls(
     endpoint: &CrawlerEndpoint,
     response: &CrawlerHttpResponse,
 ) -> Result<(), RedirectRejection> {
-    let endpoint_host = parse_url(&endpoint.url)
-        .ok_or(RedirectRejection::InvalidUrl)?
-        .host;
     for hop in &response.redirects {
         if !matches!(hop.status, 301 | 302 | 303 | 307 | 308) {
             return Err(RedirectRejection::InvalidRedirectStatus { status: hop.status });
         }
-        let parsed = parse_url(&hop.location).ok_or(RedirectRejection::InvalidUrl)?;
-        validate_redirect_host(endpoint, &endpoint_host, &parsed)?;
+        endpoint.validate_redirect_url(&hop.location)?;
     }
     let final_url = response
         .final_url
         .as_deref()
         .ok_or(RedirectRejection::MissingFinalUrl)?;
-    let parsed = parse_url(final_url).ok_or(RedirectRejection::InvalidUrl)?;
-    validate_redirect_host(endpoint, &endpoint_host, &parsed)
+    endpoint.validate_redirect_url(final_url)
 }
 
 fn validate_redirect_host(
