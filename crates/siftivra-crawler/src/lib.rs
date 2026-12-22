@@ -12,6 +12,7 @@ mod hackernews;
 mod hackernews_source;
 mod http_adapter;
 mod parser;
+mod rust_blog;
 mod scheduler;
 mod source_registry;
 mod url;
@@ -24,9 +25,11 @@ pub use contract_projection::{
     project_source_response, project_source_responses,
 };
 pub use github::{
-    GITHUB_COMMIT_API_PARSER_VERSION, GITHUB_COMMIT_ATOM_PARSER_VERSION,
-    GITHUB_RELEASE_API_PARSER_VERSION, GITHUB_RELEASE_ATOM_PARSER_VERSION, GitHubFeedKind,
-    parse_github, parse_github_commit_api, parse_github_commit_atom, parse_github_release_api,
+    GITHUB_API_HOST, GITHUB_COMMIT_API_PARSER_VERSION, GITHUB_COMMIT_ATOM_PARSER_VERSION,
+    GITHUB_DEFAULT_PAGE_SIZE, GITHUB_MAX_PAGE_SIZE, GITHUB_RELEASE_API_PARSER_VERSION,
+    GITHUB_RELEASE_ATOM_PARSER_VERSION, GITHUB_WEB_HOST, GitHubEndpointKind, GitHubFeedKind,
+    GitHubPageRequest, GitHubRepository, GitHubRequestError, merge_github_pages, parse_github,
+    parse_github_commit_api, parse_github_commit_atom, parse_github_release_api,
     parse_github_release_atom,
 };
 pub use hackernews::parse_hackernews;
@@ -42,6 +45,7 @@ pub use http_adapter::{
     TransportStatus, UnreachableReason, apply_response,
 };
 pub use parser::parse_feed;
+pub use rust_blog::{RustBlogFeed, parse_rust_blog};
 pub use scheduler::{CrawlLease, CrawlerScheduler, SchedulerError};
 pub use source_registry::{
     RegistryError, SourceEndpointPolicy, SourcePolicy, SourceRegistry, SourceRightsStatus,

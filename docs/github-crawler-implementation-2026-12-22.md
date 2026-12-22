@@ -28,6 +28,12 @@
 
 GitHub 官方 API 或 Atom 可访问不代表可以复制 README、提交正文、发布正文或评论。本切片只处理获批准范围内的链接和元数据。分页 `Link`、`304`、`401/403/404/429/5xx`、重定向、`ETag`、`Last-Modified`、超时和取消都属于下一步有界 HTTP adapter；本切片不伪造这些响应，也不发起真实请求。
 
+## Rust 原生端点描述和分页组合
+
+`GitHubRepository`、`GitHubEndpointKind` 和 `GitHubPageRequest` 组成一个纯值请求描述层。它们只接受两个经过校验的路径段，分别保留 release/commit 和 API/Atom 的 endpoint identity，并生成固定的 HTTPS URL。REST 请求限制在 `1..=100` 条，Atom 请求不伪造 API 分页。请求描述不会打开 socket，也不会绕过 Source Registry、rights review、重定向或响应大小策略。
+
+`merge_github_pages` 只合并已经由同一 parser identity 解析成功的页。调用方必须按请求顺序传入页；函数保留顺序，在跨页边界按规范 URL 去重，偏移诊断索引，并用 `CrawlLimits.max_items` 限制合并结果。不同 source identity 或不同 release/commit parser identity 直接返回结构化错误，不会把一种来源作为另一种来源的备用数据。
+
 ## 本地测试数据
 
 `src/github_tests.rs` 使用合成数据覆盖：
@@ -37,6 +43,7 @@ GitHub 官方 API 或 Atom 可访问不代表可以复制 README、提交正文�
 - 缺字段、损坏 JSON/XML、unknown fields、私有或错误 URL；
 - 合法空结果、字节/条目/文本/深度边界；
 - 提交正文、diff、assets、files 和 comments 字段不进入输出。
+- repository/path 校验、API 页码 URL、Atom 禁止分页、跨页顺序/去重和跨 source/endpoint 拒绝。
 
 没有执行真实 GitHub 请求、HTTP 状态矩阵、重定向检查或 Rune/LatestNews 联调。下一步应先补独立 HTTP adapter fixture，再按来源权限审核和用户 opt-in 进入数据源与 UI 联调。
 

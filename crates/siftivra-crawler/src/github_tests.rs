@@ -1,4 +1,8 @@
 use super::*;
+use crate::github::{
+    GITHUB_DEFAULT_PAGE_SIZE, GitHubEndpointKind, GitHubPageRequest, GitHubRepository,
+    GitHubRequestError, merge_github_pages,
+};
 
 const RELEASE_API: &[u8] = br#"[
   {
@@ -265,5 +269,115 @@ fn published_release_requires_published_at_even_when_created_at_exists() {
             item_index: 0,
             field: "published_at"
         })
+    );
+}
+
+#[test]
+fn github_request_descriptor_keeps_endpoint_identity_and_bounds_path_parts() {
+    let repository = GitHubRepository::new("Example", "Repo").expect("repository is valid");
+    let first = GitHubPageRequest::first(
+        repository.clone(),
+        GitHubEndpointKind::ReleaseApi,
+        GITHUB_DEFAULT_PAGE_SIZE,
+    )
+    .expect("first release request is valid");
+    assert_eq!(first.kind(), GitHubEndpointKind::ReleaseApi);
+    assert_eq!(first.page(), Some(1));
+    assert_eq!(first.page_size(), Some(GITHUB_DEFAULT_PAGE_SIZE));
+    assert_eq!(
+        first.url(),
+        "https://api.github.com/Example/Repo/releases?page=1&per_page=30"
+    );
+
+    let second = first.next_page().expect("second page is valid");
+    assert_eq!(second.page(), Some(2));
+    assert_eq!(
+        second.url(),
+        "https://api.github.com/Example/Repo/releases?page=2&per_page=30"
+    );
+
+    let atom = GitHubPageRequest::first(
+        repository,
+        GitHubEndpointKind::CommitAtom,
+        GITHUB_DEFAULT_PAGE_SIZE,
+    )
+    .expect("Atom request is valid");
+    assert_eq!(atom.url(), "https://github.com/Example/Repo/commits.atom");
+    assert_eq!(
+        atom.next_page(),
+        Err(GitHubRequestError::AtomDoesNotSupportPagination)
+    );
+    assert_eq!(
+        GitHubRepository::new("Example/evil", "Repo"),
+        Err(GitHubRequestError::InvalidRepositoryPart { field: "owner" })
+    );
+    assert_eq!(
+        GitHubPageRequest::first(
+            GitHubRepository::new("Example", "Repo").expect("repository is valid"),
+            GitHubEndpointKind::CommitApi,
+            0,
+        ),
+        Err(GitHubRequestError::PageSizeOutOfRange { page_size: 0 })
+    );
+}
+
+#[test]
+fn merge_github_pages_preserves_order_and_deduplicates_across_pages() {
+    let first = parse_github_release_api("github-release", RELEASE_API, CrawlLimits::default())
+        .expect("first page parses");
+    let second_input = br#"[
+      {"id": 202, "tag_name": "second", "html_url": "https://github.com/Example/Repo/releases/tag/v2", "published_at": "2026-12-19T10:00:00Z"},
+      {"id": 303, "tag_name": "duplicate", "html_url": "https://github.com/Example/Repo/releases/tag/v1.2.3", "published_at": "2026-12-18T10:00:00Z"}
+    ]"#;
+    let second = parse_github_release_api("github-release", second_input, CrawlLimits::default())
+        .expect("second page parses");
+    let merged = merge_github_pages(
+        "github-release",
+        GitHubFeedKind::ReleaseApi,
+        &[first, second],
+        CrawlLimits::default(),
+    )
+    .expect("pages merge");
+
+    assert_eq!(
+        merged
+            .items
+            .iter()
+            .map(CrawledArticle::id)
+            .collect::<Vec<_>>(),
+        ["101", "202"]
+    );
+    assert!(merged.diagnostics.iter().any(|diagnostic| matches!(
+        diagnostic,
+        CrawlDiagnostic::Duplicate {
+            item_index: 2,
+            canonical_key
+        } if canonical_key.ends_with("/v1.2.3")
+    )));
+}
+
+#[test]
+fn merge_github_pages_rejects_cross_source_or_cross_endpoint_batches() {
+    let release = parse_github_release_api("github-release", RELEASE_API, CrawlLimits::default())
+        .expect("release page parses");
+    let commit = parse_github_commit_api("github-commit", COMMIT_API, CrawlLimits::default())
+        .expect("commit page parses");
+    assert_eq!(
+        merge_github_pages(
+            "github-release",
+            GitHubFeedKind::ReleaseApi,
+            &[release.clone(), commit],
+            CrawlLimits::default(),
+        ),
+        Err(GitHubRequestError::SourceMismatch)
+    );
+    assert_eq!(
+        merge_github_pages(
+            "github-release",
+            GitHubFeedKind::CommitApi,
+            &[release],
+            CrawlLimits::default(),
+        ),
+        Err(GitHubRequestError::EndpointKindMismatch)
     );
 }
