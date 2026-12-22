@@ -93,7 +93,7 @@ impl NewsItem {
         {
             return Err(ValidationError::InvalidItemPublishedAt);
         }
-        if self.extra.as_ref().is_some_and(|extra| !extra.is_object()) {
+        if self.extra.as_ref().is_some_and(|extra| !valid_extra(extra)) {
             return Err(ValidationError::InvalidItemExtra);
         }
         Ok(())
@@ -422,6 +422,69 @@ fn valid_wire_date(value: &serde_json::Value) -> bool {
         serde_json::Value::Number(value) => value.as_f64().is_some_and(|value| value.is_finite()),
         _ => false,
     }
+}
+
+fn valid_extra(value: &serde_json::Value) -> bool {
+    let Some(object) = value.as_object() else {
+        return false;
+    };
+    valid_extra_text(object.get("hover"), 8_192)
+        && valid_extra_date(object.get("date"))
+        && valid_extra_info(object.get("info"))
+        && valid_extra_number(object.get("diff"))
+        && valid_extra_icon(object.get("icon"))
+}
+
+fn valid_extra_text(value: Option<&serde_json::Value>, max_length: usize) -> bool {
+    value.is_none_or(|value| {
+        value
+            .as_str()
+            .is_some_and(|text| text.encode_utf16().count() <= max_length)
+    })
+}
+
+fn valid_extra_date(value: Option<&serde_json::Value>) -> bool {
+    value.is_none_or(valid_wire_date)
+}
+
+fn valid_extra_info(value: Option<&serde_json::Value>) -> bool {
+    value.is_none_or(|value| {
+        value.as_bool() == Some(false)
+            || value
+                .as_str()
+                .is_some_and(|text| text.encode_utf16().count() <= 1_024)
+    })
+}
+
+fn valid_extra_number(value: Option<&serde_json::Value>) -> bool {
+    value.is_none_or(|value| value.as_f64().is_some_and(f64::is_finite))
+}
+
+fn valid_extra_icon(value: Option<&serde_json::Value>) -> bool {
+    let Some(value) = value else {
+        return true;
+    };
+    if value.as_bool() == Some(false) {
+        return true;
+    }
+    if let Some(text) = value.as_str() {
+        let trimmed = text.trim();
+        return !trimmed.is_empty() && trimmed.encode_utf16().count() <= MAX_URL_LENGTH;
+    }
+    let Some(object) = value.as_object() else {
+        return false;
+    };
+    let Some(url) = object.get("url").and_then(serde_json::Value::as_str) else {
+        return false;
+    };
+    let Some(scale) = object.get("scale").and_then(serde_json::Value::as_f64) else {
+        return false;
+    };
+    let url = url.trim();
+    !url.is_empty()
+        && url.encode_utf16().count() <= MAX_URL_LENGTH
+        && scale.is_finite()
+        && (0.0..=10.0).contains(&scale)
 }
 
 fn valid_http_url(value: &str) -> bool {

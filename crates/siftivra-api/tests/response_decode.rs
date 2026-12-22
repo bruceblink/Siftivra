@@ -129,6 +129,46 @@ fn response_decoder_rejects_non_object_news_item_extra() {
 }
 
 #[test]
+fn response_decoder_validates_known_extra_fields_and_keeps_unknown_fields() {
+    let mut body: Value = serde_json::from_slice(valid_batch_body()).expect("batch fixture JSON");
+    body["data"][0]["items"][0]["extra"] = serde_json::json!({
+        "hover": "hover text",
+        "date": 1_780_000_000_000_u64,
+        "info": false,
+        "diff": 1.5,
+        "icon": {"url": "icon.svg", "scale": 1.0},
+        "futureField": "kept"
+    });
+    let decoded = decode_batch(response(
+        36,
+        200,
+        serde_json::to_vec(&body).expect("encode valid extra fixture"),
+    ))
+    .expect("valid known extra fields must decode");
+    assert_eq!(
+        decoded.data[0].items[0]
+            .extra
+            .as_ref()
+            .and_then(|extra| extra.get("futureField")),
+        Some(&serde_json::json!("kept"))
+    );
+
+    body["data"][0]["items"][0]["extra"] = serde_json::json!({"hover": 1});
+    assert!(matches!(
+        decode_batch(response(
+            37,
+            200,
+            serde_json::to_vec(&body).expect("encode invalid known extra fixture"),
+        )),
+        Err(DecodeError::ContractViolation {
+            request_id,
+            error: ValidationError::InvalidItemExtra,
+            ..
+        }) if request_id == RequestId::new(37)
+    ));
+}
+
+#[test]
 fn non_success_status_is_rejected_before_json_decode() {
     let error = decode_batch(response(4, 503, b"not-json")).unwrap_err();
 

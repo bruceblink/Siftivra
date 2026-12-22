@@ -294,6 +294,74 @@ fn batch_rejects_non_object_news_item_extra() {
     assert!(serde_json::from_value::<BatchResponse>(null_extra.take()).is_err());
 }
 
+fn batch_with_extra(extra: serde_json::Value) -> BatchResponse {
+    serde_json::from_value(serde_json::json!({
+        "data": [{
+            "id": "rss",
+            "status": "success",
+            "updatedTime": 1_780_000_000_000_u64,
+            "items": [{
+                "id": "article-1",
+                "title": "A useful article",
+                "url": "https://example.test/article-1",
+                "extra": extra
+            }]
+        }],
+        "meta": {
+            "generatedAt": 1_780_000_000_000_u64,
+            "requestedSourceCount": 1,
+            "resolvedSourceCount": 1,
+            "partial": false,
+            "omittedSourceIds": [],
+            "itemCount": 1,
+            "unfilteredItemCount": 1,
+            "filters": {"sourceIds": ["rss"], "columns": [], "types": []}
+        },
+        "errors": []
+    }))
+    .expect("extra fixture must deserialize")
+}
+
+#[test]
+fn batch_validates_known_extra_fields_and_keeps_unknown_fields() {
+    let valid = serde_json::json!({
+        "hover": "hover text",
+        "date": " 2026-12-20T00:00:00Z ",
+        "info": false,
+        "diff": -1.5,
+        "icon": {"url": " icon.svg ", "scale": 10.0},
+        "futureField": {"kept": true}
+    });
+    let response = batch_with_extra(valid);
+    assert_eq!(response.validate(), Ok(()));
+    assert!(
+        response.data[0].items[0]
+            .extra
+            .as_ref()
+            .and_then(|extra| extra.get("futureField"))
+            .is_some()
+    );
+
+    for extra in [
+        serde_json::json!({"hover": 1}),
+        serde_json::json!({"hover": "x".repeat(8_193)}),
+        serde_json::json!({"date": true}),
+        serde_json::json!({"date": "  "}),
+        serde_json::json!({"info": true}),
+        serde_json::json!({"info": "x".repeat(1_025)}),
+        serde_json::json!({"diff": "1.5"}),
+        serde_json::json!({"icon": true}),
+        serde_json::json!({"icon": "  "}),
+        serde_json::json!({"icon": {"url": "icon.svg", "scale": 10.1}}),
+        serde_json::json!({"icon": {"url": "icon.svg"}}),
+    ] {
+        assert_eq!(
+            batch_with_extra(extra).validate(),
+            Err(ValidationError::InvalidItemExtra)
+        );
+    }
+}
+
 #[test]
 fn batch_rejects_more_than_one_hundred_sources() {
     let source = valid_source_response("rss");
