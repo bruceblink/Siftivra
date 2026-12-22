@@ -46,3 +46,15 @@ cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -
 ```
 
 当前桌面测试为 117/117。真实 HTTPS/TLS、DNS/IP rebinding、真实来源显式 opt-in、原生窗口手工操作和真实服务 UI 联调仍未执行。
+
+## 当前提交的 Rune headless 验收
+
+提交 `aef0179` 在 macOS `27.2.1 arm64`、Rust stable `1.100.1`（`aarch64-apple-darwin`）上完成三档软件渲染检查。命令如下：
+
+```sh
+cargo run --manifest-path apps/desktop/Cargo.toml --locked -- --scene refreshed --snap /tmp/siftivra-final-1920.png --size 1920x1080 --chrome --tree /tmp/siftivra-final-1920.json
+cargo run --manifest-path apps/desktop/Cargo.toml --locked -- --scene refreshed --snap /tmp/siftivra-final-960.png --size 960x640 --chrome --tree /tmp/siftivra-final-960.json
+cargo run --manifest-path apps/desktop/Cargo.toml --locked -- --scene refreshed --snap /tmp/siftivra-final-720.png --size 720x480 --chrome --tree /tmp/siftivra-final-720.json
+```
+
+三档输出的 viewport 分别为 `1920x1080`、`960x640` 和 `720x480`；tree `warnings` 均为 `[]`，交通灯重叠均为 `0`。默认截图显示 `4 visible`、`Local fixture refreshed.`、三来源 `Reviewed · approval required · metadata-only` 状态区，以及格式化后的 Hacker News UTC RFC 3339 时间。该证据是 headless 软件渲染结果，不等同原生拖动窗口尺寸操作。真实来源请求、权限批准和 source UI opt-in 仍未执行。

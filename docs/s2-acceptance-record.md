@@ -883,6 +883,24 @@ git diff --check                                      PASS
 
 三项来源仍为 `reviewed`，没有人工 rights approval，也没有创建默认网络任务。真实来源请求、生产配额、HTTPS/TLS、DNS/IP rebinding、真实 source UI opt-in、原生窗口拖动和完整服务故障矩阵未执行；这些事实不阻塞当前软件切片，但不能写成已通过。S2 仍未整体完成。
 
+## 2026-12-22 当前提交 Rune headless UI 验收
+
+在提交 `aef0179`、macOS `27.2.1 arm64`、Rust stable `1.100.1`（`aarch64-apple-darwin`）上运行以下命令：
+
+```text
+cargo run --manifest-path apps/desktop/Cargo.toml --locked -- --scene refreshed --snap /tmp/siftivra-final-1920.png --size 1920x1080 --chrome --tree /tmp/siftivra-final-1920.json
+cargo run --manifest-path apps/desktop/Cargo.toml --locked -- --scene refreshed --snap /tmp/siftivra-final-960.png --size 960x640 --chrome --tree /tmp/siftivra-final-960.json
+cargo run --manifest-path apps/desktop/Cargo.toml --locked -- --scene refreshed --snap /tmp/siftivra-final-720.png --size 720x480 --chrome --tree /tmp/siftivra-final-720.json
+```
+
+| viewport | tree warnings | traffic-light overlap |
+| --- | --- | --- |
+| `1920x1080` | `[]` | `0` |
+| `960x640` | `[]` | `0` |
+| `720x480` | `[]` | `0` |
+
+默认截图显示 `4 visible`、`Local fixture refreshed.`、三项来源 `Reviewed · approval required · metadata-only`，以及 `2026-12-20T02:45:00Z` 等 RFC 3339 UTC 时间。该检查提供 headless 软件渲染证据，不证明原生拖动窗口尺寸操作。真实来源请求、权限批准和显式 source UI opt-in 仍未执行；S2 仍未整体完成。
+
 ## 文档检查
 
 ```sh
