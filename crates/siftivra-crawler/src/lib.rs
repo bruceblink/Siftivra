@@ -6,6 +6,7 @@
 //! and retry policy are separate adapter concerns.
 #![forbid(unsafe_code)]
 
+mod github;
 mod hackernews;
 mod parser;
 mod url;
@@ -13,6 +14,12 @@ mod url;
 use serde_json::Value;
 use siftivra_contract::NewsItem;
 
+pub use github::{
+    GITHUB_COMMIT_API_PARSER_VERSION, GITHUB_COMMIT_ATOM_PARSER_VERSION,
+    GITHUB_RELEASE_API_PARSER_VERSION, GITHUB_RELEASE_ATOM_PARSER_VERSION, GitHubFeedKind,
+    parse_github, parse_github_commit_api, parse_github_commit_atom, parse_github_release_api,
+    parse_github_release_atom,
+};
 pub use hackernews::parse_hackernews;
 pub use parser::parse_feed;
 
@@ -20,13 +27,16 @@ pub use parser::parse_feed;
 pub const PARSER_VERSION: &str = "rss-atom-v1";
 /// Parser contract version for the official Hacker News story endpoint.
 pub const HACKERNEWS_PARSER_VERSION: &str = "hackernews-api-v1";
-
 /// Feed syntax recognized by the parser.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FeedFormat {
     Rss2,
     Atom,
     HackerNewsApi,
+    GitHubReleaseApi,
+    GitHubCommitApi,
+    GitHubReleaseAtom,
+    GitHubCommitAtom,
 }
 
 /// Bounds applied before a parser can emit data.
@@ -197,5 +207,7 @@ pub(crate) fn date_value(value: Option<String>) -> Option<Value> {
     value.map(Value::String)
 }
 
+#[cfg(test)]
+mod github_tests;
 #[cfg(test)]
 mod tests;
