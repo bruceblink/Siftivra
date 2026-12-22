@@ -22,6 +22,12 @@ const MAX_HEADER_VALUE_UTF16: usize = 4_096;
 /// An opaque caller-owned request identity used for cancellation and fencing.
 pub type CrawlerRequestId = u64;
 
+mod runtime;
+pub use runtime::{CrawlerRuntime, RuntimeError};
+
+#[cfg(test)]
+mod runtime_tests;
+
 /// A native read-only transport backed by `ureq` and rustls.
 ///
 /// Construction performs no network I/O. Cancellation and fencing marks are

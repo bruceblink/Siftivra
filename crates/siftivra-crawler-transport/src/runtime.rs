@@ -1,0 +1,169 @@
+//! One-shot crawler runtime orchestration.
+//!
+//! `CrawlerRuntime` is the small boundary between the in-memory source policy,
+//! the deterministic scheduler and the native transport. It owns the registry
+//! snapshot so callers can revoke or opt out an endpoint and have the next
+//! start or write-back fail closed. It does not create threads or persist
+//! state; a desktop worker can call `run_once` from its own bounded task.
+
+use siftivra_crawler::{
+    CrawlLease, CrawlerHttpResponse, CrawlerOutcome, CrawlerScheduler, CrawlerState,
+    SchedulerError, SourceRegistry,
+};
+
+use crate::{CrawlerRequestId, CrawlerTransport, TransportError};
+
+/// The runtime can fail before a crawler response reaches the scheduler.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum RuntimeError {
+    Scheduler(SchedulerError),
+    Transport(TransportError),
+}
+
+impl std::fmt::Display for RuntimeError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Scheduler(error) => error.fmt(formatter),
+            Self::Transport(error) => error.fmt(formatter),
+        }
+    }
+}
+
+impl std::error::Error for RuntimeError {}
+
+impl From<SchedulerError> for RuntimeError {
+    fn from(error: SchedulerError) -> Self {
+        Self::Scheduler(error)
+    }
+}
+
+impl From<TransportError> for RuntimeError {
+    fn from(error: TransportError) -> Self {
+        Self::Transport(error)
+    }
+}
+
+/// A bounded one-shot crawler runtime for explicitly opted-in endpoints.
+#[derive(Clone, Debug)]
+pub struct CrawlerRuntime {
+    registry: SourceRegistry,
+    scheduler: CrawlerScheduler,
+    transport: CrawlerTransport,
+}
+
+impl CrawlerRuntime {
+    /// Creates a runtime only when the selected source endpoint is currently
+    /// approved, active, unexpired and explicitly opted in.
+    pub fn from_registry(
+        registry: SourceRegistry,
+        source_id: &str,
+        endpoint_id: &str,
+        now_millis: u64,
+    ) -> Result<Self, RuntimeError> {
+        let scheduler =
+            CrawlerScheduler::from_registry(&registry, source_id, endpoint_id, now_millis)?;
+        Ok(Self {
+            registry,
+            scheduler,
+            transport: CrawlerTransport::new(),
+        })
+    }
+
+    /// Returns the owned registry for read-only inspection.
+    pub fn registry(&self) -> &SourceRegistry {
+        &self.registry
+    }
+
+    /// Returns the owned registry for explicit policy changes such as revoke
+    /// or opt-out. The next start and finish revalidate against this value.
+    pub fn registry_mut(&mut self) -> &mut SourceRegistry {
+        &mut self.registry
+    }
+
+    /// Marks a request as cancelled before or during transport work.
+    pub fn cancel_request(&self, request_id: CrawlerRequestId) {
+        self.transport.cancel(request_id);
+    }
+
+    /// Marks a request as superseded before or during transport work.
+    pub fn fence_request(&self, request_id: CrawlerRequestId) {
+        self.transport.fence(request_id);
+    }
+
+    /// Starts one bounded request lease after live registry validation.
+    pub fn start(
+        &mut self,
+        source_id: &str,
+        endpoint_id: &str,
+        now_millis: u64,
+    ) -> Result<CrawlLease, RuntimeError> {
+        self.scheduler
+            .try_start(&self.registry, source_id, endpoint_id, now_millis)
+            .map_err(RuntimeError::Scheduler)
+    }
+
+    /// Applies a transport response and releases the lease. Registry changes
+    /// after `start` make this return a scheduler error without changing the
+    /// accepted crawler state.
+    pub fn finish(
+        &mut self,
+        lease: CrawlLease,
+        response: &CrawlerHttpResponse,
+        observed_at_millis: u64,
+        next_cursor: Option<&str>,
+    ) -> Result<CrawlerOutcome, RuntimeError> {
+        self.scheduler
+            .finish(
+                &self.registry,
+                lease,
+                response,
+                observed_at_millis,
+                next_cursor,
+            )
+            .map_err(RuntimeError::Scheduler)
+    }
+
+    /// Cancels one lease and keeps the endpoint's minimum interval reserved.
+    pub fn cancel_lease(&mut self, lease: CrawlLease, now_millis: u64) -> Result<(), RuntimeError> {
+        self.scheduler
+            .cancel(lease, now_millis)
+            .map_err(RuntimeError::Scheduler)
+    }
+
+    /// Runs one complete bounded crawl. Transport errors release the lease
+    /// without changing the last accepted batch or cursor. Timeout and cancel
+    /// responses are passed to the scheduler so it can retain `CrawlerState`
+    /// invariants through `apply_response`.
+    pub fn run_once(
+        &mut self,
+        source_id: &str,
+        endpoint_id: &str,
+        now_millis: u64,
+        request_id: Option<CrawlerRequestId>,
+        next_cursor: Option<&str>,
+    ) -> Result<CrawlerOutcome, RuntimeError> {
+        let lease = self.start(source_id, endpoint_id, now_millis)?;
+        let response = match self
+            .transport
+            .fetch(request_id, lease.endpoint(), lease.validators())
+        {
+            Ok(response) => response,
+            Err(error) => {
+                self.cancel_lease(lease, now_millis)?;
+                return Err(RuntimeError::Transport(error));
+            }
+        };
+        self.finish(lease, &response, now_millis, next_cursor)
+    }
+
+    /// Returns the accepted crawler state for one endpoint.
+    pub fn state(&self, source_id: &str, endpoint_id: &str) -> Option<&CrawlerState> {
+        self.scheduler.state(source_id, endpoint_id)
+    }
+
+    /// Returns the next reserved start time for one endpoint.
+    pub fn next_allowed_at_millis(&self, source_id: &str, endpoint_id: &str) -> Option<u64> {
+        self.scheduler
+            .next_allowed_at_millis(source_id, endpoint_id)
+    }
+}

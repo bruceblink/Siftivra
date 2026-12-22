@@ -23,7 +23,7 @@
 
 ### P1：一手公开技术信息
 
-以下为独立选取的审核起点，不是从 Sip 整批抽出的记录。均尚未核查逐站许可或在线可用性，候选主页用于自主发现 feed：
+以下为独立选取的审核起点，不是从 Sip 整批抽出的记录。除第 4 节列出的三项只读审核外，其余来源仍保持 candidate；候选主页用于自主发现 feed：
 
 - 系统与 Rust： https://blog.rust-lang.org/ 、https://tokio.rs/ 、https://go.dev/blog/ 、https://www.postgresql.org/ 、https://sqlite.org/ 、https://jvns.ca/ 。
 - 工程与架构： https://martinfowler.com/ 、https://mitchellh.com/ 、https://antirez.com/ 、https://www.ruanyifeng.com/blog/ 。
@@ -41,12 +41,40 @@
 - 微博 https://open.weibo.com/ 、知乎 https://www.zhihu.com/ 、即刻 https://web.okjike.com/ 、小红书 https://open.xiaohongshu.com/ 、微信公众号 https://mp.weixin.qq.com/ 、Threads https://developers.facebook.com/docs/threads/ ：只保留发现入口。未验证面向此产品的正式读取能力或条款；blocked。不能通过 Sip 的 Cookie、私有接口、第三方桥、模拟客户端或代理来规避。
 - YouTube：[开发者政策](https://developers.google.com/youtube/terms/developer-policies/) 已核对音视频下载/离线与 API 数据聚合限制。Bilibili https://open.bilibili.com/ ：相关接口、内容授权待审。仅作为未来手动原文链接候选，默认不开发媒体采集、转写、下载、视频创作。
 
-## 3. 目录维护
+## 3. 2026-12-22 官方端点只读审核（reviewed，不是 approved）
+
+本节记录 2026-12-22 的官方一手页面审核。审核只读取文档、条款和许可证页面，没有请求文章正文、评论、私有资源或生产 API 数据。`reviewed` 表示已经记录证据，不能直接创建网络任务。要进入 `approved`，仍需按具体用途补充人工批准、授权依据、删除处理和有效期。
+
+### Hacker News 官方 API
+
+- 证据：[官方 API README](https://github.com/HackerNews/API)、[API 仓库许可证](https://github.com/HackerNews/API/blob/master/LICENSE)、[Y Combinator Legal](https://www.ycombinator.com/legal/) 和 [Hacker News Guidelines](https://news.ycombinator.com/newsguidelines.html)。README 说明 API 提供公开的近实时数据和 `v0` URI，并列出 story 的 `id`、`type`、`by`、`time`、`url`、`title`、`descendants` 等字段。仓库 MIT 许可只覆盖该仓库的代码和文档，不覆盖用户提交内容。
+- 建议用途：`metadata-only` 的自动读取、保存和本地显示。字段限于 `id`、标题、外链、时间、作者和 descendants。不得读取或保存 `text`、评论、完整内容，也不得据此推导再分发许可。需要保留删除请求和隐私处理记录。
+- 当前状态：`reviewed`。本审核不足以把 HN 内容授权推导为全局 `approved`；人工确认 Siftivra 的具体用途后才能批准 endpoint。
+
+### GitHub 官方 REST/Atom
+
+- 证据：[REST commits 文档](https://docs.github.com/en/rest/commits/commits)、[REST rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)、[GitHub Terms of Service H 节](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service)、[Acceptable Use Policies](https://docs.github.com/en/site-policy/acceptable-use-policies/github-acceptable-use-policies) 和 [releases 文档](https://docs.github.com/en/rest/releases/releases?apiVersion=2022-11-28)。公开资源可以在未认证时读取；未认证主限额为每小时 60 次，另有并发和次级 endpoint 限制。服务条款要求避免滥用、过度请求、共享 token 和使用 API 数据进行垃圾内容或个人信息交易。
+- 建议用途：按具体 repository 审核后，使用小样本 metadata-only 读取标题、链接、时间、作者和 release/commit 标识。不得读取或保存 README、正文、diff、assets、comments 或完整发布内容；不得把 GitHub API 可访问性当作项目内容许可证。Release 与 commit endpoint 继续保持独立 identity。
+- 当前状态：`reviewed`。必须按 repository 的许可证和维护者政策逐端点审核，不能把通用 GitHub policy 标为全局 `approved`。
+
+### Rust Blog RSS/Atom
+
+- 证据：[官方 Rust Blog 仓库](https://github.com/rust-lang/blog.rust-lang.org)、[官方 Rust Blog](https://blog.rust-lang.org/) 和 [feed endpoint issue #420](https://github.com/rust-lang/blog.rust-lang.org/issues/420)。仓库 README 说明站点使用 Zola，tag feed 形如 `/tags/<tag>/feed.xml`；issue 记录了主 feed `https://blog.rust-lang.org/feed.xml` 和 Inside Rust feed `https://blog.rust-lang.org/inside-rust/feed.xml`。仓库说明的 MIT/Apache-2.0 许可范围仍需按实际内容和用途确认，不能直接推导全文再发布许可。
+- 建议用途：标题、官方链接、发布时间和作者等 metadata-only 读取，并保留 attribution。不得存储或显示全文、图片或摘录。执行时必须重新确认 feed 端点仍可用，并记录许可证和条款版本。
+- 当前状态：`reviewed`。主 feed 的可用性和具体用途授权仍需人工确认，未批准自动任务。
+
+### 审核结论
+
+- 三项来源都保持 `reviewed`，没有转换为 `approved`，也没有增加默认启用端点。
+- 通用 RSS/Atom 协议能力不能替代逐站授权；其他 P1 来源继续保持 `candidate`。
+- 在人工批准前，Source Registry 不得为这些来源创建可调度任务；真实请求、真实 UI opt-in 和生产数据保存继续未执行。
+
+## 4. 目录维护
 
 审核员从原站发现单个 feed，记录入口、证据 URL、获取日期、条款版本、许可引用、允许用途与期限，必要时记录权利方书面许可引用（私密附件不入 Git）。公开目录仅存允许发布的元数据及链接；实际文章与凭据不入 Git。标记 redirect、inactive、被撤销、迁址、认证状态；归档状态不代表删除许可历史。定期复核（初始 90 天，授权到期或条款变化立即重新审核）。旧审核记录不可覆盖，变更有版本。用户可提交补充候选但不得自行绕过准入门禁。
 
 网络治理参考 [RFC 9309](https://www.rfc-editor.org/rfc/rfc9309)：robots.txt 是自动访问指令，不是版权授予或身份认证。自动访问必须同时满足来源政策、访问权限和内容使用范围。任何 401/403、登录墙、付费墙、验证码、明确禁止或授权不明均停止，不切换镜像重试。不把免费、浏览器可见、RSS 存在或许可证兼容视为全文再发布许可。
 
-## 4. 审核尚未完成的事项
+## 5. 审核尚未完成的事项
 
 未逐条核实 894（上游宣称）/375/201 对应的站点授权和健康；未从第三方取得书面许可；没有批准新增连接器。已验证的是独立博客原始目录 MIT、Sip NOTICE、部分平台公开政策及实际源码路径。后续若条款变动，以执行时重新审核为准。所有信息源候选的准入状态在创建真实 Registry 时必须重新验证。
