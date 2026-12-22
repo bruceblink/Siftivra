@@ -15,7 +15,7 @@
 - 最新真实服务复核指针：[`docs/remote-limit-clamp-101-audit-2026-12-22.md`](remote-limit-clamp-101-audit-2026-12-22.md)。该报告补充 raw `limit=101` 被 builder 规范化为 wire/echo `limit=100` 的成功证据。
 - 最新 since 归一化真实服务报告：[`docs/remote-since-timezone-normalization-audit-2026-12-22.md`](remote-since-timezone-normalization-audit-2026-12-22.md)。raw 显式时区 `since=2023-11-14T00:00:00+08:00` 已归一化为 `1699891200000` UTC 毫秒 wire/echo，HTTP200/request-aware PASS；前序日期-only 报告见 [`docs/remote-since-date-normalization-audit-2026-12-22.md`](remote-since-date-normalization-audit-2026-12-22.md)，秒级报告见 [`docs/remote-since-seconds-normalization-audit-2026-12-22.md`](remote-since-seconds-normalization-audit-2026-12-22.md)。
 - 最新完整 TS/Rust 差分套件报告：[`docs/ts-rust-full-suite-audit-2026-12-22.md`](ts-rust-full-suite-audit-2026-12-22.md)。固定上游 revision 的完整 Vitest 套件通过 `147` 个文件、`1288` 个测试。
-- 当前验证计数：API 69、contract 61、core 43、storage 61、crawler 76、crawler transport 12、desktop 118。
+- 当前验证计数：API 69、contract 61、core 43、storage 61、crawler 80、crawler transport 12、desktop 118。
 - 范围调整（2026-12-21）：正式 account/login、Keychain 生命周期、桌面 app lock/unlock 和本机存储加密不属于当前 S2 必需功能。默认路径保持 `SessionOnly`；显式 `SIFTIVRA_STORAGE_PATH` 已使用有界 plain SQLite worker。SQLCipher/Keychain/加密导出恢复代码和历史证据保留为可选兼容能力，不作为 S2 退出条件。
 
 ## 软件层与平台层验收分层
@@ -911,7 +911,7 @@ cargo run --manifest-path apps/desktop/Cargo.toml --locked -- --scene refreshed 
 
 ```text
 cargo fmt --all -- --check                                      PASS
-cargo test -p siftivra-crawler --locked -- --test-threads=1      76/76 PASS
+cargo test -p siftivra-crawler --locked -- --test-threads=1      80/80 PASS
 cargo test -p siftivra-crawler-transport --locked -- --test-threads=1  12/12 PASS
 cargo test --manifest-path apps/desktop/Cargo.toml --locked -- --test-threads=1  118/118 PASS
 cargo test --workspace --locked -- --test-threads=1              PASS
@@ -921,6 +921,14 @@ git diff --check                                                   PASS
 ```
 
 真实网络/TLS、逐端点 rights approval、source UI opt-in、生产配额、服务端故障矩阵和原生拖动仍未执行；这些项不能写成已通过，S2 仍未整体完成。
+
+## 2026-12-22 Typed reviewed source catalog 增量
+
+`926fbea` 新增类型化的 `reviewed_source_catalog`。目录使用现有 source-specific descriptor 生成稳定元数据，覆盖 Hacker News `topstories/item`、GitHub `release/commit` API 与 Atom、Rust Blog `main/inside/tag` endpoint，并保留 source ID、endpoint ID、host、URL 和 parser identity。
+
+所有定义保持 `Reviewed`、`metadata-only`、`approval_required=true` 和 `schedulable=false`。目录不创建 `SourceRegistry` endpoint，不构造 `CrawlerRuntime`，不执行网络 I/O；逐端点 rights approval 和用户显式 opt-in 仍是后续独立步骤。
+
+本地验证结果：crawler tests `80/80`、crawler transport `12/12`、desktop tests `118/118`，workspace tests、workspace/desktop strict Clippy、fmt 和 `git diff --check` 通过。真实来源请求、TLS/DNS、权限批准和 source UI opt-in 仍未执行。
 
 ## 2026-12-22 Rune UI 第一批 OpenCode 风格重构
 

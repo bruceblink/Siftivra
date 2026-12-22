@@ -25,27 +25,34 @@
 - RSS/Atom、Hacker News 和 GitHub parser 只保留最小文章元数据，均使用有界输入、规范 URL、去重、顺序保持和 fail-closed 错误处理。GitHub release 与 commit 保持独立 source identity；草稿 release 缺少 `published_at` 时保留未知时间，不使用 `created_at` 冒充发布时间。Hacker News 还增加了官方两步 API 的纯值适配：`topstories.json` 的有序正整数 ID 列表由 `parse_hackernews_story_ids` 解析并记录重复诊断；`HackerNewsEndpoint`/`HackerNewsRequestPlan` 固定 topstories/item URL 并分离 parser identity；已经通过 transport 的 `item/<id>.json` 对象、对象数组或 `null` 响应由 `parse_hackernews_item_responses` 按顺序合并后进入现有 story parser。两者均限制总字节、条目数量和 JSON 深度，不打开 socket、不执行真实请求或配额验收。
 - [`docs/crawler-http-adapter.md`](crawler-http-adapter.md) 对应的 policy-only HTTP adapter 已实现并有本地 fixture 回归。它覆盖 HTTPS 公共主机、同主机或显式允许主机重定向、15 秒请求截止元数据、25 MiB 响应上限、`ETag`/`Last-Modified`、`304` 保留、`401/403/404/429/5xx`、timeout/cancel、解析失败和 cursor/最近成功状态不推进。
 - [`docs/source-registry.md`](source-registry.md) 对应的最小内存 Source Registry 已实现。`candidate → reviewed → approved` 状态转换、`blocked/revoked` 撤销、review 过期、endpoint active、parser version/host 校验和 source/endpoint 隔离均有合成回归；只有 approved、未过期、active 且显式 opt-in 的 endpoint 才能生成 `CrawlerEndpoint`。持久化 catalog、rights evidence 和真实来源授权仍未实现。
+- [`docs/source-catalog.md`](source-catalog.md) 对应的类型化 reviewed source catalog 已实现。它使用 Hacker News、GitHub 和 Rust Blog 的现有 source descriptor 生成稳定 endpoint 元数据，保持 `Reviewed`、`metadata-only`、`approval_required` 和 `schedulable=false`；不创建 `SourceRegistry` endpoint、`CrawlerRuntime` 或网络任务。
 - [`docs/crawler-transport.md`](crawler-transport.md) 对应的 `siftivra-crawler-transport` 已实现有界只读 GET、手动重定向、ETag/Last-Modified、Retry-After、25 MiB 响应上限和 cancellation/fencing。transport 本地测试为 12/12；真实 HTTPS/TLS、DNS/IP rebinding 和服务端状态矩阵仍未验收。
 - [`docs/crawler-ui-integration.md`](crawler-ui-integration.md) 对应的本地 crawler→contract→core→Rune UI 联调已实现。桌面默认 fixture 使用 RSS 和 Hacker News 合成响应，经过 parser、contract projection、`SourceResponse::validate` 和 Feed reducer 后再进入 UI；`crawler_outcome` 进一步统一 Parsed、empty、304、解析/HTTP/取消/撤销失败的 Feed 保留语义。桌面测试还通过合成 GitHub release 验证 `CrawlerRuntime::start/finish → CrawlerOutcome → outcome_to_feed_result → contract/core FeedItem` 连续边界。坏 XML/JSON、非法 URL、空结果和旧 Feed 保留均有回归。桌面串行测试为 118/118，真实来源 opt-in、真实 HTTPS/TLS/DNS 和原生窗口操作仍未执行。
 - 桌面新增只读 `crawler-status` 状态区，显示三项官方来源的 `reviewed · approval required · metadata-only` 状态。它不接受任意 URL、不启动网络、不替代人工批准；真实来源 UI opt-in 仍待后续授权切片。
-- [`docs/crawler-scheduler.md`](crawler-scheduler.md) 对应的 `CrawlerScheduler` 已实现纯值调度状态机。它只接受 Source Registry 已批准且显式 opt-in 的端点，限制单端点 in-flight、最小间隔和 stale lease，统一使用 `apply_response` 保留成功状态。crawler tests 已达到 76/76；真实 worker、持久化健康状态和网络调度仍未实现。
+- [`docs/crawler-scheduler.md`](crawler-scheduler.md) 对应的 `CrawlerScheduler` 已实现纯值调度状态机。它只接受 Source Registry 已批准且显式 opt-in 的端点，限制单端点 in-flight、最小间隔和 stale lease，统一使用 `apply_response` 保留成功状态。crawler tests 已达到 80/80；真实 worker、持久化健康状态和网络调度仍未实现。
 - [`docs/crawler-runtime.md`](crawler-runtime.md) 对应的 `CrawlerRuntime` 已把 Source Registry、scheduler 和 native transport 串成一次有界 crawl。运行时在 start/finish 重新核验 registry，transport error、取消、解析失败、304 和撤销后的旧 lease 均保持旧状态不被覆盖；transport runtime tests 已达到 12/12。
 - [`docs/source-rights-and-catalog.md`](source-rights-and-catalog.md) 已记录 Hacker News、GitHub 和 Rust Blog 的官方页面只读审核证据。三项来源均保持 `reviewed`，没有伪造为 `approved`；metadata-only 的建议用途、配额、删除和 repository/内容许可边界已写明，真实请求和人工批准仍未完成。
 - 当前仍未完成逐端点人工 rights approval 和真实来源 UI 联调。下一步顺序固定为：人工批准或补充授权依据 → 低频只读 transport 复核 → Rune UI 真实 opt-in 验收。
-- 本阶段本地验证为 `cargo fmt --all -- --check`、`cargo test -p siftivra-crawler --locked -- --test-threads=1`（76/76，含 Hacker News 两步 API/request plan、GitHub source descriptor/page merge 和 Rust Blog source adapter synthetic fixtures）、`cargo test -p siftivra-crawler-transport --locked -- --test-threads=1`（12/12）、`cargo test --workspace --locked -- --test-threads=1`、`cargo clippy --workspace --all-targets --locked -- -D warnings`、`cargo test --manifest-path apps/desktop/Cargo.toml --locked -- --test-threads=1`（118/118，含 runtime→UI synthetic bridge）和 desktop strict Clippy；真实 Hacker News/GitHub/Rust Blog 请求、配额/服务端故障矩阵、真实 HTTPS/TLS、DNS/IP rebinding、Source Registry 持久化、真实来源 UI 联调未执行。
+- 本阶段本地验证为 `cargo fmt --all -- --check`、`cargo test -p siftivra-crawler --locked -- --test-threads=1`（80/80，含 Hacker News 两步 API/request plan、typed reviewed source catalog、GitHub source descriptor/page merge 和 Rust Blog source adapter synthetic fixtures）、`cargo test -p siftivra-crawler-transport --locked -- --test-threads=1`（12/12）、`cargo test --workspace --locked -- --test-threads=1`、`cargo clippy --workspace --all-targets --locked -- -D warnings`、`cargo test --manifest-path apps/desktop/Cargo.toml --locked -- --test-threads=1`（118/118，含 runtime→UI synthetic bridge）和 desktop strict Clippy；真实 Hacker News/GitHub/Rust Blog 请求、配额/服务端故障矩阵、真实 HTTPS/TLS、DNS/IP rebinding、Source Registry 持久化、真实来源 UI 联调未执行。
 
 ### Rust 原生数据源适配与桌面联调增量（2026-12-22）
 
 - GitHub 适配使用 `GitHubRepository`、`GitHubEndpointKind` 和 `GitHubPageRequest` 表达仓库、release/commit endpoint 和分页请求。API 页大小限制为 `1..=100`；Atom endpoint 不伪造 API 分页；跨页合并按输入顺序保留、按规范 URL 去重，并拒绝 source identity、parser identity 或总条目上限不匹配。该实现使用 Rust 的类型和 `Result` 边界，没有逐行复制 LatestNews TypeScript。
 - Rust Blog 适配使用 `RustBlogFeed::{Main, InsideRust, Tag}` 表达官方 feed。tag slug 只接受受限的小写 ASCII 形式；endpoint 只构造 `blog.rust-lang.org` 的 HTTPS feed；文章 URL 必须保持官方 host，正文、描述、作者和 descendants 在 source boundary 清除。RSS/Atom 输入继续经过有界字节、条目、深度、UTF-16 和规范 URL 检查。
 - 桌面 fixture 已使用 `RustBlogFeed::Main`，并增加 GitHub release 的 parser→contract→core→Feed 合成回归。Hacker News fixture 继续使用官方两步 API 的合成响应。数字 Unix 秒/毫秒在桌面显示层使用有界 Rust Gregorian 转换显示为 UTC RFC 3339；非法或超出显示范围的值保留原值，不伪造缺失时间。
-- 本地验证结果为 crawler `76/76`、crawler transport `12/12`、desktop `118/118`；workspace tests、workspace strict Clippy、desktop strict Clippy、format check 和 `git diff --check` 通过。真实来源请求、权限批准、显式 source UI opt-in、生产配额、真实 TLS/DNS rebinding 和原生窗口拖动仍未执行。三项来源继续保持 `reviewed`，不能据此创建网络任务或将 S2 标记完成。
+- 本地验证结果为 crawler `80/80`、crawler transport `12/12`、desktop `118/118`；workspace tests、workspace strict Clippy、desktop strict Clippy、format check 和 `git diff --check` 通过。真实来源请求、权限批准、显式 source UI opt-in、生产配额、真实 TLS/DNS rebinding 和原生窗口拖动仍未执行。三项来源继续保持 `reviewed`，不能据此创建网络任务或将 S2 标记完成。
 
 ### Hacker News 请求计划与运行时到 UI 联调增量（2026-12-22）
 
 - `HackerNewsEndpoint` 和 `HackerNewsRequestPlan` 固定官方 `topstories.json` 与 `item/<positive-id>.json` URL，使用独立的 topstories/item parser identity，限制 `u64` 正整数 ID、请求数量和路径边界，保留输入顺序与重复诊断。请求计划只描述请求，不打开 socket、不重试、不批准来源。
 - 桌面测试使用仅测试范围的 `siftivra-crawler-transport` dev-dependency，构造合成 approved+opt-in GitHub release endpoint，执行 `SourceRegistry → CrawlerRuntime::start/finish → CrawlerOutcome → outcome_to_feed_result → contract/core FeedItem`。默认 UI fixture 仍保持离线，不创建真实网络任务。
-- 当前本地验证为 crawler `76/76`、crawler transport `12/12`、desktop `118/118`；workspace tests、workspace strict Clippy、desktop strict Clippy、format check 和 `git diff --check` 均通过。真实网络/TLS、逐端点 rights approval、source UI opt-in、生产配额和原生拖动仍未执行，S2 不标记完成。
+- 当前本地验证为 crawler `80/80`、crawler transport `12/12`、desktop `118/118`；workspace tests、workspace strict Clippy、desktop strict Clippy、format check 和 `git diff --check` 均通过。真实网络/TLS、逐端点 rights approval、source UI opt-in、生产配额和原生拖动仍未执行，S2 不标记完成。
+
+### Typed reviewed source catalog 增量（2026-12-22）
+
+- `reviewed_source_catalog` 使用现有 source-specific descriptor 生成稳定的来源元数据，覆盖 Hacker News `topstories/item`、GitHub `release/commit` API 与 Atom、Rust Blog `main/inside/tag` endpoint，并保留 parser identity、host、URL 和 endpoint identity。
+- 所有目录项保持 `Reviewed`、`metadata-only`、`approval_required=true` 和 `schedulable=false`。目录不会创建 `SourceRegistry` endpoint、`CrawlerRuntime` 或网络任务；逐端点 rights approval 和用户显式 opt-in 仍是后续独立步骤。
+- crawler tests 更新为 `80/80`；workspace tests、strict Clippy、fmt 和 `git diff --check` 通过。真实来源请求、TLS/DNS、权限批准和 source UI opt-in 仍未执行。
 
 ### Rune UI 第一批 OpenCode 风格重构增量（2026-12-22）
 
