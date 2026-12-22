@@ -149,7 +149,10 @@ impl std::fmt::Display for CrawlError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::InputTooLarge { actual, max } => {
-                write!(formatter, "feed XML is {actual} bytes; maximum is {max}")
+                write!(
+                    formatter,
+                    "crawler input is {actual} bytes; maximum is {max}"
+                )
             }
             Self::InvalidSourceId => formatter.write_str("source id is invalid"),
             Self::MalformedXml(message) => write!(formatter, "malformed feed XML: {message}"),
