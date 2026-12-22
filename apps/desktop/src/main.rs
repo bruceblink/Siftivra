@@ -58,7 +58,7 @@ pub(crate) const WINDOW_MIN_SIZE: (f32, f32) = (960.0, 640.0);
 /// Content size below which the desktop layout stacks the detail rail and
 /// wraps the toolbar controls into a compact, scrollable arrangement.
 pub(crate) const COMPACT_BREAKPOINT: (f32, f32) = (1200.0, 820.0);
-pub(crate) const WINDOW_INITIAL_SIZE: (f32, f32) = (1280.0, 860.0);
+pub(crate) const WINDOW_INITIAL_SIZE: (f32, f32) = (1920.0, 1080.0);
 
 fn main() {
     rune::run(AppSpec::<State> {
