@@ -781,6 +781,39 @@ fn request_aware_batch_decode_accepts_selector_only_latest_partial_errors() {
 }
 
 #[test]
+fn request_aware_batch_decode_preserves_generic_partial_error_without_source() {
+    let mut body = batch_echo_value();
+    body["meta"]["partial"] = Value::Bool(true);
+    body["errors"] = serde_json::json!([{
+        "code": "UPSTREAM_UNAVAILABLE",
+        "message": "remote service unavailable"
+    }]);
+
+    let request = SourceBatchRequest {
+        source_ids: vec!["rss".into()],
+        columns: Vec::new(),
+        types: Vec::new(),
+        since: Some(serde_json::json!(1_780_000_000_000_u64)),
+        limit: Some(20),
+        latest: true,
+    };
+    let encoded = serde_json::to_vec(&body).expect("encode generic partial fixture");
+    let decoded = decode_batch_for_request(response(32, 200, encoded.clone()), &request)
+        .expect("generic partial diagnostics may omit source id");
+    assert!(decoded.meta.partial);
+    assert_eq!(decoded.errors[0].source_id, None);
+    assert_eq!(decoded.errors[0].message, "remote service unavailable");
+
+    let mut wrong_echo = request;
+    wrong_echo.limit = Some(30);
+    assert!(matches!(
+        decode_batch_for_request(response(33, 200, encoded), &wrong_echo),
+        Err(DecodeError::ContractViolation { request_id, .. })
+            if request_id == RequestId::new(33)
+    ));
+}
+
+#[test]
 fn request_aware_decoders_preserve_unknown_error_code_diagnostics() {
     let unknown_code = "FUTURE_SOURCE_ERROR";
 
