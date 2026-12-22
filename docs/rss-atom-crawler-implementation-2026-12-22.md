@@ -18,7 +18,7 @@
 
 RSS `<item>` 支持 `guid`、`title`、文本或 `href` 形式的 `link`、`pubDate`/`dc:date` 和 `description`。Atom `<entry>` 支持 `id`、`title`、`link rel="alternate"`、`published`/`updated` 和 `summary`/`content`。命名空间前缀按本地元素名识别；不会复制原始 HTML 或不受限正文。
 
-文章必须有非空 ID、标题和 HTTP(S) URL。URL 会去除 fragment，并拒绝控制字符、空 authority、userinfo、错误端口、反斜杠和非 HTTP(S) scheme。文章顺序按输入保持。相同规范 URL 只保留第一条，并返回 `CrawlDiagnostic::Duplicate`。没有日期的文章仍是合法文章，日期字段保持 `None`。
+文章必须有非空 ID、标题和 HTTP(S) URL。URL 会统一 scheme/host 大小写、去除默认端口、fragment、连续尾部斜杠和已知 tracking query key，并拒绝控制字符、空 authority、userinfo、错误端口、反斜杠和非 HTTP(S) scheme。文章顺序按输入保持。相同规范 URL 只保留第一条，并返回 `CrawlDiagnostic::Duplicate`。没有日期的文章仍是合法文章，日期字段保持 `None`。
 
 ## 3. 失败和限制
 

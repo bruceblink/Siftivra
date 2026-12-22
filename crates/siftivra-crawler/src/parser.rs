@@ -5,6 +5,7 @@ use quick_xml::encoding::DecodingReader;
 use quick_xml::events::{BytesRef, BytesStart, Event};
 use siftivra_contract::NewsItem;
 
+use crate::url::canonical_url;
 use crate::{
     CrawlBatch, CrawlDiagnostic, CrawlError, CrawlHealth, CrawlLimits, CrawlStatus, CrawledArticle,
     FeedFormat, PARSER_VERSION,
@@ -72,8 +73,7 @@ pub fn parse_feed(
                     let owned = start.to_owned();
                     let fields =
                         read_item(&mut reader, &owned, entry_format, item_index - 1, &limits)?;
-                    let article =
-                        normalize_item(source_id, fields, entry_format, item_index - 1, &limits)?;
+                    let article = normalize_item(source_id, fields, item_index - 1, &limits)?;
                     if seen.insert(article.canonical_key.clone()) {
                         items.push(article);
                     } else {
@@ -473,7 +473,6 @@ fn is_xml_character(character: char) -> bool {
 fn normalize_item(
     source_id: &str,
     fields: ItemFields,
-    format: FeedFormat,
     item_index: usize,
     limits: &CrawlLimits,
 ) -> Result<CrawledArticle, CrawlError> {
@@ -489,12 +488,13 @@ fn normalize_item(
         pub_date: crate::date_value(fields.date),
         extra: None,
     };
-    let _ = format;
     Ok(CrawledArticle {
         source_id: source_id.to_owned(),
         item,
         canonical_key: url,
         summary: fields.summary.filter(|value| !value.is_empty()),
+        author: None,
+        descendants: None,
     })
 }
 
@@ -541,52 +541,6 @@ fn attribute_value(start: &BytesStart<'_>, name: &str) -> Result<Option<String>,
         }
     }
     Ok(None)
-}
-
-fn canonical_url(value: &str) -> Option<String> {
-    let trimmed = value.trim();
-    let (scheme, remainder) = trimmed.split_once("://")?;
-    if !matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https")
-        || trimmed
-            .chars()
-            .any(|character| character.is_control() || character.is_whitespace())
-        || trimmed.contains('\\')
-        || trimmed.encode_utf16().count() > 4_096
-    {
-        return None;
-    }
-    let without_fragment = trimmed.split('#').next().unwrap_or(trimmed);
-    let authority = without_fragment
-        .split_once("://")?
-        .1
-        .split(['/', '?'])
-        .next()?;
-    if authority.is_empty() || authority.contains('@') {
-        return None;
-    }
-    if authority.starts_with('[') {
-        let close = authority.find(']')?;
-        let suffix = &authority[close + 1..];
-        if !suffix.is_empty() {
-            let port = suffix.strip_prefix(':')?;
-            if port.is_empty() || port.parse::<u16>().is_err() {
-                return None;
-            }
-        }
-    } else {
-        if authority.matches(':').count() > 1 {
-            return None;
-        }
-        if let Some((host, port)) = authority.rsplit_once(':')
-            && (host.is_empty() || port.is_empty() || port.parse::<u16>().is_err())
-        {
-            return None;
-        }
-    }
-    if remainder.is_empty() {
-        return None;
-    }
-    Some(without_fragment.to_owned())
 }
 
 fn validate_source_id(source_id: &str) -> Result<(), CrawlError> {

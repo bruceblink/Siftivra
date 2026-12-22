@@ -4,22 +4,29 @@
 //! bounded XML response and receives validated `NewsItem` values plus parser
 //! diagnostics. HTTP scheduling, permissions, redirects, conditional requests,
 //! and retry policy are separate adapter concerns.
+#![forbid(unsafe_code)]
 
+mod hackernews;
 mod parser;
+mod url;
 
 use serde_json::Value;
 use siftivra_contract::NewsItem;
 
+pub use hackernews::parse_hackernews;
 pub use parser::parse_feed;
 
 /// The parser contract version persisted with a crawl result.
 pub const PARSER_VERSION: &str = "rss-atom-v1";
+/// Parser contract version for the official Hacker News story endpoint.
+pub const HACKERNEWS_PARSER_VERSION: &str = "hackernews-api-v1";
 
 /// Feed syntax recognized by the parser.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FeedFormat {
     Rss2,
     Atom,
+    HackerNewsApi,
 }
 
 /// Bounds applied before a parser can emit data.
@@ -49,6 +56,10 @@ pub struct CrawledArticle {
     pub item: NewsItem,
     pub canonical_key: String,
     pub summary: Option<String>,
+    /// Optional author metadata supplied by a source adapter.
+    pub author: Option<String>,
+    /// Optional source-specific descendant count, such as Hacker News comments.
+    pub descendants: Option<u64>,
 }
 
 impl CrawledArticle {
@@ -63,6 +74,10 @@ pub enum CrawlDiagnostic {
     Duplicate {
         item_index: usize,
         canonical_key: String,
+    },
+    Skipped {
+        item_index: usize,
+        reason: &'static str,
     },
 }
 
@@ -104,6 +119,7 @@ pub enum CrawlError {
     },
     InvalidSourceId,
     MalformedXml(String),
+    MalformedJson(String),
     UnsupportedFormat,
     ItemLimitExceeded {
         max: usize,
@@ -137,6 +153,7 @@ impl std::fmt::Display for CrawlError {
             }
             Self::InvalidSourceId => formatter.write_str("source id is invalid"),
             Self::MalformedXml(message) => write!(formatter, "malformed feed XML: {message}"),
+            Self::MalformedJson(message) => write!(formatter, "malformed crawler JSON: {message}"),
             Self::UnsupportedFormat => formatter.write_str("feed root is not RSS or Atom"),
             Self::ItemLimitExceeded { max } => {
                 write!(formatter, "feed contains more than {max} items")

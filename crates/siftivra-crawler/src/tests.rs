@@ -178,6 +178,13 @@ fn enforces_contract_field_bounds() {
         parse_feed("rss", invalid_port, CrawlLimits::default()),
         Err(CrawlError::InvalidUrl { item_index: 0 })
     );
+
+    let normalized = br#"<rss><channel><item><guid>normalized</guid><title>Title</title><link>HTTPS://WWW.Example.test:443/story/?utm_source=feed&amp;keep=1#fragment</link></item></channel></rss>"#;
+    let result = parse_feed("rss", normalized, CrawlLimits::default()).expect("URL normalizes");
+    assert_eq!(
+        result.items[0].item.url,
+        "https://example.test/story?keep=1"
+    );
 }
 
 #[test]
@@ -198,4 +205,181 @@ fn doctype_is_rejected() {
         parse_feed("rss", xml, CrawlLimits::default()),
         Err(CrawlError::MalformedXml(_))
     ));
+}
+
+#[test]
+fn parses_hackernews_story_metadata_and_preserves_order() {
+    let input = br#"[
+        {"id": 42, "type": "story", "title": "First", "url": "https://example.test/first#comments", "time": 1700000000, "by": "alice", "descendants": 3, "unknown": {"ignored": true}},
+        {"id": 43, "type": "story", "title": "Second", "url": "https://example.test/second", "time": "1700000001", "by": "bob", "descendants": 0}
+    ]"#;
+    let result = parse_hackernews("hackernews", input, CrawlLimits::default())
+        .expect("Hacker News stories parse");
+    assert_eq!(result.format, FeedFormat::HackerNewsApi);
+    assert_eq!(result.parser_version, HACKERNEWS_PARSER_VERSION);
+    assert_eq!(result.status, CrawlStatus::Complete);
+    assert_eq!(result.health, CrawlHealth::Healthy);
+    assert_eq!(result.items.len(), 2);
+    assert_eq!(result.items[0].id(), "42");
+    assert_eq!(
+        result.items[0].item.pub_date,
+        Some(serde_json::json!(1_700_000_000_000_u64))
+    );
+    assert_eq!(result.items[0].author.as_deref(), Some("alice"));
+    assert_eq!(result.items[0].descendants, Some(3));
+    assert_eq!(result.items[0].item.url, "https://example.test/first");
+    assert_eq!(result.items[1].id(), "43");
+}
+
+#[test]
+fn skips_non_story_dead_deleted_and_missing_url_items_with_diagnostics() {
+    let input = br#"[
+        {"id": 1, "type": "comment", "text": "do not retain"},
+        {"id": 5, "type": "poll", "title": "Poll", "time": 1700000000},
+        {"id": 6, "type": "job", "title": "Job", "time": 1700000000},
+        {"id": 2, "type": "story", "title": "Deleted", "url": "https://example.test/deleted", "time": 1700000000, "deleted": true},
+        {"id": 3, "type": "story", "title": "Dead", "url": "https://example.test/dead", "time": 1700000000, "dead": true},
+        {"id": 4, "type": "story", "title": "Ask without URL", "time": 1700000000}
+    ]"#;
+    let result = parse_hackernews("hackernews", input, CrawlLimits::default())
+        .expect("skipped records remain a valid diagnostic result");
+    assert_eq!(result.status, CrawlStatus::Empty);
+    assert_eq!(result.health, CrawlHealth::Empty);
+    assert!(result.items.is_empty());
+    assert_eq!(result.diagnostics.len(), 6);
+    assert!(
+        result
+            .diagnostics
+            .iter()
+            .all(|diagnostic| matches!(diagnostic, CrawlDiagnostic::Skipped { .. }))
+    );
+}
+
+#[test]
+fn rejects_invalid_hackernews_story_fields_fail_closed() {
+    let invalid_id = br#"{"id":"not-numeric","type":"story","title":"Title","url":"https://example.test","time":1700000000}"#;
+    assert!(matches!(
+        parse_hackernews("hackernews", invalid_id, CrawlLimits::default()),
+        Err(CrawlError::InvalidItem { .. })
+    ));
+
+    let missing_title =
+        br#"{"id":1,"type":"story","url":"https://example.test","time":1700000000}"#;
+    assert_eq!(
+        parse_hackernews("hackernews", missing_title, CrawlLimits::default()),
+        Err(CrawlError::MissingField {
+            item_index: 0,
+            field: "title"
+        })
+    );
+
+    let missing_time = br#"{"id":1,"type":"story","title":"Title","url":"https://example.test"}"#;
+    assert_eq!(
+        parse_hackernews("hackernews", missing_time, CrawlLimits::default()),
+        Err(CrawlError::MissingField {
+            item_index: 0,
+            field: "time"
+        })
+    );
+}
+
+#[test]
+fn hackernews_duplicates_bounds_and_malformed_json_fail_closed() {
+    let duplicate = br#"[
+        {"id":1,"type":"story","title":"One","url":"https://example.test/story#one","time":1700000000},
+        {"id":2,"type":"story","title":"Two","url":"https://example.test/story#two","time":1700000001}
+    ]"#;
+    let result = parse_hackernews("hackernews", duplicate, CrawlLimits::default())
+        .expect("duplicate URLs remain diagnostic");
+    assert_eq!(result.items.len(), 1);
+    assert!(matches!(
+        result.diagnostics.as_slice(),
+        [CrawlDiagnostic::Duplicate { .. }]
+    ));
+
+    assert!(matches!(
+        parse_hackernews("hackernews", b"{bad", CrawlLimits::default()),
+        Err(CrawlError::MalformedJson(_))
+    ));
+    let too_many = br#"[{"id":1,"type":"story","title":"One","url":"https://example.test","time":1700000000},{"id":2,"type":"story","title":"Two","url":"https://example.test/two","time":1700000001}]"#;
+    assert_eq!(
+        parse_hackernews(
+            "hackernews",
+            too_many,
+            CrawlLimits {
+                max_items: 1,
+                ..CrawlLimits::default()
+            },
+        ),
+        Err(CrawlError::ItemLimitExceeded { max: 1 })
+    );
+}
+
+#[test]
+fn hackernews_text_url_and_timestamp_bounds_are_checked() {
+    let long_title = serde_json::json!({
+        "id": 1,
+        "type": "story",
+        "title": "x".repeat(10),
+        "url": "https://example.test",
+        "time": 1700000000
+    });
+    let input = serde_json::to_vec(&long_title).expect("fixture serializes");
+    assert!(matches!(
+        parse_hackernews(
+            "hackernews",
+            &input,
+            CrawlLimits {
+                max_text_utf16: 2,
+                ..CrawlLimits::default()
+            },
+        ),
+        Err(CrawlError::FieldTooLong { field: "title", .. })
+    ));
+
+    let invalid_time =
+        br#"{"id":1,"type":"story","title":"Title","url":"https://example.test","time":0}"#;
+    assert!(matches!(
+        parse_hackernews("hackernews", invalid_time, CrawlLimits::default()),
+        Err(CrawlError::InvalidItem { .. })
+    ));
+
+    let too_large = br#"{"id":1,"type":"story","title":"Title","url":"https://example.test","time":1700000000}"#;
+    assert!(matches!(
+        parse_hackernews(
+            "hackernews",
+            too_large,
+            CrawlLimits {
+                max_bytes: too_large.len() - 1,
+                ..CrawlLimits::default()
+            },
+        ),
+        Err(CrawlError::InputTooLarge { .. })
+    ));
+
+    let long_url = serde_json::json!({
+        "id": 1,
+        "type": "story",
+        "title": "Title",
+        "url": format!("https://example.test/{}", "x".repeat(4_100)),
+        "time": 1700000000
+    });
+    let input = serde_json::to_vec(&long_url).expect("fixture serializes");
+    assert!(matches!(
+        parse_hackernews("hackernews", &input, CrawlLimits::default()),
+        Err(CrawlError::FieldTooLong { field: "url", .. })
+    ));
+
+    let deep_unknown = br#"{"id":1,"type":"story","title":"Title","url":"https://example.test","time":1700000000,"unknown":{"nested":true}}"#;
+    assert_eq!(
+        parse_hackernews(
+            "hackernews",
+            deep_unknown,
+            CrawlLimits {
+                max_depth: 1,
+                ..CrawlLimits::default()
+            },
+        ),
+        Err(CrawlError::DepthLimitExceeded { max: 1 })
+    );
 }
