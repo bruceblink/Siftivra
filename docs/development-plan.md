@@ -2,7 +2,7 @@
 
 当前 S2。S1 阶段验收已通过，进入 S2 开发；原项目继续运行。S2 尚未完成，不得提前标记完成。工期为工程量级粗估，不是承诺。
 
-当前验收基线为 `b852509`（运行时代码基线为 `62e7b2e`，最新文档基线为 `dcebb11`）。显式 `SIFTIVRA_STORAGE_PATH` 的桌面 reading/history worker 已切换到有界 plain SQLite，运行路径不依赖 KeyProvider、Keychain 或 StorageKey；默认无环境变量继续为 `SessionOnly`。`PersistenceState` 仅表示 `SessionOnly/Starting/Ready/Unavailable`，worker stop、generation rollover/quiesce、旧事件丢弃、scope/query 隔离、错误可见和关闭重开边界保持不变；主线 Lock/Unlock 控件和未使用的 `account_session.rs` 已移除。当前 API tests 为 61/61，contract tests 为 55/55，storage tests 为 61/61，desktop tests 为 96/96，S2 前置切片计数为 114。SQLCipher、KeyProvider、Keychain 和加密导出/恢复代码保留为可选兼容能力，不作为当前 S2 退出条件。
+当前验收基线为 `652f5f3`（最新运行时代码基线为 `29592d4`；URL 安全校验实现为 `04a1e41`）。显式 `SIFTIVRA_STORAGE_PATH` 的桌面 reading/history worker 已切换到有界 plain SQLite，运行路径不依赖 KeyProvider、Keychain 或 StorageKey；默认无环境变量继续为 `SessionOnly`。`PersistenceState` 仅表示 `SessionOnly/Starting/Ready/Unavailable`，worker stop、generation rollover/quiesce、旧事件丢弃、scope/query 隔离、错误可见和关闭重开边界保持不变；主线 Lock/Unlock 控件和未使用的 `account_session.rs` 已移除。当前 API tests 为 63/63，contract tests 为 57/57，storage tests 为 61/61，desktop tests 为 96/96，S2 前置切片计数为 117。SQLCipher、KeyProvider、Keychain 和加密导出/恢复代码保留为可选兼容能力，不作为当前 S2 退出条件。
 
 范围调整（2026-12-21）：正式 account/login、Keychain 生命周期、桌面 app lock/unlock 和本机数据加密不属于当前主线。默认运行路径保持 `SessionOnly`；显式路径使用 plain SQLite。公开 LatestNews article-search 的 `q=rust` 与 `q=rust&source=hackernews` 样本均返回 `event_ids=0`，因此未发送 event GET；这是公开测试数据限制。事件 endpoint 未执行，仅保留为 eventId 出现后的可选后续审查，不作为当前 S2 必需验收；本地 contract/fixture 已完成事件分页验证。后续主线聚焦真实 UI/响应式验收、远端显式 opt-in、worker recovery 和完整服务兼容性。
 
@@ -11,6 +11,8 @@
 当前 S2 软件门槛包括 contract/API/core/desktop worker 的确定性测试、local fixture、低频只读服务兼容、plain SQLite 的确定性与隔离故障检查，以及未覆盖的软件 `partial/error`、selector 和 request echo 向量。kernel panic、断电、完整主机恢复、真实硬件窗口拖动和跨设备实机操作属于平台后续证据，不阻塞当前软件层开发；这些检查保留未执行事实和风险，不写成通过。跨版本和跨设备恢复在缺少旧格式、密钥包装、身份绑定、冲突处理或恢复协议时属于未定义的软件产品范围，必须先有独立 ADR 和协议输入，不实现猜测性迁移。
 
 2026-12-21 软件层 S2 gate 审计（报告见 [`docs/software-s2-gate-audit-2026-12-21.md`](software-s2-gate-audit-2026-12-21.md)）：软件测试、contract/API/core、desktop worker（96/96）、storage（61/61）、local History/event fixture、node/sources 及完整 source batch `limit=1/20` 覆盖通过；selector/latest/partial/error/request echo 全向量及 TS/Rust 100% 覆盖仍为 partial。平台检查为 nonblocking；跨版本/跨设备协议未定义，不猜测实现。当前下一步是补齐软件向量。
+
+2026-12-22 软件层增量：`04a1e41` 收紧 `SourceMetadataItem.home`、`NodeIdentity.homepage`、文章主 URL 和 `mobileUrl` 的 HTTP(S) authority 校验，拒绝缺少主机、userinfo、非法端口、反斜杠和控制字符，并新增 contract 回归；`cargo test -p siftivra-contract --locked` 为 `57/57`。`29592d4` 新增 selector-only `latest=true` 的 request-aware batch 回归，覆盖 partial、omitted source、source-specific error 和错误 selector echo；`cargo test -p siftivra-api --locked --test response_decode` 为 `21/21`，完整 `cargo test -p siftivra-api --locked` 为 `63/63`。`652f5f3` 将验收标准调整为软件优先，明确平台/硬件检查保留风险但不阻塞当前软件层 S2；S2 仍未完成，下一步继续补齐软件 selector/latest/partial/error/request echo 向量。
 
 2026-12-21 主线增量：`fafe2b5` 统一 History archive 行字段映射与 History 请求的 `source_id` 校验，使用首字符 ASCII 字母数字、控制/空白字符拒绝和 UTF-16 ≤160 边界，并通过 `cargo test -p siftivra-contract --locked`（54/54）；`86d99a4` 保留远端完整刷新前的来源筛选，来源在新结果中消失时才回退到 `All sources`，新增两条桌面回归测试并通过 desktop 84/84。两项修复均不改变账户、Keychain 或本机加密范围。S2 仍未通过。
 
