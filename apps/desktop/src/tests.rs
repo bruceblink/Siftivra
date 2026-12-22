@@ -232,6 +232,67 @@ fn invalid_extra_date_uses_updated_time_fallback() {
 }
 
 #[test]
+fn numeric_pub_dates_are_formatted_as_utc_rfc3339() {
+    let source = serde_json::from_value::<SourceResponse>(serde_json::json!({
+        "id": "hackernews",
+        "status": "success",
+        "updatedTime": "2026-12-20T03:00:00Z",
+        "items": [{
+            "id": "seconds",
+            "title": "Seconds timestamp",
+            "url": "https://example.test/articles/seconds",
+            "pubDate": 1797734700
+        }, {
+            "id": "milliseconds",
+            "title": "Milliseconds timestamp",
+            "url": "https://example.test/articles/milliseconds",
+            "pubDate": 1797734700123_u64
+        }, {
+            "id": "numeric-string",
+            "title": "Numeric string timestamp",
+            "url": "https://example.test/articles/numeric-string",
+            "pubDate": "1797733800"
+        }]
+    }))
+    .expect("numeric date source fixture should decode");
+
+    let items = source_items_to_feed(source);
+
+    assert_eq!(items[0].published_at, "2026-12-20T02:45:00Z");
+    assert_eq!(items[1].published_at, "2026-12-20T02:45:00.123Z");
+    assert_eq!(items[2].published_at, "2026-12-20T02:30:00Z");
+}
+
+#[test]
+fn string_dates_stay_unchanged_and_invalid_numbers_use_updated_time() {
+    let source = serde_json::from_value::<SourceResponse>(serde_json::json!({
+        "id": "mixed-source",
+        "status": "success",
+        "updatedTime": "2026-12-20T03:00:00Z",
+        "items": [{
+            "id": "string-date",
+            "title": "String date",
+            "url": "https://example.test/articles/string-date",
+            "pubDate": "2026-12-20T02:45:00+01:00"
+        }, {
+            "id": "invalid-number",
+            "title": "Invalid number",
+            "url": "https://example.test/articles/invalid-number",
+            "pubDate": -1
+        }]
+    }))
+    .expect("mixed date source fixture should decode");
+
+    let items = source_items_to_feed(source);
+
+    assert_eq!(
+        items[0].published_at,
+        "2026-12-20T02:45:00+01:00"
+    );
+    assert_eq!(items[1].published_at, "2026-12-20T03:00:00Z");
+}
+
+#[test]
 fn remote_loader_rejects_invalid_base_url_before_network_io() {
     let error = load_remote_items("file:///tmp/news").expect_err("file URL must be rejected");
 

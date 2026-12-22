@@ -5,6 +5,7 @@ use siftivra_api::{
     UreqTransport, build_source_batch_request,
     decode_batch_for_request, decode_sources,
 };
+use serde_json::Value;
 use siftivra_contract::{
     ArticleSearchResponse, SourceResponse, normalize_history_since,
 };
@@ -328,13 +329,116 @@ pub(crate) fn source_items_to_feed(source: SourceResponse) -> Vec<FeedItem> {
                         .filter(|value| normalize_history_since(value).is_some())
                 })
                 .unwrap_or(&updated_time);
-            let published_at = published_value
-                .as_str()
-                .map(str::to_owned)
-                .unwrap_or_else(|| published_value.to_string());
+            let published_at = display_published_at(published_value);
             FeedItem::new(id, item.title, item.url, published_at, source_id.clone())
         })
         .collect()
+}
+
+/// Keeps source-provided date strings intact and formats numeric Unix dates
+/// before they reach the Rune text layer. A malformed or out-of-display-range
+/// number remains visible as the original JSON value instead of being replaced
+/// with a fabricated timestamp.
+fn display_published_at(value: &Value) -> String {
+    if is_numeric_timestamp(value)
+        && let Some(milliseconds) = normalize_history_since(value).and_then(|value| value.as_u64())
+        && let Some(formatted) = format_unix_millis(milliseconds)
+    {
+        return formatted;
+    }
+    value
+        .as_str()
+        .map(str::to_owned)
+        .unwrap_or_else(|| value.to_string())
+}
+
+fn is_numeric_timestamp(value: &Value) -> bool {
+    match value {
+        Value::Number(_) => true,
+        Value::String(value) => is_numeric_timestamp_string(value.trim()),
+        Value::Null | Value::Bool(_) | Value::Array(_) | Value::Object(_) => false,
+    }
+}
+
+fn is_numeric_timestamp_string(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    let mut index = 0;
+    if matches!(bytes.first(), Some(b'+' | b'-')) {
+        index = 1;
+    }
+    if index == bytes.len() {
+        return false;
+    }
+    let mut digits = 0;
+    let mut dots = 0;
+    for byte in &bytes[index..] {
+        if byte.is_ascii_digit() {
+            digits += 1;
+        } else if *byte == b'.' {
+            dots += 1;
+            if dots > 1 {
+                return false;
+            }
+        } else {
+            return false;
+        }
+    }
+    digits > 0
+}
+
+/// Formats a validated positive Unix millisecond value as UTC RFC 3339.
+///
+/// The contract accepts a larger range than the four digit year supported by
+/// this compact display formatter. Values outside that display range return
+/// `None` and remain visible in their original representation.
+fn format_unix_millis(milliseconds: u64) -> Option<String> {
+    const MILLIS_PER_DAY: u64 = 86_400_000;
+    const MILLIS_PER_HOUR: u64 = 3_600_000;
+    const MILLIS_PER_MINUTE: u64 = 60_000;
+    const MILLIS_PER_SECOND: u64 = 1_000;
+
+    let days = i64::try_from(milliseconds / MILLIS_PER_DAY).ok()?;
+    let day_millis = milliseconds % MILLIS_PER_DAY;
+    let (year, month, day) = civil_date_from_days(days)?;
+    if !(0..=9_999).contains(&year) {
+        return None;
+    }
+    let hour = day_millis / MILLIS_PER_HOUR;
+    let minute = (day_millis % MILLIS_PER_HOUR) / MILLIS_PER_MINUTE;
+    let second = (day_millis % MILLIS_PER_MINUTE) / MILLIS_PER_SECOND;
+    let millisecond = day_millis % MILLIS_PER_SECOND;
+    Some(if millisecond == 0 {
+        format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
+    } else {
+        format!(
+            "{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.{millisecond:03}Z"
+        )
+    })
+}
+
+/// Converts days since 1970-01-01 to a proleptic Gregorian calendar date.
+/// This is the bounded inverse of the date arithmetic used by the core feed
+/// sorter and does not allocate or depend on a platform time zone database.
+fn civil_date_from_days(days: i64) -> Option<(i64, u8, u8)> {
+    let z = days.checked_add(719_468)?;
+    let era = if z >= 0 {
+        z / 146_097
+    } else {
+        (z - 146_096) / 146_097
+    };
+    let day_of_era = z - era * 146_097;
+    let year_of_era = (day_of_era - day_of_era / 1_460 + day_of_era / 36_524
+        - day_of_era / 146_096)
+        / 365;
+    let year = year_of_era + era * 400;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_prime = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_prime + 2) / 5 + 1;
+    let month = month_prime + if month_prime < 10 { 3 } else { -9 };
+    let year = year + i64::from(month <= 2);
+    let month = u8::try_from(month).ok()?;
+    let day = u8::try_from(day).ok()?;
+    Some((year, month, day))
 }
 
 /// Loads a validated history search only after the caller explicitly selects
