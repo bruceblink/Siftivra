@@ -5,7 +5,9 @@ use siftivra_api::{
     SourceBatchRequest, UreqTransport, build_source_batch_request, decode_batch,
     decode_batch_for_request, decode_sources,
 };
-use siftivra_contract::{ArticleSearchResponse, SourceResponse};
+use siftivra_contract::{
+    ArticleSearchResponse, SourceResponse, normalize_history_since,
+};
 use siftivra_core::feed::{ApplyOutcome, FeedItem, Reducer, Scope, SourceResult};
 
 use crate::remote_feed_result::RemoteFeedResult;
@@ -309,9 +311,9 @@ pub(crate) fn load_remote_items_for_source_with_transport(
     ))
 }
 
-/// Maps a validated source response into core feed rows. LatestNews uses the
-/// source update time when an item has no publication date, so an otherwise
-/// valid undated row remains visible and has a deterministic sort position.
+/// Maps a validated source response into core feed rows. LatestNews uses an
+/// item's `extra.date` before the source update time when `pubDate` is absent.
+/// This keeps the normalized item time and fallback ordering consistent.
 pub(crate) fn source_items_to_feed(source: SourceResponse) -> Vec<FeedItem> {
     let source_id = source.id;
     let updated_time = source.updated_time;
@@ -324,7 +326,17 @@ pub(crate) fn source_items_to_feed(source: SourceResponse) -> Vec<FeedItem> {
                 .as_str()
                 .map(str::to_owned)
                 .unwrap_or_else(|| item.id.to_string());
-            let published_value = item.pub_date.as_ref().unwrap_or(&updated_time);
+            let published_value = item
+                .pub_date
+                .as_ref()
+                .filter(|value| normalize_history_since(value).is_some())
+                .or_else(|| {
+                    item.extra
+                        .as_ref()
+                        .and_then(|extra| extra.get("date"))
+                        .filter(|value| normalize_history_since(value).is_some())
+                })
+                .unwrap_or(&updated_time);
             let published_at = published_value
                 .as_str()
                 .map(str::to_owned)

@@ -180,6 +180,48 @@ fn undated_source_items_use_updated_time_and_sort_stably() {
 }
 
 #[test]
+fn source_item_extra_date_precedes_updated_time_fallback() {
+    let source = serde_json::from_value::<SourceResponse>(serde_json::json!({
+        "id": "hackernews",
+        "status": "success",
+        "updatedTime": "2026-12-20T03:00:00Z",
+        "items": [{
+            "id": "extra-date",
+            "title": "Extra date article",
+            "url": "https://example.test/articles/extra-date",
+            "extra": {"date": "2026-12-20T02:50:00Z"}
+        }]
+    }))
+    .expect("extra date source fixture should decode");
+
+    let items = source_items_to_feed(source);
+
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].published_at, "2026-12-20T02:50:00Z");
+}
+
+#[test]
+fn invalid_extra_date_uses_updated_time_fallback() {
+    let source = serde_json::from_value::<SourceResponse>(serde_json::json!({
+        "id": "hackernews",
+        "status": "success",
+        "updatedTime": "2026-12-20T03:00:00Z",
+        "items": [{
+            "id": "invalid-extra-date",
+            "title": "Invalid extra date article",
+            "url": "https://example.test/articles/invalid-extra-date",
+            "extra": {"date": {"not": "a date"}}
+        }]
+    }))
+    .expect("invalid extra date fixture should decode");
+
+    let items = source_items_to_feed(source);
+
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].published_at, "2026-12-20T03:00:00Z");
+}
+
+#[test]
 fn remote_loader_rejects_invalid_base_url_before_network_io() {
     let error = load_remote_items("file:///tmp/news").expect_err("file URL must be rejected");
 
