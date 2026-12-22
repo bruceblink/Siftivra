@@ -129,6 +129,43 @@ fn partial_source_error_is_visible_and_keeps_old_feed() {
 }
 
 #[test]
+fn unrelated_source_error_is_remote_error_and_keeps_old_feed() {
+    let _fixture_lock = fixture_lock();
+    let (base_url, worker) = start_batch_fixture(batch_body(
+        true,
+        Some("unrelated-source"),
+        "unrelated source failed",
+    ));
+    let previous_item = old_item();
+    let mut state = State {
+        remote_base_url: TextEdit::new(base_url),
+        feed_items: vec![previous_item.clone()],
+        ..State::default()
+    };
+
+    state.begin_remote_refresh();
+    let mut changed = false;
+    for _ in 0..100 {
+        if state.poll_remote() {
+            changed = true;
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(changed, "remote worker did not publish the contract error");
+    worker.join().expect("batch fixture worker");
+
+    let FeedStatus::RemoteError(error) = &state.status else {
+        panic!("expected RemoteError, got {:?}", state.status);
+    };
+    assert!(
+        error.contains("violates the wire contract"),
+        "unexpected contract error: {error}"
+    );
+    assert_eq!(state.feed_items, vec![previous_item]);
+}
+
+#[test]
 fn partial_generic_error_is_visible_and_keeps_old_feed() {
     assert_remote_degraded(
         batch_body(true, None, "remote service unavailable"),
