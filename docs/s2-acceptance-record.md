@@ -9,7 +9,7 @@
 - 当前文档基线：`652f5f3`（`docs: prioritize software acceptance`；前置运行时代码基线为 `29592d4`，URL 安全校验实现为 `04a1e41`）
 - 历史文档基线：`3ab550b`（`docs: propose storage encryption ADR`；提案形成时记录加密方向，不改变运行时代码）
 - 历史运行时代码基线：`b262327`（`fix(desktop): make key identities collision safe`；前置 `d1cbe98`（`fix(storage): reject symlink restore sources`）；前置 `90b6990`、`60a534d`、`3def26e`、`de862eb`；已实现 SQLCipher encrypted Storage、整库 encrypted restore、explicit key rotation，并补充 restore schema v3 fail-closed、symlink source 拒绝和 collision-safe profile/account KeyProvider identity 回归。）
-- 当前验收基线：`652f5f3`（运行时代码基线为 `b5921b7`，桌面数据映射切片为 `e984e46`，最新只读审查报告为 `31972df / docs/full-selector-matrix-audit-2026-12-22.md`，最新差分审查报告为 `c566a7d / docs/ts-rust-diff-audit-2026-12-22.md`，URL 安全校验实现为 `04a1e41`；前置 `0d0726c`、`efb2e96`、`d6ca40f`、`d091409`、`8372771`、`3017ec9`、`f96345b`、`87d82bb` 和 `820fcf5`）。显式 `SIFTIVRA_STORAGE_PATH` 的 reading/history worker 使用 plain SQLite，不依赖 KeyProvider、Keychain 或 StorageKey；`PersistenceState` 为 `SessionOnly/Starting/Ready/Unavailable`，主线 Lock/Unlock 控件和未使用的 account/session 骨架已移除。
+- 当前验收基线：`652f5f3`（运行时代码基线为 `b5921b7`，桌面数据映射切片为 `e984e46`，最新只读复核报告为 [`docs/realtime-selector-recheck-2026-12-22.md`](realtime-selector-recheck-2026-12-22.md)，前序有界矩阵报告为 `31972df / docs/full-selector-matrix-audit-2026-12-22.md`，剩余 column 报告为 `0c9ca64 / docs/full-selector-remaining-columns-audit-2026-12-22.md`，最新差分审查报告为 `c566a7d / docs/ts-rust-diff-audit-2026-12-22.md`，URL 安全校验实现为 `04a1e41`；前置 `0d0726c`、`efb2e96`、`d6ca40f`、`d091409`、`8372771`、`3017ec9`、`f96345b`、`87d82bb` 和 `820fcf5`）。显式 `SIFTIVRA_STORAGE_PATH` 的 reading/history worker 使用 plain SQLite，不依赖 KeyProvider、Keychain 或 StorageKey；`PersistenceState` 为 `SessionOnly/Starting/Ready/Unavailable`，主线 Lock/Unlock 控件和未使用的 account/session 骨架已移除。
 - 当前验证计数：API 69、contract 61、core 43、storage 61、desktop 100。
 - 范围调整（2026-12-21）：正式 account/login、Keychain 生命周期、桌面 app lock/unlock 和本机存储加密不属于当前 S2 必需功能。默认路径保持 `SessionOnly`；显式 `SIFTIVRA_STORAGE_PATH` 已使用有界 plain SQLite worker。SQLCipher/Keychain/加密导出恢复代码和历史证据保留为可选兼容能力，不作为 S2 退出条件。
 
@@ -76,6 +76,10 @@
 2026-12-22 selector 有界矩阵只读审查：`31972df` 报告 [`docs/full-selector-matrix-audit-2026-12-22.md`](full-selector-matrix-audit-2026-12-22.md)，覆盖 3 个 column-only、3 个 type-only 和 1 个 column+type 请求；全部 HTTP `200`、request-aware decode PASS，`latest=true, limit=1`，并记录 `partial`、`error` 和 request echo。这是有界矩阵，完整 selector、显式 source/since 和故障注入仍未执行。
 
 `b5921b7` 增加本地 7×3 selector cartesian regression，覆盖所有 column/type 组合、request-aware echo、partial/generic error 和错误 echo fail-closed；`cargo test -p siftivra-api --locked --test response_decode` 通过 `26/26`，API tests 达到 `69/69`。完整远端矩阵仍未完成，S2 仍未通过。
+
+`0c9ca64` 的 [`docs/full-selector-remaining-columns-audit-2026-12-22.md`](full-selector-remaining-columns-audit-2026-12-22.md) 记录剩余 column-only 低频审查：`world`、`tech`、`focus` 通过 HTTP `200` 和 request-aware decode；`realtime` 首次和一次复核均为 HTTP `503`，没有 batch contract 或 echo 证据。
+
+[`docs/realtime-selector-recheck-2026-12-22.md`](realtime-selector-recheck-2026-12-22.md) 进一步复核同一 `realtime` selector。node/sources 通过，服务目录存在 `realtime` column 但 enabled source 数量为 `0`；`column=realtime, latest=true, limit=1` 首次和复核均为 HTTP `503`，非 2xx 按状态拒绝，未解析 batch。该结果保留服务可用性证据缺口，不归因于客户端缺陷；请求无认证、无写入、无 event，S2 仍未通过。
 
 ## 已完成切片
 

@@ -2,7 +2,7 @@
 
 当前 S2。S1 阶段验收已通过，进入 S2 开发；原项目继续运行。S2 尚未完成，不得提前标记完成。工期为工程量级粗估，不是承诺。
 
-当前验收基线为 `652f5f3`（最新运行时代码基线为 `b5921b7`；桌面数据映射切片为 `e984e46`；最新只读审查报告为 `31972df / docs/full-selector-matrix-audit-2026-12-22.md`；URL 安全校验实现为 `04a1e41`）。显式 `SIFTIVRA_STORAGE_PATH` 的桌面 reading/history worker 已切换到有界 plain SQLite，运行路径不依赖 KeyProvider、Keychain 或 StorageKey；默认无环境变量继续为 `SessionOnly`。`PersistenceState` 仅表示 `SessionOnly/Starting/Ready/Unavailable`，worker stop、generation rollover/quiesce、旧事件丢弃、scope/query 隔离、错误可见和关闭重开边界保持不变；主线 Lock/Unlock 控件和未使用的 `account_session.rs` 已移除。当前 API tests 为 69/69，contract tests 为 61/61，core tests 为 43/43，storage tests 为 61/61，desktop tests 为 100/100，S2 前置切片计数为 130。SQLCipher、KeyProvider、Keychain 和加密导出/恢复代码保留为可选兼容能力，不作为当前 S2 退出条件。
+当前验收基线为 `652f5f3`（最新运行时代码基线为 `b5921b7`；桌面数据映射切片为 `e984e46`；最新只读复核报告为 [`docs/realtime-selector-recheck-2026-12-22.md`](realtime-selector-recheck-2026-12-22.md)，前序有界矩阵报告为 `31972df / docs/full-selector-matrix-audit-2026-12-22.md`，剩余 column 报告为 `0c9ca64 / docs/full-selector-remaining-columns-audit-2026-12-22.md`；URL 安全校验实现为 `04a1e41`）。显式 `SIFTIVRA_STORAGE_PATH` 的桌面 reading/history worker 已切换到有界 plain SQLite，运行路径不依赖 KeyProvider、Keychain 或 StorageKey；默认无环境变量继续为 `SessionOnly`。`PersistenceState` 仅表示 `SessionOnly/Starting/Ready/Unavailable`，worker stop、generation rollover/quiesce、旧事件丢弃、scope/query 隔离、错误可见和关闭重开边界保持不变；主线 Lock/Unlock 控件和未使用的 `account_session.rs` 已移除。当前 API tests 为 69/69，contract tests 为 61/61，core tests 为 43/43，storage tests 为 61/61，desktop tests 为 100/100，S2 前置切片计数为 130。SQLCipher、KeyProvider、Keychain 和加密导出/恢复代码保留为可选兼容能力，不作为当前 S2 退出条件。
 
 范围调整（2026-12-21）：正式 account/login、Keychain 生命周期、桌面 app lock/unlock 和本机数据加密不属于当前主线。默认运行路径保持 `SessionOnly`；显式路径使用 plain SQLite。公开 LatestNews article-search 的 `q=rust` 与 `q=rust&source=hackernews` 样本均返回 `event_ids=0`，因此未发送 event GET；这是公开测试数据限制。事件 endpoint 未执行，仅保留为 eventId 出现后的可选后续审查，不作为当前 S2 必需验收；本地 contract/fixture 已完成事件分页验证。后续主线聚焦真实 UI/响应式验收、远端显式 opt-in、worker recovery 和完整服务兼容性。
 
@@ -39,6 +39,10 @@
 2026-12-22 TS/Rust 差分审查报告：`c566a7d / docs/ts-rust-diff-audit-2026-12-22.md`；已对齐行为；event limit=30、严格 source/name、未知 extra 字段是有意差异；完整服务矩阵/完整上游测试未执行，S2 未完成。
 
 2026-12-22 selector 有界矩阵只读审查：`31972df` 报告 [`docs/full-selector-matrix-audit-2026-12-22.md`](full-selector-matrix-audit-2026-12-22.md)，覆盖 3 个 column-only、3 个 type-only 和 1 个 column+type 请求；全部 HTTP `200`、request-aware decode PASS，`latest=true, limit=1`，并记录 `partial`、`error` 和 request echo。这是有界矩阵，完整 selector、显式 source/since 和故障注入仍未执行。
+
+2026-12-22 selector 剩余 column 低频只读审查：`0c9ca64` 报告 [`docs/full-selector-remaining-columns-audit-2026-12-22.md`](full-selector-remaining-columns-audit-2026-12-22.md)，动态目录中的 `world`、`tech`、`focus` column-only 请求均为 HTTP `200` 且 request-aware decode PASS；`realtime` 首次和一次复核均为 HTTP `503`，没有 batch contract 或 echo 证据。该报告补齐 7 个动态 column 中的 3 个成功样本，不能代表完整 selector 矩阵或 S2 完成。
+
+2026-12-22 `realtime` selector 受控复核：报告见 [`docs/realtime-selector-recheck-2026-12-22.md`](realtime-selector-recheck-2026-12-22.md)。node/sources 发现通过，目录存在 `realtime` column 但 enabled source 数量为 `0`；`column=realtime, latest=true, limit=1` 首次和一次复核均返回 HTTP `503`，按状态拒绝且未进入 batch 解码。该证据只记录服务可用性缺口，不归因于客户端实现缺陷；无认证、无写入、无 event 请求，S2 仍未完成。
 
 2026-12-21 主线增量：`fafe2b5` 统一 History archive 行字段映射与 History 请求的 `source_id` 校验，使用首字符 ASCII 字母数字、控制/空白字符拒绝和 UTF-16 ≤160 边界，并通过 `cargo test -p siftivra-contract --locked`（54/54）；`86d99a4` 保留远端完整刷新前的来源筛选，来源在新结果中消失时才回退到 `All sources`，新增两条桌面回归测试并通过 desktop 84/84。两项修复均不改变账户、Keychain 或本机加密范围。S2 仍未通过。
 
