@@ -4,12 +4,13 @@ use std::sync::{Mutex, mpsc};
 use std::thread::{self, JoinHandle};
 
 use rune::{Key, KeyEvent, TextEdit, Tx};
-use siftivra_core::feed::FeedItem;
+use siftivra_core::feed::{ApplyOutcome, FeedItem, Reducer, Scope, SourceResult};
+use siftivra_contract::SourceResponse;
 
 use crate::feed::{
     ALL_SOURCES, FIXTURE_REMOTE_BATCH_JSON, FIXTURE_SOURCES_JSON, FeedStatus, SourceOption,
     apply_fixture_result, load_fixture_items, load_remote_sources, safe_external_url,
-    validate_remote_base_url,
+    source_items_to_feed, validate_remote_base_url,
 };
 use crate::load_remote_items;
 use crate::state::{State, discover_remote_sources_with_base_url};
@@ -132,6 +133,50 @@ fn remote_loader_posts_batch_and_maps_feed_items() {
     assert_eq!(items[0].id, "fixture-rust-offline");
     assert_eq!(items[0].title, "How Rust makes offline apps reliable");
     assert!(items[0].source_ids.contains("hackernews"));
+}
+
+#[test]
+fn undated_source_items_use_updated_time_and_sort_stably() {
+    let make_source = |items: serde_json::Value| {
+        serde_json::from_value::<SourceResponse>(serde_json::json!({
+            "id": "hackernews",
+            "status": "success",
+            "updatedTime": "2026-12-20T03:00:00Z",
+            "items": items,
+        }))
+        .expect("undated source fixture should decode")
+    };
+    let make_snapshot = |source: SourceResponse| {
+        let mut reducer = Reducer::default();
+        let items = source_items_to_feed(source);
+        assert_eq!(
+            reducer.apply(Scope::new("undated-source"), SourceResult::complete(items)),
+            ApplyOutcome::Applied
+        );
+        reducer
+            .snapshot(Scope::new("undated-source"))
+            .expect("undated source snapshot")
+            .items()
+            .to_vec()
+    };
+    let undated = serde_json::json!({
+        "id": "undated",
+        "title": "Undated article",
+        "url": "https://example.test/articles/undated"
+    });
+    let dated = serde_json::json!({
+        "id": "dated",
+        "title": "Dated article",
+        "url": "https://example.test/articles/dated",
+        "pubDate": "2026-12-20T02:45:00Z"
+    });
+    let first = make_snapshot(make_source(serde_json::json!([dated.clone(), undated.clone()])));
+    let second = make_snapshot(make_source(serde_json::json!([undated, dated])));
+
+    assert_eq!(first, second);
+    assert_eq!(first.len(), 2);
+    assert_eq!(first[0].id, "undated");
+    assert_eq!(first[0].published_at, "2026-12-20T03:00:00Z");
 }
 
 #[test]

@@ -5,7 +5,7 @@ use siftivra_api::{
     SourceBatchRequest, UreqTransport, build_source_batch_request, decode_batch,
     decode_batch_for_request, decode_sources,
 };
-use siftivra_contract::ArticleSearchResponse;
+use siftivra_contract::{ArticleSearchResponse, SourceResponse};
 use siftivra_core::feed::{ApplyOutcome, FeedItem, Reducer, Scope, SourceResult};
 
 use crate::remote_feed_result::RemoteFeedResult;
@@ -251,31 +251,7 @@ pub(crate) fn load_fixture_items() -> Result<Vec<FeedItem>, String> {
     let batch = decode_batch(response)
         .map_err(|error| format!("fixture response decode failed: {error}"))?;
 
-    let items: Vec<_> = batch
-        .data
-        .into_iter()
-        .flat_map(|source| {
-            let source_id = source.id;
-            source.items.into_iter().map(move |item| {
-                let id = item
-                    .id
-                    .as_str()
-                    .map(str::to_owned)
-                    .unwrap_or_else(|| item.id.to_string());
-                let published_at = item
-                    .pub_date
-                    .as_ref()
-                    .map(|value| {
-                        value
-                            .as_str()
-                            .map(str::to_owned)
-                            .unwrap_or_else(|| value.to_string())
-                    })
-                    .unwrap_or_default();
-                FeedItem::new(id, item.title, item.url, published_at, source_id.clone())
-            })
-        })
-        .collect();
+    let items: Vec<_> = batch.data.into_iter().flat_map(source_items_to_feed).collect();
     let scope = Scope::from("offline-fixture");
     reduce_items(scope, items, "fixture")
 }
@@ -322,31 +298,7 @@ pub(crate) fn load_remote_items_for_source_with_transport(
     let partial = batch.meta.partial;
     let omitted_source_ids = batch.meta.omitted_source_ids.clone();
     let errors = batch.errors.clone();
-    let items: Vec<_> = batch
-        .data
-        .into_iter()
-        .flat_map(|source| {
-            let source_id = source.id;
-            source.items.into_iter().map(move |item| {
-                let id = item
-                    .id
-                    .as_str()
-                    .map(str::to_owned)
-                    .unwrap_or_else(|| item.id.to_string());
-                let published_at = item
-                    .pub_date
-                    .as_ref()
-                    .map(|value| {
-                        value
-                            .as_str()
-                            .map(str::to_owned)
-                            .unwrap_or_else(|| value.to_string())
-                    })
-                    .unwrap_or_default();
-                FeedItem::new(id, item.title, item.url, published_at, source_id.clone())
-            })
-        })
-        .collect();
+    let items: Vec<_> = batch.data.into_iter().flat_map(source_items_to_feed).collect();
     let scope = Scope::from("remote");
     let items = reduce_items(scope, items, "remote")?;
     Ok(RemoteFeedResult::from_parts(
@@ -355,6 +307,31 @@ pub(crate) fn load_remote_items_for_source_with_transport(
         items,
         errors,
     ))
+}
+
+/// Maps a validated source response into core feed rows. LatestNews uses the
+/// source update time when an item has no publication date, so an otherwise
+/// valid undated row remains visible and has a deterministic sort position.
+pub(crate) fn source_items_to_feed(source: SourceResponse) -> Vec<FeedItem> {
+    let source_id = source.id;
+    let updated_time = source.updated_time;
+    source
+        .items
+        .into_iter()
+        .map(move |item| {
+            let id = item
+                .id
+                .as_str()
+                .map(str::to_owned)
+                .unwrap_or_else(|| item.id.to_string());
+            let published_value = item.pub_date.as_ref().unwrap_or(&updated_time);
+            let published_at = published_value
+                .as_str()
+                .map(str::to_owned)
+                .unwrap_or_else(|| published_value.to_string());
+            FeedItem::new(id, item.title, item.url, published_at, source_id.clone())
+        })
+        .collect()
 }
 
 /// Loads a validated history search only after the caller explicitly selects
