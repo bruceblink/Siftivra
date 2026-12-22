@@ -695,6 +695,49 @@ fn request_aware_batch_decode_accepts_source_expansion_for_selectors() {
 }
 
 #[test]
+fn request_aware_batch_decode_accepts_latest_selector_expansion_with_partial_errors() {
+    let mut body = batch_echo_value();
+    body["meta"]["requestedSourceCount"] = serde_json::json!(2);
+    body["meta"]["resolvedSourceCount"] = serde_json::json!(1);
+    body["meta"]["partial"] = Value::Bool(true);
+    body["meta"]["omittedSourceIds"] = serde_json::json!(["missing-source"]);
+    body["meta"]["filters"]["sourceIds"] = serde_json::json!(["rss", "missing-source"]);
+    body["meta"]["filters"]["columns"] = serde_json::json!(["tech"]);
+    body["meta"]["filters"]["types"] = serde_json::json!(["realtime"]);
+    body["errors"] = serde_json::json!([{
+        "code": "SOURCE_UNAVAILABLE",
+        "sourceId": "missing-source",
+        "message": "source unavailable"
+    }]);
+
+    let request = SourceBatchRequest {
+        source_ids: vec!["rss".into()],
+        columns: vec!["tech".into()],
+        types: vec!["realtime".into()],
+        since: Some(serde_json::json!(1_780_000_000_000_u64)),
+        limit: Some(20),
+        latest: true,
+    };
+    let encoded = serde_json::to_vec(&body).expect("encode latest selector fixture");
+    let decoded = decode_batch_for_request(response(28, 200, encoded.clone()), &request)
+        .expect("latest selector expansion may return a partial response");
+    assert!(decoded.meta.partial);
+    assert_eq!(decoded.meta.omitted_source_ids, ["missing-source"]);
+    assert_eq!(
+        decoded.errors[0].source_id.as_deref(),
+        Some("missing-source")
+    );
+
+    let mut wrong_echo = request;
+    wrong_echo.columns = vec!["other".into()];
+    assert!(matches!(
+        decode_batch_for_request(response(29, 200, encoded), &wrong_echo),
+        Err(DecodeError::ContractViolation { request_id, .. })
+            if request_id == RequestId::new(29)
+    ));
+}
+
+#[test]
 fn request_aware_decoders_preserve_unknown_error_code_diagnostics() {
     let unknown_code = "FUTURE_SOURCE_ERROR";
 
