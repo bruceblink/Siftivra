@@ -15,6 +15,7 @@ use siftivra_core::refresh::{RefreshGate, Ticket};
 use siftivra_core::virtual_feed::{ScrollAnchor, VirtualFeedWindow};
 
 use crate::crawler_catalog::{CrawlerSourceSummary, reviewed_sources};
+use crate::crawler_fixture::load_mixed_language_fixture_items;
 use crate::design_system::Appearance;
 use crate::feed::{
     ALL_SOURCES, DEFAULT_HISTORY_QUERY, DEFAULT_REMOTE_SOURCE_ID, FeedStatus, HistorySearchResult,
@@ -224,6 +225,27 @@ impl State {
             state.set_reading_status(&article_id, ReadingStatus::Hidden);
         }
         state.set_workspace(Workspace::Hidden);
+    }
+
+    pub(crate) fn mixed_language_scene(state: &mut Self) {
+        state.cancel_remote_refresh();
+        match load_mixed_language_fixture_items() {
+            Ok(items) => {
+                state.source_options = source_options_for_items(&items);
+                state.feed_items = items;
+                state.selected_source = ALL_SOURCES.to_owned();
+                state.selected_item = Some("fixture-mixed-language".to_owned());
+                state.status = FeedStatus::Refreshed;
+                state.refreshed = true;
+            }
+            Err(error) => {
+                state.feed_items.clear();
+                state.selected_item = None;
+                state.status = FeedStatus::Error(error);
+                state.refreshed = false;
+            }
+        }
+        state.workspace = Workspace::Feed;
     }
 
     pub(crate) fn refresh_fixture(&mut self) {

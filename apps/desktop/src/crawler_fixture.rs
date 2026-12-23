@@ -59,6 +59,37 @@ pub(crate) fn load_crawler_fixture_items() -> Result<Vec<FeedItem>, String> {
     load_crawler_items_from_inputs(RSS_FIXTURE, HACKERNEWS_FIXTURE)
 }
 
+/// Builds a bounded, offline fixture for UI text shaping and wrapping checks.
+/// The item enters the same core reducer boundary as the normal crawler fixture;
+/// it never represents a reviewed or network-backed source.
+pub(crate) fn load_mixed_language_fixture_items() -> Result<Vec<FeedItem>, String> {
+    let title = format!(
+        "系统设计：Rust の未来 🚀 — {}",
+        "A".repeat(180)
+    );
+    let source = format!("source-{}-研究", "x".repeat(64));
+    let url = format!(
+        "https://example.test/articles/{}",
+        "segment/".repeat(24)
+    );
+    let item = FeedItem::with_sources(
+        "fixture-mixed-language",
+        title,
+        url,
+        "2026-12-23T10:00:00+08:00",
+        ["engineering", "研究", source.as_str()],
+    );
+    let scope = Scope::from("offline-mixed-language-fixture");
+    let mut reducer = Reducer::default();
+    if reducer.apply(scope.clone(), SourceResult::complete(vec![item])) != ApplyOutcome::Applied {
+        return Err("mixed-language fixture reducer rejected the item".to_owned());
+    }
+    reducer
+        .snapshot(scope)
+        .map(|snapshot| snapshot.items().to_vec())
+        .ok_or_else(|| "mixed-language fixture reducer produced no snapshot".to_owned())
+}
+
 fn load_crawler_items_from_inputs(rss: &[u8], hackernews: &[u8]) -> Result<Vec<FeedItem>, String> {
     let batches = parse_batches(rss, hackernews)?;
     project_batches(&batches)
@@ -145,6 +176,17 @@ mod tests {
         assert!(items.iter().any(|item| {
             item.id == "fixture-filter-composition" && item.source_ids.contains("rust-blog")
         }));
+    }
+
+    #[test]
+    fn mixed_language_fixture_keeps_unicode_and_bounded_long_text() {
+        let items = load_mixed_language_fixture_items().expect("mixed fixture should reduce");
+        assert_eq!(items.len(), 1);
+        assert!(items[0].title.contains("系统设计"));
+        assert!(items[0].title.contains('🚀'));
+        assert!(items[0].source_ids.contains("研究"));
+        assert!(items[0].title.len() < 500);
+        assert!(items[0].url.starts_with("https://example.test/"));
     }
 
     #[test]

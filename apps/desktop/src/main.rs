@@ -77,6 +77,7 @@ fn main() {
             ("light", State::light_scene),
             ("reading-list", State::reading_list_scene),
             ("hidden", State::hidden_scene),
+            ("mixed-language", State::mixed_language_scene),
             ("ui-gallery", gallery_scene),
         ],
         setup: Some(setup),
