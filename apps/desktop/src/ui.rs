@@ -86,6 +86,12 @@ pub(crate) fn next_selected_item(
 }
 
 pub(crate) fn on_key(state: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
+    // Rune dispatches text editing before the application-level key handler.
+    // Keep that focus boundary explicit so an input field never turns an
+    // editing key into row navigation or an external-link action.
+    if state.filter_text.focused || state.history_query.focused || state.remote_base_url.focused {
+        return false;
+    }
     let visible_items = filtered_items_for_state(state);
     match &event.key {
         Key::Down | Key::Up => {

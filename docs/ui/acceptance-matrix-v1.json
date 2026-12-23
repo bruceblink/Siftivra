@@ -204,7 +204,7 @@
       "fixture": "中文/日文/英文/组合字符",
       "steps": "Tab 聚焦、编辑、IME 候选、回车提交与取消",
       "expected": "文本/选择正确，不触发全局外链或列表移动",
-      "evidence": "docs/ui/09-u2-adapter-evidence.md; TextInput adapter is used for the three desktop fields. IME, native focus, CJK/combining input and submit/cancel interaction remain NOT_RUN.",
+      "evidence": "docs/ui/28-u2-input-semantics.md; apps/desktop/src/ui.rs; apps/desktop/src/tests.rs; focused TextEdit fields return before application-level Up/Down/Enter/Escape/Tab routing; focused_text_input_does_not_route_keys_to_feed_selection_or_external_links, text_input_unicode_selection_is_preserved_at_character_boundaries and blurring_text_input_restores_global_keyboard_navigation; current desktop candidate 161/161; final app SHA must be bound by the integrating commit before changing status; native IME, focus, VoiceOver and real window evidence remain unverified.",
       "status": "NOT_RUN"
     },
     {

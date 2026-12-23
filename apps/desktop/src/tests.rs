@@ -892,6 +892,54 @@ fn safe_external_url_accepts_http_and_https_only() {
 }
 
 #[test]
+fn focused_text_input_does_not_route_keys_to_feed_selection_or_external_links() {
+    let mut state = State::default();
+    state.refresh_fixture();
+    state.selected_item = Some("1".to_owned());
+    state.filter_text = TextEdit::new("中文 e\u{301} 日本語");
+    state.filter_text.focused = true;
+    let mut tx = Tx::default();
+
+    for key in [Key::Up, Key::Down, Key::Enter, Key::Escape, Key::Tab] {
+        assert!(!on_key(&mut state, &KeyEvent::from(key), &mut tx));
+    }
+
+    assert_eq!(state.selected_item.as_deref(), Some("1"));
+    assert!(tx.take_cold(|cold| &mut cold.open_urls).is_empty());
+    assert_eq!(state.filter_text.text, "中文 e\u{301} 日本語");
+}
+
+#[test]
+fn text_input_unicode_selection_is_preserved_at_character_boundaries() {
+    let mut edit = TextEdit::new("中文 e\u{301} 日本語");
+    let text_len = edit.text.len();
+
+    edit.set_selection(0, text_len);
+    assert_eq!(edit.selected(), "中文 e\u{301} 日本語");
+
+    edit.set_caret(text_len);
+    edit.insert(" ✅");
+    assert_eq!(edit.text, "中文 e\u{301} 日本語 ✅");
+    assert!(edit.text.is_char_boundary(edit.anchor));
+    assert!(edit.text.is_char_boundary(edit.focus));
+}
+
+#[test]
+fn blurring_text_input_restores_global_keyboard_navigation() {
+    let mut state = State::default();
+    state.refresh_fixture();
+    state.filter_text.focused = true;
+    let mut tx = Tx::default();
+
+    assert!(!on_key(&mut state, &KeyEvent::from(Key::Down), &mut tx));
+    assert!(state.selected_item.is_none());
+
+    state.filter_text.focused = false;
+    assert!(on_key(&mut state, &KeyEvent::from(Key::Down), &mut tx));
+    assert_eq!(state.selected_item.as_deref(), Some("1"));
+}
+
+#[test]
 fn refresh_preserves_source_and_title_filter_state() {
     let mut state = State {
         selected_source: "rust-blog".to_owned(),
