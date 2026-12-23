@@ -1,9 +1,7 @@
 use std::sync::Arc;
-
 use rune::tok;
 use rune::{Cx, El, GrowthSpec, ScrollSpec, col, el, row, text};
 use siftivra_core::feed::FeedItem;
-
 use crate::COMPACT_BREAKPOINT;
 use crate::crawler_catalog::status_label;
 use crate::design_system::ThemeTokens;
@@ -13,34 +11,72 @@ use crate::state::{FEED_ROW_HEIGHT, PersistenceState, State, Workspace};
 use crate::ui_kit::{
     ControlSemantics, NoticeTone, icon_button, status_notice as kit_status_notice, text_field,
 };
-
 use super::filtered_items_for_state;
 
 #[path = "ui_components.rs"]
 mod ui_components;
-
 use ui_components::{
     brand, detail_panel, hero_panel, history_event_panel, pill, reading_summary, source_button,
     summary_panel, workspace_copy, workspace_nav_button,
 };
-
-/// Layout decisions derived from the native window dimensions.
-///
-/// The compact breakpoint is independent from the native minimum so a real
-/// window can enter the responsive layout before it reaches the resize floor.
+const SIDEBAR_WIDTH: f32 = 244.0;
+const DETAIL_RAIL_WIDTH: f32 = 286.0;
+pub(crate) const MIN_FEED_WIDTH: f32 = 280.0;
+const MAIN_PADDING: f32 = 18.0;
+const WORKSPACE_GAP: f32 = 18.0;
+const COMPACT_FEED_MIN_HEIGHT: f32 = 760.0;
+const COMPACT_RAIL_MIN_HEIGHT: f32 = 520.0;
+const COMPACT_HISTORY_RAIL_MIN_HEIGHT: f32 = 660.0;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct ResponsiveLayout {
     pub(crate) compact_width: bool,
     pub(crate) compact_height: bool,
 }
-
 pub(crate) fn responsive_layout(width: f32, height: f32) -> ResponsiveLayout {
     ResponsiveLayout {
         compact_width: width < COMPACT_BREAKPOINT.0,
         compact_height: height < COMPACT_BREAKPOINT.1,
     }
 }
-
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ResponsiveGeometry {
+    pub(crate) layout: ResponsiveLayout,
+    pub(crate) feed_width: f32,
+    pub(crate) detail_width: f32,
+    pub(crate) feed_min_height: f32,
+    pub(crate) rail_min_height: f32,
+    pub(crate) history_rail_min_height: f32,
+}
+pub(crate) fn responsive_geometry(width: f32, height: f32) -> ResponsiveGeometry {
+    let layout = responsive_layout(width, height);
+    let inner_width = (width - SIDEBAR_WIDTH - 2.0 * MAIN_PADDING).max(0.0);
+    let feed_width = if layout.compact_width {
+        inner_width
+    } else {
+        (inner_width - DETAIL_RAIL_WIDTH - WORKSPACE_GAP).max(0.0)
+    }
+    .max(MIN_FEED_WIDTH);
+    ResponsiveGeometry {
+        layout,
+        feed_width,
+        detail_width: DETAIL_RAIL_WIDTH,
+        feed_min_height: if layout.compact_width {
+            COMPACT_FEED_MIN_HEIGHT
+        } else {
+            0.0
+        },
+        rail_min_height: if layout.compact_width {
+            COMPACT_RAIL_MIN_HEIGHT
+        } else {
+            0.0
+        },
+        history_rail_min_height: if layout.compact_width {
+            COMPACT_HISTORY_RAIL_MIN_HEIGHT
+        } else {
+            0.0
+        },
+    }
+}
 fn visible_items_for_view(state: &State) -> Arc<Vec<FeedItem>> {
     Arc::new(
         filtered_items_for_state(state)
@@ -49,7 +85,6 @@ fn visible_items_for_view(state: &State) -> Arc<Vec<FeedItem>> {
             .collect::<Vec<_>>(),
     )
 }
-
 fn filter_status(state: &State, visible_count: usize) -> String {
     let reading_persistence_status =
         bounded_error_suffix(state.reading_persistence_error.as_deref());
@@ -61,7 +96,6 @@ fn filter_status(state: &State, visible_count: usize) -> String {
         state.saved_count(),
     )
 }
-
 fn bounded_error_suffix(error: Option<&str>) -> String {
     const MAX_ERROR_CHARS: usize = 24;
     let Some(error) = error else {
@@ -76,7 +110,6 @@ fn bounded_error_suffix(error: Option<&str>) -> String {
     };
     format!(" · {suffix}")
 }
-
 fn remote_context(state: &State, theme: ThemeTokens) -> El {
     let catalog_status = status_label(state.crawler_catalog);
     col()
@@ -98,7 +131,6 @@ fn remote_context(state: &State, theme: ThemeTokens) -> El {
                 .wrap_anywhere(),
         )
 }
-
 fn status_notice_label(status: &FeedStatus) -> Option<(&'static str, String)> {
     let category = match status {
         FeedStatus::RemoteLoading
@@ -114,7 +146,6 @@ fn status_notice_label(status: &FeedStatus) -> Option<(&'static str, String)> {
     };
     Some((category, status.label()))
 }
-
 fn status_notice(state: &State, theme: ThemeTokens) -> Option<El> {
     let (category, message) = status_notice_label(&state.status)?;
     let label = format!("{category} · {message}");
@@ -355,8 +386,9 @@ fn feed_panel(
     state: &State,
     visible_items: Arc<Vec<FeedItem>>,
     theme: ThemeTokens,
-    compact_width: bool,
+    geometry: ResponsiveGeometry,
 ) -> El {
+    let compact_width = geometry.layout.compact_width;
     let visible_count = visible_items.len();
     let selected_id = state.selected_item.clone();
     let item_keys = Arc::clone(&visible_items);
@@ -407,9 +439,7 @@ fn feed_panel(
                 .key("feed-items")
                 .w_full()
                 .grow(1.0)
-                // Keep a measurable viewport when the compact workspace is
-                // itself scrollable. Without this bound Rune can resolve the
-                // nested scroll area to a zero-height viewport at small sizes.
+                // Keep nested compact scrolling measurable.
                 .min_h(if compact_width { 220.0 } else { 0.0 })
                 .gap(5.0)
                 .scroll(ScrollSpec::default())
@@ -425,7 +455,7 @@ fn feed_panel(
                 .child(feed_rows),
         );
     if compact_width {
-        panel = panel.min_h(760.0);
+        panel = panel.min_h(geometry.feed_min_height);
     } else {
         panel = panel.h_full();
     }
@@ -436,15 +466,16 @@ fn right_rail(
     state: &State,
     visible_items: &Arc<Vec<FeedItem>>,
     theme: ThemeTokens,
-    compact_width: bool,
+    geometry: ResponsiveGeometry,
 ) -> El {
+    let compact_width = geometry.layout.compact_width;
     let selected_item = state
         .selected_item
         .as_deref()
         .and_then(|id| visible_items.iter().find(|item| item.id == id));
     let mut rail = col()
         .key("detail-inspector")
-        .w(286.0)
+        .w(geometry.detail_width)
         .shrink()
         .min_w(200.0)
         .gap(6.0)
@@ -455,14 +486,11 @@ fn right_rail(
         .child(reading_summary(visible_items, state, theme))
         .child(summary_panel(visible_items, theme));
     if compact_width {
-        // The compact workspace scrolls the Feed and inspector as one column.
-        // Give the inspector a measurable parent height so its three cards are
-        // part of the outer scroll geometry instead of rendering outside a
-        // zero-height parent.
+        // Give compact inspector cards a measurable outer scroll height.
         let min_height = if state.workspace == Workspace::History {
-            660.0
+            geometry.history_rail_min_height
         } else {
-            520.0
+            geometry.rail_min_height
         };
         rail = rail.w_full().min_w(0.0).min_h(min_height);
     } else {
@@ -516,17 +544,18 @@ fn workspace_layout(
     state: &State,
     visible_items: &Arc<Vec<FeedItem>>,
     theme: ThemeTokens,
-    compact_width: bool,
+    geometry: ResponsiveGeometry,
 ) -> El {
-    let feed = feed_panel(state, Arc::clone(visible_items), theme, compact_width);
-    let rail = right_rail(state, visible_items, theme, compact_width);
+    let compact_width = geometry.layout.compact_width;
+    let feed = feed_panel(state, Arc::clone(visible_items), theme, geometry);
+    let rail = right_rail(state, visible_items, theme, geometry);
     if compact_width {
         col()
             .key("workspace-content")
             .w_full()
             .grow(1.0)
             .min_h(0.0)
-            .gap(18.0)
+            .gap(WORKSPACE_GAP)
             .scroll(ScrollSpec::default())
             .child(feed)
             .child(rail)
@@ -535,7 +564,7 @@ fn workspace_layout(
             .key("workspace-content")
             .w_full()
             .grow(1.0)
-            .gap(18.0)
+            .gap(WORKSPACE_GAP)
             .child(feed)
             .child(rail)
     }
@@ -543,32 +572,29 @@ fn workspace_layout(
 
 pub(crate) fn view(state: &State, cx: &mut Cx<State>) -> El {
     let theme = ThemeTokens::for_mode(state.appearance);
-    let layout = responsive_layout(cx.window_width(), cx.window_height());
+    let geometry = responsive_geometry(cx.window_width(), cx.window_height());
     let visible_items = visible_items_for_view(state);
     let main = col()
         .grow(1.0)
         .h_full()
         .min_w(0.0)
-        .padding(18.0)
+        .padding(MAIN_PADDING)
         .gap(14.0)
         .fill(theme.bg)
-        .child(topbar(state, theme, layout.compact_width))
+        .child(topbar(state, theme, geometry.layout.compact_width))
         .child(workspace_layout(
             state,
             &visible_items,
             theme,
-            layout.compact_width,
+            geometry,
         ));
     row()
         .w_full()
         .h_full()
-        // The reference places the native traffic lights over the brand block.
-        // Compact heights scroll the sidebar, while compact widths stack the
-        // detail rail below Feed.
-        .child(sidebar(state, theme, layout.compact_height))
+        // Compact heights scroll the sidebar; compact widths stack the rail.
+        .child(sidebar(state, theme, geometry.layout.compact_height))
         .child(main)
 }
-
 #[cfg(test)]
 #[path = "ui_layout_tests.rs"]
 mod tests;

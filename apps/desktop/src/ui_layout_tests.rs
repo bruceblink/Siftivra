@@ -1,5 +1,12 @@
-use super::{ResponsiveLayout, responsive_layout, status_notice_label};
+use rune::{Key, KeyEvent, Tx};
+
+use super::{
+    MIN_FEED_WIDTH, ResponsiveLayout, responsive_geometry, responsive_layout, status_notice_label,
+};
+use crate::design_system::Appearance;
 use crate::feed::FeedStatus;
+use crate::state::{State, Workspace};
+use crate::ui::on_key;
 use crate::{COMPACT_BREAKPOINT, WINDOW_INITIAL_SIZE, WINDOW_MIN_SIZE};
 
 #[test]
@@ -47,6 +54,96 @@ fn initial_window_uses_the_full_workbench_layout() {
             compact_height: false,
         }
     );
+}
+
+#[test]
+fn representative_sizes_keep_a_nonzero_feed_column_for_each_workspace_and_theme() {
+    let sizes = [
+        WINDOW_INITIAL_SIZE,
+        COMPACT_BREAKPOINT,
+        (COMPACT_BREAKPOINT.0 - 1.0, COMPACT_BREAKPOINT.1),
+        (WINDOW_MIN_SIZE.0, WINDOW_MIN_SIZE.1),
+        (WINDOW_MIN_SIZE.0, COMPACT_BREAKPOINT.1 - 1.0),
+    ];
+    let workspaces = [
+        Workspace::Feed,
+        Workspace::History,
+        Workspace::ReadingList,
+        Workspace::Hidden,
+    ];
+
+    for appearance in [Appearance::Dark, Appearance::Light] {
+        let _theme = crate::design_system::ThemeTokens::for_mode(appearance);
+        for (width, height) in sizes {
+            let geometry = responsive_geometry(width, height);
+            let layout = responsive_layout(width, height);
+            assert_eq!(geometry.layout, layout);
+            assert!(
+                geometry.feed_width.is_finite() && geometry.feed_width >= MIN_FEED_WIDTH,
+                "feed column must remain positive at {width}x{height}"
+            );
+            assert!(geometry.detail_width > 0.0);
+            assert!(layout.compact_width || geometry.feed_width > geometry.detail_width);
+            assert_eq!(geometry.feed_min_height > 0.0, layout.compact_width);
+            assert_eq!(geometry.rail_min_height > 0.0, layout.compact_width);
+            assert_eq!(
+                geometry.history_rail_min_height > 0.0,
+                layout.compact_width
+            );
+            for workspace in workspaces {
+                let mut state = State {
+                    appearance,
+                    ..State::default()
+                };
+                state.set_workspace(workspace);
+                assert_eq!(state.workspace, workspace);
+                assert!(state.selected_item.is_none());
+            }
+        }
+    }
+}
+
+#[test]
+fn compact_workspace_scroll_contract_has_positive_viewports() {
+    let geometry = responsive_geometry(WINDOW_MIN_SIZE.0, WINDOW_MIN_SIZE.1);
+    assert!(geometry.layout.compact_width && geometry.layout.compact_height);
+    for workspace in [
+        Workspace::Feed,
+        Workspace::History,
+        Workspace::ReadingList,
+        Workspace::Hidden,
+    ] {
+        let rail_height = match workspace {
+            Workspace::History => geometry.history_rail_min_height,
+            _ => geometry.rail_min_height,
+        };
+        assert!(geometry.feed_min_height + super::WORKSPACE_GAP + rail_height > 0.0);
+    }
+}
+
+#[test]
+fn keyboard_selection_and_detail_clear_are_stable_in_each_workspace() {
+    for workspace in [
+        Workspace::Feed,
+        Workspace::History,
+        Workspace::ReadingList,
+        Workspace::Hidden,
+    ] {
+        let mut state = State::default();
+        state.refresh_fixture();
+        match workspace {
+            Workspace::ReadingList => State::reading_list_scene(&mut state),
+            Workspace::Hidden => State::hidden_scene(&mut state),
+            _ => state.set_workspace(workspace),
+        }
+        let mut tx = Tx::default();
+
+        assert!(on_key(&mut state, &KeyEvent::from(Key::Down), &mut tx));
+        assert_eq!(state.selected_item.as_deref(), Some("1"));
+        assert!(on_key(&mut state, &KeyEvent::from(Key::Escape), &mut tx));
+        assert!(state.selected_item.is_none());
+        assert!(!on_key(&mut state, &KeyEvent::from(Key::Enter), &mut tx));
+    }
 }
 
 #[test]
