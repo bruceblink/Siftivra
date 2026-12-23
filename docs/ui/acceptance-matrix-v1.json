@@ -139,7 +139,7 @@
       "fixture": "离线合成数据、两主题",
       "steps": "检查四工作区、详情、搜索、连接、正常与异常和窄屏",
       "expected": "用户批准原型，文档指明与现有数据及命令的映射",
-      "evidence": "prototype shots, approval",
+      "evidence": "docs/ui/06-u1-prototype.md; design-prototype/siftivra-v1/ implements the four workspaces, detail, search/filter, loading/error/empty states, remote opt-in, themes and keyboard interactions; npm build and Sites tests passed; Chrome software checks covered 1440x1024, 1280x800, 960x640 and 640x480 with no horizontal overflow. User visual approval is still pending, so this case remains NOT_RUN.",
       "status": "NOT_RUN"
     },
     {

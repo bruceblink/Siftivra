@@ -1,7 +1,7 @@
 # Siftivra UI 重构开发与测试验收规范 V1.0
 
 日期：2026-12-23（Asia/Hong_Kong）
-状态：产品视觉方向已获用户同意；U0.1 离线基线采集已完成，详见 [U0.1 UI 离线基线证据](00-baseline.md)。UI-001 至 UI-004 为 PASS。U0.2 的软件子范围已取得独立证据；原生字体、IME、焦点和 Retina 项保持 `NOT_RUN/DEFERRED`，按当前软件优先范围不阻塞软件开发。U0.3 软件 CI/结构门禁配置已完成，本地检查见 [U0.3 软件 CI 与结构门禁记录](05-u03-ci-evidence.md)，远端 Actions 运行未轮询。U0.2 整体尚未完成，下一步为 U1.1 独立高保真原型。其余视觉参数仍为候选规范，待 U1 原型批准。本文是独立研发计划；除已记录的证据外，不代表后续代码已开发或其他门禁已通过。
+状态：产品视觉方向已获用户同意；U0.1 离线基线采集已完成，详见 [U0.1 UI 离线基线证据](00-baseline.md)。UI-001 至 UI-004 为 PASS。U0.2 的软件子范围已取得独立证据；原生字体、IME、焦点和 Retina 项保持 `NOT_RUN/DEFERRED`，按当前软件优先范围不阻塞软件开发。U0.3 软件 CI/结构门禁配置已完成，本地检查见 [U0.3 软件 CI 与结构门禁记录](05-u03-ci-evidence.md)，远端 Actions 运行未轮询。U1.1 独立高保真原型已实现并通过构建、Sites 和真实浏览器软件检查，证据见 [U1.1 Siftivra 高保真原型记录](06-u1-prototype.md)；当前等待用户视觉批准，UI-008 保持 `NOT_RUN`。批准前不冻结 Rune golden，不进入 U2。本文是独立研发计划；除已记录的证据外，不代表后续代码已开发或其他门禁已通过。
 
 ## 1. 目标、证据与范围
 
@@ -113,6 +113,8 @@ U0.3 基础 CI 加固：
 - 输出 Design Tokens V1.0、可检查的视觉规范、批准记录；明确每个原型元素映射到实际 Rune 组件、数据或现有命令。
 - 视觉批准未通过退回 U1，不进入 U2 全面实现。允许 U0 技术预研，不提前确认架构或截图。
 
+U1.1 当前状态：独立原型已在 `design-prototype/siftivra-v1/` 实现，使用合成数据和离线交互。构建、Sites 检查以及 1440×1024、1280×800、960×640、640×480 真实浏览器检查已记录在 [U1.1 Siftivra 高保真原型记录](06-u1-prototype.md)。该记录只证明软件原型行为和响应式布局；它仍需用户视觉批准，不能替代 Rune 原生验收。
+
 ### U2：Design System 与 UI Kit（U2.1–U2.3，建议 5–8 日）
 - U2.1：语义 token、主题状态 System/Light/Dark、字号/间距、几何、图标；系统通知是否支持由 U0 证据决定，暂无能力则先提供显式主题选择；持久化偏好独立处理。主题切换不中断请求或改变阅读状态。
 - U2.2：基于 Rune Kit 实测结果包装 Button、IconButton、TextInput、Tooltip、Menu、Dialog、FocusRing、StatusNotice。验证 default/hover/pressed/disabled/focus/selected/loading/error。禁用不得触发命令，焦点可见、不靠 hover 才能发现关键操作。只给 adapter 提供底层颜色。
@@ -183,7 +185,7 @@ cargo run --manifest-path apps/desktop/Cargo.toml --locked -- \
   --snap evidence/history-fixture-960x640.png \
   --tree evidence/history-fixture-960x640.json
 ```
-U0.1 实际执行记录和证据索引见 [U0.1 UI 离线基线证据](00-baseline.md)。本轮已确认 UI-001 至 UI-004 为 PASS。U0.2 软件证据见 [Rune 能力核对](01-rune-capability.md)、[虚拟列表能力实验](02-virtual-list-capability.md) 和 [Rune A/B 记录](04-rune-ab-capability.md)；原生字体、输入法、焦点和缩放证据见 [原生窗口、文字与缩放能力记录](03-native-text-capability.md)，状态保持 `NOT_RUN/DEFERRED`。U0.3 软件 CI 配置和本地检查见 [U0.3 软件 CI 与结构门禁记录](05-u03-ci-evidence.md)；远端 Actions 运行未轮询。下一步为 U1.1 独立高保真原型，硬件原生证据不阻塞当前软件切片。theme/scale/fixture/interaction CLI 参数待核实后实现，不杜撰当前参数；debug headless 与 release 性能单独运行，未来 release 是否启用 devtools 需明确。
+U0.1 实际执行记录和证据索引见 [U0.1 UI 离线基线证据](00-baseline.md)。本轮已确认 UI-001 至 UI-004 为 PASS。U0.2 软件证据见 [Rune 能力核对](01-rune-capability.md)、[虚拟列表能力实验](02-virtual-list-capability.md) 和 [Rune A/B 记录](04-rune-ab-capability.md)；原生字体、输入法、焦点和缩放证据见 [原生窗口、文字与缩放能力记录](03-native-text-capability.md)，状态保持 `NOT_RUN/DEFERRED`。U0.3 软件 CI 配置和本地检查见 [U0.3 软件 CI 与结构门禁记录](05-u03-ci-evidence.md)；远端 Actions 运行未轮询。U1.1 原型软件检查见 [U1.1 Siftivra 高保真原型记录](06-u1-prototype.md)，当前等待用户视觉批准；硬件原生证据不阻塞当前软件切片。theme/scale/fixture/interaction CLI 参数待核实后实现，不杜撰当前参数；debug headless 与 release 性能单独运行，未来 release 是否启用 devtools 需明确。
 
 ### 5.3 视觉差分门禁
 - 命名：<app-sha>/<rune-sha>/<platform-renderer-font-id>/<scene>/<theme>/<logical-size>@<scale>/{actual.png,tree.json,metadata.json,diff.png,log.txt}。
@@ -228,7 +230,7 @@ PR 流程：小切片→本地 locked checks→PR 审阅及 CI→独立产品视
 ## 8. 第一批开发任务记录（U0.1 已完成）
 
 U0.1 已完成固定基线和离线采集，不在该切片中升级 Rune、重构业务或请求真实来源。结果见 [U0.1 UI 离线基线证据](00-baseline.md)：UI-001 至 UI-004 均为 PASS，证据目录和 manifest 状态已记录。
-U0.2 的软件子范围已完成独立记录，但原生硬件项延期，U0.2 整体仍未完成。U0.3 软件 CI/结构门禁配置已完成，下一步执行 U1.1 独立高保真原型；用户批准前不能进入 U2 或大规模 Rune UI 改动，也不能直接从 U0 跳到 U3。
+U0.2 的软件子范围已完成独立记录，但原生硬件项延期，U0.2 整体仍未完成。U0.3 软件 CI/结构门禁配置已完成。U1.1 原型已完成并等待用户视觉批准；批准前不能进入 U2 或大规模 Rune UI 改动，也不能直接从 U0 跳到 U3。
 
 ## 9. 固定源码链接
 
