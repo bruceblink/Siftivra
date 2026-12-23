@@ -1,4 +1,4 @@
-use rune::tok::type_;
+use rune::tok::{TextStyle, type_};
 use rune::{El, col, el, row, text};
 use siftivra_core::feed::FeedItem;
 use siftivra_core::reading::ReadingStatus;
@@ -12,6 +12,13 @@ use super::super::source_summary;
 
 const SOURCE_BUTTON_DISPLAY_CHARS: usize = 20;
 const SUMMARY_DISPLAY_CHARS: usize = 28;
+const BRAND_STYLE: TextStyle = TextStyle::new(32.0, 700.0);
+const NAV_STYLE: TextStyle = TextStyle::new(17.0, 500.0);
+const SECTION_STYLE: TextStyle = TextStyle::new(13.0, 600.0);
+const SOURCE_STYLE: TextStyle = TextStyle::new(15.0, 400.0);
+const HERO_TITLE_STYLE: TextStyle = TextStyle::new(34.0, 600.0);
+const HERO_BODY_STYLE: TextStyle = TextStyle::new(18.0, 400.0);
+const TAB_STYLE: TextStyle = TextStyle::new(16.0, 500.0);
 
 fn bounded_display_label(value: &str, max_chars: usize) -> String {
     let mut chars = value.chars();
@@ -46,6 +53,7 @@ pub(super) fn source_button(source: &SourceOption, state: &State, theme: ThemeTo
                 &source.name,
                 SOURCE_BUTTON_DISPLAY_CHARS,
             ))
+            .font(SOURCE_STYLE)
             .color(text_color)
             .wrap_anywhere(),
         )
@@ -71,7 +79,7 @@ pub(super) fn workspace_nav_button(
         .center_y()
         .radius(7.0)
         .fill(if active { theme.selected } else { theme.card })
-        .child(text(format!("{icon}  {label}")).color(text_color))
+        .child(text(format!("{icon}  {label}")).font(NAV_STYLE).color(text_color))
 }
 
 fn workspace_nav_key(label: &str) -> &'static str {
@@ -101,7 +109,7 @@ pub(super) fn pill(label: impl Into<String>, active: bool, theme: ThemeTokens) -
         .center_y()
         .radius(999.0)
         .fill(if active { theme.selected } else { theme.bg })
-        .child(text(label.into()).color(text_color))
+        .child(text(label.into()).font(TAB_STYLE).color(text_color))
 }
 
 pub(super) fn workspace_copy(workspace: Workspace) -> (&'static str, &'static str, &'static str) {
@@ -190,11 +198,11 @@ pub(super) fn hero_panel(
     let (title, eyebrow, description) = workspace_copy(state.workspace);
     let mut title_block = col().gap(2.0);
     if !eyebrow.is_empty() {
-        title_block = title_block.child(text(eyebrow).color(theme.text_secondary));
+        title_block = title_block.child(text(eyebrow).font(SECTION_STYLE).color(theme.text_secondary));
     }
     let title_block = title_block
-        .child(text(title).font(type_::TITLE).color(theme.text))
-        .child(text(description).color(theme.text_secondary));
+        .child(text(title).font(HERO_TITLE_STYLE).color(theme.text))
+        .child(text(description).font(HERO_BODY_STYLE).color(theme.text_secondary));
     let heading = if stack_rows {
         col()
             .w_full()
@@ -383,7 +391,7 @@ pub(super) fn brand(theme: ThemeTokens) -> El {
     col()
         .w_full()
         .gap(2.0)
-        .child(text("Siftivra").font(type_::TITLE).color(theme.text))
+        .child(text("Siftivra").font(BRAND_STYLE).color(theme.text))
 }
 
 #[cfg(test)]

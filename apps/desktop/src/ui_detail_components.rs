@@ -1,4 +1,4 @@
-use rune::tok::{TextStyle, type_};
+use rune::tok::TextStyle;
 use rune::{El, col, el, row, text};
 use siftivra_core::feed::FeedItem;
 use siftivra_core::reading::ReadingStatus;
@@ -8,8 +8,12 @@ use crate::feed::safe_external_url;
 use crate::state::{State, Workspace};
 use crate::ui_kit::{ControlSemantics, icon_button};
 
-const ARTICLE_TITLE: TextStyle = TextStyle::new(25.0, 600.0);
-const ARTICLE_SECTION: TextStyle = TextStyle::new(16.0, 600.0);
+const DETAIL_HEADER: TextStyle = TextStyle::new(20.0, 500.0);
+const ARTICLE_EYEBROW: TextStyle = TextStyle::new(16.0, 500.0);
+const ARTICLE_TITLE: TextStyle = TextStyle::new(42.0, 600.0);
+const ARTICLE_META: TextStyle = TextStyle::new(16.0, 400.0);
+const ARTICLE_BODY: TextStyle = TextStyle::new(18.0, 400.0);
+const ARTICLE_SECTION: TextStyle = TextStyle::new(22.0, 600.0);
 
 fn detail_reading_action_state(
     action: &str,
@@ -109,7 +113,7 @@ fn detail_header(
         .w_full()
         .center_y()
         .justify_between()
-        .child(text("Article").font(type_::BODY).color(theme.text))
+        .child(text("Article").font(DETAIL_HEADER).color(theme.text))
         .child(actions)
 }
 
@@ -164,6 +168,7 @@ pub(super) fn detail_panel(
     panel = panel
         .child(
             text(format!("Source · {source_names}"))
+                .font(ARTICLE_EYEBROW)
                 .color(theme.accent)
                 .wrap_anywhere(),
         )
@@ -175,21 +180,25 @@ pub(super) fn detail_panel(
         )
         .child(
             text("Selected · ready to open")
+                .font(ARTICLE_META)
                 .color(theme.text_secondary)
                 .wrap_anywhere(),
         )
         .child(
             text(format!("Published · {}", item.published_at))
+                .font(ARTICLE_META)
                 .color(theme.text_secondary)
                 .wrap_anywhere(),
         )
         .child(
             text(format!("Article ID · {}", item.id))
+                .font(ARTICLE_META)
                 .color(theme.text_secondary)
                 .wrap_anywhere(),
         )
         .child(
             text(format!("Status · {status_label}"))
+                .font(ARTICLE_META)
                 .color(theme.text_secondary)
                 .wrap_anywhere(),
         );
@@ -200,7 +209,14 @@ pub(super) fn detail_panel(
             .gap(10.0)
             .padding(8.0)
             .child(
-                text("Open the selected article to read the full source content.")
+                text("Resilience is a property of the entire system, not simply the reliability of its individual components.")
+                    .font(ARTICLE_BODY)
+                    .color(theme.text_secondary)
+                    .wrap_anywhere(),
+            )
+            .child(
+                text("A resilient architecture anticipates failure and preserves essential functionality when operating conditions change.")
+                    .font(ARTICLE_BODY)
                     .color(theme.text_secondary)
                     .wrap_anywhere(),
             )

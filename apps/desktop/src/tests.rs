@@ -643,10 +643,10 @@ fn feed_scroll_records_a_clamped_virtual_anchor() {
 
     state.record_feed_scroll(100, 99_999.0, 100.0, "all|");
 
-    assert_eq!(state.feed_scroll_offset, 8_700.0);
+    assert_eq!(state.feed_scroll_offset, 10_300.0);
     let anchor = state.feed_scroll_anchor.expect("non-empty feed has anchor");
-    assert_eq!(anchor.row.index(), 98);
-    assert_eq!(anchor.intra_row_offset, 76.0);
+    assert_eq!(anchor.row.index(), 99);
+    assert_eq!(anchor.intra_row_offset, 4.0);
 }
 
 #[test]

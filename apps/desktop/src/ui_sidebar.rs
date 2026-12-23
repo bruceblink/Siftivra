@@ -4,8 +4,10 @@ use crate::design_system::ThemeTokens;
 use crate::feed::{ALL_SOURCES, DEFAULT_REMOTE_BASE_URL};
 use crate::state::{State, Workspace};
 use crate::ui_kit::text_field;
-use rune::tok;
+use rune::tok::TextStyle;
 use rune::{El, ScrollSpec, col, el, row, text};
+
+const SIDEBAR_SEARCH_STYLE: TextStyle = TextStyle::new(16.0, 400.0);
 
 fn remote_context(state: &State, theme: ThemeTokens) -> El {
     let catalog_status = status_label(state.crawler_catalog);
@@ -38,7 +40,7 @@ fn remote_context(state: &State, theme: ThemeTokens) -> El {
 fn remote_opt_in_controls(state: &State, theme: ThemeTokens) -> El {
     let remote_base_input = text_field(
         &state.remote_base_url,
-        tok::type_::BODY,
+        SIDEBAR_SEARCH_STYLE,
         "remote-base-url",
         "Remote base URL (explicit opt-in)",
         DEFAULT_REMOTE_BASE_URL,
@@ -117,31 +119,31 @@ pub(super) fn sidebar(
             .iter()
             .map(|source| source_button(source, state, theme)),
     );
-    let feed_nav = workspace_nav_button("◈", "Feed", state.workspace == Workspace::Feed, theme)
+    let feed_nav = workspace_nav_button("□", "Feed", state.workspace == Workspace::Feed, theme)
         .on_press(|state: &mut State| state.set_workspace(Workspace::Feed));
     let discover_nav = workspace_nav_button(
-        "◇",
+        "□",
         "Discover",
         state.workspace == Workspace::Discover,
         theme,
     )
     .on_press(|state: &mut State| state.discover_fixture());
     let history_nav = workspace_nav_button(
-        "⌕",
+        "□",
         "History archive",
         state.workspace == Workspace::History,
         theme,
     )
     .on_press(|state: &mut State| state.set_workspace(Workspace::History));
     let reading_nav = workspace_nav_button(
-        "▣",
+        "□",
         "Reading list",
         state.workspace == Workspace::ReadingList,
         theme,
     )
     .on_press(|state: &mut State| state.set_workspace(Workspace::ReadingList));
     let hidden_nav =
-        workspace_nav_button("×", "Hidden", state.workspace == Workspace::Hidden, theme)
+        workspace_nav_button("□", "Hidden", state.workspace == Workspace::Hidden, theme)
             .on_press(|state: &mut State| state.set_workspace(Workspace::Hidden));
     let mut source_list = col()
         .key("source-list")
@@ -167,7 +169,7 @@ pub(super) fn sidebar(
         .child(
             text_field(
                 &state.filter_text,
-                tok::type_::BODY,
+                SIDEBAR_SEARCH_STYLE,
                 "global-search",
                 "Search title or source",
                 "Search",

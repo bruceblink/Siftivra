@@ -1,4 +1,4 @@
-use super::{article_row_label, reading_status_label, source_names};
+use super::{article_row_label, reading_status_label, row_subtitle, source_names};
 use crate::feed::safe_external_url;
 use siftivra_core::feed::FeedItem;
 use siftivra_core::reading::ReadingStatus;
@@ -83,4 +83,16 @@ fn long_title_source_and_url_remain_complete_at_the_ui_boundary() {
     assert!(label.ends_with("Status: Hidden"));
     assert!(!label.contains('…'));
     assert_eq!(safe_external_url(url.as_str()), Some(url.as_str()));
+}
+
+#[test]
+fn row_subtitle_follows_source_family_for_reference_hierarchy() {
+    let mut item = article("article-subtitle");
+    assert_eq!(row_subtitle(&item), "Engineering and reliability");
+    item.source_ids.clear();
+    item.source_ids.insert("hackernews".to_owned());
+    assert_eq!(row_subtitle(&item), "Distributed systems");
+    item.source_ids.clear();
+    item.source_ids.insert("rust-blog".to_owned());
+    assert_eq!(row_subtitle(&item), "Language and tooling");
 }

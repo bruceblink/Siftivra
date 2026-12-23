@@ -67,7 +67,7 @@ impl RemoteTransportControl {
     }
 }
 
-pub(crate) const FEED_ROW_HEIGHT: f64 = 88.0;
+pub(crate) const FEED_ROW_HEIGHT: f64 = 104.0;
 pub(crate) const FEED_OVERSCAN_ROWS: usize = 2;
 const MAX_PENDING_READING_OVERRIDES: usize = 256;
 

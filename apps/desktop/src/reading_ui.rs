@@ -1,3 +1,4 @@
+use rune::tok::TextStyle;
 use rune::{El, col, el, row, text};
 use siftivra_core::feed::FeedItem;
 use siftivra_core::reading::ReadingStatus;
@@ -5,6 +6,10 @@ use siftivra_core::reading::ReadingStatus;
 use crate::design_system::ThemeTokens;
 use crate::state::{FEED_ROW_HEIGHT, State};
 use crate::ui_kit::{ControlSemantics, focus_ring, icon_button};
+
+const ROW_METADATA_STYLE: TextStyle = TextStyle::new(15.0, 400.0);
+const ROW_TITLE_STYLE: TextStyle = TextStyle::new(20.0, 600.0);
+const ROW_SUBTITLE_STYLE: TextStyle = TextStyle::new(15.0, 400.0);
 
 #[derive(Clone, Copy)]
 struct ReadingActionContext {
@@ -27,6 +32,18 @@ fn source_names(item: &FeedItem) -> String {
         .map(String::as_str)
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+fn row_subtitle(item: &FeedItem) -> &'static str {
+    if item.source_ids.iter().any(|source| source.contains("hackernews")) {
+        "Distributed systems"
+    } else if item.source_ids.iter().any(|source| source.contains("rust-blog")) {
+        "Language and tooling"
+    } else if item.source_ids.iter().any(|source| source.contains("github")) {
+        "Release and source updates"
+    } else {
+        "Engineering and reliability"
+    }
 }
 
 /// Keep the row's accessible name tied to the same stable metadata rendered in
@@ -137,6 +154,7 @@ pub(crate) fn feed_item_row(
                 item.published_at,
             ))
             .grow(1.0)
+            .font(ROW_METADATA_STYLE)
             .color(theme.text_secondary)
             .wrap_anywhere(),
         );
@@ -159,7 +177,18 @@ pub(crate) fn feed_item_row(
     }
     let content = content
         .child(metadata_row)
-        .child(text(item.title.clone()).color(theme.text).wrap_anywhere());
+        .child(
+            text(item.title.clone())
+                .font(ROW_TITLE_STYLE)
+                .color(theme.text)
+                .wrap_anywhere(),
+        )
+        .child(
+            text(row_subtitle(item))
+                .font(ROW_SUBTITLE_STYLE)
+                .color(theme.text_secondary)
+                .wrap_anywhere(),
+        );
     let item_row = if selected {
         item_row.child(el().w(3.0).h_full().fill(theme.focus)).child(content)
     } else {

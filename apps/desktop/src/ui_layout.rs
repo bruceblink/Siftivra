@@ -325,7 +325,7 @@ fn topbar(state: &State, theme: ThemeTokens, compact_width: bool) -> El {
     if !matches!(state.workspace, Workspace::Feed | Workspace::Discover) {
         bar = bar.child(title_block);
     }
-    if !compact_width {
+    if !compact_width && !matches!(state.workspace, Workspace::Feed | Workspace::Discover) {
         bar = bar.child(
             col()
                 .grow(1.0)
@@ -376,7 +376,7 @@ fn window_chrome(theme: ThemeTokens) -> El {
         .key("window-chrome")
         .role("banner")
         .w_full()
-        .h(33.0)
+        .h(64.0)
         .px(12.0)
         .center_y()
         .justify_between()

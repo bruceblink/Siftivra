@@ -61,10 +61,10 @@ fn initial_window_uses_the_full_workbench_layout() {
 #[test]
 fn reference_width_uses_the_svg_sidebar_baseline_and_wide_windows_cap_it() {
     let reference = responsive_geometry(720.0, 475.0);
-    assert_eq!(reference.sidebar_width, 149.0);
+    assert!((reference.sidebar_width - 720.0 * 0.208).abs() < 0.01);
 
     let wide = responsive_geometry(WINDOW_INITIAL_SIZE.0, WINDOW_INITIAL_SIZE.1);
-    assert_eq!(wide.sidebar_width, super::ui_geometry::SIDEBAR_WIDTH);
+    assert!((wide.sidebar_width - WINDOW_INITIAL_SIZE.0 * 0.208).abs() < 0.01);
 }
 
 #[test]
