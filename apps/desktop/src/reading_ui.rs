@@ -1,14 +1,14 @@
-use rune::{El, col, el, row, text};
+use rune::{El, col, row, text};
 use siftivra_core::feed::FeedItem;
 use siftivra_core::reading::ReadingStatus;
 
 use crate::design_system::ThemeTokens;
 use crate::state::{FEED_ROW_HEIGHT, State};
+use crate::ui_kit::{ControlSemantics, focus_ring, icon_button};
 
 #[derive(Clone, Copy)]
 struct ReadingActionContext {
     current_status: ReadingStatus,
-    selected: bool,
     theme: ThemeTokens,
 }
 
@@ -23,7 +23,6 @@ fn reading_action_button(
     let item_id = item_id.to_owned();
     let ReadingActionContext {
         current_status,
-        selected,
         theme,
     } = context;
     let active = match action {
@@ -32,31 +31,22 @@ fn reading_action_button(
         "hide" => current_status == ReadingStatus::Hidden,
         _ => false,
     };
-    let button_fill = if selected {
-        theme.bg
-    } else if action == "save" || active {
-        theme.accent
-    } else {
-        theme.bg
+    let semantics = ControlSemantics {
+        focusable: true,
+        disabled: false,
+        selected: active,
     };
-    let button_text = if selected || active || action == "save" {
-        theme.text
-    } else {
-        theme.text_secondary
-    };
-    el().key(format!("reading-{action}-{item_id}"))
-        .role("button")
-        .label(label.to_owned())
-        .focusable(true)
-        .size(30.0, 30.0)
-        .center()
-        .radius(7.0)
-        .border(0.0, theme.separator)
-        .fill(button_fill)
-        .on_press(move |state: &mut State| {
-            state.set_reading_status(&item_id, status);
-        })
-        .child(text(display.to_owned()).color(button_text))
+    let button = icon_button(
+        format!("reading-{action}-{item_id}"),
+        display,
+        label,
+        theme,
+        semantics,
+    );
+    let button = focus_ring(button, theme, active);
+    button.on_press(move |state: &mut State| {
+        state.set_reading_status(&item_id, status);
+    })
 }
 
 pub(crate) fn feed_item_row(
@@ -156,7 +146,6 @@ pub(crate) fn feed_item_row(
                         save_status,
                         ReadingActionContext {
                             current_status: reading_status,
-                            selected,
                             theme,
                         },
                     ),
@@ -168,7 +157,6 @@ pub(crate) fn feed_item_row(
                         read_status,
                         ReadingActionContext {
                             current_status: reading_status,
-                            selected,
                             theme,
                         },
                     ),
@@ -180,7 +168,6 @@ pub(crate) fn feed_item_row(
                         hide_status,
                         ReadingActionContext {
                             current_status: reading_status,
-                            selected,
                             theme,
                         },
                     ),

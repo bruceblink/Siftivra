@@ -1,0 +1,189 @@
+//! Small Rune primitives owned by the Siftivra UI layer.
+//!
+//! This adapter intentionally uses the fixed `rune` `El` builder instead of
+//! adding `rune-kit` to the desktop dependency graph in this slice. It keeps
+//! semantic product tokens and accessibility metadata in one place while the
+//! component gallery decides which Rune Kit components are worth adopting.
+
+use rune::tok::TextStyle;
+use rune::{El, TextEdit, el, row, text, text_input};
+
+use crate::design_system::ThemeTokens;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum NoticeTone {
+    Info,
+    Error,
+    Warning,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct ControlSemantics {
+    pub(crate) focusable: bool,
+    pub(crate) disabled: bool,
+    pub(crate) selected: bool,
+}
+
+impl ControlSemantics {
+    pub(crate) const fn interactive() -> Self {
+        Self {
+            focusable: true,
+            disabled: false,
+            selected: false,
+        }
+    }
+}
+
+/// Build a semantic button surface. The caller owns `on_press` so this module
+/// cannot depend on the desktop `State` or duplicate business commands.
+pub(crate) fn button(
+    key: impl Into<String>,
+    label: impl Into<String>,
+    theme: ThemeTokens,
+    semantics: ControlSemantics,
+) -> El {
+    let key = key.into();
+    let label = label.into();
+    let fill = if semantics.disabled {
+        theme.bg
+    } else if semantics.selected {
+        theme.accent
+    } else {
+        theme.surface
+    };
+    el().key(key)
+        .role("button")
+        .label(label.clone())
+        .focusable(semantics.focusable)
+        .focus_selected(semantics.selected)
+        .disabled(semantics.disabled)
+        .size(180.0, 44.0)
+        .radius(theme.radius.control)
+        .center()
+        .fill(fill)
+        .child(text(label).color(theme.text))
+}
+
+/// Build a compact icon-only control with an explicit accessible label.
+pub(crate) fn icon_button(
+    key: impl Into<String>,
+    icon: impl Into<String>,
+    label: impl Into<String>,
+    theme: ThemeTokens,
+    semantics: ControlSemantics,
+) -> El {
+    let key = key.into();
+    let icon = icon.into();
+    let label = label.into();
+    let fill = if semantics.selected {
+        theme.accent
+    } else {
+        theme.bg
+    };
+    row()
+        .key(key)
+        .role("button")
+        .label(label)
+        .focusable(semantics.focusable)
+        .focus_selected(semantics.selected)
+        .disabled(semantics.disabled)
+        .size(36.0, 36.0)
+        .radius(theme.radius.control)
+        .center()
+        .fill(fill)
+        .child(text(icon).color(theme.text))
+}
+
+/// Build a labelled single-line text input. Editing callbacks remain with the
+/// view so focus, IME and state ownership do not move into this adapter.
+pub(crate) fn text_field(
+    edit: &TextEdit,
+    style: TextStyle,
+    key: impl Into<String>,
+    label: impl Into<String>,
+    placeholder: impl Into<String>,
+    theme: ThemeTokens,
+) -> El {
+    let key = key.into();
+    text_input(edit, style)
+        .key(key)
+        .label(label)
+        .placeholder(placeholder, theme.text_secondary)
+        .single_line()
+        .focusable(true)
+}
+
+/// Build a persistent status surface with the correct live-region semantics.
+pub(crate) fn status_notice(
+    key: impl Into<String>,
+    message: impl Into<String>,
+    tone: NoticeTone,
+    theme: ThemeTokens,
+) -> El {
+    let key = key.into();
+    let message = message.into();
+    let (fill, color) = tone_colors(tone, theme);
+    row()
+        .key(key)
+        .role("status")
+        .label(message.clone())
+        .w_full()
+        .padding(10.0)
+        .radius(theme.radius.control)
+        .border(1.0, theme.separator)
+        .fill(fill)
+        .child(text(message).color(color).wrap_anywhere())
+}
+
+/// Apply the common focus/selection semantics to a custom surface.
+pub(crate) fn focus_ring(element: El, theme: ThemeTokens, selected: bool) -> El {
+    element
+        .focusable(true)
+        .focus_selected(selected)
+        .border(if selected { 2.0 } else { 1.0 }, theme.focus)
+}
+
+fn tone_colors(tone: NoticeTone, theme: ThemeTokens) -> (rune::Color, rune::Color) {
+    match tone {
+        NoticeTone::Info => (theme.bg, theme.text_secondary),
+        NoticeTone::Error => (theme.bg, theme.danger),
+        NoticeTone::Warning => (theme.bg, theme.warning),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ControlSemantics, NoticeTone, tone_colors};
+    use crate::design_system::ThemeTokens;
+
+    #[test]
+    fn control_semantics_fail_closed_when_disabled() {
+        let semantics = ControlSemantics {
+            focusable: false,
+            disabled: true,
+            selected: false,
+        };
+        assert!(!semantics.focusable);
+        assert!(semantics.disabled);
+        assert!(!semantics.selected);
+    }
+
+    #[test]
+    fn interactive_controls_are_focusable_and_not_disabled() {
+        let semantics = ControlSemantics::interactive();
+        assert!(semantics.focusable);
+        assert!(!semantics.disabled);
+    }
+
+    #[test]
+    fn notice_tones_map_to_distinct_semantic_colors() {
+        let theme = ThemeTokens::for_appearance(true);
+        let (_, info) = tone_colors(NoticeTone::Info, theme);
+        let (_, error) = tone_colors(NoticeTone::Error, theme);
+        let (_, warning) = tone_colors(NoticeTone::Warning, theme);
+        assert_eq!(info, theme.text_secondary);
+        assert_eq!(error, theme.danger);
+        assert_eq!(warning, theme.warning);
+        assert_ne!(error, warning);
+    }
+}

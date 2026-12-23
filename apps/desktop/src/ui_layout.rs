@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use rune::tok;
-use rune::{Cx, El, GrowthSpec, ScrollSpec, col, el, row, text, text_input};
+use rune::{Cx, El, GrowthSpec, ScrollSpec, col, el, row, text};
 use siftivra_core::feed::FeedItem;
 
 use crate::COMPACT_BREAKPOINT;
@@ -10,6 +10,7 @@ use crate::design_system::ThemeTokens;
 use crate::feed::{ALL_SOURCES, DEFAULT_REMOTE_BASE_URL, FeedStatus};
 use crate::reading_ui::feed_item_row;
 use crate::state::{FEED_ROW_HEIGHT, PersistenceState, State, Workspace};
+use crate::ui_kit::{NoticeTone, status_notice as kit_status_notice, text_field};
 
 use super::filtered_items_for_state;
 
@@ -115,18 +116,12 @@ fn status_notice_label(status: &FeedStatus) -> Option<(&'static str, String)> {
 fn status_notice(state: &State, theme: ThemeTokens) -> Option<El> {
     let (category, message) = status_notice_label(&state.status)?;
     let label = format!("{category} · {message}");
-    Some(
-        row()
-            .key("status-notice")
-            .role("status")
-            .label(label.clone())
-            .w_full()
-            .padding(10.0)
-            .radius(9.0)
-            .border(1.0, theme.separator)
-            .fill(theme.bg)
-            .child(text(label).color(theme.text).wrap_anywhere()),
-    )
+    let tone = match category {
+        "Error" => NoticeTone::Error,
+        "Partial" => NoticeTone::Warning,
+        _ => NoticeTone::Info,
+    };
+    Some(kit_status_notice("status-notice", label, tone, theme))
 }
 
 fn sidebar(state: &State, theme: ThemeTokens, compact_height: bool) -> El {
@@ -232,24 +227,30 @@ fn toolbar(state: &State, filter_status: String, theme: ThemeTokens, compact_wid
             .child(text("Retry local storage").color(theme.text))
     });
     let history_query_input = (state.workspace == Workspace::History).then(|| {
-        text_input(&state.history_query, tok::type_::BODY)
-            .key("history-query")
-            .label("History query (explicit opt-in)")
-            .placeholder("Search remote history", theme.text_secondary)
-            .single_line()
-            .w_full()
-            .h(36.0)
-            .on_edit(|state: &mut State| &mut state.history_query)
+        text_field(
+            &state.history_query,
+            tok::type_::BODY,
+            "history-query",
+            "History query (explicit opt-in)",
+            "Search remote history",
+            theme,
+        )
+        .w_full()
+        .h(36.0)
+        .on_edit(|state: &mut State| &mut state.history_query)
     });
     let remote_controls = (state.workspace == Workspace::Feed).then(|| {
-        let remote_base_input = text_input(&state.remote_base_url, tok::type_::BODY)
-            .key("remote-base-url")
-            .label("Remote base URL (explicit opt-in)")
-            .placeholder(DEFAULT_REMOTE_BASE_URL, theme.text_secondary)
-            .single_line()
-            .w_full()
-            .h(40.0)
-            .on_edit(|state: &mut State| &mut state.remote_base_url);
+        let remote_base_input = text_field(
+            &state.remote_base_url,
+            tok::type_::BODY,
+            "remote-base-url",
+            "Remote base URL (explicit opt-in)",
+            DEFAULT_REMOTE_BASE_URL,
+            theme,
+        )
+        .w_full()
+        .h(40.0)
+        .on_edit(|state: &mut State| &mut state.remote_base_url);
         let remote_discover_button = el()
             .key("remote-discover")
             .role("button")
@@ -463,14 +464,17 @@ fn right_rail(
 }
 
 fn topbar(state: &State, theme: ThemeTokens, compact_width: bool) -> El {
-    let search = text_input(&state.filter_text, tok::type_::BODY)
-        .key("global-search")
-        .label("Search title or source")
-        .placeholder("Search title or source", theme.text_secondary)
-        .single_line()
-        .w(if compact_width { 320.0 } else { 420.0 })
-        .h(40.0)
-        .on_edit(|state: &mut State| &mut state.filter_text);
+    let search = text_field(
+        &state.filter_text,
+        tok::type_::BODY,
+        "global-search",
+        "Search title or source",
+        "Search title or source",
+        theme,
+    )
+    .w(if compact_width { 320.0 } else { 420.0 })
+    .h(40.0)
+    .on_edit(|state: &mut State| &mut state.filter_text);
     let mut bar = row().w_full().gap(10.0).center_y().child(search);
     if !compact_width {
         bar = bar.child(

@@ -6,6 +6,7 @@ use siftivra_core::reading::ReadingStatus;
 use crate::design_system::ThemeTokens;
 use crate::feed::{SourceOption, load_remote_history_snapshot, safe_external_url};
 use crate::state::{State, Workspace};
+use crate::ui_kit::{ControlSemantics, button};
 
 use super::super::source_summary;
 
@@ -85,36 +86,30 @@ pub(super) fn workspace_copy(workspace: Workspace) -> (&'static str, &'static st
 
 pub(super) fn refresh_action(state: &State, theme: ThemeTokens) -> El {
     if state.workspace == Workspace::History {
-        return el()
-            .key("history-search")
-            .role("button")
-            .label("Search remote history (explicit opt-in)")
-            .focusable(true)
-            .size(180.0, 44.0)
-            .radius(12.0)
-            .center()
-            .fill(theme.accent)
-            .on_press(|state: &mut State| {
-                let query = state.history_query.text.clone();
-                state.begin_history_refresh_with_snapshot(query, load_remote_history_snapshot);
-            })
-            .child(text("Search history").color(theme.text));
+        return button(
+            "history-search",
+            "Search history",
+            theme,
+            ControlSemantics::interactive(),
+        )
+        .label("Search remote history (explicit opt-in)")
+        .on_press(|state: &mut State| {
+            let query = state.history_query.text.clone();
+            state.begin_history_refresh_with_snapshot(query, load_remote_history_snapshot);
+        });
     }
     let label = if state.workspace == Workspace::Feed {
         "Refresh local fixture"
     } else {
         "Refresh local fixture (Feed workspace only)"
     };
-    let refresh_button = el()
-        .key("refresh")
-        .role("button")
-        .label(label)
-        .focusable(true)
-        .size(180.0, 44.0)
-        .radius(12.0)
-        .center()
-        .fill(theme.accent)
-        .child(text("↻ Refresh").color(theme.text));
+    let refresh_button = button(
+        "refresh",
+        "↻ Refresh",
+        theme,
+        ControlSemantics::interactive(),
+    )
+    .label(label);
     if state.workspace == Workspace::Feed {
         refresh_button.on_press(|state: &mut State| state.refresh_fixture())
     } else {

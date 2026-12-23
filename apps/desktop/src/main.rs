@@ -24,6 +24,7 @@ mod reading_ui;
 mod remote_feed_result;
 mod state;
 mod ui;
+mod ui_kit;
 
 #[cfg(test)]
 mod history_persistence_worker_tests;
