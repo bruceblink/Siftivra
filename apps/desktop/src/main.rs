@@ -24,6 +24,7 @@ mod reading_ui;
 mod remote_feed_result;
 mod state;
 mod ui;
+mod ui_gallery;
 mod ui_kit;
 
 #[cfg(test)]
@@ -50,7 +51,7 @@ use rune::AppSpec;
 use state::{
     State, discover_remote_sources_scene, history_scene, poll, refresh_remote_scene, setup,
 };
-use ui::{on_key, view};
+use ui::{gallery_scene, on_key, view};
 
 pub use feed::load_remote_items;
 
@@ -73,6 +74,7 @@ fn main() {
             ("discover", discover_remote_sources_scene),
             ("history", history_scene),
             ("history-fixture", history_fixture_scene),
+            ("ui-gallery", gallery_scene),
         ],
         setup: Some(setup),
         poll: Some(poll),

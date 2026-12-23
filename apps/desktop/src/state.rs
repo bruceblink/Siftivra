@@ -77,6 +77,10 @@ pub(crate) enum Workspace {
 }
 
 pub(crate) struct State {
+    /// Dedicated offline component gallery mode. The default workbench keeps
+    /// this false, so gallery rendering never starts business IO or changes
+    /// feed/history state.
+    pub(crate) gallery_mode: bool,
     pub(crate) refresh: RefreshGate,
     pub(crate) refreshed: bool,
     pub(crate) feed_items: Vec<FeedItem>,
@@ -132,6 +136,7 @@ impl Default for State {
         let reading_scope = ReadingScope::new("desktop", "local", "default")
             .expect("desktop reading scope is valid");
         Self {
+            gallery_mode: false,
             refresh: RefreshGate::default(),
             refreshed: false,
             feed_items: Vec::new(),

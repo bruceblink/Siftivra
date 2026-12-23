@@ -14,7 +14,9 @@ use crate::design_system::ThemeTokens;
 pub(crate) enum NoticeTone {
     Info,
     Error,
+    Success,
     Warning,
+    Offline,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -145,8 +147,9 @@ pub(crate) fn focus_ring(element: El, theme: ThemeTokens, selected: bool) -> El 
 
 fn tone_colors(tone: NoticeTone, theme: ThemeTokens) -> (rune::Color, rune::Color) {
     match tone {
-        NoticeTone::Info => (theme.bg, theme.text_secondary),
+        NoticeTone::Info | NoticeTone::Offline => (theme.bg, theme.text_secondary),
         NoticeTone::Error => (theme.bg, theme.danger),
+        NoticeTone::Success => (theme.bg, theme.success),
         NoticeTone::Warning => (theme.bg, theme.warning),
     }
 }
@@ -180,10 +183,14 @@ mod tests {
         let theme = ThemeTokens::for_appearance(true);
         let (_, info) = tone_colors(NoticeTone::Info, theme);
         let (_, error) = tone_colors(NoticeTone::Error, theme);
+        let (_, success) = tone_colors(NoticeTone::Success, theme);
         let (_, warning) = tone_colors(NoticeTone::Warning, theme);
+        let (_, offline) = tone_colors(NoticeTone::Offline, theme);
         assert_eq!(info, theme.text_secondary);
         assert_eq!(error, theme.danger);
+        assert_eq!(success, theme.success);
         assert_eq!(warning, theme.warning);
+        assert_eq!(offline, theme.text_secondary);
         assert_ne!(error, warning);
     }
 }

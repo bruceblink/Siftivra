@@ -10,7 +10,17 @@ use crate::state::{State, Workspace};
 #[path = "ui_layout.rs"]
 mod ui_layout;
 
-pub(crate) use ui_layout::view;
+use crate::ui_gallery;
+
+pub(crate) use ui_gallery::gallery_scene;
+
+pub(crate) fn view(state: &State, cx: &mut rune::Cx<State>) -> rune::El {
+    if state.gallery_mode {
+        ui_gallery::view(state, cx)
+    } else {
+        ui_layout::view(state, cx)
+    }
+}
 
 pub(crate) fn filtered_items<'a>(
     items: &'a [FeedItem],
