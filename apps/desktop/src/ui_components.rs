@@ -10,6 +10,19 @@ use crate::ui_kit::{ControlSemantics, button};
 
 use super::super::source_summary;
 
+const SOURCE_BUTTON_DISPLAY_CHARS: usize = 20;
+const SUMMARY_DISPLAY_CHARS: usize = 28;
+
+fn bounded_display_label(value: &str, max_chars: usize) -> String {
+    let mut chars = value.chars();
+    let bounded = chars.by_ref().take(max_chars).collect::<String>();
+    if chars.next().is_some() {
+        format!("{bounded}…")
+    } else {
+        bounded
+    }
+}
+
 pub(super) fn source_button(source: &SourceOption, state: &State, theme: ThemeTokens) -> El {
     let selected = state.selected_source == source.id;
     let source_id = source.id.clone();
@@ -31,7 +44,11 @@ pub(super) fn source_button(source: &SourceOption, state: &State, theme: ThemeTo
         .radius(12.0)
         .fill(if selected { theme.accent } else { theme.bg })
         .on_press(move |state: &mut State| state.selected_source = source_id.clone())
-        .child(text(source.name.clone()).color(text_color).wrap_anywhere())
+        .child(
+            text(bounded_display_label(&source.name, SOURCE_BUTTON_DISPLAY_CHARS))
+                .color(text_color)
+                .wrap_anywhere(),
+        )
 }
 
 pub(super) fn workspace_nav_button(
@@ -412,6 +429,10 @@ pub(super) fn history_event_panel(state: &State, theme: ThemeTokens) -> El {
 }
 
 fn summary_row(label: String, count: usize, theme: ThemeTokens) -> El {
+    let display = bounded_display_label(
+        &format!("{label} · {count}"),
+        SUMMARY_DISPLAY_CHARS,
+    );
     row()
         .w_full()
         .h(40.0)
@@ -419,7 +440,7 @@ fn summary_row(label: String, count: usize, theme: ThemeTokens) -> El {
         .center_y()
         .radius(10.0)
         .fill(theme.bg)
-        .child(text(format!("{label} · {count}")).color(theme.text))
+        .child(text(display).color(theme.text).wrap_anywhere())
 }
 
 pub(super) fn summary_panel(items: &[FeedItem], theme: ThemeTokens) -> El {
@@ -501,7 +522,9 @@ pub(super) fn brand(theme: ThemeTokens) -> El {
 
 #[cfg(test)]
 mod tests {
-    use super::{refresh_control_semantics, workspace_nav_key, workspace_nav_label};
+    use super::{
+        bounded_display_label, refresh_control_semantics, workspace_nav_key, workspace_nav_label,
+    };
     use crate::state::Workspace;
 
     #[test]
@@ -530,5 +553,12 @@ mod tests {
                 format!("Open {label} workspace (selected)")
             );
         }
+    }
+
+    #[test]
+    fn display_labels_are_bounded_without_changing_accessible_source_names() {
+        assert_eq!(bounded_display_label("short", 10), "short");
+        assert_eq!(bounded_display_label("abcdefghijklmnop", 8), "abcdefgh…");
+        assert_eq!(bounded_display_label("研究資料", 3), "研究資…");
     }
 }
