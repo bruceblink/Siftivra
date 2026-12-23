@@ -5,6 +5,7 @@ use super::{
 };
 use crate::design_system::Appearance;
 use crate::feed::FeedStatus;
+use crate::remote_feed_result::{RemoteDegradedState, RemoteErrorDetail, RemoteFeedResult};
 use crate::state::{State, Workspace};
 use crate::ui::{filtered_items_for_state, on_key};
 use crate::{COMPACT_BREAKPOINT, WINDOW_INITIAL_SIZE, WINDOW_MIN_SIZE};
@@ -262,4 +263,63 @@ fn status_notice_is_visible_for_loading_error_and_partial_states() {
         Some("Partial")
     );
     assert!(status_notice_label(&FeedStatus::RemoteRefreshed).is_none());
+}
+
+#[test]
+fn offline_fixture_and_local_refresh_are_not_remote_statuses() {
+    let mut state = State::default();
+
+    assert_eq!(state.status, FeedStatus::Idle);
+    assert_eq!(state.status.label(), "Offline fixture · no server connected");
+    assert!(status_notice_label(&state.status).is_none());
+
+    state.refresh_fixture();
+
+    assert_eq!(state.status, FeedStatus::Refreshed);
+    assert_eq!(state.status.label(), "Local fixture refreshed.");
+    assert!(status_notice_label(&state.status).is_none());
+}
+
+#[test]
+fn degraded_and_error_results_keep_old_feed_but_legal_empty_is_fresh_empty() {
+    let previous = crate::feed::load_fixture_items()
+        .expect("the local fixture should decode")
+        .into_iter()
+        .take(1)
+        .collect::<Vec<_>>();
+    let mut state = State {
+        feed_items: previous.clone(),
+        ..State::default()
+    };
+    let degraded = RemoteDegradedState {
+        items: previous.clone(),
+        errors: vec![RemoteErrorDetail {
+            code: Some("SOURCE_ERROR".to_owned()),
+            source_id: Some("hackernews".to_owned()),
+            message: "temporary failure".to_owned(),
+        }],
+        omitted_source_ids: Vec::new(),
+    };
+
+    state.apply_remote_result(Ok(RemoteFeedResult::Degraded(degraded)));
+    assert_eq!(state.feed_items, previous);
+    assert!(matches!(state.status, FeedStatus::RemoteDegraded(_)));
+    assert!(state.status.label().contains("previous Feed retained"));
+    assert_eq!(
+        status_notice_label(&state.status).map(|(category, _)| category),
+        Some("Partial")
+    );
+
+    state.apply_remote_result(Err("offline".to_owned()));
+    assert_eq!(state.feed_items, previous);
+    assert_eq!(state.status, FeedStatus::RemoteError("offline".to_owned()));
+    assert_eq!(
+        status_notice_label(&state.status).map(|(category, _)| category),
+        Some("Error")
+    );
+
+    state.apply_remote_result(Ok(RemoteFeedResult::Complete(Vec::new())));
+    assert!(state.feed_items.is_empty());
+    assert_eq!(state.status, FeedStatus::RemoteRefreshed);
+    assert!(status_notice_label(&state.status).is_none());
 }
