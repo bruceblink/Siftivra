@@ -135,19 +135,19 @@ U3.1 当前状态：软件切片已通过，提交 `68ac4bb`。Feed 使用 `Refr
 
 该状态只覆盖软件结构和确定性测试。真实 macOS 窗口鼠标/键盘交互和真实远程请求仍未执行。
 
-U3.2 当前状态：提交 `40670df` 已稳定 ArticleRow 的软件语义。行继续使用 `item-{article_id}` 作为虚拟列表 key 和滚动锚点，增加 `article` role，并将标题、来源、发布时间、阅读状态和选中状态纳入 accessible label；固定 `FEED_ROW_HEIGHT`、筛选、阅读状态和安全外链行为保持不变。ArticleRow 定向测试为 `2/2`，证据见 [U3.2 ArticleRow 语义与稳定锚点记录](16-u3-article-row.md)。这不足以将 UI-016、UI-017 或 UI-019 标记为 PASS。
+U3.2 当前状态：提交 `40670df` 已稳定 ArticleRow 的软件语义。行继续使用 `item-{article_id}` 作为虚拟列表 key 和滚动锚点，增加 `article` role，并将标题、来源、发布时间、阅读状态和选中状态纳入 accessible label；固定 `FEED_ROW_HEIGHT`、筛选、阅读状态和安全外链行为保持不变。ArticleRow 定向测试为 `2/2`，证据见 [U3.2 ArticleRow 语义与稳定锚点记录](16-u3-article-row.md)。该定向证据只说明 ArticleRow 语义本身；UI-016、UI-017 和 UI-019 的完整软件验收见后续 U3.3、U3.4 和 U3.7 记录。
 
 U3.3 当前状态：提交 `3a6d78c` 已增加 `responsive_geometry`，保持 `1920×1080` 初始窗口、`960×640` 原生最小窗口和 `1200×820` 紧凑阈值，并覆盖四个 workspace 的软件几何与键盘选择/清除边界。该切片记录 desktop 测试为 `135/135`，证据见 [U3.3 响应式与键盘软件证据](16-u3-responsive-keyboard.md)。随后在提交 `3f9e04c` 上完成五尺寸、双主题、四 workspace 的 headless PNG/tree 几何矩阵 `40/40`，并验证四工作区导航 key、selected 语义及关键动作的 role、focusable、disabled 和显式 opt-in 标签；UI-016/UI-020 软件验收已通过，证据 manifest SHA-256 为 `60c73198eb6e1b06ad0989dcf031f6ffaae364fdcbb48763a3b88948d32b25ca`，该结果仍不等价于真实窗口或原生验收。
 
 U3.4 当前状态：提交 `95c7c7ee3e07c661d81d41a29665002008d06036` 已补齐 UI-017 键盘选择的软件边界。桌面测试为 `141/141`，覆盖默认/Up/Down 边界、Escape、空结果、安全/不安全 Enter，以及 `feed-items` scope 下的 `item-1`/`item-2` 滚动目标；证据见 [U3 键盘选择矩阵软件证据](17-u3-keyboard-matrix.md) 与 [U3 键盘滚动锚点软件证据](18-u3-keyboard-scroll-anchor.md)。UI-017 已在机器矩阵中标记为 `PASS`。
 
-U3.6 当前状态：UI-018 的软件候选证据已补齐。`State::saved_count` 只统计当前 `ReadingScope`，新增桌面回归覆盖 `Saved/Read/Hidden/Unread` 互斥状态、ReadingList/Hidden/Feed 过滤以及同一文章 ID 的多作用域隔离；定向 `reading_tests` 为 `4/4`。证据见 [U3 阅读状态和作用域软件证据](26-u3-reading-state-scope.md)。机器矩阵在整合提交 SHA 绑定前保持 `NOT_RUN`，不把工作树证据写成最终通过。
+U3.6 当前状态：UI-018 已完成软件验收，提交 `c6a51ac`。`State::saved_count` 只统计当前 `ReadingScope`，桌面回归覆盖 `Saved/Read/Hidden/Unread` 互斥状态、ReadingList/Hidden/Feed 过滤以及同一文章 ID 的多作用域隔离；定向 `reading_tests` 为 `4/4`，整合后的 desktop 全量为 `155/155`。证据见 [U3 阅读状态和作用域软件证据](26-u3-reading-state-scope.md)。该状态只表示软件 PASS，不代表 U3 整体或原生发布验收通过。
 
-U3.7 当前状态：UI-019 的软件候选证据已补齐。`feed_scroll_anchor_id` 在筛选、来源作用域变化、刷新、插入、删除和重排后优先保持存活文章；找不到文章时按旧行索引确定性回退，`VirtualFeedWindow` 对 `10,000` 行保持有界渲染。定向测试为 `3/3`，证据见 [U3 过滤与滚动锚点软件证据](27-u3-filter-scroll-anchor.md)。机器矩阵待整合提交绑定最终 app SHA；真实原生滚动和发布矩阵仍未执行。
+U3.7 当前状态：UI-019 已完成软件验收，提交 `6711dc9`。`feed_scroll_anchor_id` 在筛选、来源作用域变化、刷新、插入、删除和重排后优先保持存活文章；找不到文章时按旧行索引确定性回退，`VirtualFeedWindow` 对 `10,000` 行保持有界渲染。定向测试为 `3/3`，整合后的 desktop 全量为 `155/155`，证据见 [U3 过滤与滚动锚点软件证据](27-u3-filter-scroll-anchor.md)。该状态只表示软件 PASS；真实原生滚动和发布矩阵仍未执行。
 
 U3.5 当前状态：提交 2eb7692 已补齐 UI-021 的软件混合语言场景。Dark/Light、1920×1080/960×640 共 4/4 headless captures 通过，ArticleRow/detail labels 保留英文、中文、日文、emoji、长标题和长来源；源侧栏与摘要显示使用有界文本，完整内容仍保留在 accessible label。证据见 [U3 混合语言与长文本 headless 软件证据](20-u3-mixed-language-headless.md)，UI-021 已在机器矩阵中标记为 PASS。
 
-U3 当前边界：UI-016、UI-017、UI-020 和 UI-021 已通过软件验收；字体 fallback、字形存在、中文 IME、真实原生窗口交互、真实窗口截图、VoiceOver/IME/Retina 和真实远程请求仍未执行。以上软件切片不改变原生发布门禁，U3 整体不能标记为通过。
+U3 当前边界：UI-016、UI-017、UI-018、UI-019、UI-020 和 UI-021 已通过软件验收；字体 fallback、字形存在、中文 IME、真实原生窗口交互、真实窗口截图、VoiceOver/IME/Retina 和真实远程请求仍未执行。以上软件切片不改变原生发布门禁，U3 整体不能标记为通过。
 
 U3 headless 软件候选证据：在 clean HEAD `3f9e04c` 上，四个 workspace、Dark/Light 和 `1920×1080`、`1200×820`、`1199×820`、`1200×819`、`960×640` 共 `40/40` captures 通过；PNG 解码、结构树关键 key、`warnings=[]`、wide/compact Feed 与详情几何、四工作区导航和关键动作语义检查均通过。证据见 [U3 headless 工作区矩阵证据](17-u3-headless-matrix.md)，manifest SHA-256 为 `60c73198eb6e1b06ad0989dcf031f6ffaae364fdcbb48763a3b88948d32b25ca`。UI-016/UI-020 已在机器矩阵中标记为 `PASS`；该结果不能替代真实窗口或原生验收。
 
@@ -155,7 +155,7 @@ U4.1 当前状态：提交 `2aa7cb4` 增加 ArticleDetail ReadingToolbar，提�
 
 U4.2 当前状态：状态区分软件切片已完成，桌面测试为 `146/146`。测试覆盖离线默认、本地刷新、Partial/Error、旧 Feed 保留和合法空结果，证据见 [U4 状态区分软件证据](21-u4-state-visibility.md)。当前 `FeedStatus` 没有 `Stale` 枚举，因此本切片不把 stale 结果标记为 fresh。UI-025 和 U4 整体仍未通过；真实服务、乱序响应、取消、持久化和原生验收仍未完成。
 
-U4.2 增量状态：显式远程授权测试为 `148/148`，覆盖默认离线、显式开始、取消、fencing、workspace 切换和非法 endpoint，证据见 [U4 显式远程授权软件证据](23-u4-remote-optin.md)。History 定向测试为 `18/18`，覆盖旧结果、workspace 取消、无 `eventId`、错误页和合法空页 cursor，证据见 [U4 History 取消、乱序和事件分页软件证据](23-u4-history-boundaries.md) 与 [U4 History 矩阵软件证据](24-u4-history-matrix.md)。UI-026/UI-028 已完成软件验收并在机器矩阵中标记为 `PASS`；UI-027 已绑定候选 `a377881d34108219d86beb27827c3ecaf85e31fa`、桌面测试 `146/146` 和 [U4 持久化和失败恢复软件矩阵证据](25-u4-persistence-matrix.md)，完成软件验收并标记为 `PASS`。这些证据只覆盖本地软件边界，真实服务、TLS/DNS、生产网络、真实 profile、断电、kernel panic、跨设备恢复、原生状态和 U4 整体门禁仍未完成。
+U4.2 增量状态：UI-024 已完成软件验收，提交 `4a7afbe`。远程显式授权测试为 `155/155` 全量回归，其中 `remote_transport_tests` 定向为 `6/6`，覆盖默认离线、显式开始、请求计数、取消、fencing、workspace 切换和非法 endpoint，证据见 [U4 显式远程授权软件证据](23-u4-remote-optin.md)。History 定向测试为 `18/18`，覆盖旧结果、workspace 取消、无 `eventId`、错误页和合法空页 cursor，证据见 [U4 History 取消、乱序和事件分页软件证据](23-u4-history-boundaries.md) 与 [U4 History 矩阵软件证据](24-u4-history-matrix.md)。UI-024、UI-026/UI-028 已完成软件验收并在机器矩阵中标记为 `PASS`；UI-027 已绑定候选 `a377881d34108219d86beb27827c3ecaf85e31fa`、桌面测试 `146/146` 和 [U4 持久化和失败恢复软件矩阵证据](25-u4-persistence-matrix.md)，完成软件验收并标记为 `PASS`。这些证据只覆盖本地软件边界，真实服务、TLS/DNS、生产网络、真实 profile、断电、kernel panic、跨设备恢复、原生状态、UI-025 和 U4 整体门禁仍未完成。
 
 ### U4：详情阅读、搜索与信息发现（U4.1–U4.2，建议 4–7 日）
 - U4.1：ArticleDetail/ReadingToolbar、来源与绝对时间、外链和 Save/Read/Hide；全文无契约则只展示已有内容；Markdown 仅在实际可获得且可信/可安全渲染的数据存在时启用。禁止未经用户动作自动打开链接。

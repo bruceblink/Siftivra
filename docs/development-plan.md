@@ -22,11 +22,12 @@
 - U3 headless 软件矩阵最终在 clean HEAD `3f9e04c` 执行 `40/40`：Feed、History、ReadingList、Hidden，Dark/Light，`1920×1080`、`1200×820`、`1199×820`、`1200×819`、`960×640`，所有结构树 `warnings=[]`，PNG/tree 几何、四工作区导航和关键动作语义检查通过。manifest SHA-256 为 `60c73198eb6e1b06ad0989dcf031f6ffaae364fdcbb48763a3b88948d32b25ca`，证据见 [U3 headless 工作区矩阵证据](ui/17-u3-headless-matrix.md)。UI-016 和 UI-020 已写入机器矩阵并标记为软件 `PASS`；真实窗口和原生门禁仍未完成。
 - UI-017 键盘选择软件验收已在 `95c7c7ee3e07c661d81d41a29665002008d06036` 完成：桌面测试 `141/141`，覆盖边界、空结果、安全 Enter 和 `feed-items` 滚动锚点，证据见 [U3 键盘选择矩阵软件证据](ui/17-u3-keyboard-matrix.md) 与 [U3 键盘滚动锚点软件证据](ui/18-u3-keyboard-scroll-anchor.md)，机器矩阵已标记为 `PASS`。
 - UI-021 混合语言软件验收已在 2eb7692 完成：mixed-language scene 通过 Dark/Light、1920×1080/960×640 共 4/4 headless captures，ArticleRow/detail labels 保留英文、中文、日文、emoji 和长文本，源侧栏与摘要使用有界显示文本；证据见 [U3 混合语言与长文本 headless 软件证据](ui/20-u3-mixed-language-headless.md)，机器矩阵已标记为 PASS。
-- 上述切片只提供软件层证据；字体 fallback、字形存在、中文 IME、真实原生窗口交互和真实窗口截图仍未执行。UI-016、UI-017、UI-020 与 UI-021 仅表示软件验收通过，U3 整体仍未完成。
+- UI-018/UI-019 软件验收已分别在 `c6a51ac` 和 `6711dc9` 完成：阅读状态作用域、过滤与滚动锚点回归均绑定 desktop `155/155`，证据见 [U3 阅读状态和作用域软件证据](ui/26-u3-reading-state-scope.md) 和 [U3 过滤与滚动锚点软件证据](ui/27-u3-filter-scroll-anchor.md)。
+- 上述切片只提供软件层证据；字体 fallback、字形存在、中文 IME、真实原生窗口交互和真实窗口截图仍未执行。UI-016、UI-017、UI-018、UI-019、UI-020 与 UI-021 仅表示软件验收通过，U3 整体仍未完成。
 - U4.1 ArticleDetail 与 ReadingToolbar 软件验收已在 `f00e33c` 完成：Save/Read/Hide 状态工具栏、safe detail link 和 4/4 headless captures 已通过，证据见 [U4.1 ArticleDetail 与 ReadingToolbar headless 软件证据](ui/22-u4-detail-headless.md)，UI-023 已标记软件 `PASS`。
 - U4.1 仍不包含真实窗口点击、真实外链打开、VoiceOver、IME 或原生焦点；U4 整体仍未完成。
 - U4.2 状态区分软件切片已补充：桌面测试 `146/146` 覆盖离线默认、本地刷新、Partial/Error、旧 Feed 保留和合法空结果，证据见 [U4 状态区分软件证据](ui/21-u4-state-visibility.md)。当前 `FeedStatus` 没有 `Stale` 枚举，本切片没有把 stale 结果伪装成 fresh。UI-025 和 U4 整体仍未通过；真实服务、乱序响应、取消、持久化和原生状态边界仍未完成。
-- U4.2 显式远程授权软件证据已补充：桌面测试 `148/148` 覆盖默认离线、显式开始、取消和 fencing、workspace 切换以及非法 endpoint 在 transport 前失败，证据见 [U4 显式远程授权软件证据](ui/23-u4-remote-optin.md)。测试只连接本地临时 fixture，不代表真实服务、TLS、DNS 或生产配额。
+- U4.2 显式远程授权软件验收已完成：提交 `4a7afbe` 的桌面全量回归为 `155/155`，`remote_transport_tests` 定向为 `6/6`，覆盖默认离线、显式 Discover/Connect、请求计数、取消和 fencing、workspace 切换以及非法 endpoint 在 transport 前失败；证据见 [U4 显式远程授权软件证据](ui/23-u4-remote-optin.md)。测试只连接本地临时 fixture，不代表真实服务、TLS、DNS、生产配额、真实窗口或原生辅助技术验收；UI-025 和 U4 整体仍未完成。
 - History 取消、乱序和事件分页软件证据已补充：定向 `history_tests` 为 `18/18`，覆盖旧结果 fencing、workspace 取消、无 `eventId`、错误页和合法空页 cursor 推进，证据见 [U4 History 取消、乱序和事件分页软件证据](ui/23-u4-history-boundaries.md) 与 [U4 History 矩阵软件证据](ui/24-u4-history-matrix.md)。UI-026/UI-028 已绑定当前软件候选并标记为 `PASS`；UI-027 现已绑定 `a377881d34108219d86beb27827c3ecaf85e31fa`、桌面测试 `146/146` 和 [U4 持久化和失败恢复软件矩阵证据](ui/25-u4-persistence-matrix.md)，标记为软件 `PASS`。真实服务、TLS/DNS、生产网络、真实 profile、断电、kernel panic、跨设备恢复、原生状态和 U4 整体门禁仍未完成。
 - 既有 UI 第一阶段软件验收记录仍有效；本序列升级的是产品视觉、交互和发行质量。保留 S2 当前未完成状态及现有 crawler 授权/联调顺序；不追溯阻塞已有软件层 S2 门槛，不修改 LatestNews 契约、存储或上游。U0.1 的状态只覆盖已记录的离线证据；其余未执行用例按矩阵记录，不能将 U0.1 视为 U0 或 UI 发布完成。
 

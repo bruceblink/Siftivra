@@ -1,6 +1,6 @@
 # U4 显式远程授权软件证据
 
-状态：**默认离线和显式远程操作边界已通过本地软件检查；真实生产服务和原生 UI 未执行**。
+状态：**软件 PASS（app SHA `4a7afbe`）；真实生产服务和原生 UI 未执行**。
 
 ## 范围
 
@@ -33,11 +33,12 @@ cargo test --manifest-path apps/desktop/Cargo.toml --locked \\
   discover_and_connect_only_increment_spy_after_explicit_actions -- --test-threads=1
 ```
 
-结果：`1/1` 通过。当前 desktop 全量回归为 `155/155`，包含本切片测试；该计数只表示软件测试，
+结果：`1/1` 通过。当前 desktop 全量回归为 `155/155`，包含本切片测试；软件证据绑定 app SHA
+`4a7afbe`。该计数只表示软件测试，
 不包含真实服务、真实窗口或原生辅助技术验收。
 
 ## 边界
 
-本记录证明软件层显式授权、请求计数、取消和 fencing。真实 LatestNews 服务、TLS/DNS、生产配额、
+本记录证明软件层显式授权、请求计数、取消和 fencing。UI-024 已记录为软件 `PASS`，但真实 LatestNews 服务、TLS/DNS、生产配额、
 真实窗口点击和原生辅助技术仍未执行。Rune headless 树已验证 Discover/Connect 控件的稳定 key、
-role、focusable 和 explicit opt-in label；该树证据不等价于原生窗口点击。
+role、focusable 和 explicit opt-in label；该树证据不等价于原生窗口点击。该软件 PASS 不代表 U4 整体通过。

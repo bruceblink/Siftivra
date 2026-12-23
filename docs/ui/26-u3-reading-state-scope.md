@@ -1,6 +1,6 @@
 # U3 阅读状态和作用域软件证据
 
-状态：**软件候选证据通过；机器矩阵等待整合提交 SHA 绑定**。
+状态：**软件 PASS（app SHA `c6a51ac`）；真实原生与发布验收未执行**。
 
 ## 1. 范围
 
@@ -35,8 +35,10 @@ git diff --check
   - `reading_actions_are_mutually_exclusive_across_workspaces`
   - `reading_scope_change_does_not_leak_status_or_counts`
 - 差异检查通过。
+- 整合后的桌面全量测试为 `155/155`。
+- 软件证据绑定 app SHA `c6a51ac`。
 
-UI-018 机器矩阵仍需由主会话在整合提交后回填最终 app SHA，再把状态从 `NOT_RUN` 改为 `PASS`。本记录不把未绑定 SHA 的工作树证据写成最终矩阵通过。
+UI-018 已在机器矩阵中记录为软件 `PASS`。该状态只覆盖本地软件行为，不代表 U3 整体或原生发布门禁通过。
 
 ## 4. 边界
 

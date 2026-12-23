@@ -269,8 +269,8 @@
       "fixture": "正常及多 scope 同 ID",
       "steps": "Save/Unsave、Read/Unread、Hide/Unhide、切换 scope 与刷新",
       "expected": "保持现有互斥状态、正确 scope，跨 scope 不污染",
-      "evidence": "docs/ui/26-u3-reading-state-scope.md; apps/desktop/src/reading_tests.rs; State::saved_count filters the active ReadingScope; reading_actions_are_mutually_exclusive_across_workspaces and reading_scope_change_does_not_leak_status_or_counts; local synthetic fixture; targeted desktop reading_tests 4/4; final app SHA must be bound by the integrating commit before changing status",
-      "status": "NOT_RUN"
+      "evidence": "docs/ui/26-u3-reading-state-scope.md; app SHA c6a51ac; desktop tests 155/155; targeted reading_tests 4/4; State::saved_count filters the active ReadingScope; reading_actions_are_mutually_exclusive_across_workspaces and reading_scope_change_does_not_leak_status_or_counts; local synthetic fixture; software PASS only; real profile, native window, IME, VoiceOver and recovery evidence remain unverified",
+      "status": "PASS"
     },
     {
       "id": "UI-019",
@@ -282,8 +282,8 @@
       "fixture": "10000 行固定种子",
       "steps": "滚动中筛选、清除、刷新、插入/删除、重排",
       "expected": "存活锚点 ID 保持；删除时确定性降级，无错选、无全列表渲染",
-      "evidence": "docs/ui/27-u3-filter-scroll-anchor.md; apps/desktop/src/state.rs; apps/desktop/src/tests.rs; State::feed_scroll_anchor_id preserves surviving IDs across filter scope changes, restore_feed_scroll_after_items_change uses ID then deterministic index fallback, and VirtualFeedWindow bounds a 10,000-row viewport to at most 13 rows; targeted desktop tests 3/3; final app SHA must be bound by the integrating commit; native scroll and release matrix remain unverified",
-      "status": "NOT_RUN"
+      "evidence": "docs/ui/27-u3-filter-scroll-anchor.md; app SHA 6711dc9; desktop tests 155/155; targeted tests 3/3; State::feed_scroll_anchor_id preserves surviving IDs across filter scope changes, restore_feed_scroll_after_items_change uses ID then deterministic index fallback, and VirtualFeedWindow bounds a 10,000-row viewport to at most 13 rows; software PASS only; native scroll, IME, font fallback, Retina, VoiceOver and release matrix remain unverified",
+      "status": "PASS"
     },
     {
       "id": "UI-020",
@@ -347,8 +347,8 @@
       "fixture": "local HTTP spy",
       "steps": "启动、浏览、换主题、过滤、Discover/Connect、取消",
       "expected": "显式操作前零真实外网请求，取消/fence 正确；mock 仅授权后调用",
-      "evidence": "transport counters, logs",
-      "status": "NOT_RUN"
+      "evidence": "docs/ui/23-u4-remote-optin.md; docs/ui/25-u4-remote-state-matrix.md; app SHA 4a7afbe; desktop tests 155/155; remote_transport_tests 6/6; local HTTP spy proves zero requests before explicit actions and one GET Discover plus one POST Connect after explicit actions, with cancellation/fencing; software PASS only; real LatestNews service, TLS/DNS, production quota, real window clicks and native accessibility remain unverified",
+      "status": "PASS"
     },
     {
       "id": "UI-025",
