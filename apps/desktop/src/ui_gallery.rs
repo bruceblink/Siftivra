@@ -19,6 +19,7 @@ pub(crate) const GALLERY_KEYS: &[&str] = &[
     "gallery-button-pressed",
     "gallery-button-disabled",
     "gallery-button-loading",
+    "gallery-action-status",
     "gallery-icon-save",
     "gallery-icon-read",
     "gallery-icon-hidden",
@@ -35,7 +36,7 @@ pub(crate) fn gallery_scene(state: &mut State) {
     state.gallery_mode = true;
 }
 
-pub(crate) fn view(_state: &State, _cx: &mut Cx<State>) -> El {
+pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
     debug_assert!(!GALLERY_KEYS.is_empty());
     let theme = ThemeTokens::for_appearance(true);
     let input = rune::TextEdit::new("Component search");
@@ -45,7 +46,8 @@ pub(crate) fn view(_state: &State, _cx: &mut Cx<State>) -> El {
         "Default button",
         theme,
         ControlSemantics::interactive(),
-    );
+    )
+    .on_press(|state: &mut State| state.record_gallery_activation("gallery-button-default"));
     let selected_button = button(
         "gallery-button-selected",
         "Selected button",
@@ -196,6 +198,26 @@ pub(crate) fn view(_state: &State, _cx: &mut Cx<State>) -> El {
         .child(
             text("Offline synthetic states · no network · Rune El adapter")
                 .color(theme.text_secondary),
+        )
+        .child(
+            row()
+                .key("gallery-action-status")
+                .role("status")
+                .label(format!(
+                    "Gallery actions: {} · {}",
+                    state.gallery_action_count, state.gallery_last_action
+                ))
+                .w_full()
+                .padding(10.0)
+                .radius(theme.radius.control)
+                .fill(theme.bg)
+                .child(
+                    text(format!(
+                        "Gallery actions: {} · {}",
+                        state.gallery_action_count, state.gallery_last_action
+                    ))
+                    .color(theme.text_secondary),
+                ),
         )
         .child(row().key("gallery-buttons").gap(12.0).children([
             default_button,

@@ -130,6 +130,15 @@ fn appearance_toggle_preserves_feed_and_remote_state() {
 }
 
 #[test]
+fn gallery_enter_records_only_gallery_activation() {
+    let mut state = State::default();
+    state.record_gallery_activation("gallery-button-default");
+    assert_eq!(state.gallery_action_count, 1);
+    assert_eq!(state.gallery_last_action, "gallery-button-default");
+    assert!(state.feed_items.is_empty());
+}
+
+#[test]
 fn default_state_keeps_crawler_sources_reviewed_without_starting_network_work() {
     let state = State::default();
     assert_eq!(state.crawler_catalog, reviewed_sources());

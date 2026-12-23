@@ -82,6 +82,10 @@ pub(crate) struct State {
     /// this false, so gallery rendering never starts business IO or changes
     /// feed/history state.
     pub(crate) gallery_mode: bool,
+    /// Number of deterministic gallery activations. This is UI-only evidence
+    /// state and never drives product workers or reading commands.
+    pub(crate) gallery_action_count: u32,
+    pub(crate) gallery_last_action: String,
     /// UI-only appearance state. It is not persisted and does not affect data
     /// scope, reading state, workers, or remote request authorization.
     pub(crate) appearance: Appearance,
@@ -141,6 +145,8 @@ impl Default for State {
             .expect("desktop reading scope is valid");
         Self {
             gallery_mode: false,
+            gallery_action_count: 0,
+            gallery_last_action: "No gallery action".to_owned(),
             appearance: Appearance::Dark,
             refresh: RefreshGate::default(),
             refreshed: false,
@@ -188,6 +194,11 @@ impl Default for State {
 }
 
 impl State {
+    pub(crate) fn record_gallery_activation(&mut self, key: &str) {
+        self.gallery_action_count = self.gallery_action_count.saturating_add(1);
+        self.gallery_last_action = key.to_owned();
+    }
+
     pub(crate) fn toggle_appearance(&mut self) {
         self.appearance = self.appearance.toggled();
     }
