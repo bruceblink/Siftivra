@@ -32,6 +32,7 @@
 - U4.2 显式远程授权软件验收已完成：提交 `4a7afbe` 的桌面全量回归为 `155/155`，`remote_transport_tests` 定向为 `6/6`，覆盖默认离线、显式 Discover/Connect、请求计数、取消和 fencing、workspace 切换以及非法 endpoint 在 transport 前失败；证据见 [U4 显式远程授权软件证据](ui/23-u4-remote-optin.md)。测试只连接本地临时 fixture，不代表真实服务、TLS、DNS、生产配额、真实窗口或原生辅助技术验收；UI-025 和 U4 整体仍未完成。
 - History 取消、乱序和事件分页软件证据已补充：定向 `history_tests` 为 `18/18`，覆盖旧结果 fencing、workspace 取消、无 `eventId`、错误页和合法空页 cursor 推进，证据见 [U4 History 取消、乱序和事件分页软件证据](ui/23-u4-history-boundaries.md) 与 [U4 History 矩阵软件证据](ui/24-u4-history-matrix.md)。UI-026/UI-028 已绑定当前软件候选并标记为 `PASS`；UI-027 现已绑定 `a377881d34108219d86beb27827c3ecaf85e31fa`、桌面测试 `146/146` 和 [U4 持久化和失败恢复软件矩阵证据](ui/25-u4-persistence-matrix.md)，标记为软件 `PASS`。真实服务、TLS/DNS、生产网络、真实 profile、断电、kernel panic、跨设备恢复、原生状态和 U4 整体门禁仍未完成。
 - 既有 UI 第一阶段软件验收记录仍有效；本序列升级的是产品视觉、交互和发行质量。保留 S2 当前未完成状态及现有 crawler 授权/联调顺序；不追溯阻塞已有软件层 S2 门槛，不修改 LatestNews 契约、存储或上游。U0.1 的状态只覆盖已记录的离线证据；其余未执行用例按矩阵记录，不能将 U0.1 视为 U0 或 UI 发布完成。
+- U6 发布准备的软件边界见 [UI-039 发布、回滚与许可软件边界](ui/37-u6-release-license-boundary.md)。当前仓库只有质量、Rune 探针和离线 UI 证据工作流，没有已追踪的发行包、签名或安装回滚脚本；因此 UI-039 继续保持 `NOT_RUN`，不能用 Cargo metadata、编译结果或 headless 截图替代发行验收。
 
 ## 当前主线顺序（2026-12-22）
 
