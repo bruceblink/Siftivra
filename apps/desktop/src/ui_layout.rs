@@ -14,10 +14,13 @@ use crate::ui_kit::{
 use super::filtered_items_for_state;
 #[path = "ui_components.rs"]
 mod ui_components;
+#[path = "ui_detail_components.rs"]
+mod ui_detail_components;
 use ui_components::{
-    brand, detail_panel, hero_panel, history_event_panel, pill, reading_summary, source_button,
-    summary_panel, workspace_copy, workspace_nav_button,
+    brand, hero_panel, history_event_panel, pill, reading_summary, source_button, summary_panel,
+    workspace_copy, workspace_nav_button,
 };
+use ui_detail_components::detail_panel;
 const SIDEBAR_WIDTH: f32 = 236.0;
 const DETAIL_RAIL_MIN_WIDTH: f32 = 520.0;
 pub(crate) const MIN_FEED_WIDTH: f32 = 320.0;
