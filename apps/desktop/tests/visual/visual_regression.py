@@ -13,14 +13,13 @@ import hashlib
 import json
 import math
 import re
-import sys
 from pathlib import Path
 from typing import Any
 
 try:  # Support package discovery and direct script execution.
-    from .validate import decode_png
+    from .validate import decode_png, pixel_diff
 except ImportError:
-    from validate import decode_png
+    from validate import decode_png, pixel_diff
 
 
 COMMIT_SHA = re.compile(r"^[0-9a-fA-F]{40,64}$")
@@ -197,16 +196,127 @@ def validate_manifest(path: Path, candidate_sha: str, *, require_approved: bool 
             "manifest_sha256": _sha256(manifest)}
 
 
+def _capture_artifacts(path: Path) -> dict[str, tuple[Path, Path]]:
+    """Resolve the PNG/tree files after the manifest has passed validation."""
+    data = _json(path.resolve())
+    return {
+        entry["id"]: (
+            _artifact(path, entry["png"], f"captures[{entry['id']}].png"),
+            _artifact(path, entry["tree"], f"captures[{entry['id']}].tree"),
+        )
+        for entry in data["captures"]
+    }
+
+
+def compare_manifests(
+    baseline_path: Path,
+    candidate_path: Path,
+    baseline_sha: str,
+    candidate_sha: str,
+    *,
+    require_approved: bool = True,
+) -> dict[str, Any]:
+    """Compare matching captures without applying an unapproved pixel threshold.
+
+    Both manifests are validated before any pixels are decoded.  A successful
+    result means that the two artifact sets were compared; it is not an
+    approval decision.  Reviewers must inspect the reported changes and decide
+    whether a baseline update is allowed.
+    """
+    baseline = validate_manifest(
+        baseline_path, baseline_sha, require_approved=require_approved
+    )
+    candidate = validate_manifest(
+        candidate_path, candidate_sha, require_approved=require_approved
+    )
+    baseline_by_id = {capture["id"]: capture for capture in baseline["captures"]}
+    candidate_by_id = {capture["id"]: capture for capture in candidate["captures"]}
+    _require(
+        set(baseline_by_id) == set(candidate_by_id),
+        "capture ID set mismatch: "
+        f"missing={sorted(set(baseline_by_id) - set(candidate_by_id))}, "
+        f"extra={sorted(set(candidate_by_id) - set(baseline_by_id))}",
+    )
+    baseline_artifacts = _capture_artifacts(baseline_path)
+    candidate_artifacts = _capture_artifacts(candidate_path)
+    captures: list[dict[str, Any]] = []
+    for capture_id in sorted(baseline_by_id):
+        baseline_capture = baseline_by_id[capture_id]
+        candidate_capture = candidate_by_id[capture_id]
+        _require(
+            baseline_capture["viewport"] == candidate_capture["viewport"],
+            f"viewport mismatch: {capture_id}",
+        )
+        _require(
+            baseline_capture["scale"] == candidate_capture["scale"],
+            f"scale mismatch: {capture_id}",
+        )
+        baseline_png = baseline_artifacts[capture_id][0]
+        candidate_png = candidate_artifacts[capture_id][0]
+        viewport = tuple(baseline_capture["viewport"])
+        baseline_pixels, baseline_stats = decode_png(baseline_png.read_bytes(), viewport)
+        candidate_pixels, candidate_stats = decode_png(candidate_png.read_bytes(), viewport)
+        _require(
+            (baseline_stats["width"], baseline_stats["height"])
+            == (candidate_stats["width"], candidate_stats["height"]),
+            f"PNG dimension mismatch: {capture_id}",
+        )
+        diff = pixel_diff(baseline_pixels, candidate_pixels)
+        captures.append(
+            {
+                "id": capture_id,
+                "changed_pixels": diff["changed_pixels"],
+                "total_pixels": diff["total_pixels"],
+                "baseline_png_sha256": _sha256(baseline_png),
+                "candidate_png_sha256": _sha256(candidate_png),
+            }
+        )
+    return {
+        "validated": True,
+        "comparison_complete": True,
+        "approval_required": True,
+        "baseline": {
+            "app_sha": baseline["app_sha"],
+            "manifest_sha256": baseline["manifest_sha256"],
+            "status": baseline["status"],
+        },
+        "candidate": {
+            "app_sha": candidate["app_sha"],
+            "manifest_sha256": candidate["manifest_sha256"],
+            "status": candidate["status"],
+        },
+        "capture_count": len(captures),
+        "captures": captures,
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--manifest", required=True, type=Path)
+    parser.add_argument(
+        "--manifest", required=True, type=Path,
+        help="manifest to validate, or candidate manifest when --baseline is supplied",
+    )
     parser.add_argument("--candidate-sha", required=True)
+    parser.add_argument("--baseline", type=Path, help="baseline manifest to compare")
+    parser.add_argument("--baseline-sha", help="expected baseline app SHA for comparison")
     parser.add_argument("--allow-pending", action="store_true",
                         help="inspect a pending capture without treating it as approved")
     args = parser.parse_args(argv)
     try:
-        result = validate_manifest(args.manifest, args.candidate_sha,
-                                   require_approved=not args.allow_pending)
+        if args.baseline is None:
+            _require(args.baseline_sha is None, "--baseline-sha requires --baseline")
+            result = validate_manifest(
+                args.manifest, args.candidate_sha, require_approved=not args.allow_pending
+            )
+        else:
+            _require(args.baseline_sha is not None, "--baseline requires --baseline-sha")
+            result = compare_manifests(
+                args.baseline,
+                args.manifest,
+                args.baseline_sha,
+                args.candidate_sha,
+                require_approved=not args.allow_pending,
+            )
     except (OSError, ValueError) as exc:
         print(json.dumps({"accepted": False, "reasons": [str(exc)]}, ensure_ascii=False))
         return 1

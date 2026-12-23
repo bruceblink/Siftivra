@@ -1,6 +1,7 @@
 import copy
 import hashlib
 import json
+import shutil
 import struct
 import tempfile
 import unittest
@@ -8,9 +9,9 @@ import zlib
 from pathlib import Path
 
 try:  # Support both package discovery and direct script execution.
-    from .visual_regression import validate_manifest
+    from .visual_regression import compare_manifests, validate_manifest
 except ImportError:
-    from visual_regression import validate_manifest
+    from visual_regression import compare_manifests, validate_manifest
 
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
@@ -38,6 +39,7 @@ APP_SHA = "a" * 40
 
 
 def write_fixture(root: Path) -> Path:
+    root.mkdir(parents=True, exist_ok=True)
     image = root / "refreshed-dark-2x1.png"
     tree_path = root / "refreshed-dark-2x1.json"
     image.write_bytes(png([b"\0" + PIXELS]))
@@ -152,6 +154,100 @@ class VisualRegressionTests(unittest.TestCase):
             manifest.write_text(json.dumps(value), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "duplicate capture id"):
                 validate_manifest(manifest, APP_SHA)
+
+    def test_identical_manifests_compare_without_approval_decision(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            baseline = write_fixture(root / "baseline")
+            candidate_root = root / "candidate"
+            shutil.copytree(baseline.parent, candidate_root)
+            result = compare_manifests(
+                baseline,
+                candidate_root / baseline.name,
+                APP_SHA,
+                APP_SHA,
+            )
+        self.assertTrue(result["validated"])
+        self.assertTrue(result["comparison_complete"])
+        self.assertTrue(result["approval_required"])
+        self.assertEqual(result["captures"][0]["changed_pixels"], 0)
+        self.assertEqual(result["captures"][0]["total_pixels"], 2)
+
+    def test_single_pixel_change_is_reported_without_threshold(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            baseline = write_fixture(root / "baseline")
+            candidate_root = root / "candidate"
+            shutil.copytree(baseline.parent, candidate_root)
+            candidate_image = candidate_root / "refreshed-dark-2x1.png"
+            candidate_image.write_bytes(png([b"\0" + b"\xff\x00\x00\xff\x00\x00\xff\xff"]))
+            candidate_manifest = candidate_root / baseline.name
+            value = json.loads(candidate_manifest.read_text())
+            value["app_sha"] = "c" * 40
+            value["captures"][0]["png_sha256"] = hashlib.sha256(
+                candidate_image.read_bytes()
+            ).hexdigest()
+            value["captures"][0]["png_bytes"] = candidate_image.stat().st_size
+            candidate_manifest.write_text(json.dumps(value), encoding="utf-8")
+            result = compare_manifests(baseline, candidate_manifest, APP_SHA, "c" * 40)
+        self.assertEqual(result["captures"][0]["changed_pixels"], 1)
+        self.assertEqual(result["captures"][0]["total_pixels"], 2)
+
+    def test_capture_id_set_mismatch_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            baseline = write_fixture(root / "baseline")
+            candidate_root = root / "candidate"
+            shutil.copytree(baseline.parent, candidate_root)
+            candidate_manifest = candidate_root / baseline.name
+            value = json.loads(candidate_manifest.read_text())
+            value["app_sha"] = "c" * 40
+            value["captures"][0]["id"] = "refreshed-light-2x1"
+            candidate_manifest.write_text(json.dumps(value), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "capture ID set mismatch"):
+                compare_manifests(baseline, candidate_manifest, APP_SHA, "c" * 40)
+
+    def test_scale_mismatch_is_rejected_after_each_manifest_validates(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            baseline = write_fixture(root / "baseline")
+            candidate_root = root / "candidate"
+            shutil.copytree(baseline.parent, candidate_root)
+            candidate_manifest = candidate_root / baseline.name
+            candidate_tree = candidate_root / "refreshed-dark-2x1.json"
+            tree_value = json.loads(candidate_tree.read_text())
+            tree_value["scale"] = 2
+            candidate_tree.write_text(json.dumps(tree_value), encoding="utf-8")
+            value = json.loads(candidate_manifest.read_text())
+            value["app_sha"] = "c" * 40
+            value["captures"][0]["scale"] = 2
+            value["captures"][0]["tree_sha256"] = hashlib.sha256(
+                candidate_tree.read_bytes()
+            ).hexdigest()
+            candidate_manifest.write_text(json.dumps(value), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "scale mismatch"):
+                compare_manifests(baseline, candidate_manifest, APP_SHA, "c" * 40)
+
+    def test_candidate_sha_and_corrupt_png_are_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            baseline = write_fixture(root / "baseline")
+            candidate_root = root / "candidate"
+            shutil.copytree(baseline.parent, candidate_root)
+            candidate_manifest = candidate_root / baseline.name
+            value = json.loads(candidate_manifest.read_text())
+            value["app_sha"] = "c" * 40
+            candidate_image = candidate_root / "refreshed-dark-2x1.png"
+            candidate_image.write_bytes(b"not a png")
+            value["captures"][0]["png_sha256"] = hashlib.sha256(
+                candidate_image.read_bytes()
+            ).hexdigest()
+            value["captures"][0]["png_bytes"] = candidate_image.stat().st_size
+            candidate_manifest.write_text(json.dumps(value), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "does not match candidate"):
+                compare_manifests(baseline, candidate_manifest, APP_SHA, "d" * 40)
+            with self.assertRaisesRegex(ValueError, "missing PNG signature"):
+                compare_manifests(baseline, candidate_manifest, APP_SHA, "c" * 40)
 
 
 if __name__ == "__main__":

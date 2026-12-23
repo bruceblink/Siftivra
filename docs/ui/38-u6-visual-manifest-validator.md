@@ -18,6 +18,26 @@
 
 默认模式只接受 `status=APPROVED`。`--allow-pending` 只允许检查未批准目录的结构完整性，输出中的 `accepted=false` 仍表示不能作为批准证据。
 
+## 两个 manifest 的确定性差分
+
+工具还提供 `compare_manifests` 和对应的 CLI 参数。它先分别验证两个
+manifest，再要求 capture ID 集合、viewport 和 scale 一致，最后使用现有
+`decode_png` 与 `pixel_diff` 输出每个 capture 的 `changed_pixels`、
+`total_pixels`、两份 PNG SHA-256 以及两份 manifest SHA-256。
+
+```text
+PYTHONDONTWRITEBYTECODE=1 python3 \
+  apps/desktop/tests/visual/visual_regression.py \
+  --baseline <approved-manifest.json> \
+  --baseline-sha <baseline-app-sha> \
+  --manifest <candidate-manifest.json> \
+  --candidate-sha <candidate-app-sha>
+```
+
+缺少或多出 capture、候选 SHA 不匹配、viewport/scale 不一致、PNG 尺寸不一致
+和 PNG 解码失败都会返回失败。工具不设置像素变化阈值，也不根据差分结果自动
+批准基线；`comparison_complete=true` 只表示两个 artifact 集合已经完成比较。
+
 ## 回归命令
 
 在仓库根目录执行：
@@ -26,7 +46,7 @@
 PYTHONDONTWRITEBYTECODE=1 python3 apps/desktop/tests/visual/test_visual_regression.py
 ```
 
-结果：`6` 个测试通过。回归覆盖候选 SHA 不一致、pending manifest、PNG SHA/字节数、tree warning、重复 key、缺少文件和重复 capture ID 等失配样本。
+结果：`11` 个测试通过。回归覆盖候选 SHA 不一致、pending manifest、PNG SHA/字节数、tree warning、重复 key、缺少文件、重复 capture ID、相同 manifest、单像素差分、capture 集合不一致、scale 不一致和损坏 PNG 等失配样本。
 
 对现有临时 UI-015 目录执行结构复核：
 
@@ -45,7 +65,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 \
 UI-038 仍保持 `NOT_RUN`，原因如下：
 
 - 仓库没有纳入版本控制的批准 PNG/tree 基线索引；
-- 工具没有执行新候选与批准基线之间的像素差分，也没有人工审阅差异；
+- 工具可以执行新候选与基线之间的精确像素差分，但当前没有纳入版本控制的批准基线，也没有完成差异人工审阅和 release SHA 绑定；
 - 真实窗口、字体回退、IME、VoiceOver、Retina、GPU、release 包和目标平台仍由 U5/U6 独立验收。
 
-本切片只提供 fail-closed 的 manifest 复核入口，不能单独放行 UI-038 或 U6。
+本切片只提供 fail-closed 的 manifest 复核和差分入口，不能单独放行 UI-038 或 U6。
