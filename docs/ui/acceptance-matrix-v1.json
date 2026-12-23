@@ -230,8 +230,8 @@
       "fixture": "组件场景与 U1 原型",
       "steps": "比较实际 PNG 与原型，审查误差、字体和层次",
       "expected": "批准记录绑定实际 SHA，基线不得自动更新",
-      "evidence": "approved golden, diff, approval",
-      "status": "NOT_RUN"
+      "evidence": "docs/ui/31-u2-golden-candidate.md; app SHA b37b056; product manifest SHA f481d4ffbe2dac8234de8dccf3626e48c98b5842449a6f6fcd52efd94118e36e; 14 product headless PNG/tree captures with warnings=[]; user approved software visual baseline at 2026-12-23 06:26:30 UTC; software PASS only; ui-gallery 960x640 overflow remains a separate defect; native window, font fallback, IME, VoiceOver, Retina, GPU and release approval remain unverified",
+      "status": "PASS"
     },
     {
       "id": "UI-016",

@@ -1,6 +1,6 @@
 # U2 UI-015 候选 golden 软件记录
 
-状态：**PENDING_HUMAN_APPROVAL**。本记录提供可审查的 headless 候选截图，未把截图自动标记为人工批准 golden，也未更新 UI-015 矩阵状态。
+状态：**软件视觉基线已批准（app SHA `b37b056`；批准时间 UTC `2026-12-23 06:26:30`）**。用户已批准本记录中的 14 个产品 headless captures 作为 UI-015 软件视觉基线。
 
 ## 固定环境
 
@@ -36,8 +36,15 @@
   报告 `overflow: ui-gallery/gallery-buttons/gallery-button-loading 36.0pt past its parent`。
   该现象保留为 UI Kit gallery 缺陷，不把它隐藏或写成通过。
 
+## 人工批准记录
+
+- 批准人：用户
+- 批准时间：`2026-12-23 06:26:30 UTC`
+- 批准范围：14 个产品场景 PNG/tree、布局层级、颜色方向和当前软件视觉基线。
+- 不包含：`ui-gallery` 的窄窗口缺陷、真实窗口、字体回退、IME、VoiceOver、Retina、GPU 绘制和发布签核。
+
 ## 验收边界
 
-这些文件只证明当前软件 headless 输出可重复生成。它们不证明真实窗口、字体回退、IME、VoiceOver、
-Retina、GPU 绘制或人工视觉批准。UI-015 仍需用户对完整 PNG 细节和与 U1.1 原型的差异进行审阅，
-之后才可以绑定批准人、候选 SHA 和 golden 状态。
+这些文件证明当前软件 headless 输出可重复生成，并已获得用户对软件视觉基线的批准。它们不证明真实窗口、
+字体回退、IME、VoiceOver、Retina、GPU 绘制或发布平台验收。`ui-gallery` 在 `960×640` 的 loading 控件溢出
+仍是独立缺陷，不属于本次批准范围。
