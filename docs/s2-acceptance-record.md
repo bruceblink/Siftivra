@@ -18,6 +18,27 @@
 - 当前验证计数：API 69、contract 61、core 43、storage 61、crawler 80、crawler transport 12、desktop 118。
 - 范围调整（2026-12-21）：正式 account/login、Keychain 生命周期、桌面 app lock/unlock 和本机存储加密不属于当前 S2 必需功能。默认路径保持 `SessionOnly`；显式 `SIFTIVRA_STORAGE_PATH` 已使用有界 plain SQLite worker。SQLCipher/Keychain/加密导出恢复代码和历史证据保留为可选兼容能力，不作为 S2 退出条件。
 
+## 2026-12-23 本地服务矩阵回归
+
+- 测试候选提交为 `07810c7222c142c6c82dc4dae9482014f2a06e44`。运行环境使用 macOS `27.2.1`、ARM64 和 Rust `1.100.1`。根 lockfile SHA-256 为 `4cc461cb2ecf0cef12806282c48d51a344e2c838a7466b34aca9877fb31ea2c0`；desktop lockfile SHA-256 为 `2836c0685821059af6c515ac4cf7c22ed6668a6103cb568d5dc9ccf512a8e754`。
+- 本地 HTTP fixture 先返回两次 `503`，再由第三次显式刷新返回成功响应。测试记录三次真实 POST body 并逐字节比较，确认请求均发送 `sources=["hackernews"]`、`limit=20`，省略 `latest`、`column` 和 `type`。两次失败后旧 Feed 保留，`RemoteError` 可见，receiver 清空；第三次成功后新 Feed 替换旧 Feed、错误消失，receiver 再次清空。
+- API 的 `source_roundtrip` 为 `9/9`，API 总数为 `78/78`。desktop 的 `remote_feed_tests` 为 `9/9`，desktop 总数为 `176/176`。额外回归用两项显式来源、`china`/`hottest` selector 和带时区 `since` 核验 normalized wire body 与 response echo，并拒绝错误的 `since` echo。
+- 已记录通过的命令如下。
+
+  - `cargo fmt --all -- --check`
+  - `cargo clippy --workspace --all-targets --locked -- -D warnings`
+  - `cargo build --workspace --locked`
+  - `cargo test --workspace --locked -- --test-threads=1`
+  - `cargo fmt --manifest-path apps/desktop/Cargo.toml -- --check`
+  - `cargo check --manifest-path apps/desktop/Cargo.toml --locked --all-targets`
+  - `cargo clippy --manifest-path apps/desktop/Cargo.toml --locked --all-targets -- -D warnings`
+  - `cargo build --manifest-path apps/desktop/Cargo.toml --locked`
+  - `cargo test --manifest-path apps/desktop/Cargo.toml --locked -- --test-threads=1`
+  - `python3 -m unittest discover -s apps/desktop/tests/visual -q`，`32/32`
+  - `python3 apps/desktop/tests/visual/test_ui_token_audit.py`
+
+- 这些检查只覆盖本地合成数据和 loopback HTTP fixture。逐端点 rights approval、真实来源请求、完整 S2 数据恢复和 S2 整体验收仍未完成。
+
 ## 软件层与平台层验收分层
 
 2026-12-22 selector-only 远端矩阵最终验收：报告见 [`docs/selector-last-two-recheck-2026-12-22.md`](selector-last-two-recheck-2026-12-22.md)。7 个 column-only、3 个 type-only 和 21 个 column+type 组合全部 HTTP `200`，均通过 `decode_batch_for_request`，并核验来源计数、`partial/errors` 和 `column/type/limit` echo；31/31 行的 selector-only 硬门槛已通过。显式 source 与 selector 混合、`since`、其他 limit 和服务端故障注入仍按计划记录，完整上游套件已在 [`docs/ts-rust-full-suite-audit-2026-12-22.md`](ts-rust-full-suite-audit-2026-12-22.md) 通过；S2 仍未整体完成。

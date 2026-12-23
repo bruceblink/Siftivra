@@ -13,13 +13,16 @@
 
 ## 1. 当前基线
 
-- 代码基线为 `13a333d`，远端 `origin/main` 已同步。Discover 功能提交为 `bb9b580`，随后通过 `d2f6d61` 和 `13a333d` 完成视觉回归修正。
-- 设计与计划记录基线为 `14e268b`。本文是后续统一计划文档，提交 SHA 待主会话收口。
-- UI 使用用户提供的 `下载.svg` 作为三栏视觉基线。应用级 chrome 为 `33px`，内容区包含侧栏、Today 列表和 Article 详情。
-- UI 已完成语义颜色令牌、扁平资讯行、选中行焦点条、详情书签与安全外链操作、文章预览和窄窗口堆叠规则。
-- `13a333d` 的软件证据为 desktop `175/175`、workspace tests 通过、strict Clippy 通过、Rust fmt 通过、visual `32/32` 通过、token audit 通过。U3 headless 矩阵完成 `50` 个 captures，manifest SHA-256 为 `5f8dfbfbf63d12c09cfa0160d823fd97094bcaeec3ad1a623adda01e2c1ecd9a`，输出位于 `/tmp/siftivra-u3-discover-1798036808`。
-- 最新截图位于 `/tmp/siftivra-reference-overhaul/`。截图属于 headless 软件证据。
-- 真实窗口、字体回退、IME、VoiceOver、Retina、GPU、性能长测、签名和发行回滚仍未验收。它们按 U5/U6 记录，当前不阻塞软件开发。
+- 代码基线为 `1a95f06`，远端 `origin/main` 已同步。Discover 功能提交为 `bb9b580`，随后通过 `d2f6d61`、`13a333d` 和 `1a95f06` 完成软件与视觉回归修正。
+- 设计与计划记录基线为 `36db0af`，远端 `origin/main` 已同步。
+- UI 使用用户提供的 `下载.svg` 作为三栏视觉基线。应用级 chrome 为 `64px`，侧栏宽度按窗口宽度的 `20.8%` 计算，保留 `149px` 最小值和 `420px` 上限。
+- UI 已完成语义颜色令牌、扁平资讯行、选中行焦点条、详情书签与安全外链操作、文章预览、Feed 行副标题、Article 正文和窄窗口堆叠规则。
+- 既有验收记录为 `1a95f06` 记载了 desktop `176/176`、workspace tests、strict Clippy、Rust fmt、visual `32/32` 和 token audit 通过。U3 headless 矩阵的 `50` 个 captures 及 manifest SHA-256 `5f8dfbfbf63d12c09cfa0160d823fd97094bcaeec3ad1a623adda01e2c1ecd9a` 绑定提交 `13a333d`，证据位于 `/tmp/siftivra-u3-discover-1798036808`。
+- `/tmp/siftivra-latest-reference-1798037657/` 目前包含 `refreshed-1920x1080.png` 和 `selected-1920x1080.png` 及对应结构树。两张图都是 `1920×1080` headless 截图；该目录没有 manifest，无法据此绑定候选提交 SHA 或可复核的整组摘要。
+- 2026-12-23 的 S2 本地测试候选为 `07810c7222c142c6c82dc4dae9482014f2a06e44`。在 Rust `1.100.1`、macOS `27.2.1` ARM64 上，API `78/78`（`source_roundtrip` `9/9`）、desktop `176/176`（`remote_feed_tests` `9/9`）及根工作区、桌面锁定检查和 visual `32/32`、token audit 均通过。loopback HTTP 回归覆盖两次 `503` 后第三次显式恢复，并核对三份 POST body；本地多来源 selector 与带时区 `since` 的错误 echo 被拒绝。
+- UI 窗口控件修复候选为 `d144cce45f8af971640a43e6a4c3139abeffb3ef`，PR `#6` 已开且未合并。它移除了应用自绘的三点，并复核 macOS 原生控件仍在辅助功能树中可见。浅色和深色真实窗口各核验一次，`1920×1080` 与 `960×640` 的 headless 截图共 `4/4` 通过。该结果不提升 U5/U6 阶段验收状态。
+- `d144cce` 的完整 U3 `50` 张 headless 采集在第 `15` 张中止。`Discover` 深色 `960×640` 场景中，旧的 `rust-blog-inside-rust` 来源文字超出父节点测量范围 `6.4pt`；失败 manifest SHA-256 为 `e3bbaf0319377b12069df8d3360e58286eca2b74bc2b8cb963c3ac8d6a8c91e3`，此前已完成 `14` 张。相同溢出也在 UI 修复前 `1a95f06` 的隔离可执行文件中复现。来源筛选切片仍需处理该问题；当前不记录完整 U3 通过。
+- 完整 U5/U6 原生窗口矩阵、字体回退、IME、VoiceOver、Retina、GPU、性能长测、签名和发行回滚仍未验收。它们按 U5/U6 记录，当前不阻塞软件开发。
 
 ## 2. 统一架构设计
 
@@ -49,7 +52,10 @@ flowchart LR
 - 左栏提供 Siftivra 品牌、搜索框、工作区导航、来源列表、显式远程 opt-in 状态和设置入口。
 - 中栏提供 Today 或当前工作区标题、说明、筛选标签和资讯行。
 - 资讯行按“元数据 → 标题”排列。选中行显示灰色表面和左侧焦点条，书签操作位于行右侧。Read 和 Hide 保留在详情区。
+- 资讯行使用三层文字层级。元数据为 `15px/400`，标题为 `20px/600`，副标题为 `15px/400`。副标题按来源族映射到 `Distributed systems`、`Language and tooling`、`Release and source updates` 或 `Engineering and reliability`。
 - 右栏提供 Article 标题、来源、发布时间、阅读状态、书签、打开文章、阅读动作和文章预览。
+- Article 使用 `20px/500` 区域标题、`16px/500` 来源眉题、`42px/600` 文章标题、`16px/400` 元数据、`18px/400` 正文和 `22px/600` 章节标题。文章预览保留两段正文，表达系统韧性和架构可靠性。
+- 侧栏品牌为 `32px/700`，导航为 `17px/500`，区段标签为 `13px/600`，来源文字为 `15px/400`。Today 标题为 `34px/600`，说明为 `18px/400`，筛选标签为 `16px/500`。
 - Discover 工作区用于展示已通过本地 crawler fixture 的来源文章。它不自动连接真实服务。
 - 窄窗口使用纵向滚动和堆叠布局。最小窗口为 `960×640`，默认窗口为 `1920×1080`。
 - 所有文章行使用稳定 `item-{article_id}` key、固定虚拟列表行高和完整可访问标签。
@@ -64,6 +70,7 @@ flowchart LR
 4. policy-only crawler HTTP adapter、Source Registry 最小策略和 crawler transport 本地 fixture。
 5. synthetic crawler opt-in 场景。它验证 `Candidate → Reviewed → Approved → opt_in → endpoint_for_schedule`，不创建 socket。
 6. UI 参考样式整体重构，代码绑定 `d11cc94`，文档绑定 `14e268b`。
+7. 最新 UI 对齐提交 `1a95f06`。它把 chrome 调整为 `64px`，按 `20.8%` 计算侧栏宽度，统一字号层级，并补充 Feed 行副标题和 Article 正文。
 
 ### 当前已完成切片
 
@@ -74,7 +81,7 @@ flowchart LR
 - Discover 显示六条通过 parser、contract、core reducer 的文章，并支持来源筛选、搜索、选择和详情阅读。
 - Discover 不创建网络任务，不改变默认 Feed，不把 `reviewed` 来源转换为真实 `approved` 来源。
 - 记录 workspace、source options、selected article、empty state 和响应式 headless 证据。
-- 代码绑定 `bb9b580`，视觉回归修正绑定 `d2f6d61` 和 `13a333d`。软件证据覆盖 desktop `175/175`、visual `32/32` 和 U3 `50` captures。
+- Discover 代码绑定 `bb9b580`，视觉回归修正绑定 `d2f6d61` 和 `13a333d`；随后 `1a95f06` 完成最新 UI 视觉对齐。该 UI 提交的既有软件记录包含 desktop `176/176` 和 visual `32/32`；U3 `50` 个 headless captures 的 manifest 绑定 `13a333d`。
 - 真实窗口、真实远端请求、真实来源授权、字体回退、IME、VoiceOver、Retina、GPU、性能长测和发行验收仍未执行。
 
 ### 后续顺序
@@ -120,4 +127,4 @@ UI-029 至 UI-039 的真实平台、性能、稳定性、视觉发行和回滚�
 
 ## 8. 当前结论
 
-当前设计和软件基线已经统一到 `13a333d/14e268b`。Discover 工作区与离线 crawler fixture 联调已完成，主线继续进行软件服务矩阵，再进入经批准的真实 opt-in 复核。S2 和 U2/U3/U4 整体状态继续按各自验收记录管理，不能由单个 UI 切片提前关闭。
+当前设计和软件基线已经统一到 `1a95f06/36db0af`。Discover 工作区与离线 crawler fixture 联调已完成，最新 UI 视觉对齐也已完成。主线继续进行软件服务矩阵，再进入经批准的真实 opt-in 复核。S2 和 U2/U3/U4 整体状态继续按各自验收记录管理，不能由单个 UI 切片提前关闭。
