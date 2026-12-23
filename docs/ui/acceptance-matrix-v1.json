@@ -126,8 +126,8 @@
       "fixture": "当前 Rune rev",
       "steps": "核对 rune-kit facade/core、features、许可、类型，再编译小例",
       "expected": "逐项有复用/包装/缺失/未验证记录；无重复 Rune 类型",
-      "evidence": "docs/ui/01-rune-capability.md; cargo metadata/tree, fixed-revision feature/source review and one headless probe recorded. Direct Rune Kit component probes, license inventory and native accessibility remain NOT_RUN, so this case remains NOT_RUN overall.",
-      "status": "NOT_RUN"
+      "evidence": "docs/ui/33-u0-rune-kit-scope.md; docs/ui/13-u2-adapter-decision.md; current approved product uses the fixed-revision rune::El adapter and has no rune-kit/rune-kit-core application dependency; NOT_APPLICABLE for the current product scope because no approved Kit-only interaction exists; reopen as NOT_RUN if a concrete Menu/Dialog/Tooltip/multiline flow or reproducible adapter gap is approved",
+      "status": "NOT_APPLICABLE"
     },
     {
       "id": "UI-008",
