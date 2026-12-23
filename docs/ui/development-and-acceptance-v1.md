@@ -115,7 +115,7 @@ U0.3 基础 CI 加固：
 
 U1.1 当前状态：独立原型已在 `design-prototype/siftivra-v1/` 实现，使用合成数据和离线交互。构建、Sites 检查以及 1440×1024、1280×800、960×640、640×480 真实浏览器检查已记录在 [U1.1 Siftivra 高保真原型记录](06-u1-prototype.md)。用户已于 2026-12-23 批准该视觉方向，批准范围包括原型布局、颜色方向、文字层级、响应式行为和已记录的浏览器交互。该批准不包含 Rune 原生 golden、硬件能力或生产发布验收。
 
-U1.1 批准记录：原型提交 `18b3aba`；浏览器基线证据见 [U1.1 Siftivra 高保真原型记录](06-u1-prototype.md)；Design Tokens V1.0 见 [U1.1 Siftivra Design Tokens V1.0](07-u1-design-tokens.md)。下一阶段为 U2.1，先实现语义 token 和 UI Kit adapter，再执行组件状态和 Rune 输出验收。
+U1.1 批准记录：原型提交 `18b3aba`；浏览器基线证据见 [U1.1 Siftivra 高保真原型记录](06-u1-prototype.md)；Design Tokens V1.0 见 [U1.1 Siftivra Design Tokens V1.0](07-u1-design-tokens.md)。U2.1 语义 token、U2.2 最小 adapter 和 U2.3 离线 gallery 已取得软件证据，分别见 [U2.1/U2.2 UI Kit 适配切片记录](09-u2-adapter-evidence.md) 和 [U2.3 离线组件 Gallery 记录](10-u2-gallery.md)。下一步需要补齐组件交互状态、真实 Rune Kit 依赖决策或保持 adapter 方案的批准记录；U2 尚未通过。
 
 ### U2：Design System 与 UI Kit（U2.1–U2.3，建议 5–8 日）
 - U2.1：语义 token、主题状态 System/Light/Dark、字号/间距、几何、图标；系统通知是否支持由 U0 证据决定，暂无能力则先提供显式主题选择；持久化偏好独立处理。主题切换不中断请求或改变阅读状态。
@@ -123,7 +123,7 @@ U1.1 批准记录：原型提交 `18b3aba`；浏览器基线证据见 [U1.1 Sift
 - U2.3：新增组件 gallery/离线视觉 scene，组件截图、语义树、键盘测试；以批准原型和实测 Rune 输出批准首批 golden，记录字体 SHA、renderer、DPI、工具链、fixture。校准 diff 阈值与负样本。
 - U2 门禁：组件必需状态全部通过，色值规则全覆盖，原生关键组件截图人工确认。业务逻辑未改，root 和 desktop 现有测试通过。
 
-U2 当前状态：U2.1 已提交 `692e2d1`，U2.2 最小 adapter 已提交 `6974ccf`。本轮未引入 `rune-kit`，未完成组件 gallery、真实 Kit 组件运行、主题切换和原生状态验收；详细证据见 [U2.1/U2.2 UI Kit 适配切片记录](09-u2-adapter-evidence.md)。
+U2 当前状态：U2.1 已提交 `692e2d1`，U2.2 最小 adapter 已提交 `6974ccf`，U2.3 离线 gallery 已提交 `125e310`。gallery 证据见 [U2.3 离线组件 Gallery 记录](10-u2-gallery.md)，desktop tests 为 `125/125`，结构树 `warnings=[]`。本轮未引入 `rune-kit`，未完成真实 Kit 组件运行、主题切换、hover/pressed/loading 交互和原生状态验收；详细证据见 [U2.1/U2.2 UI Kit 适配切片记录](09-u2-adapter-evidence.md)。U2 整体仍未完成。
 
 ### U3：资讯工作台（U3.1–U3.3，建议 6–10 日）
 - U3.1：Workbench、Sidebar、Toolbar 及可用空间布局；保留 Feed、History、ReadingList、Hidden、source key；整改 no-op Refresh；不修改真实来源授权语义。

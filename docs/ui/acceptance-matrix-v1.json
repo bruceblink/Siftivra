@@ -191,7 +191,7 @@
       "fixture": "Button/IconButton",
       "steps": "依次 hover、focus、press、disable、loading；键盘激活",
       "expected": "可见状态明确，disabled/loading 防重复命令，语义名称正确",
-      "evidence": "docs/ui/09-u2-adapter-evidence.md; adapter unit tests 3/3 cover semantics and tone mapping, and Button/IconButton calls are migrated. Hover/pressed/disabled/loading screenshots and action-count checks remain NOT_RUN.",
+      "evidence": "docs/ui/09-u2-adapter-evidence.md; docs/ui/10-u2-gallery.md; adapter unit tests 3/3 and offline gallery tests/PNG/tree cover semantic keys, roles, selected/disabled samples and status tones. Real hover/pressed/loading interaction, action-count checks and approved Rune golden remain NOT_RUN.",
       "status": "NOT_RUN"
     },
     {
