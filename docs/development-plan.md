@@ -18,6 +18,8 @@
 
 提交 `d11cc94` 已绑定参考样式整体重构，远端 `origin/main` 已同步。详细规则见 [U2 参考样式打磨记录](ui/52-u2-reference-style-polish.md)。该提交包含 `33px` 应用级 chrome、简化 Feed toolbar、`detail-bookmark`、`detail-open-article`、`article-preview` 和 `Design principles` 文章预览，以及扁平化资讯行。desktop `172/172`、workspace、strict Clippy、Rust fmt、visual `31/31` 和 token audit 已通过。该证据仍不能替代真实窗口和原生验收。
 
+Discover 软件切片已在 `bb9b580` 完成，视觉回归修正绑定 `d2f6d61` 和 `13a333d`。该切片新增 SVG 对齐的 Discover 工作区，复用六条离线 crawler fixture 文章，保留来源筛选、搜索、选择、详情和阅读状态行为，不创建真实网络任务。最终软件证据为 desktop `175/175`、visual `32/32`、workspace tests、strict Clippy、Rust fmt、token audit 和 U3 headless `50` captures。manifest SHA-256 为 `5f8dfbfbf63d12c09cfa0160d823fd97094bcaeec3ad1a623adda01e2c1ecd9a`，输出位于 `/tmp/siftivra-u3-discover-1798036808`。真实窗口、真实远端请求、逐端点授权和原生平台验收仍未执行。
+
 提交 `8b2c156` 新增 `crawler-opt-in-fixture` 场景，`707f31b` 让 synthetic approved/explicit opt-in 文案显示在侧栏卡片正文。场景在内存中依次执行 `Candidate → Reviewed → Approved → opt_in → endpoint_for_schedule`，然后加载已有的全来源合成 fixture 进入 Feed。场景不创建 transport、不打开网络，也不改变默认 `refreshed` 场景的 `Reviewed · approval required · metadata-only` 状态。
 
 本地桌面回归为 `169/169`。直接 headless 检查使用 `1280×820`，viewport 正确、`warnings=[]`、`remote-status` 存在，标签包含 `Synthetic fixture`、`approved` 和 `explicit opt-in`。该场景验证 SourceRegistry 到 Rune UI 的软件桥接，真实 rights approval、真实来源请求和生产配额仍待独立验收。详细记录见 [U2 合成 crawler opt-in UI fixture](ui/51-u2-crawler-optin-fixture.md)。
