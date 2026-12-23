@@ -35,6 +35,7 @@
 - U6 发布准备的软件边界见 [UI-039 发布、回滚与许可软件边界](ui/37-u6-release-license-boundary.md)。当前仓库只有质量、Rune 探针和离线 UI 证据工作流，没有已追踪的发行包、签名或安装回滚脚本；因此 UI-039 继续保持 `NOT_RUN`，不能用 Cargo metadata、编译结果或 headless 截图替代发行验收。
 - UI-038 的软件复核工具见 [U6 UI-038 视觉 manifest 软件复核工具](ui/38-u6-visual-manifest-validator.md)。工具回归、临时 manifest 结构检查和两个 manifest 的精确像素差分已通过；它不设置自动批准阈值，当前没有纳入版本控制的批准基线，也未完成差异人工复核或原生窗口检查，因此 UI-038 继续保持 `NOT_RUN`。
 - UI-037 的软件稳定性边界见 [U6 UI-037 稳定性与退出回收软件边界](ui/39-u6-stability-software-boundary.md)。远程取消/fencing、History/Reading worker 停止、代际切换和重开回归已通过；30 分钟/2 小时 release 长测、进程残留观察、睡眠恢复和原生生命周期仍未执行，因此 UI-037 继续保持 `NOT_RUN`。
+- UI-036 的性能软件边界见 [U6 UI-036 性能软件边界](ui/40-u6-performance-software-boundary.md)。虚拟列表和响应式布局的合成回归已通过，但没有 release `input → present`、真实帧时间、资源采样或可比基线，因此 UI-036 继续保持 `NOT_RUN`。
 
 ## 当前主线顺序（2026-12-22）
 
