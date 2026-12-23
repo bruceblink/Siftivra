@@ -21,7 +21,14 @@ from capture_u3_mixed import (
     validate_detail_summary_geometry,
     validate_row_text_geometry,
 )
-from validate import COMMON, SIDEBAR_CONTROLS, PNG_SIGNATURE, decode_png, pixel_diff, tree_geometry
+from validate import (
+    COMMON,
+    SIDEBAR_CONTROLS,
+    PNG_SIGNATURE,
+    decode_png,
+    pixel_diff,
+    tree_geometry,
+)
 
 
 def png(rows, width=2, color=6):
@@ -144,10 +151,10 @@ class EvidenceTests(unittest.TestCase):
         sidebar = {"key": "workspace-sidebar", "rect": [0, 64, 399.36, 1016]}
         chrome = {"key": "window-chrome", "rect": [0, 0, 960, 64]}
         content = {"key": "workspace-content", "rect": [413.36, 64, 546.64, 560]}
-        brand_row = {"key": "sidebar-brand-row", "rect": [14, 78, 371.36, 40]}
+        brand_row = {"key": "sidebar-brand-row", "rect": [14, 64, 371.36, 46]}
         brand = {
             "path": "#0/#1/workspace-sidebar/sidebar-brand-row/#0",
-            "rect": [14, 78, 109.66, 40],
+            "rect": [14, 64, 109.66, 46],
             "text": "Siftivra",
         }
         toggle = {
@@ -159,12 +166,14 @@ class EvidenceTests(unittest.TestCase):
             "focusable": True,
             "rect": theme_toggle_rect,
         }
-        search = {"key": "global-search", "rect": [14, 126, 371.36, 34]}
+        search = {"key": "global-search", "rect": [14, 119, 371.36, 38]}
         hero = {"key": "workspace-hero", "rect": [413.36, hero_y, 638, 127]}
+        workspace_heading = {"key": "workspace-heading", "rect": [413.36, hero_y, 638, 46]}
         detail = {"key": "detail-inspector", "rect": [1052, hero_y, 500, 400]}
         article = {"key": "article-detail", "rect": [1052, hero_y, 500, 380]}
-        elements = [chrome, sidebar, content, brand_row, brand, toggle, search, hero, detail,
-                    article]
+        article_header = {"key": "article-detail-header", "rect": [1070, hero_y, 464, 46]}
+        elements = [chrome, sidebar, content, brand_row, brand, toggle, search, hero,
+                    workspace_heading, detail, article, article_header]
         return {"viewport": [960.0, 640.0], "elements": elements}, {
             element.get("key"): element for element in elements
                                         if element.get("key")}
@@ -173,13 +182,13 @@ class EvidenceTests(unittest.TestCase):
         for theme in ("dark", "light"):
             with self.subTest(theme=theme):
                 current_tree, elements = self.sidebar_theme_tree(
-                    theme_toggle_rect=[333.0, 80.0, 36.0, 36.0],
+                    theme_toggle_rect=[333.0, 69.0, 36.0, 36.0],
                     theme=theme,
                 )
                 geometry = validate_sidebar_theme_layout(
                     current_tree, elements, theme, "feed"
                 )
-                self.assertEqual(geometry["theme_toggle"], [333.0, 80.0, 36.0, 36.0])
+                self.assertEqual(geometry["theme_toggle"], [333.0, 69.0, 36.0, 36.0])
                 self.assertEqual(
                     validate_workspace_top_alignment(elements, "feed", (960, 640))["top_offset"],
                     0.0,
@@ -187,7 +196,7 @@ class EvidenceTests(unittest.TestCase):
 
     def test_u3_rejects_old_16_point_workspace_top_padding(self):
         _, elements = self.sidebar_theme_tree(
-            theme_toggle_rect=[333.0, 80.0, 36.0, 36.0],
+            theme_toggle_rect=[333.0, 69.0, 36.0, 36.0],
             hero_y=80.0,
         )
         elements["workspace-content"]["rect"][1] = 80.0
@@ -276,7 +285,7 @@ class EvidenceTests(unittest.TestCase):
 
     def test_old_theme_toggle_spacer_is_rejected_below_sidebar_top(self):
         current_tree, elements = self.sidebar_theme_tree(
-            theme_toggle_rect=[333.0, 80.0, 36.0, 36.0],
+            theme_toggle_rect=[333.0, 69.0, 36.0, 36.0],
             hero_y=114.0,
         )
         validate_sidebar_theme_layout(current_tree, elements, "dark", "feed")
@@ -285,7 +294,7 @@ class EvidenceTests(unittest.TestCase):
 
     def test_theme_toggle_target_label_must_be_exact(self):
         baseline_tree, elements = self.sidebar_theme_tree(
-            theme_toggle_rect=[333.0, 80.0, 36.0, 36.0],
+            theme_toggle_rect=[333.0, 69.0, 36.0, 36.0],
             toggle_label="Theme toggle · Switch to light theme",
         )
         with self.assertRaisesRegex(ValueError, "names the wrong target"):
@@ -293,8 +302,8 @@ class EvidenceTests(unittest.TestCase):
 
     def test_theme_toggle_must_be_visible_and_meet_hit_target(self):
         cases = (
-            ([333.0, 80.0, 31.0, 36.0], "32px hit target"),
-            ([333.0, 80.0, 36.0, 31.0], "32px hit target"),
+            ([333.0, 69.0, 31.0, 36.0], "32px hit target"),
+            ([333.0, 69.0, 36.0, 31.0], "32px hit target"),
             ([333.0, 60.0, 36.0, 36.0], "outside sidebar"),
             ([333.0, 620.0, 36.0, 36.0], "outside visible window"),
         )
@@ -306,16 +315,16 @@ class EvidenceTests(unittest.TestCase):
 
     def test_sidebar_brand_and_search_must_fit_complete_rows(self):
         current_tree, elements = self.sidebar_theme_tree(
-            theme_toggle_rect=[333.0, 80.0, 36.0, 36.0]
+            theme_toggle_rect=[333.0, 69.0, 36.0, 36.0]
         )
         del elements["global-search"]
         with self.assertRaisesRegex(ValueError, "missing global-search"):
             validate_sidebar_theme_layout(current_tree, elements, "dark", "feed")
 
         current_tree, elements = self.sidebar_theme_tree(
-            theme_toggle_rect=[333.0, 80.0, 36.0, 36.0]
+            theme_toggle_rect=[333.0, 69.0, 36.0, 36.0]
         )
-        elements["global-search"]["rect"] = [14, 126, 371.36, 800]
+        elements["global-search"]["rect"] = [14, 119, 371.36, 800]
         with self.assertRaisesRegex(ValueError, "global search outside visible window"):
             validate_sidebar_theme_layout(current_tree, elements, "dark", "feed")
 

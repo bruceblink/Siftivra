@@ -59,12 +59,18 @@ fn initial_window_uses_the_full_workbench_layout() {
 }
 
 #[test]
-fn reference_width_uses_the_svg_sidebar_baseline_and_wide_windows_cap_it() {
+fn compact_windows_keep_the_reference_rail_and_wide_windows_use_a_narrower_sidebar() {
     let reference = responsive_geometry(720.0, 475.0);
     assert!((reference.sidebar_width - 720.0 * 0.208).abs() < 0.01);
 
+    let wide_boundary = responsive_geometry(1200.0, 820.0);
+    assert!((wide_boundary.sidebar_width - 216.0).abs() < 0.01);
+
+    let medium = responsive_geometry(1440.0, 900.0);
+    assert!((medium.sidebar_width - 1440.0 * 0.17).abs() < 0.01);
+
     let wide = responsive_geometry(WINDOW_INITIAL_SIZE.0, WINDOW_INITIAL_SIZE.1);
-    assert!((wide.sidebar_width - WINDOW_INITIAL_SIZE.0 * 0.208).abs() < 0.01);
+    assert!((wide.sidebar_width - 320.0).abs() < 0.01);
 }
 
 #[test]

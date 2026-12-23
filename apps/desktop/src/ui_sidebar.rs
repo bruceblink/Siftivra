@@ -7,6 +7,8 @@ use crate::ui_kit::{icons, text_field};
 use rune::tok::TextStyle;
 use rune::{El, ScrollSpec, col, el, icon, row, text};
 
+use super::ui_geometry::WORKSPACE_HEADER_HEIGHT;
+
 const SIDEBAR_SEARCH_STYLE: TextStyle = TextStyle::new(15.0, 400.0);
 const SIDEBAR_LABEL_STYLE: TextStyle = TextStyle::new(12.0, 600.0);
 const SIDEBAR_BODY_STYLE: TextStyle = TextStyle::new(13.0, 400.0);
@@ -49,10 +51,11 @@ fn brand_row(state: &State, theme: ThemeTokens, sidebar_width: f32) -> El {
     row()
         .key("sidebar-brand-row")
         .w_full()
-        .h(36.0)
+        .h(WORKSPACE_HEADER_HEIGHT)
         .gap(6.0)
         .center_y()
         .justify_between()
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.separator)
         .child(
             text("Siftivra")
                 .font(TextStyle::new(brand_size, 650.0))
@@ -390,7 +393,8 @@ pub(super) fn sidebar(
         .min_w(sidebar_width)
         .h_full()
         .min_h(0.0)
-        .padding(12.0)
+        .px(12.0)
+        .pb(12.0)
         .gap(if compact_height { 7.0 } else { 9.0 })
         .border(1.0, theme.separator)
         .fill(theme.card)

@@ -8,6 +8,8 @@ use crate::feed::safe_external_url;
 use crate::state::{State, Workspace};
 use crate::ui_kit::icons;
 
+use super::ui_geometry::WORKSPACE_HEADER_HEIGHT;
+
 const DETAIL_HEADER: TextStyle = TextStyle::new(20.0, 550.0);
 const ARTICLE_SOURCE: TextStyle = TextStyle::new(13.0, 500.0);
 const ARTICLE_TITLE: TextStyle = TextStyle::new(32.0, 600.0).lh(40.0);
@@ -199,8 +201,11 @@ fn detail_header(selected: Option<(&FeedItem, ReadingStatus)>, theme: ThemeToken
     row()
         .key("article-detail-header")
         .w_full()
+        .h(WORKSPACE_HEADER_HEIGHT)
+        .px(18.0)
         .center_y()
         .justify_between()
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.separator)
         .child(text("Article").font(DETAIL_HEADER).color(theme.text))
         .child(actions)
 }
@@ -398,17 +403,24 @@ pub(super) fn detail_panel(
     theme: ThemeTokens,
 ) -> El {
     let selected = selected_item.map(|item| (item, state.reading_status(&item.id)));
-    let mut panel = col()
+    let panel = col()
         .key("article-detail")
         .w_full()
         .grow(1.0)
         .min_w(0.0)
-        .padding(18.0)
-        .gap(15.0)
         .fill(theme.bg)
         .child(detail_header(selected, theme));
     let Some((item, status)) = selected else {
-        return panel.child(detail_empty_state(theme));
+        return panel.child(
+            col()
+                .key("article-detail-content")
+                .w_full()
+                .grow(1.0)
+                .min_w(0.0)
+                .padding(18.0)
+                .gap(15.0)
+                .child(detail_empty_state(theme)),
+        );
     };
     let sources = item
         .source_ids
@@ -416,7 +428,13 @@ pub(super) fn detail_panel(
         .map(String::as_str)
         .collect::<Vec<_>>()
         .join(", ");
-    panel = panel
+    let mut content = col()
+        .key("article-detail-content")
+        .w_full()
+        .grow(1.0)
+        .min_w(0.0)
+        .padding(18.0)
+        .gap(15.0)
         .child(
             text(sources)
                 .font(ARTICLE_SOURCE)
@@ -430,14 +448,16 @@ pub(super) fn detail_panel(
                 .wrap_anywhere(),
         );
     if let Some(action) = history_event_action(item, state, theme) {
-        panel = panel.child(action);
+        content = content.child(action);
     }
     if let Some(action) = detail_open_action(item, theme) {
-        panel = panel.child(action);
+        content = content.child(action);
     }
-    panel
-        .child(reading_actions(&item.id, status, theme))
-        .child(article_metadata(item, status, theme))
+    panel.child(
+        content
+            .child(reading_actions(&item.id, status, theme))
+            .child(article_metadata(item, status, theme)),
+    )
 }
 #[cfg(test)]
 mod tests {

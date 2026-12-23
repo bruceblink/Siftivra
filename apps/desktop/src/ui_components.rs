@@ -10,11 +10,11 @@ use crate::ui_kit::{ControlSemantics, button, icons};
 
 use super::super::source_summary;
 use super::status_message;
+use super::ui_geometry::WORKSPACE_HEADER_HEIGHT;
 
 const SOURCE_BUTTON_DISPLAY_CHARS: usize = 20;
 const SUMMARY_SOURCE_DISPLAY_CHARS: usize = 12;
 const NAV_STYLE: TextStyle = TextStyle::new(13.0, 500.0);
-const SECTION_STYLE: TextStyle = TextStyle::new(13.0, 600.0);
 const SOURCE_STYLE: TextStyle = TextStyle::new(13.0, 400.0);
 const HERO_TITLE_STYLE: TextStyle = TextStyle::new(27.0, 600.0);
 const HERO_BODY_STYLE: TextStyle = TextStyle::new(14.0, 400.0);
@@ -126,27 +126,17 @@ fn workspace_nav_label(label: &str, active: bool) -> String {
     }
 }
 
-pub(super) fn workspace_copy(workspace: Workspace) -> (&'static str, &'static str, &'static str) {
+pub(super) fn workspace_copy(workspace: Workspace) -> (&'static str, &'static str) {
     match workspace {
-        Workspace::Feed => ("Today", "", "Your daily intelligence feed"),
-        Workspace::Discover => (
-            "Discover",
-            "WORKSPACE / DISCOVER",
-            "Browse the locally validated crawler fixture.",
-        ),
+        Workspace::Feed => ("Today", "Your daily intelligence feed"),
+        Workspace::Discover => ("Discover", "Browse the locally validated crawler fixture."),
         Workspace::History => (
             "History archive",
-            "WORKSPACE / ARCHIVE",
             "Search registered articles with an explicit remote query.",
         ),
-        Workspace::ReadingList => (
-            "Reading list",
-            "WORKSPACE / LIBRARY",
-            "Saved items stay in this Siftivra profile.",
-        ),
+        Workspace::ReadingList => ("Reading list", "Saved items stay in this Siftivra profile."),
         Workspace::Hidden => (
             "Hidden items",
-            "WORKSPACE / LIBRARY",
             "Restore hidden rows when you are ready to read them.",
         ),
     }
@@ -214,43 +204,29 @@ pub(super) fn hero_panel(
     theme: ThemeTokens,
     stack_rows: bool,
 ) -> El {
-    let (title, eyebrow, description) = workspace_copy(state.workspace);
-    let mut title_block = col().grow(1.0).shrink().min_w(0.0).gap(2.0);
-    if !eyebrow.is_empty() {
-        title_block = title_block.child(
-            text(eyebrow)
-                .font(SECTION_STYLE)
-                .color(theme.text_secondary),
-        );
-    }
-    let title_block = title_block
+    let (title, description) = workspace_copy(state.workspace);
+    let title_style = if stack_rows {
+        TextStyle::new(24.0, 600.0)
+    } else {
+        HERO_TITLE_STYLE
+    };
+    let heading = row()
+        .key("workspace-heading")
+        .w_full()
+        .h(WORKSPACE_HEADER_HEIGHT)
+        .px(10.0)
+        .center_y()
+        .justify_between()
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.separator)
         .child(
             text(title)
-                .font(HERO_TITLE_STYLE)
+                .font(title_style)
                 .color(theme.text)
-                .wrap_anywhere(),
-        )
-        .child(
-            text(description)
-                .font(HERO_BODY_STYLE)
-                .color(theme.text_secondary)
+                .shrink()
                 .min_w(0.0)
-                .wrap_anywhere(),
-        );
-    let heading = if stack_rows {
-        col().w_full().gap(6.0).child(title_block).child(
-            row()
-                .w_full()
-                .justify_end()
-                .child(refresh_action(state, theme)),
+                .truncate(),
         )
-    } else {
-        row()
-            .w_full()
-            .gap(10.0)
-            .child(title_block)
-            .child(refresh_action(state, theme))
-    };
+        .child(refresh_action(state, theme));
     let status_label = bounded_status_label(state);
     let status = row()
         .key(
@@ -271,13 +247,28 @@ pub(super) fn hero_panel(
     col()
         .key("workspace-hero")
         .w_full()
-        .padding(10.0)
-        .gap(6.0)
+        .gap(0.0)
         .radius(0.0)
         .border(0.0, theme.separator)
         .fill(theme.bg)
         .child(heading)
-        .child(status)
+        .child(
+            col()
+                .key("workspace-hero-summary")
+                .w_full()
+                .px(10.0)
+                .pt(9.0)
+                .pb(4.0)
+                .gap(6.0)
+                .child(
+                    text(description)
+                        .font(HERO_BODY_STYLE)
+                        .color(theme.text_secondary)
+                        .min_w(0.0)
+                        .wrap_anywhere(),
+                )
+                .child(status),
+        )
 }
 
 fn bounded_status_label(state: &State) -> String {
@@ -454,10 +445,9 @@ mod tests {
 
     #[test]
     fn feed_workspace_copy_has_one_title_line_before_the_description() {
-        let (title, eyebrow, description) = super::workspace_copy(Workspace::Feed);
+        let (title, description) = super::workspace_copy(Workspace::Feed);
 
         assert_eq!(title, "Today");
-        assert!(eyebrow.is_empty());
         assert_eq!(description, "Your daily intelligence feed");
     }
 

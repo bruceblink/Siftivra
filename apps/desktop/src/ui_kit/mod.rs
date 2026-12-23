@@ -6,7 +6,7 @@
 //! component gallery decides which Rune Kit components are worth adopting.
 
 use rune::tok::TextStyle;
-use rune::{El, TextEdit, el, row, text, text_input};
+use rune::{El, TextEdit, col, el, row, text, text_input};
 
 use crate::design_system::ThemeTokens;
 
@@ -164,18 +164,28 @@ pub(crate) fn status_notice(
     theme: ThemeTokens,
 ) -> El {
     let key = key.into();
+    let message_key = format!("{key}-message");
     let message = message.into();
     let (fill, color) = tone_colors(tone, theme);
-    row()
+    col()
         .key(key)
         .role("status")
         .label(message.clone())
         .w_full()
+        .min_w(0.0)
         .padding(10.0)
         .radius(theme.radius.control)
         .border(1.0, theme.separator)
         .fill(fill)
-        .child(text(message).color(color).wrap_anywhere())
+        .child(
+            text(message)
+                .key(message_key)
+                .w_full()
+                .shrink()
+                .min_w(0.0)
+                .color(color)
+                .wrap_anywhere(),
+        )
 }
 
 /// Apply the common focus/selection semantics to a custom surface.

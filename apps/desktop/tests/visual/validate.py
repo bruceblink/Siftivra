@@ -160,6 +160,47 @@ def tree_geometry(tree, size, scene):
     return geometry
 
 
+def workspace_header_geometry(by_key, size, workspace):
+    """Validate the shared 46 pt toolbar edge across visible columns."""
+    keys = ["sidebar-brand-row", "workspace-heading"]
+    if size[0] >= 1200:
+        keys.append("article-detail-header")
+    headers = {}
+    for key in keys:
+        value = by_key.get(key, {}).get("rect")
+        require(isinstance(value, list) and len(value) == 4
+                and all(type(axis) in (int, float) and math.isfinite(axis) for axis in value),
+                f"missing valid {key} geometry for {workspace}")
+        headers[key] = value
+    sidebar = headers["sidebar-brand-row"]
+    for key, bounds in headers.items():
+        require(abs(bounds[1] - sidebar[1]) <= 0.02,
+                f"{key} header top is not aligned for {workspace}: "
+                f"{bounds[1]:.2f} vs {sidebar[1]:.2f}px")
+        require(abs(bounds[3] - sidebar[3]) <= 0.02,
+                f"{key} header height differs for {workspace}: "
+                f"{bounds[3]:.2f} vs {sidebar[3]:.2f}px")
+    require(abs(sidebar[3] - 46.0) <= 0.02,
+            f"toolbar height is not 46pt for {workspace}: {sidebar[3]:.2f}px")
+    return headers
+
+
+def status_notice_geometry(by_key, workspace):
+    """Keep long status text inside the persistent notice surface."""
+    if "status-notice" not in by_key:
+        return None
+    notice = by_key["status-notice"].get("rect")
+    message = by_key.get("status-notice-message", {}).get("rect")
+    require(isinstance(notice, list) and len(notice) == 4,
+            f"missing status notice surface geometry for {workspace}")
+    require(isinstance(message, list) and len(message) == 4,
+            f"missing status notice message geometry for {workspace}")
+    require(message[0] >= notice[0] + 9.0
+            and message[0] + message[2] <= notice[0] + notice[2] - 9.0,
+            f"status notice message exceeds its available width for {workspace}")
+    return {"notice": notice, "message": message}
+
+
 def pixel_diff(a, b):
     require(len(a) == len(b) and len(a) % 4 == 0, "incompatible pixel arrays")
     changed = 0 if a == b else sum(a[i:i+4] != b[i:i+4] for i in range(0, len(a), 4))

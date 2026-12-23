@@ -15,7 +15,13 @@ import subprocess
 import sys
 import tempfile
 
-from validate import decode_png, require, sha
+from validate import (
+    decode_png,
+    require,
+    sha,
+    status_notice_geometry,
+    workspace_header_geometry,
+)
 
 RUNE = "32ca207562f0f043d00773373f914f389ac7dc34"
 TOOLCHAIN = "1.100.1"
@@ -33,14 +39,17 @@ SCENES = {
 REQUIRED_COMMON = {
     "window-chrome",
     "workspace-sidebar",
+    "sidebar-brand-row",
     "workspace-content",
     "workspace-divider",
     "workspace-hero",
+    "workspace-heading",
     "feed-toolbar",
     "feed-items",
     "feed-rows",
     "detail-inspector",
     "article-detail",
+    "article-detail-header",
     "reading-summary",
     "source-summary",
 }
@@ -500,6 +509,8 @@ def capture(root, binary, out, scratch, workspace, scene, size, theme):
     validate_action_semantics(by_key, workspace)
     sidebar_layout = validate_sidebar_theme_layout(tree, by_key, theme, workspace)
     workspace_top = validate_workspace_top_alignment(by_key, workspace, size)
+    workspace_headers = workspace_header_geometry(by_key, size, workspace)
+    notice_geometry = status_notice_geometry(by_key, workspace)
     geometry = validate_geometry(tree, by_key, size, workspace)
     workspace_bottom = validate_workspace_bottom_alignment(tree, by_key, size, workspace)
     entry = {
@@ -512,6 +523,8 @@ def capture(root, binary, out, scratch, workspace, scene, size, theme):
         "geometry": geometry,
         "sidebar_theme_layout": sidebar_layout,
         "workspace_top_alignment": workspace_top,
+        "workspace_header_alignment": workspace_headers,
+        "status_notice_geometry": notice_geometry,
         "workspace_bottom_alignment": workspace_bottom,
         "status": "PASS",
     }
