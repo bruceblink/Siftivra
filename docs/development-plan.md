@@ -27,7 +27,7 @@
 - U4.1 仍不包含真实窗口点击、真实外链打开、VoiceOver、IME 或原生焦点；U4 整体仍未完成。
 - U4.2 状态区分软件切片已补充：桌面测试 `146/146` 覆盖离线默认、本地刷新、Partial/Error、旧 Feed 保留和合法空结果，证据见 [U4 状态区分软件证据](ui/21-u4-state-visibility.md)。当前 `FeedStatus` 没有 `Stale` 枚举，本切片没有把 stale 结果伪装成 fresh。UI-025 和 U4 整体仍未通过；真实服务、乱序响应、取消、持久化和原生状态边界仍未完成。
 - U4.2 显式远程授权软件证据已补充：桌面测试 `148/148` 覆盖默认离线、显式开始、取消和 fencing、workspace 切换以及非法 endpoint 在 transport 前失败，证据见 [U4 显式远程授权软件证据](ui/23-u4-remote-optin.md)。测试只连接本地临时 fixture，不代表真实服务、TLS、DNS 或生产配额。
-- History 取消、乱序和事件分页软件证据已补充：定向 `history_tests` 为 `18/18`，覆盖旧结果 fencing、workspace 取消、无 `eventId`、错误页和合法空页 cursor 推进，证据见 [U4 History 取消、乱序和事件分页软件证据](ui/23-u4-history-boundaries.md)。UI-026/UI-028 完整矩阵仍未通过。
+- History 取消、乱序和事件分页软件证据已补充：定向 `history_tests` 为 `18/18`，覆盖旧结果 fencing、workspace 取消、无 `eventId`、错误页和合法空页 cursor 推进，证据见 [U4 History 取消、乱序和事件分页软件证据](ui/23-u4-history-boundaries.md) 与 [U4 History 矩阵软件证据](ui/24-u4-history-matrix.md)。UI-026/UI-028 已绑定当前软件候选并标记为 `PASS`；UI-024/UI-025/UI-027 仍为未完成。真实服务、TLS/DNS、生产网络、持久化恢复、原生状态和 U4 整体门禁仍未完成。
 - 既有 UI 第一阶段软件验收记录仍有效；本序列升级的是产品视觉、交互和发行质量。保留 S2 当前未完成状态及现有 crawler 授权/联调顺序；不追溯阻塞已有软件层 S2 门槛，不修改 LatestNews 契约、存储或上游。U0.1 的状态只覆盖已记录的离线证据；其余未执行用例按矩阵记录，不能将 U0.1 视为 U0 或 UI 发布完成。
 
 ## 当前主线顺序（2026-12-22）
