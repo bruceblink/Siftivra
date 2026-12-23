@@ -32,19 +32,20 @@
 
 - `--theme dark|light` 是系统外观参数。`refreshed` 和 `history-fixture` 的应用外观仍由
   `State::default` 控制，因此两种系统参数产生相同应用主题；`light` scene 才会调用应用的 Light 状态。
-- `ui-gallery` 未纳入产品 manifest。`ui-gallery` 在 `1920×1080` 没有警告，但在 `960×640`
-  报告 `overflow: ui-gallery/gallery-buttons/gallery-button-loading 36.0pt past its parent`。
-  该现象保留为 UI Kit gallery 缺陷，不把它隐藏或写成通过。
+- `ui-gallery` 未纳入产品 manifest。候选截图生成时，`ui-gallery` 在 `960×640` 报告
+  `overflow: ui-gallery/gallery-buttons/gallery-button-loading 36.0pt past its parent`；
+  该问题已由 `5816c07` 修复，`docs/ui/32-u2-gallery-responsive.md` 记录了
+  `1920×1080` 和 `960×640` 的 tree validator PASS。该修复不改变本次已批准的产品 manifest。
 
 ## 人工批准记录
 
 - 批准人：用户
 - 批准时间：`2026-12-23 06:26:30 UTC`
 - 批准范围：14 个产品场景 PNG/tree、布局层级、颜色方向和当前软件视觉基线。
-- 不包含：`ui-gallery` 的窄窗口缺陷、真实窗口、字体回退、IME、VoiceOver、Retina、GPU 绘制和发布签核。
+- 不包含：`ui-gallery` 独立组件场景的人工 golden 签核、真实窗口、字体回退、IME、VoiceOver、Retina、GPU 绘制和发布签核。
 
 ## 验收边界
 
 这些文件证明当前软件 headless 输出可重复生成，并已获得用户对软件视觉基线的批准。它们不证明真实窗口、
-字体回退、IME、VoiceOver、Retina、GPU 绘制或发布平台验收。`ui-gallery` 在 `960×640` 的 loading 控件溢出
-仍是独立缺陷，不属于本次批准范围。
+字体回退、IME、VoiceOver、Retina、GPU 绘制或发布平台验收。`ui-gallery` 不属于本次批准的产品 manifest；
+其窄窗口溢出已由 `5816c07` 修复并在 [U2 gallery 响应式证据](32-u2-gallery-responsive.md) 中验证。
