@@ -136,6 +136,7 @@ def provenance(root, binary, metadata, out):
                 "apps/desktop/src/state.rs", "apps/desktop/src/ui_layout.rs",
                 "apps/desktop/src/ui_geometry.rs", "apps/desktop/src/ui_components.rs",
                 "apps/desktop/src/ui_detail_components.rs",
+                "apps/desktop/src/ui_sidebar.rs",
                 "apps/desktop/tests/visual/validate.py",
                 "apps/desktop/tests/visual/capture.py"):
         result["inputs_sha256"][rel] = digest(root / rel)

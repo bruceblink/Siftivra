@@ -118,14 +118,21 @@ class EvidenceTests(unittest.TestCase):
 
     def test_sidebar_control_must_remain_inside_sidebar_horizontally(self):
         for scene in ("feed", "selected", "history"):
-            t = tree(scene)
-            element = next(e for e in t["elements"] if e["key"] == "remote-refresh")
-            element["rect"] = [101, 700, 30, 20]
-            with self.assertRaisesRegex(ValueError, "sidebar control outside sidebar"):
-                tree_geometry(t, (960, 640), scene)
-            # A vertically scrolled control outside the initial viewport is valid.
-            element["rect"] = [10, 700, 30, 20]
-            tree_geometry(t, (960, 640), scene)
+            for size in ((1920, 1080), (1200, 819), (1199, 820), (960, 640)):
+                for key in sorted(SIDEBAR_CONTROLS):
+                    with self.subTest(scene=scene, size=size, key=key):
+                        for x in (-1, 71):
+                            t = tree(scene, size)
+                            element = next(e for e in t["elements"] if e["key"] == key)
+                            element["rect"] = [x, size[1] + 60, 30, 20]
+                            with self.assertRaisesRegex(ValueError, "sidebar control outside sidebar"):
+                                tree_geometry(t, size, scene)
+                        # Exact left/right containment is allowed even for scrolled controls.
+                        for x in (0, 70):
+                            t = tree(scene, size)
+                            element = next(e for e in t["elements"] if e["key"] == key)
+                            element["rect"] = [x, size[1] + 60, 30, 20]
+                            tree_geometry(t, size, scene)
 
     def test_width_and_height_breakpoints_are_independent(self):
         for size in ((1200, 820), (1200, 819), (1199, 820), (960, 640)):

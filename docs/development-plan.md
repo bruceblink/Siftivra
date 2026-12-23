@@ -12,7 +12,7 @@
 
 ## 当前质量门禁恢复（2026-12-23）
 
-同步 `efebfc3` 后，核查发现运行时代码基线 `98f819a` 对应的 [Rune macOS capability probe](https://github.com/bruceblink/Siftivra/actions/runs/51304127461) 在格式检查失败，后续 check/test/probe 被跳过。历史软件测试计数仅供追溯，不能替代本轮 CI。当前优先恢复门禁、对齐已批准三栏布局的结构验证和独立宽高断点，证据见 [U2 桌面质量门禁恢复候选](ui/48-u2-desktop-gate-recovery.md)。在候选 CI 全绿前暂缓下一次职责拆分，不提升 S2 或 U2 的状态。
+同步 `efebfc3` 后，核查发现运行时代码基线 `98f819a` 对应的 [Rune macOS capability probe](https://github.com/bruceblink/Siftivra/actions/runs/51304127461) 在格式检查失败，后续 check/test/probe 被跳过。历史软件测试计数仅供追溯，不能替代本轮 CI。当前优先恢复门禁、对齐已批准三栏布局的结构验证和独立宽高断点，证据见 [U2 桌面质量门禁恢复候选](ui/48-u2-desktop-gate-recovery.md)。[PR #4](https://github.com/bruceblink/Siftivra/pull/4) 已按用户明确授权进行一次性例外 Rebase Merge，主线 `d817f1314331e3d0c4e687468a40074ea7072300` 与候选 `1d91e0f827fc3fac9d4a0688eed6addbc6a47291` 的代码树一致。[Rune macOS capability probe #57](https://github.com/bruceblink/Siftivra/actions/runs/51324769094) 已通过（desktop `165/165`）；[UI baseline evidence #99](https://github.com/bruceblink/Siftivra/actions/runs/51324769096) 首次任务取消，重跑尚未验收。主线 [Rune probe #58](https://github.com/bruceblink/Siftivra/actions/runs/51332860312) 与 [UI baseline #100](https://github.com/bruceblink/Siftivra/actions/runs/51332860102) 均待验收。保留全部检查；此次例外不延伸至后续 PR，也不提升 S2 或 U2 状态。下一切片为 [U2 侧栏职责拆分候选](ui/49-u2-sidebar-component-split.md)，须完成自身 CI，补齐完整 UI 基线证据。
 
 ## UI 产品级重构序列（2026-12-23）
 
