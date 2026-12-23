@@ -19,7 +19,8 @@ mod ui_sidebar;
 use ui_components::{hero_panel, history_event_panel, reading_summary, summary_panel};
 use ui_detail_components::detail_panel;
 use ui_geometry::{
-    MAIN_PADDING, ResponsiveGeometry, WORKSPACE_GAP, responsive_geometry, toolbar_stacks,
+    MAIN_PADDING, ResponsiveGeometry, WORKSPACE_DIVIDER_WIDTH, WORKSPACE_GAP, responsive_geometry,
+    toolbar_stacks,
 };
 use ui_sidebar::sidebar;
 
@@ -414,6 +415,7 @@ fn workspace_layout(
     geometry: ResponsiveGeometry,
 ) -> El {
     let compact_width = geometry.layout.compact_width;
+    let column_gap = (WORKSPACE_GAP - WORKSPACE_DIVIDER_WIDTH) / 2.0;
     let feed = feed_panel(state, Arc::clone(visible_items), theme, geometry);
     let feed = if compact_width {
         feed
@@ -427,17 +429,31 @@ fn workspace_layout(
             .w_full()
             .grow(1.0)
             .min_h(0.0)
-            .gap(WORKSPACE_GAP)
+            .gap(column_gap)
             .scroll(ScrollSpec::default())
             .child(feed)
+            .child(
+                col()
+                    .key("workspace-divider")
+                    .w_full()
+                    .h(WORKSPACE_DIVIDER_WIDTH)
+                    .fill(theme.separator),
+            )
             .child(rail)
     } else {
         row()
             .key("workspace-content")
             .w_full()
             .grow(1.0)
-            .gap(WORKSPACE_GAP)
+            .gap(column_gap)
             .child(feed)
+            .child(
+                col()
+                    .key("workspace-divider")
+                    .w(WORKSPACE_DIVIDER_WIDTH)
+                    .h_full()
+                    .fill(theme.separator),
+            )
             .child(rail)
     }
 }
@@ -459,7 +475,7 @@ pub(crate) fn view(state: &State, cx: &mut Cx<State>) -> El {
         .grow(1.0)
         .h_full()
         .min_w(0.0)
-        .padding(MAIN_PADDING)
+        .px(MAIN_PADDING)
         .fill(theme.bg)
         .child(workspace_layout(state, &visible_items, theme, geometry));
     let body = row()

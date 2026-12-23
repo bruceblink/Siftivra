@@ -31,7 +31,10 @@ SCENES = {
     "hidden": "hidden",
 }
 REQUIRED_COMMON = {
+    "window-chrome",
     "workspace-sidebar",
+    "workspace-content",
+    "workspace-divider",
     "workspace-hero",
     "feed-toolbar",
     "feed-items",
@@ -333,14 +336,78 @@ def validate_sidebar_theme_layout(tree, by_key, theme, workspace):
     return {"sidebar_brand_row": brand_row, "theme_toggle": toggle}
 
 
-def validate_workspace_top_alignment(by_key, workspace):
-    """Keep workspace content near the top of the sidebar and window."""
+def validate_workspace_top_alignment(by_key, workspace, size):
+    """Align the workspace top with the titlebar and the wide Article panel."""
+    chrome = rect(by_key["window-chrome"], "window-chrome")
     sidebar = rect(by_key["workspace-sidebar"], "workspace-sidebar")
+    content = rect(by_key["workspace-content"], "workspace-content")
     hero = rect(by_key["workspace-hero"], "workspace-hero")
+    baseline = chrome[1] + chrome[3]
+    require(abs(sidebar[1] - baseline) <= 0.01,
+            f"sidebar does not start at titlebar bottom for {workspace}: "
+            f"{sidebar[1]:.2f} vs {baseline:.2f}px")
+    require(abs(content[1] - baseline) <= 0.01,
+            f"workspace does not start at titlebar bottom for {workspace}: "
+            f"{content[1]:.2f} vs {baseline:.2f}px")
+    require(abs(hero[1] - baseline) <= 0.01,
+            f"Feed does not start at titlebar bottom for {workspace}: "
+            f"{hero[1]:.2f} vs {baseline:.2f}px")
     offset = hero[1] - sidebar[1]
-    require(-0.01 <= offset <= 24.0,
-            f"workspace starts too far below sidebar top for {workspace}: {offset:.2f}px")
-    return {"workspace_hero": hero, "top_offset": round(offset, 2)}
+    detail = rect(by_key["detail-inspector"], "detail-inspector")
+    article = rect(by_key["article-detail"], "article-detail")
+    if size[0] >= 1200:
+        require(abs(detail[1] - baseline) <= 0.01,
+                f"Article inspector does not start at titlebar bottom for {workspace}: "
+                f"{detail[1]:.2f} vs {baseline:.2f}px")
+        require(abs(article[1] - baseline) <= 0.01,
+                f"Article panel does not start at titlebar bottom for {workspace}: "
+                f"{article[1]:.2f} vs {baseline:.2f}px")
+    return {
+        "titlebar_bottom": round(baseline, 2),
+        "workspace_hero": hero,
+        "article_inspector_top": round(detail[1], 2),
+        "article_top": round(article[1], 2),
+        "top_offset": round(offset, 2),
+        "layout": "compact" if size[0] < 1200 else "wide",
+    }
+
+
+def validate_workspace_bottom_alignment(tree, by_key, size, workspace):
+    """Align the wide pane bottoms and the final summary row to the viewport."""
+    viewport = tree.get("viewport")
+    require(isinstance(viewport, list) and len(viewport) == 2
+            and isinstance(viewport[1], (int, float)),
+            f"missing viewport height for {workspace}")
+    viewport_bottom = float(viewport[1])
+    sidebar = rect(by_key["workspace-sidebar"], "workspace-sidebar")
+    content = rect(by_key["workspace-content"], "workspace-content")
+    require(abs(sidebar[1] + sidebar[3] - viewport_bottom) <= 0.02,
+            f"sidebar bottom does not match viewport for {workspace}: "
+            f"{sidebar[1] + sidebar[3]:.2f} vs {viewport_bottom:.2f}px")
+    require(abs(content[1] + content[3] - viewport_bottom) <= 0.02,
+            f"workspace-content bottom does not match viewport for {workspace}: "
+            f"{content[1] + content[3]:.2f} vs {viewport_bottom:.2f}px")
+
+    if size[0] >= 1200:
+        for key in (
+            "feed-items",
+            "workspace-divider",
+            "detail-inspector",
+            "inspector-summaries",
+            "reading-summary",
+            "source-summary",
+        ):
+            bounds = rect(by_key[key], key)
+            require(abs(bounds[1] + bounds[3] - viewport_bottom) <= 0.02,
+                    f"{key} bottom does not match viewport for {workspace}: "
+                    f"{bounds[1] + bounds[3]:.2f} vs {viewport_bottom:.2f}px")
+
+    return {
+        "viewport_bottom": round(viewport_bottom, 2),
+        "sidebar_bottom": round(sidebar[1] + sidebar[3], 2),
+        "workspace_bottom": round(content[1] + content[3], 2),
+        "layout": "compact" if size[0] < 1200 else "wide",
+    }
 
 
 def validate_geometry(tree, by_key, size, workspace):
@@ -348,6 +415,7 @@ def validate_geometry(tree, by_key, size, workspace):
     sidebar = rect(by_key["workspace-sidebar"], "workspace-sidebar")
     feed = rect(by_key["feed-items"], "feed-items")
     detail = rect(by_key["detail-inspector"], "detail-inspector")
+    divider = rect(by_key["workspace-divider"], "workspace-divider")
     require(sidebar[0] >= 0 and sidebar[1] >= 0 and sidebar[2] > 0,
             f"invalid sidebar origin for {workspace}")
     for key in REQUIRED_BY_WORKSPACE[workspace]:
@@ -357,9 +425,18 @@ def validate_geometry(tree, by_key, size, workspace):
     if size[0] < 1200:
         require(feed[1] + feed[3] <= detail[1] + 0.01,
                 f"compact Feed/detail overlap for {workspace}")
+        require(abs(divider[3] - 1.0) <= 0.01
+                and feed[1] + feed[3] <= divider[1] + 0.01
+                and divider[1] + divider[3] <= detail[1] + 0.01,
+                f"compact Feed/detail divider is misplaced for {workspace}: {divider}")
     else:
         require(feed[0] + feed[2] <= detail[0] + 0.01,
                 f"wide Feed/detail overlap for {workspace}")
+        require(abs(divider[2] - 1.0) <= 0.01
+                and feed[0] + feed[2] <= divider[0] + 0.01
+                and divider[0] + divider[2] <= detail[0] + 0.01
+                and abs(divider[1] - detail[1]) <= 0.01,
+                f"wide Feed/detail divider is misplaced for {workspace}: {divider}")
     return {
         "feed": feed,
         "detail": detail,
@@ -422,8 +499,9 @@ def capture(root, binary, out, scratch, workspace, scene, size, theme):
     validate_source_controls(tree, by_key, workspace)
     validate_action_semantics(by_key, workspace)
     sidebar_layout = validate_sidebar_theme_layout(tree, by_key, theme, workspace)
-    workspace_top = validate_workspace_top_alignment(by_key, workspace)
+    workspace_top = validate_workspace_top_alignment(by_key, workspace, size)
     geometry = validate_geometry(tree, by_key, size, workspace)
+    workspace_bottom = validate_workspace_bottom_alignment(tree, by_key, size, workspace)
     entry = {
         "id": label,
         "workspace": workspace,
@@ -434,6 +512,7 @@ def capture(root, binary, out, scratch, workspace, scene, size, theme):
         "geometry": geometry,
         "sidebar_theme_layout": sidebar_layout,
         "workspace_top_alignment": workspace_top,
+        "workspace_bottom_alignment": workspace_bottom,
         "status": "PASS",
     }
     write_json(directory / "metadata.json", entry)

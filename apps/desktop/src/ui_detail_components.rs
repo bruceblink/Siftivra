@@ -405,9 +405,7 @@ pub(super) fn detail_panel(
         .min_w(0.0)
         .padding(18.0)
         .gap(15.0)
-        .radius(theme.radius.panel)
-        .border(1.0, theme.separator)
-        .fill(theme.card)
+        .fill(theme.bg)
         .child(detail_header(selected, theme));
     let Some((item, status)) = selected else {
         return panel.child(detail_empty_state(theme));

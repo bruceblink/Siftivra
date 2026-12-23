@@ -6,6 +6,7 @@ pub(crate) const MAIN_PADDING: f32 = 16.0;
 const SIDEBAR_MIN_WIDTH: f32 = 149.0;
 const SIDEBAR_RATIO: f32 = 0.208;
 pub(crate) const WORKSPACE_GAP: f32 = 12.0;
+pub(crate) const WORKSPACE_DIVIDER_WIDTH: f32 = 1.0;
 const WIDE_FEED_RATIO: f32 = 0.42;
 const WIDE_FEED_MAX_WIDTH: f32 = 720.0;
 pub(crate) const TOOLBAR_STACK_WIDTH: f32 = 560.0;

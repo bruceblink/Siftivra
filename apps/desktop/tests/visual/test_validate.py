@@ -12,6 +12,7 @@ from capture_u3 import (
     REQUIRED_BY_WORKSPACE,
     tree_elements,
     validate_sidebar_theme_layout,
+    validate_workspace_bottom_alignment,
     validate_workspace_top_alignment,
 )
 from capture_u3_mixed import (
@@ -138,9 +139,11 @@ class EvidenceTests(unittest.TestCase):
         by_key = {element["key"]: element for element in elements if "key" in element}
         return tree_value, by_key, row
 
-    def sidebar_theme_tree(self, *, theme_toggle_rect, hero_y=78.0, theme="dark",
+    def sidebar_theme_tree(self, *, theme_toggle_rect, hero_y=64.0, theme="dark",
                            toggle_label=None):
         sidebar = {"key": "workspace-sidebar", "rect": [0, 64, 399.36, 1016]}
+        chrome = {"key": "window-chrome", "rect": [0, 0, 960, 64]}
+        content = {"key": "workspace-content", "rect": [413.36, 64, 546.64, 560]}
         brand_row = {"key": "sidebar-brand-row", "rect": [14, 78, 371.36, 40]}
         brand = {
             "path": "#0/#1/workspace-sidebar/sidebar-brand-row/#0",
@@ -158,7 +161,10 @@ class EvidenceTests(unittest.TestCase):
         }
         search = {"key": "global-search", "rect": [14, 126, 371.36, 34]}
         hero = {"key": "workspace-hero", "rect": [413.36, hero_y, 638, 127]}
-        elements = [sidebar, brand_row, brand, toggle, search, hero]
+        detail = {"key": "detail-inspector", "rect": [1052, hero_y, 500, 400]}
+        article = {"key": "article-detail", "rect": [1052, hero_y, 500, 380]}
+        elements = [chrome, sidebar, content, brand_row, brand, toggle, search, hero, detail,
+                    article]
         return {"viewport": [960.0, 640.0], "elements": elements}, {
             element.get("key"): element for element in elements
                                         if element.get("key")}
@@ -174,7 +180,92 @@ class EvidenceTests(unittest.TestCase):
                     current_tree, elements, theme, "feed"
                 )
                 self.assertEqual(geometry["theme_toggle"], [333.0, 80.0, 36.0, 36.0])
-                self.assertEqual(validate_workspace_top_alignment(elements, "feed")["top_offset"], 14.0)
+                self.assertEqual(
+                    validate_workspace_top_alignment(elements, "feed", (960, 640))["top_offset"],
+                    0.0,
+                )
+
+    def test_u3_rejects_old_16_point_workspace_top_padding(self):
+        _, elements = self.sidebar_theme_tree(
+            theme_toggle_rect=[333.0, 80.0, 36.0, 36.0],
+            hero_y=80.0,
+        )
+        elements["workspace-content"]["rect"][1] = 80.0
+        with self.assertRaisesRegex(ValueError, "titlebar bottom"):
+            validate_workspace_top_alignment(elements, "history", (960, 640))
+
+    def test_wide_feed_and_article_share_the_titlebar_baseline(self):
+        for workspace in ("feed", "history"):
+            for size in ((1920, 1080), (1200, 820)):
+                with self.subTest(workspace=workspace, size=size):
+                    width, height = size
+                    elements = {
+                        "window-chrome": {"rect": [0.0, 0.0, width, 36.0]},
+                        "workspace-sidebar": {"rect": [0.0, 36.0, 280.0, height - 36.0]},
+                        "workspace-content": {"rect": [296.0, 36.0, width - 296.0, height - 52.0]},
+                        "workspace-hero": {"rect": [296.0, 36.0, 600.0, 110.0]},
+                        "detail-inspector": {"rect": [900.0, 36.0, width - 916.0, height - 52.0]},
+                        "article-detail": {"rect": [900.0, 36.0, width - 916.0, height - 100.0]},
+                    }
+                    geometry = validate_workspace_top_alignment(elements, workspace, size)
+                    self.assertEqual(geometry["titlebar_bottom"], 36.0)
+                    self.assertEqual(geometry["workspace_hero"][1], 36.0)
+                    self.assertEqual(geometry["article_top"], 36.0)
+
+    def test_compact_article_remains_stacked_below_feed(self):
+        elements = {
+            "window-chrome": {"rect": [0.0, 0.0, 960.0, 36.0]},
+            "workspace-sidebar": {"rect": [0.0, 36.0, 200.0, 604.0]},
+            "workspace-content": {"rect": [200.0, 36.0, 760.0, 604.0]},
+            "workspace-hero": {"rect": [200.0, 36.0, 740.0, 110.0]},
+            "detail-inspector": {"rect": [200.0, 824.0, 760.0, 520.0]},
+            "article-detail": {"rect": [200.0, 824.0, 760.0, 450.0]},
+        }
+        geometry = validate_workspace_top_alignment(elements, "feed", (960, 640))
+        self.assertEqual(geometry["layout"], "compact")
+        self.assertEqual(geometry["titlebar_bottom"], 36.0)
+        self.assertEqual(geometry["article_top"], 824.0)
+
+    def test_u3_rejects_old_16_point_workspace_bottom_padding(self):
+        tree_value = {"viewport": [1920.0, 1080.0]}
+        elements = {
+            "workspace-sidebar": {"rect": [0.0, 36.0, 399.36, 1044.0]},
+            "workspace-content": {"rect": [415.36, 36.0, 1488.64, 1028.0]},
+            "feed-items": {"rect": [415.36, 237.38, 625.23, 826.63]},
+            "workspace-divider": {"rect": [1046.09, 36.0, 1.0, 1028.0]},
+            "detail-inspector": {"rect": [1052.59, 36.0, 851.41, 1028.0]},
+            "inspector-summaries": {"rect": [1052.59, 996.0, 851.41, 68.0]},
+            "reading-summary": {"rect": [1052.59, 996.0, 420.7, 68.0]},
+            "source-summary": {"rect": [1483.3, 996.0, 420.7, 68.0]},
+        }
+        with self.assertRaisesRegex(ValueError, "workspace-content bottom"):
+            validate_workspace_bottom_alignment(tree_value, elements, (1920, 1080), "history")
+
+    def test_wide_workspace_panes_and_last_summary_share_viewport_bottom(self):
+        tree_value = {"viewport": [1920.0, 1080.0]}
+        elements = {
+            "workspace-sidebar": {"rect": [0.0, 36.0, 399.36, 1044.0]},
+            "workspace-content": {"rect": [415.36, 36.0, 1488.64, 1044.0]},
+            "feed-items": {"rect": [415.36, 237.38, 625.23, 842.62]},
+            "workspace-divider": {"rect": [1046.09, 36.0, 1.0, 1044.0]},
+            "detail-inspector": {"rect": [1052.59, 36.0, 851.41, 1044.0]},
+            "inspector-summaries": {"rect": [1052.59, 1012.0, 851.41, 68.0]},
+            "reading-summary": {"rect": [1052.59, 1012.0, 420.7, 68.0]},
+            "source-summary": {"rect": [1483.3, 1012.0, 420.7, 68.0]},
+        }
+        geometry = validate_workspace_bottom_alignment(tree_value, elements, (1920, 1080), "history")
+        self.assertEqual(geometry["layout"], "wide")
+        self.assertEqual(geometry["workspace_bottom"], 1080.0)
+
+    def test_compact_workspace_viewport_reaches_window_bottom(self):
+        tree_value = {"viewport": [960.0, 640.0]}
+        elements = {
+            "workspace-sidebar": {"rect": [0.0, 36.0, 200.0, 604.0]},
+            "workspace-content": {"rect": [200.0, 36.0, 760.0, 604.0]},
+        }
+        geometry = validate_workspace_bottom_alignment(tree_value, elements, (960, 640), "feed")
+        self.assertEqual(geometry["layout"], "compact")
+        self.assertEqual(geometry["workspace_bottom"], 640.0)
 
     def test_old_topbar_theme_toggle_is_rejected_outside_sidebar(self):
         baseline_tree, elements = self.sidebar_theme_tree(
@@ -189,8 +280,8 @@ class EvidenceTests(unittest.TestCase):
             hero_y=114.0,
         )
         validate_sidebar_theme_layout(current_tree, elements, "dark", "feed")
-        with self.assertRaisesRegex(ValueError, "too far below sidebar top"):
-            validate_workspace_top_alignment(elements, "feed")
+        with self.assertRaisesRegex(ValueError, "titlebar bottom"):
+            validate_workspace_top_alignment(elements, "feed", (960, 640))
 
     def test_theme_toggle_target_label_must_be_exact(self):
         baseline_tree, elements = self.sidebar_theme_tree(
