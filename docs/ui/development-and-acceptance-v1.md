@@ -141,6 +141,8 @@ U3.3 当前状态：提交 `3a6d78c` 已增加 `responsive_geometry`，保持 `1
 
 U3 当前边界：UI-016、UI-017、UI-020 仍不能直接标记为 `PASS`；UI-021 的英文/CJK/emoji/字体证据、真实原生窗口交互、真实窗口截图、VoiceOver/IME/Retina 和真实远程请求仍未执行。以上软件切片不改变原生发布门禁，U3 整体不能标记为通过。
 
+U3 headless 软件候选证据：在 clean HEAD `4b8682eaf5300c43af1e3bbeaa7554a42c01224f` 上，四个 workspace、Dark/Light 和 `1920×1080`、`1200×820`、`960×640` 共 `24/24` captures 通过；PNG 解码、结构树关键 key、`warnings=[]`、wide/compact Feed 与详情几何检查均通过。证据见 [U3 headless 工作区矩阵证据](17-u3-headless-matrix.md)，manifest SHA-256 为 `0fcdab35735bfeea6b9e3ed5c3e6f8653c14593ce28bca5dc73c4846feb43a09`。该结果只作为 UI-020 的软件候选证据，不能替代真实窗口或原生验收，机器矩阵仍保持当前状态。
+
 ### U4：详情阅读、搜索与信息发现（U4.1–U4.2，建议 4–7 日）
 - U4.1：ArticleDetail/ReadingToolbar、来源与绝对时间、外链和 Save/Read/Hide；全文无契约则只展示已有内容；Markdown 仅在实际可获得且可信/可安全渲染的数据存在时启用。禁止未经用户动作自动打开链接。
 - U4.2：本地 filter 与 History 远端查询在 UI 中明确区分；加载、错误、合法空、部分失败、取消、重试、陈旧缓存明确呈现；保留事件分页、稳定 scope、拒绝过期结果，远程 Discover/Connect 显式且可取消。
