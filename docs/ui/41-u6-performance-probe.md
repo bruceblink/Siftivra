@@ -19,9 +19,8 @@
 
 ## 执行证据
 
-环境：macOS Apple Silicon，`aarch64-apple-darwin`，Rust stable `1.100.1`；探针运行前的产品代码父提交为
-`a2d60d6263a2d8c0833b92aca8266783eb48ee5c`。本切片新增 example，不改变桌面 UI；提交后应重新运行
-probe，并将新候选 SHA 和新 raw artifact SHA 绑定到最终记录。
+环境：macOS Apple Silicon，`aarch64-apple-darwin`，Rust stable `1.100.1`；probe 与本切片绑定的提交为
+`1802ade`（`git rev-parse HEAD`）。本切片新增 example，不改变桌面 UI。
 
 ```text
 cargo fmt --all -- --check
@@ -35,19 +34,19 @@ cargo run -p siftivra-core --example virtual_feed_performance --release --locked
 ```
 
 本次 release probe 的完整 JSON 原始样本保存在隔离临时文件
-`/tmp/siftivra-ui036-probe.json`，大小 `7195` bytes，SHA-256：
-`6875518f5e3dc866de9452bfeb9bbede9ef8666c2fdcc5ddef40497db2a0ed09`。
+`/tmp/siftivra-ui036-probe-1802ade.json`，大小 `7120` bytes，SHA-256：
+`3c73f51dca0cdb3fa87e5bb88cb6ace0e6aa9d16403a8914933322f80451076e`。
 
 本次运行摘要如下。数值单位为纳秒；这些数值只描述当前机器上的 core 几何操作。
 
 | 行数 | 操作 | p50 | p95 | p99 | max |
 | ---: | --- | ---: | ---: | ---: | ---: |
-| 3000 | `visible_range` | 31 | 36 | 38 | 40 |
-| 3000 | `anchor_restore` | 22 | 26 | 28 | 30 |
-| 3000 | `snapshot_transitions` | 22 | 26 | 28 | 30 |
-| 10000 | `visible_range` | 27 | 32 | 34 | 34 |
-| 10000 | `anchor_restore` | 19 | 22 | 24 | 28 |
-| 10000 | `snapshot_transitions` | 8 | 10 | 11 | 11 |
+| 3000 | `visible_range` | 14 | 17 | 18 | 19 |
+| 3000 | `anchor_restore` | 11 | 14 | 15 | 16 |
+| 3000 | `snapshot_transitions` | 11 | 14 | 15 | 17 |
+| 10000 | `visible_range` | 13 | 15 | 16 | 16 |
+| 10000 | `anchor_restore` | 9 | 12 | 13 | 13 |
+| 10000 | `snapshot_transitions` | 10 | 12 | 13 | 13 |
 
 ## 验收边界
 
