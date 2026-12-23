@@ -10,6 +10,14 @@
 
 最新完整 TS/Rust 差分套件报告为 [`docs/ts-rust-full-suite-audit-2026-12-22.md`](ts-rust-full-suite-audit-2026-12-22.md)。固定 LatestNews revision 的完整 Vitest 套件已通过 `147` 个文件、`1288` 个测试；此前“完整上游测试未执行”的证据缺口已关闭。
 
+## UI 产品级重构序列（2026-12-23）
+
+用户已同意保留 Rune、建立 Siftivra UI Kit 和 Design Tokens，并新增独立 U0–U6 UI 研发序列。唯一详细规范见 [UI 重构开发与测试验收规范 V1.0](ui/development-and-acceptance-v1.md)，配套 [40 项机器可读验收用例矩阵](ui/acceptance-matrix-v1.json)。
+
+- U0 技术能力验证 → U1 高保真设计批准 → U2 Design System / UI Kit → U3 资讯工作台 → U4 阅读、搜索与信息发现 → U5 平台与可访问性 → U6 产品级发布验收。每个切片独立 PR；先取得可核验证据再进入下一门禁。
+- 下一项 UI 开发为 U0.1：只建立离线基线采集和证据体系；不升级 Rune、不重构业务、不新增真实来源请求。U1 需用户批准实际高保真原型，U2 之后才能大规模实施界面。
+- 既有 UI 第一阶段软件验收记录仍有效；本序列升级的是产品视觉、交互和发行质量。保留 S2 当前未完成状态及现有 crawler 授权/联调顺序；不追溯阻塞已有软件层 S2 门槛，不修改 LatestNews 契约、存储或上游。文档合并不等于 U0 开始或完成，40 项用例初始均为 NOT_RUN。
+
 ## 当前主线顺序（2026-12-22）
 
 用户已确定按以下顺序推进：
