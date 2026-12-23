@@ -89,23 +89,25 @@ pub(super) fn sidebar(
     compact_height: bool,
     sidebar_width: f32,
 ) -> El {
+    let all_sources_selected = state.selected_source == ALL_SOURCES;
     let source_buttons = std::iter::once(
         row()
             .key("source-all")
             .role("button")
-            .label(if state.selected_source == ALL_SOURCES {
+            .label(if all_sources_selected {
                 "Select all sources (selected)"
             } else {
                 "Select all sources"
             })
             .focusable(true)
-            .focus_selected(false)
+            .focus_selected(all_sources_selected)
+            .a11y_selected(all_sources_selected)
             .h(34.0)
             .w_full()
             .px(10.0)
             .center_y()
             .radius(7.0)
-            .fill(if state.selected_source == ALL_SOURCES {
+            .fill(if all_sources_selected {
                 theme.selected
             } else {
                 theme.card

@@ -37,6 +37,10 @@ pub(crate) struct RemoteDegradedState {
 
 impl RemoteDegradedState {
     pub(crate) fn label(&self) -> String {
+        self.label_with_previous_feed_retained(true)
+    }
+
+    pub(crate) fn label_with_previous_feed_retained(&self, previous_feed_retained: bool) -> String {
         let error = self
             .errors
             .first()
@@ -53,8 +57,13 @@ impl RemoteDegradedState {
         } else {
             format!(" · {} source(s) omitted", self.omitted_source_ids.len())
         };
+        let retained = if previous_feed_retained {
+            " · previous Feed retained"
+        } else {
+            " · no previous Feed was available"
+        };
         format!(
-            "Remote degraded · {} partial item(s) · {error}{omitted} · previous Feed retained",
+            "Remote degraded · {} partial item(s) · {error}{omitted}{retained}",
             self.items.len()
         )
     }

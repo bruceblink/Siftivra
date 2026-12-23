@@ -1,9 +1,9 @@
 use rune::{Key, KeyEvent, Tx};
 
-use super::status_notice_label;
 use super::ui_geometry::{
     MIN_FEED_WIDTH, ResponsiveLayout, responsive_geometry, responsive_layout, toolbar_stacks,
 };
+use super::{empty_state_label, status_notice_label};
 use crate::design_system::Appearance;
 use crate::feed::FeedStatus;
 use crate::remote_feed_result::{RemoteDegradedState, RemoteErrorDetail, RemoteFeedResult};
@@ -281,31 +281,41 @@ fn keyboard_enter_opens_only_the_selected_safe_url() {
 
 #[test]
 fn status_notice_is_visible_for_loading_error_and_partial_states() {
+    let status = |status| State {
+        status,
+        ..State::default()
+    };
+
     assert_eq!(
-        status_notice_label(&FeedStatus::RemoteLoading).map(|(category, _)| category),
+        status_notice_label(&status(FeedStatus::RemoteLoading)).map(|(category, _)| category),
         Some("Loading")
     );
     assert_eq!(
-        status_notice_label(&FeedStatus::RemoteError("offline".to_owned()))
+        status_notice_label(&status(FeedStatus::RemoteError("offline".to_owned())))
             .map(|(category, _)| category),
         Some("Error")
     );
     assert_eq!(
-        status_notice_label(&FeedStatus::RemoteDegraded(
+        status_notice_label(&status(FeedStatus::Error("fixture failed".to_owned())))
+            .map(|(category, _)| category),
+        Some("Error")
+    );
+    assert_eq!(
+        status_notice_label(&status(FeedStatus::RemoteDegraded(
             crate::remote_feed_result::RemoteDegradedState {
                 items: Vec::new(),
                 errors: Vec::new(),
                 omitted_source_ids: vec!["source".to_owned()],
             },
-        ))
+        )))
         .map(|(category, _)| category),
         Some("Partial")
     );
     assert_eq!(
-        status_notice_label(&FeedStatus::Stale),
+        status_notice_label(&status(FeedStatus::Stale)),
         Some(("Stale", "Stale cache · refresh recommended".to_owned()))
     );
-    assert!(status_notice_label(&FeedStatus::RemoteRefreshed).is_none());
+    assert!(status_notice_label(&status(FeedStatus::RemoteRefreshed)).is_none());
 }
 
 #[test]
@@ -319,7 +329,7 @@ fn stale_fixture_keeps_cached_feed_and_requests_refresh() {
     assert_eq!(state.feed_items.len(), 4);
     assert_eq!(state.selected_source, crate::feed::ALL_SOURCES);
     assert_eq!(
-        status_notice_label(&state.status).map(|(category, _)| category),
+        status_notice_label(&state).map(|(category, _)| category),
         Some("Stale")
     );
 }
@@ -333,13 +343,13 @@ fn offline_fixture_and_local_refresh_are_not_remote_statuses() {
         state.status.label(),
         "Offline fixture · no server connected"
     );
-    assert!(status_notice_label(&state.status).is_none());
+    assert!(status_notice_label(&state).is_none());
 
     state.refresh_fixture();
 
     assert_eq!(state.status, FeedStatus::Refreshed);
     assert_eq!(state.status.label(), "Local fixture refreshed.");
-    assert!(status_notice_label(&state.status).is_none());
+    assert!(status_notice_label(&state).is_none());
 }
 
 #[test]
@@ -368,7 +378,7 @@ fn degraded_and_error_results_keep_old_feed_but_legal_empty_is_fresh_empty() {
     assert!(matches!(state.status, FeedStatus::RemoteDegraded(_)));
     assert!(state.status.label().contains("previous Feed retained"));
     assert_eq!(
-        status_notice_label(&state.status).map(|(category, _)| category),
+        status_notice_label(&state).map(|(category, _)| category),
         Some("Partial")
     );
 
@@ -376,12 +386,78 @@ fn degraded_and_error_results_keep_old_feed_but_legal_empty_is_fresh_empty() {
     assert_eq!(state.feed_items, previous);
     assert_eq!(state.status, FeedStatus::RemoteError("offline".to_owned()));
     assert_eq!(
-        status_notice_label(&state.status).map(|(category, _)| category),
+        status_notice_label(&state).map(|(category, _)| category),
         Some("Error")
     );
 
     state.apply_remote_result(Ok(RemoteFeedResult::Complete(Vec::new())));
     assert!(state.feed_items.is_empty());
     assert_eq!(state.status, FeedStatus::RemoteRefreshed);
-    assert!(status_notice_label(&state.status).is_none());
+    assert!(status_notice_label(&state).is_none());
+}
+
+#[test]
+fn empty_feed_states_explain_offline_empty_result_filters_and_failures() {
+    let mut state = State::default();
+    assert_eq!(
+        empty_state_label(&state),
+        Some("No articles yet. Refresh the local fixture or connect to a service.")
+    );
+
+    state.status = FeedStatus::Refreshed;
+    assert_eq!(
+        empty_state_label(&state),
+        Some("No articles are available in the local feed.")
+    );
+
+    state.status = FeedStatus::RemoteRefreshed;
+    assert_eq!(
+        empty_state_label(&state),
+        Some("The selected service returned no articles.")
+    );
+
+    state.status = FeedStatus::RemoteLoading;
+    assert_eq!(empty_state_label(&state), None);
+
+    state.status = FeedStatus::RemoteError("offline".to_owned());
+    assert_eq!(
+        empty_state_label(&state),
+        Some("No earlier articles are available while the service request is failing.")
+    );
+    assert_eq!(
+        status_notice_label(&state)
+            .map(|(_, message)| message)
+            .as_deref(),
+        Some("Remote error: offline")
+    );
+
+    state.status = FeedStatus::RemoteDegraded(RemoteDegradedState {
+        items: Vec::new(),
+        errors: Vec::new(),
+        omitted_source_ids: vec!["source".to_owned()],
+    });
+    assert_eq!(
+        empty_state_label(&state),
+        Some("The service returned a partial response. No earlier articles are available.")
+    );
+    assert!(
+        status_notice_label(&state)
+            .expect("partial result notice")
+            .1
+            .contains("no previous Feed was available")
+    );
+
+    state.status = FeedStatus::Stale;
+    assert_eq!(
+        empty_state_label(&state),
+        Some("No cached articles are available. Refresh the service to load articles.")
+    );
+
+    state.refresh_fixture();
+    state.filter_text.text = "does not match".to_owned();
+    state.selected_source = "hackernews".to_owned();
+    assert_eq!(
+        empty_state_label(&state),
+        Some("No articles match this source and search.")
+    );
 }

@@ -188,6 +188,47 @@ def validate_workspace_navigation(by_key, workspace):
                     f"unselected workspace label is selected: {key}")
 
 
+def validate_source_controls(tree, by_key, workspace):
+    """Check one accessible source selection and source-label containment."""
+    source_buttons = {
+        key: element
+        for key, element in by_key.items()
+        if (key == "source-all" or key.startswith("source-"))
+        and element.get("role") == "button"
+    }
+    selected_keys = [
+        key
+        for key, element in source_buttons.items()
+        if element.get("itemSelected", False) is True
+    ]
+    require(len(selected_keys) == 1,
+            f"expected one selected source in {workspace}, got {selected_keys}")
+    for key, element in source_buttons.items():
+        selected = key == selected_keys[0]
+        label = element.get("label") or ""
+        require(("(selected)" in label) is selected,
+                f"source label and selection differ for {key} in {workspace}")
+
+        child_path = element.get("path", "") + "/"
+        display_text = next((
+            candidate
+            for candidate in tree["elements"]
+            if candidate.get("path", "").startswith(child_path)
+            and candidate.get("role") == "text"
+            and candidate.get("text") != "●"
+        ), None)
+        require(display_text is not None,
+                f"source text is missing for {key} in {workspace}")
+        button_rect = rect(element, key)
+        text_rect = rect(display_text, key + " label")
+        require(
+            text_rect[0] >= button_rect[0] + 9.99
+            and text_rect[0] + text_rect[2] <= button_rect[0] + button_rect[2] - 9.99,
+            f"source label exceeds its padded row for {key} in {workspace}: "
+            f"button={button_rect}, text={text_rect}",
+        )
+
+
 def validate_action_semantics(by_key, workspace):
     """Check key actions are reachable and unavailable refresh is fail-closed."""
     require_control(by_key, "theme-toggle", role="button",
@@ -230,13 +271,6 @@ def validate_geometry(tree, by_key, size, workspace):
     require(sidebar[0] >= 0 and sidebar[1] >= 0 and sidebar[2] > 0,
             f"invalid sidebar origin for {workspace}")
     for key in REQUIRED_BY_WORKSPACE[workspace]:
-        if key == "feed-toolbar":
-            toolbar_bounds = by_key[key].get("rect")
-            if isinstance(toolbar_bounds, list) and len(toolbar_bounds) == 4 \
-                    and toolbar_bounds[3] == 0.0:
-                require(workspace in {"feed", "discover"},
-                        f"zero toolbar geometry for {workspace}")
-                continue
         bounds = rect(by_key[key], key)
         require(bounds[0] + bounds[2] <= viewport_width + 0.01,
                 f"horizontal overflow for {workspace}/{key}: {bounds}")
@@ -305,6 +339,7 @@ def capture(root, binary, out, scratch, workspace, scene, size, theme):
     _, image = decode_png((directory / "actual.png").read_bytes(), size)
     tree, by_key = tree_elements(directory / "tree.json", size, workspace)
     validate_workspace_navigation(by_key, workspace)
+    validate_source_controls(tree, by_key, workspace)
     validate_action_semantics(by_key, workspace)
     geometry = validate_geometry(tree, by_key, size, workspace)
     entry = {

@@ -59,13 +59,14 @@ fn bounded_error_suffix(error: Option<&str>) -> String {
     };
     format!(" · {suffix}")
 }
-fn status_notice_label(status: &FeedStatus) -> Option<(&'static str, String)> {
-    let category = match status {
+fn status_notice_label(state: &State) -> Option<(&'static str, String)> {
+    let category = match &state.status {
         FeedStatus::RemoteLoading
         | FeedStatus::RemoteSourcesLoading
         | FeedStatus::HistoryLoading
         | FeedStatus::HistoryEventLoading => "Loading",
-        FeedStatus::RemoteError(_)
+        FeedStatus::Error(_)
+        | FeedStatus::RemoteError(_)
         | FeedStatus::RemoteSourcesError(_)
         | FeedStatus::HistoryError(_)
         | FeedStatus::HistoryEventError(_) => "Error",
@@ -73,10 +74,100 @@ fn status_notice_label(status: &FeedStatus) -> Option<(&'static str, String)> {
         FeedStatus::Stale => "Stale",
         _ => return None,
     };
-    Some((category, status.label()))
+    Some((category, status_message(state)))
 }
+
+fn status_message(state: &State) -> String {
+    match &state.status {
+        FeedStatus::RemoteDegraded(degraded) => {
+            degraded.label_with_previous_feed_retained(!state.feed_items.is_empty())
+        }
+        status => status.label(),
+    }
+}
+
+fn empty_state_label(state: &State) -> Option<&'static str> {
+    let search_active = !state.filter_text.text.trim().is_empty();
+    let source_active = state.selected_source != crate::feed::ALL_SOURCES;
+
+    match state.workspace {
+        Workspace::ReadingList => {
+            return Some(if search_active || source_active {
+                "No saved articles match the current source and search."
+            } else {
+                "No saved items yet. Use Save on a Feed row to build this list."
+            });
+        }
+        Workspace::Hidden => {
+            return Some(if search_active || source_active {
+                "No hidden articles match the current source and search."
+            } else {
+                "No hidden items. Hidden rows can be restored from this workspace."
+            });
+        }
+        _ => {}
+    }
+
+    if state.feed_items.is_empty() {
+        return match (&state.workspace, &state.status) {
+            (Workspace::History, FeedStatus::HistoryLoading | FeedStatus::HistoryEventLoading)
+            | (
+                Workspace::Feed | Workspace::Discover,
+                FeedStatus::RemoteLoading | FeedStatus::RemoteSourcesLoading,
+            ) => None,
+            (Workspace::History, FeedStatus::HistoryError(_)) => {
+                Some("The history request failed before any articles were available.")
+            }
+            (Workspace::History, FeedStatus::HistoryRefreshed) => {
+                Some("No articles matched the history query.")
+            }
+            (Workspace::History, _) => {
+                Some("No history results yet. Enter a query and search the selected service.")
+            }
+            (Workspace::Feed | Workspace::Discover, FeedStatus::Idle) => {
+                Some("No articles yet. Refresh the local fixture or connect to a service.")
+            }
+            (Workspace::Feed | Workspace::Discover, FeedStatus::Refreshed) => {
+                Some("No articles are available in the local feed.")
+            }
+            (Workspace::Feed | Workspace::Discover, FeedStatus::Error(_)) => {
+                Some("The local feed could not be loaded. Check the error above.")
+            }
+            (Workspace::Feed | Workspace::Discover, FeedStatus::RemoteRefreshed) => {
+                Some("The selected service returned no articles.")
+            }
+            (Workspace::Feed | Workspace::Discover, FeedStatus::RemoteError(_)) => {
+                Some("No earlier articles are available while the service request is failing.")
+            }
+            (Workspace::Feed | Workspace::Discover, FeedStatus::RemoteDegraded(_)) => {
+                Some("The service returned a partial response. No earlier articles are available.")
+            }
+            (Workspace::Feed | Workspace::Discover, FeedStatus::Stale) => {
+                Some("No cached articles are available. Refresh the service to load articles.")
+            }
+            (Workspace::Feed | Workspace::Discover, FeedStatus::RemoteSourcesRefreshed) => {
+                Some("No articles are available in this workspace yet.")
+            }
+            (Workspace::Feed | Workspace::Discover, FeedStatus::RemoteSourcesError(_)) => {
+                Some("No articles are available while remote source discovery is failing.")
+            }
+            _ => Some("No articles are available in this workspace yet."),
+        };
+    }
+
+    if search_active && source_active {
+        Some("No articles match this source and search.")
+    } else if search_active {
+        Some("No articles match this search.")
+    } else if source_active {
+        Some("No articles match this source.")
+    } else {
+        Some("No articles are available in this workspace.")
+    }
+}
+
 fn status_notice(state: &State, theme: ThemeTokens) -> Option<El> {
-    let (category, message) = status_notice_label(&state.status)?;
+    let (category, message) = status_notice_label(state)?;
     let label = format!("{category} · {message}");
     let tone = match category {
         "Error" => NoticeTone::Error,
@@ -86,7 +177,12 @@ fn status_notice(state: &State, theme: ThemeTokens) -> Option<El> {
     Some(kit_status_notice("status-notice", label, tone, theme))
 }
 
-fn toolbar(state: &State, filter_status: String, theme: ThemeTokens, stack_rows: bool) -> El {
+fn toolbar(
+    state: &State,
+    filter_status: String,
+    theme: ThemeTokens,
+    stack_rows: bool,
+) -> Option<El> {
     let retry_persistence_button = (state.persistence_state == PersistenceState::Unavailable
         && state.persistence_path.is_some())
     .then(|| {
@@ -123,13 +219,8 @@ fn toolbar(state: &State, filter_status: String, theme: ThemeTokens, stack_rows:
         action_buttons.push(retry_persistence_button);
     }
     if matches!(state.workspace, Workspace::Feed | Workspace::Discover) {
-        return col()
-            .key("feed-toolbar")
-            .w_full()
-            .gap(4.0)
-            .radius(0.0)
-            .fill(theme.bg)
-            .child(row().gap(8.0).children(action_buttons));
+        return (!action_buttons.is_empty())
+            .then(|| row().w_full().gap(8.0).children(action_buttons));
     }
     let scope_row = {
         let label = text("Scope").color(theme.text_secondary);
@@ -163,19 +254,21 @@ fn toolbar(state: &State, filter_status: String, theme: ThemeTokens, stack_rows:
             row().w_full().gap(7.0).children([label, hint])
         }
     };
-    col()
-        .key("feed-toolbar")
-        .w_full()
-        .padding(4.0)
-        .gap(4.0)
-        .radius(0.0)
-        .border(0.0, theme.separator)
-        .fill(theme.bg)
-        .child(scope_row)
-        .child(filter_row)
-        .children(remote_access_label)
-        .children(history_query_input)
-        .child(row().gap(8.0).children(action_buttons))
+    Some(
+        col()
+            .key("feed-toolbar")
+            .w_full()
+            .padding(4.0)
+            .gap(4.0)
+            .radius(0.0)
+            .border(0.0, theme.separator)
+            .fill(theme.bg)
+            .child(scope_row)
+            .child(filter_row)
+            .children(remote_access_label)
+            .children(history_query_input)
+            .child(row().gap(8.0).children(action_buttons)),
+    )
 }
 
 fn feed_panel(
@@ -207,23 +300,22 @@ fn feed_panel(
                 feed_item_row(&item_rows[index], selected_id.as_deref(), state, theme)
             },
         );
-    let empty_label = match state.workspace {
-        Workspace::History => {
-            "No history results yet. Enter a query and search the selected service."
-        }
-        Workspace::Discover => "No crawler fixture items match this source and title filter.",
-        Workspace::ReadingList => "No saved items yet. Use Save on a Feed row to build this list.",
-        Workspace::Hidden => "No hidden items. Hidden rows can be restored from this workspace.",
-        Workspace::Feed => "No items match this source and title filter.",
-    };
-    let empty_state = (visible_items.is_empty()).then(|| {
-        col()
-            .key("empty-state")
-            .w_full()
-            .padding(24.0)
-            .center()
-            .child(text(empty_label).color(theme.text_secondary))
-    });
+    let empty_state = (visible_items.is_empty())
+        .then(|| empty_state_label(state))
+        .flatten()
+        .map(|empty_label| {
+            col()
+                .key("empty-state")
+                .w_full()
+                .padding(24.0)
+                .center()
+                .child(
+                    text(empty_label)
+                        .w_full()
+                        .color(theme.text_secondary)
+                        .wrap_anywhere(),
+                )
+        });
     let status = filter_status(state, visible_count);
     let mut panel = col()
         .grow(1.0)
@@ -232,7 +324,7 @@ fn feed_panel(
         .gap(6.0)
         .child(hero_panel(state, visible_count, theme, stack_toolbar_rows))
         .children(status_notice(state, theme))
-        .child(toolbar(state, status, theme, stack_toolbar_rows))
+        .children(toolbar(state, status, theme, stack_toolbar_rows))
         .child(
             col()
                 .key("feed-items")

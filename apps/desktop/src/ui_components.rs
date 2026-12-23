@@ -9,6 +9,7 @@ use crate::state::{State, Workspace};
 use crate::ui_kit::{ControlSemantics, button};
 
 use super::super::source_summary;
+use super::status_message;
 
 const SOURCE_BUTTON_DISPLAY_CHARS: usize = 20;
 const SUMMARY_DISPLAY_CHARS: usize = 28;
@@ -37,9 +38,10 @@ pub(super) fn source_button(source: &SourceOption, state: &State, theme: ThemeTo
     row()
         .key(format!("source-{}", source.id))
         .role("button")
-        .label(format!("Select source {}", source.name))
+        .label(source_button_label(&source.name, selected))
         .focusable(true)
-        .focus_selected(false)
+        .focus_selected(selected)
+        .a11y_selected(selected)
         .h(34.0)
         .w_full()
         .px(10.0)
@@ -55,8 +57,18 @@ pub(super) fn source_button(source: &SourceOption, state: &State, theme: ThemeTo
             ))
             .font(SOURCE_STYLE)
             .color(text_color)
-            .wrap_anywhere(),
+            .shrink()
+            .min_w(0.0)
+            .truncate(),
         )
+}
+
+fn source_button_label(name: &str, selected: bool) -> String {
+    if selected {
+        format!("Select source {name} (selected)")
+    } else {
+        format!("Select source {name}")
+    }
 }
 
 pub(super) fn workspace_nav_button(
@@ -82,7 +94,10 @@ pub(super) fn workspace_nav_button(
         .child(
             text(format!("{icon}  {label}"))
                 .font(NAV_STYLE)
-                .color(text_color),
+                .color(text_color)
+                .shrink()
+                .min_w(0.0)
+                .truncate(),
         )
 }
 
@@ -200,7 +215,7 @@ pub(super) fn hero_panel(
     stack_rows: bool,
 ) -> El {
     let (title, eyebrow, description) = workspace_copy(state.workspace);
-    let mut title_block = col().gap(2.0);
+    let mut title_block = col().gap(2.0).shrink().min_w(0.0);
     if !eyebrow.is_empty() {
         title_block = title_block.child(
             text(eyebrow)
@@ -213,7 +228,11 @@ pub(super) fn hero_panel(
         .child(
             text(description)
                 .font(HERO_BODY_STYLE)
-                .color(theme.text_secondary),
+                .color(theme.text_secondary)
+                .w_full()
+                .shrink()
+                .min_w(0.0)
+                .wrap_anywhere(),
         );
     let heading = if stack_rows {
         col()
@@ -225,7 +244,7 @@ pub(super) fn hero_panel(
         row()
             .w_full()
             .gap(10.0)
-            .child(title_block.grow(1.0))
+            .child(title_block.grow(1.0).shrink().min_w(0.0))
             .child(refresh_action(state, theme))
     };
     let status_label = bounded_status_label(state);
@@ -239,10 +258,24 @@ pub(super) fn hero_panel(
         false,
         theme,
     );
-    let status_pills = if stack_rows {
-        col().w_full().gap(5.0).child(tabs.w_full()).child(status)
+    let status_pills_key = if matches!(state.workspace, Workspace::Feed | Workspace::Discover) {
+        "feed-toolbar"
     } else {
-        row().w_full().gap(5.0).children([tabs, status])
+        "feed-status"
+    };
+    let status_pills = if stack_rows {
+        col()
+            .key(status_pills_key)
+            .w_full()
+            .gap(5.0)
+            .child(tabs.w_full())
+            .child(status)
+    } else {
+        row()
+            .key(status_pills_key)
+            .w_full()
+            .gap(5.0)
+            .children([tabs, status])
     };
     col()
         .key("workspace-hero")
@@ -258,7 +291,7 @@ pub(super) fn hero_panel(
 
 fn bounded_status_label(state: &State) -> String {
     const MAX_STATUS_CHARS: usize = 40;
-    let label = state.status.label();
+    let label = status_message(state);
     let mut chars = label.chars();
     let bounded = chars.by_ref().take(MAX_STATUS_CHARS).collect::<String>();
     if chars.next().is_some() {
@@ -403,7 +436,8 @@ pub(super) fn brand(theme: ThemeTokens) -> El {
 #[cfg(test)]
 mod tests {
     use super::{
-        bounded_display_label, refresh_control_semantics, workspace_nav_key, workspace_nav_label,
+        bounded_display_label, refresh_control_semantics, source_button_label, workspace_nav_key,
+        workspace_nav_label,
     };
     use crate::state::Workspace;
 
@@ -444,6 +478,18 @@ mod tests {
                 format!("Open {label} workspace (selected)")
             );
         }
+    }
+
+    #[test]
+    fn source_buttons_announce_selection_without_truncating_the_name() {
+        assert_eq!(
+            source_button_label("Rust Blog Inside Rust", false),
+            "Select source Rust Blog Inside Rust"
+        );
+        assert_eq!(
+            source_button_label("Rust Blog Inside Rust", true),
+            "Select source Rust Blog Inside Rust (selected)"
+        );
     }
 
     #[test]
