@@ -111,6 +111,35 @@ fn fixture_refresh_changes_state() {
 }
 
 #[test]
+fn discover_fixture_loads_all_crawler_sources_without_network_state() {
+    let mut state = State::default();
+
+    state.discover_fixture();
+
+    assert_eq!(state.workspace, crate::state::Workspace::Discover);
+    assert_eq!(state.feed_items.len(), 6);
+    assert_eq!(state.source_options.len(), 5);
+    assert_eq!(state.status, FeedStatus::Refreshed);
+    assert!(state.refreshed);
+    assert!(state.remote_result.is_none());
+    assert!(state.remote_control.is_none());
+}
+
+#[test]
+fn leaving_discover_restores_the_default_feed_fixture() {
+    let mut state = State::default();
+
+    state.discover_fixture();
+    assert_eq!(state.feed_items.len(), 6);
+
+    state.set_workspace(crate::state::Workspace::Feed);
+
+    assert_eq!(state.feed_items.len(), 4);
+    assert_eq!(state.status, FeedStatus::Refreshed);
+    assert_eq!(state.selected_source, ALL_SOURCES);
+}
+
+#[test]
 fn appearance_toggle_preserves_feed_and_remote_state() {
     let mut state = State::default();
     state.refresh_fixture();

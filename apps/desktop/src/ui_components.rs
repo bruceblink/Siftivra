@@ -77,6 +77,7 @@ pub(super) fn workspace_nav_button(
 fn workspace_nav_key(label: &str) -> &'static str {
     match label {
         "Feed" => "workspace-feed",
+        "Discover" => "workspace-discover",
         "History archive" => "workspace-history",
         "Reading list" => "workspace-reading-list",
         "Hidden" => "workspace-hidden",
@@ -106,6 +107,11 @@ pub(super) fn pill(label: impl Into<String>, active: bool, theme: ThemeTokens) -
 pub(super) fn workspace_copy(workspace: Workspace) -> (&'static str, &'static str, &'static str) {
     match workspace {
         Workspace::Feed => ("Today", "", "Your daily intelligence feed"),
+        Workspace::Discover => (
+            "Discover",
+            "WORKSPACE / DISCOVER",
+            "Browse the locally validated crawler fixture.",
+        ),
         Workspace::History => (
             "History archive",
             "WORKSPACE / ARCHIVE",
@@ -138,23 +144,31 @@ pub(super) fn refresh_action(state: &State, theme: ThemeTokens) -> El {
             state.begin_history_refresh_with_snapshot(query, load_remote_history_snapshot);
         });
     }
-    let enabled = state.workspace == Workspace::Feed;
+    let enabled = matches!(state.workspace, Workspace::Feed | Workspace::Discover);
     let semantics = refresh_control_semantics(state.workspace);
-    let label = if enabled {
+    let label = if state.workspace == Workspace::Discover {
+        "Reload crawler fixture"
+    } else if enabled {
         "Refresh local fixture"
     } else {
         "Refresh unavailable"
     };
     let refresh_button = button("refresh", "↻ Refresh", theme, semantics).label(label);
     if enabled {
-        refresh_button.on_press(|state: &mut State| state.refresh_fixture())
+        refresh_button.on_press(|state: &mut State| {
+            if state.workspace == Workspace::Discover {
+                state.discover_fixture();
+            } else {
+                state.refresh_fixture();
+            }
+        })
     } else {
         refresh_button
     }
 }
 
 fn refresh_control_semantics(workspace: Workspace) -> ControlSemantics {
-    if workspace == Workspace::Feed {
+    if matches!(workspace, Workspace::Feed | Workspace::Discover) {
         ControlSemantics::interactive()
     } else {
         ControlSemantics {
@@ -382,6 +396,7 @@ mod tests {
     #[test]
     fn refresh_is_interactive_only_in_feed_workspace() {
         assert!(refresh_control_semantics(Workspace::Feed).accepts_activation());
+        assert!(refresh_control_semantics(Workspace::Discover).accepts_activation());
         assert!(!refresh_control_semantics(Workspace::ReadingList).accepts_activation());
         assert!(!refresh_control_semantics(Workspace::Hidden).accepts_activation());
     }
@@ -399,6 +414,7 @@ mod tests {
     fn workspace_navigation_has_stable_keys_and_selected_labels() {
         let entries = [
             ("Feed", "workspace-feed"),
+            ("Discover", "workspace-discover"),
             ("History archive", "workspace-history"),
             ("Reading list", "workspace-reading-list"),
             ("Hidden", "workspace-hidden"),

@@ -122,7 +122,7 @@ fn toolbar(state: &State, filter_status: String, theme: ThemeTokens, stack_rows:
     if let Some(retry_persistence_button) = retry_persistence_button {
         action_buttons.push(retry_persistence_button);
     }
-    if state.workspace == Workspace::Feed {
+    if matches!(state.workspace, Workspace::Feed | Workspace::Discover) {
         return col()
             .key("feed-toolbar")
             .w_full()
@@ -211,6 +211,7 @@ fn feed_panel(
         Workspace::History => {
             "No history results yet. Enter a query and search the selected service."
         }
+        Workspace::Discover => "No crawler fixture items match this source and title filter.",
         Workspace::ReadingList => "No saved items yet. Use Save on a Feed row to build this list.",
         Workspace::Hidden => "No hidden items. Hidden rows can be restored from this workspace.",
         Workspace::Feed => "No items match this source and title filter.",
@@ -321,7 +322,7 @@ fn topbar(state: &State, theme: ThemeTokens, compact_width: bool) -> El {
     )
     .on_press(|state: &mut State| state.toggle_appearance());
     let mut bar = row().w_full().gap(10.0).center_y();
-    if state.workspace != Workspace::Feed {
+    if !matches!(state.workspace, Workspace::Feed | Workspace::Discover) {
         bar = bar.child(title_block);
     }
     if !compact_width {

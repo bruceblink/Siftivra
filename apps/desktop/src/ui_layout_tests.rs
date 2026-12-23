@@ -89,6 +89,7 @@ fn representative_sizes_keep_a_nonzero_feed_column_for_each_workspace_and_theme(
     ];
     let workspaces = [
         Workspace::Feed,
+        Workspace::Discover,
         Workspace::History,
         Workspace::ReadingList,
         Workspace::Hidden,
@@ -130,6 +131,7 @@ fn compact_workspace_scroll_contract_has_positive_viewports() {
     assert!(geometry.layout.compact_width && geometry.layout.compact_height);
     for workspace in [
         Workspace::Feed,
+        Workspace::Discover,
         Workspace::History,
         Workspace::ReadingList,
         Workspace::Hidden,
@@ -146,6 +148,7 @@ fn compact_workspace_scroll_contract_has_positive_viewports() {
 fn keyboard_selection_and_detail_clear_are_stable_in_each_workspace() {
     for workspace in [
         Workspace::Feed,
+        Workspace::Discover,
         Workspace::History,
         Workspace::ReadingList,
         Workspace::Hidden,
@@ -153,14 +156,20 @@ fn keyboard_selection_and_detail_clear_are_stable_in_each_workspace() {
         let mut state = State::default();
         state.refresh_fixture();
         match workspace {
+            Workspace::Discover => State::discover_fixture_scene(&mut state),
             Workspace::ReadingList => State::reading_list_scene(&mut state),
             Workspace::Hidden => State::hidden_scene(&mut state),
             _ => state.set_workspace(workspace),
         }
+        state.selected_item = None;
         let mut tx = Tx::default();
 
+        let expected_first_id = filtered_items_for_state(&state)
+            .first()
+            .map(|item| item.id.clone())
+            .expect("workspace fixture must contain a first article");
         assert!(on_key(&mut state, &KeyEvent::from(Key::Down), &mut tx));
-        assert_eq!(state.selected_item.as_deref(), Some("1"));
+        assert_eq!(state.selected_item.as_deref(), Some(expected_first_id.as_str()));
         assert!(on_key(&mut state, &KeyEvent::from(Key::Escape), &mut tx));
         assert!(state.selected_item.is_none());
         assert!(!on_key(&mut state, &KeyEvent::from(Key::Enter), &mut tx));

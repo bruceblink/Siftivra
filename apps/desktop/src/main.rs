@@ -77,6 +77,7 @@ fn main() {
     rune::run(AppSpec::<State> {
         scenes: &[
             ("refreshed", State::refresh_fixture),
+            ("discover-fixture", State::discover_fixture_scene),
             ("remote", refresh_remote_scene),
             ("discover", discover_remote_sources_scene),
             ("history", history_scene),

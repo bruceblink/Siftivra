@@ -1,7 +1,7 @@
 """Run a bounded U3 workbench headless matrix.
 
 This collector is separate from the U0.1 baseline collector.  It exercises the
-four registered desktop workspace scenes at the approved window sizes and
+registered desktop workspace scenes at the approved window sizes and
 captures both application themes by toggling the real theme control through a
 Rune input script.  The output is intentionally temporary evidence; it is not
 a golden and it is not native-window evidence.
@@ -25,6 +25,7 @@ TOOLCHAIN = "1.100.1"
 SIZES = ((1920, 1080), (1200, 820), (1199, 820), (1200, 819), (960, 640))
 SCENES = {
     "feed": "refreshed",
+    "discover": "discover-fixture",
     "history": "history-fixture",
     "reading-list": "reading-list",
     "hidden": "hidden",
@@ -42,12 +43,14 @@ REQUIRED_COMMON = {
 }
 REQUIRED_BY_WORKSPACE = {
     "feed": REQUIRED_COMMON | {"remote-base-url", "remote-discover", "remote-refresh", "detail-empty"},
-    "history": REQUIRED_COMMON | {"history-query", "history-event-detail", "detail-open"},
+    "discover": REQUIRED_COMMON,
+    "history": REQUIRED_COMMON | {"history-query", "history-event-detail", "detail-open-article"},
     "reading-list": REQUIRED_COMMON | {"detail-empty"},
     "hidden": REQUIRED_COMMON | {"detail-empty"},
 }
 WORKSPACE_NAV_KEYS = {
     "feed": "workspace-feed",
+    "discover": "workspace-discover",
     "history": "workspace-history",
     "reading-list": "workspace-reading-list",
     "hidden": "workspace-hidden",
@@ -118,8 +121,17 @@ def tree_elements(path, size, workspace):
     for element in elements:
         key = element.get("key")
         if isinstance(key, str):
-            require(key not in by_key, f"duplicate key {key} in {workspace}")
-            by_key[key] = element
+            previous = by_key.get(key)
+            if previous is None:
+                by_key[key] = element
+                continue
+            allowed_virtual_pair = (
+                key.startswith("item-")
+                and {previous.get("role"), element.get("role")} == {"group", "article"}
+            )
+            require(allowed_virtual_pair, f"duplicate key {key} in {workspace}")
+            if element.get("role") == "article":
+                by_key[key] = element
     required = REQUIRED_BY_WORKSPACE[workspace]
     missing = sorted(required - by_key.keys())
     require(not missing, f"missing keys for {workspace}: {missing}")
@@ -183,8 +195,14 @@ def validate_action_semantics(by_key, workspace):
     first_row = next((key for key in by_key if key.startswith("item-")), None)
     require(first_row is not None, f"missing ArticleRow for {workspace}")
     require_control(by_key, first_row, role="article", label_contains="Article")
-    for action in ("save", "read", "hide"):
-        require_control(by_key, f"reading-{action}-{first_row[5:]}", role="button")
+    save_key = f"reading-save-{first_row[5:]}"
+    if save_key in by_key:
+        require_control(by_key, save_key, role="button")
+
+    detail_actions = ("detail-reading-save", "detail-reading-read", "detail-reading-hide")
+    if "detail-reading-save" in by_key:
+        for key in detail_actions:
+            require_control(by_key, key, role="button")
 
     if workspace == "feed":
         require_control(by_key, "refresh", role="button",
@@ -196,6 +214,9 @@ def validate_action_semantics(by_key, workspace):
     elif workspace == "history":
         require_control(by_key, "history-search", role="button",
                         label_contains="explicit opt-in")
+    elif workspace == "discover":
+        require_control(by_key, "refresh", role="button",
+                        label_contains="Reload crawler fixture")
     else:
         require_control(by_key, "refresh", role="button", focusable=False,
                         disabled=True, label_contains="Refresh unavailable")

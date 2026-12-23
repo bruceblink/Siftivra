@@ -119,6 +119,13 @@ pub(super) fn sidebar(
     );
     let feed_nav = workspace_nav_button("◈", "Feed", state.workspace == Workspace::Feed, theme)
         .on_press(|state: &mut State| state.set_workspace(Workspace::Feed));
+    let discover_nav = workspace_nav_button(
+        "◇",
+        "Discover",
+        state.workspace == Workspace::Discover,
+        theme,
+    )
+    .on_press(|state: &mut State| state.discover_fixture());
     let history_nav = workspace_nav_button(
         "⌕",
         "History archive",
@@ -172,6 +179,7 @@ pub(super) fn sidebar(
         )
         .child(text("WORKSPACE").color(theme.text_secondary))
         .child(feed_nav)
+        .child(discover_nav)
         .child(history_nav)
         .child(reading_nav)
         .child(hidden_nav)

@@ -15,6 +15,7 @@ use siftivra_core::refresh::{RefreshGate, Ticket};
 use siftivra_core::virtual_feed::{RowKey, ScrollAnchor, VirtualFeedWindow};
 
 use crate::crawler_catalog::{CrawlerSourceSummary, reviewed_sources};
+use crate::crawler_all_sources::load_all_crawler_fixture_items;
 use crate::crawler_fixture::load_mixed_language_fixture_items;
 use crate::design_system::Appearance;
 use crate::feed::{
@@ -73,6 +74,7 @@ const MAX_PENDING_READING_OVERRIDES: usize = 256;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Workspace {
     Feed,
+    Discover,
     History,
     ReadingList,
     Hidden,
@@ -236,6 +238,40 @@ impl State {
             state.set_reading_status(&article_id, ReadingStatus::Hidden);
         }
         state.set_workspace(Workspace::Hidden);
+    }
+
+    /// Loads the bounded crawler adapters into the Discover workspace.
+    ///
+    /// The scene uses synthetic parser fixtures and never starts transport or
+    /// changes the default Feed workspace. It keeps the same reducer and
+    /// selection path as the product feed so crawler/UI integration remains
+    /// deterministic until a real source is explicitly approved.
+    pub(crate) fn discover_fixture_scene(state: &mut Self) {
+        state.discover_fixture();
+    }
+
+    pub(crate) fn discover_fixture(&mut self) {
+        self.cancel_remote_refresh();
+        self.set_workspace(Workspace::Discover);
+        match load_all_crawler_fixture_items() {
+            Ok(items) => {
+                self.source_options = source_options_for_items(&items);
+                self.feed_items = items;
+                self.selected_source = ALL_SOURCES.to_owned();
+                self.selected_item = self.feed_items.first().map(|item| item.id.clone());
+                self.status = FeedStatus::Refreshed;
+                self.refreshed = true;
+                self.restore_feed_scroll_after_items_change();
+                self.retain_selected_item();
+            }
+            Err(error) => {
+                self.feed_items.clear();
+                self.source_options.clear();
+                self.selected_item = None;
+                self.status = FeedStatus::Error(error);
+                self.refreshed = false;
+            }
+        }
     }
 
     pub(crate) fn mixed_language_scene(state: &mut Self) {
@@ -703,6 +739,7 @@ impl State {
     }
 
     pub(crate) fn set_workspace(&mut self, workspace: Workspace) {
+        let leaving_discover = self.workspace == Workspace::Discover && workspace == Workspace::Feed;
         if self.workspace != workspace {
             self.cancel_remote_refresh();
             self.workspace = workspace;
@@ -718,6 +755,9 @@ impl State {
                 self.history_event_items.clear();
                 self.history_event_error = None;
             }
+        }
+        if leaving_discover {
+            self.refresh_fixture();
         }
     }
 
