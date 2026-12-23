@@ -14,18 +14,20 @@
 ## 1. 当前基线
 
 - 当前代码基线为 `b232c38b31de2dcee2b1e965bb011c90a666044d`，已推送到 `origin/main`。UI 窗口控件修复提交 `d144cce` 随 PR `#6` 已进入 main。本次侧栏主题按钮和阅读布局设计及验收记录见 [主题切换与阅读布局](ui/53-sidebar-theme-and-reader-layout.md)。
-- 本节后续既有提交、字号、样式和验收计数描述其各自的历史状态。当前界面规则和本地验收结果以 `b232c38` 及上面的记录为准。
+- 当前设计和计划基线为 `3a6e84c75670525e16d9d6bfe07bec06c2b6179e`，主线设计与界面验收记录见 [主题切换与阅读布局](ui/53-sidebar-theme-and-reader-layout.md)。后续提到的更早提交和计数均按各自代码版本记录。
 
 ### 历史验收记录
 - 设计与计划记录基线为 `36db0af`，远端 `origin/main` 已同步。
 - UI 使用用户提供的 `下载.svg` 作为三栏视觉基线。应用级 chrome 为 `64px`，侧栏宽度按窗口宽度的 `20.8%` 计算，保留 `149px` 最小值和 `420px` 上限。
 - UI 已完成语义颜色令牌、扁平资讯行、选中行焦点条、详情书签与安全外链操作、文章预览、Feed 行副标题、Article 正文和窄窗口堆叠规则。
 - 既有验收记录为 `1a95f06` 记载了 desktop `176/176`、workspace tests、strict Clippy、Rust fmt、visual `32/32` 和 token audit 通过。U3 headless 矩阵的 `50` 个 captures 及 manifest SHA-256 `5f8dfbfbf63d12c09cfa0160d823fd97094bcaeec3ad1a623adda01e2c1ecd9a` 绑定提交 `13a333d`，证据位于 `/tmp/siftivra-u3-discover-1798036808`。
-- `/tmp/siftivra-latest-reference-1798037657/` 目前包含 `refreshed-1920x1080.png` 和 `selected-1920x1080.png` 及对应结构树。两张图都是 `1920×1080` headless 截图；该目录没有 manifest，无法据此绑定候选提交 SHA 或可复核的整组摘要。
 - 2026-12-23 的 S2 本地测试候选为 `07810c7222c142c6c82dc4dae9482014f2a06e44`。在 Rust `1.100.1`、macOS `27.2.1` ARM64 上，API `78/78`（`source_roundtrip` `9/9`）、desktop `176/176`（`remote_feed_tests` `9/9`）及根工作区、桌面锁定检查和 visual `32/32`、token audit 均通过。loopback HTTP 回归覆盖两次 `503` 后第三次显式恢复，并核对三份 POST body；本地多来源 selector 与带时区 `since` 的错误 echo 被拒绝。
-- UI 窗口控件修复候选为 `d144cce45f8af971640a43e6a4c3139abeffb3ef`，PR `#6` 已开且未合并。它移除了应用自绘的三点，并复核 macOS 原生控件仍在辅助功能树中可见。浅色和深色真实窗口各核验一次，`1920×1080` 与 `960×640` 的 headless 截图共 `4/4` 通过。该结果不提升 U5/U6 阶段验收状态。
-- `d144cce` 的完整 U3 `50` 张 headless 采集在第 `15` 张中止。`Discover` 深色 `960×640` 场景中，旧的 `rust-blog-inside-rust` 来源文字超出父节点测量范围 `6.4pt`；失败 manifest SHA-256 为 `e3bbaf0319377b12069df8d3360e58286eca2b74bc2b8cb963c3ac8d6a8c91e3`，此前已完成 `14` 张。相同溢出也在 UI 修复前 `1a95f06` 的隔离可执行文件中复现。来源筛选切片仍需处理该问题；当前不记录完整 U3 通过。
-- 完整 U5/U6 原生窗口矩阵、字体回退、IME、VoiceOver、Retina、GPU、性能长测、签名和发行回滚仍未验收。它们按 U5/U6 记录，当前不阻塞软件开发。
+- `07810c7` 的本地服务测试覆盖多来源、selector、带时区 `since`、错误 echo，以及连续两次 HTTP `503` 后显式重试成功。该候选的 API 为 `78/78`，desktop 为 `176/176`；它通过的测试为本地合成请求与回环 HTTP 服务，不代表完整服务兼容。
+- UI 窗口控件修复提交 `d144cce45f8af971640a43e6a4c3139abeffb3ef` 已进入 `main`。它移除了应用自绘的三点，并复核 macOS 原生控件仍在辅助功能树中可见。浅色和深色真实窗口各核验一次，`1920×1080` 与 `960×640` headless 检查共 `4/4` 通过。
+- `d144cce` 的完整 U3 `50` 张 headless 采集在第 `15` 张中止。`Discover` 深色 `960×640` 场景中，旧的 `rust-blog-inside-rust` 来源文字超出父节点测量范围 `6.4pt`。失败 manifest SHA-256 为 `e3bbaf0319377b12069df8d3360e58286eca2b74bc2b8cb963c3ac8d6a8c91e3`，此前已完成 `14` 张。相同问题也在 `1a95f06` 的隔离可执行文件中复现。后续的 `4876679` 已在离线矩阵修正该文字溢出。
+- `48766798837d17f20720e261ed4aff7e3bd59e73` 的本地验收记录显示 desktop `178/178`、Python visual `32/32` 和 token audit 通过。U0.1 baseline 为 `16/16`，四组重复像素差均为 `0`，manifest SHA-256 为 `d146334a07fd355de006b7dac6c8a4fce46bc48322e2efaa13228e4a49ed959e`；U3 为 `50/50`，manifest SHA-256 为 `3c6ea346ccb5f3866f2e6ba334451699fee677c3aadb7a87601d1c68daef53c5`。两份 manifest 的 `app_commit` 均绑定 `4876679`。该提交已经直接推送到 `origin/main`，随后 `b232c38` 和 `3a6e84c` 更新了侧栏主题和阅读布局。
+- `4876679` 的同版 mock 回归为 crawler `81/81`、crawler transport `12/12`、desktop `crawler_` 定向测试 `21/21`。网络拒绝沙箱内，`refreshed`、`discover-fixture` 和 `crawler-opt-in-fixture` 分别显示 `4`、`6` 和 `6` 条合成文章。前两场显示 `Reviewed` 目录状态，第三场只显示 synthetic fixture 的批准和显式 opt-in。用户于 `2026-12-23` 确认本轮来源联调使用 mock 数据；本轮不访问三个真实外部来源。将来的真实请求仍须先获逐端点权利批准，再由用户明确 opt-in。
+- 最新 `3a6e84c` 的本机结果为根工作区 `338/338`、desktop `179/179`、Python visual `42/42`；格式、strict Clippy、构建和 token audit 通过。Rune macOS probe `51376168845` 在 `b232c38` 成功，UI baseline `51378514720` 在 `3a6e84c` 成功并完成全部步骤。UI baseline `51376168982` 对 `b232c38` 被取消且没有步骤运行。对 `3a6e84c` 还以 Computer Use 核验了侧栏主题按钮、`Tab` 顺序和亮暗切换；选中、保存和恢复 Feed 状态在切换后保留。使用的隔离桌面程序 SHA-256 为 `1d4de31df80f0c83a4693eaf7e6aea7f7a582d77850487ccc32cfa46a2f0c8db`，退出后进程已回收。此项证明该切片的指定原生交互，不代表 UI-029 至 UI-039 的完整原生窗口矩阵、性能、签名和发行回滚验收。
 
 ## 2. 统一架构设计
 
@@ -71,7 +73,8 @@ flowchart LR
 4. policy-only crawler HTTP adapter、Source Registry 最小策略和 crawler transport 本地 fixture。
 5. synthetic crawler opt-in 场景。它验证 `Candidate → Reviewed → Approved → opt_in → endpoint_for_schedule`，不创建 socket。
 6. UI 参考样式整体重构，代码绑定 `d11cc94`，文档绑定 `14e268b`。
-7. 最新 UI 对齐提交 `1a95f06`。它把 chrome 调整为 `64px`，按 `20.8%` 计算侧栏宽度，统一字号层级，并补充 Feed 行副标题和 Article 正文。
+7. `1a95f06` 完成的标题栏高度、侧栏宽度、字号层级、Feed 行副标题和 Article 正文属于历史设计记录。
+8. `b232c38` 把主题切换按钮移入侧栏，并重排文章详情布局。当前实现和验收范围见 [主题切换与阅读布局](ui/53-sidebar-theme-and-reader-layout.md)。
 
 ### 当前已完成切片
 
@@ -82,16 +85,15 @@ flowchart LR
 - Discover 显示六条通过 parser、contract、core reducer 的文章，并支持来源筛选、搜索、选择和详情阅读。
 - Discover 不创建网络任务，不改变默认 Feed，不把 `reviewed` 来源转换为真实 `approved` 来源。
 - 记录 workspace、source options、selected article、empty state 和响应式 headless 证据。
-- Discover 代码绑定 `bb9b580`，视觉回归修正绑定 `d2f6d61` 和 `13a333d`；随后 `1a95f06` 完成最新 UI 视觉对齐。该 UI 提交的既有软件记录包含 desktop `176/176` 和 visual `32/32`；U3 `50` 个 headless captures 的 manifest 绑定 `13a333d`。
-- 真实窗口、真实远端请求、真实来源授权、字体回退、IME、VoiceOver、Retina、GPU、性能长测和发行验收仍未执行。
+- `bb9b580`、`d2f6d61` 和 `13a333d` 完成 Discover 工作区及相关历史软件采集。`13a333d` 的 U3 `50` 张 manifest 不用于代表后续候选；当前与 `b232c38` 同系列的验收见上方 53 号记录。
+- `b232c38` 的侧栏主题切换和阅读布局已在 `3a6e84c` 对齐设计记录。本机验收通过根工作区、desktop、visual 和 token audit。VoiceOver、IME、Retina、GPU、完整性能长测和发行验收仍需各自检查。
 
 ### 后续顺序
 
-1. 继续补齐本地服务矩阵的 `latest`、selector、`since`、`limit`、partial/error、request echo 和连续失败恢复向量。
-2. 对 UI 继续补齐空状态、loading、partial、error、stale 和来源筛选细节。
-3. 只有在逐端点 rights 状态为 `approved`、策略未过期且用户显式 opt-in 后，才进行低频真实 transport 复核。
-4. 真实服务复核完成后，再做 Rune UI 的真实 opt-in 联调。真实请求不保存响应正文、Cookie、token 或真实账户数据。
-5. 最后处理 U5/U6 的原生、性能、发行和回滚证据。
+1. 在本地 synthetic fixture 和 loopback HTTP 上补足未覆盖的 LatestNews request builder、response echo、History 事件分页和来源范围错误向量。
+2. 每个查询绑定规范化的服务 endpoint；切换 endpoint 时，旧搜索结果、event identity、cursor 和 in-flight 结果必须保持原 endpoint scope。网络联调使用 mock 数据。
+3. 按 `docs/s2-acceptance-record.md` 尚未完成的条件，继续审核可复现的存储、差分和恢复证据。endpoint 权利审核与明确 opt-in 仍是未来真实请求的先决条件。
+4. U5/U6 的原生辅助技术、性能、签名、安装和回滚继续单独验收。当前软件提交不能替代这些检查。
 
 ## 5. 软件验收矩阵
 
@@ -106,11 +108,14 @@ flowchart LR
 | Visual | `python3 -m unittest discover -s apps/desktop/tests/visual -q` | 结构、响应式和警告检查通过 |
 | Tokens | `python3 apps/desktop/tests/visual/test_ui_token_audit.py` | token 注册表和负样本通过 |
 | Diff | `git diff --check` | 无空白错误 |
-| Remote | 低频只读请求和 request-aware decode | 必须有显式 opt-in 和脱敏摘要 |
+| HTTP fixture | 本地合成响应覆盖 request builder、request-aware decode、partial/error、echo、取消与连续失败恢复 | 不访问真实来源。每次请求验证 endpoint、method、字段和 response scope |
+| Remote | 真实 endpoint 只作获批准后独立的只读复核 | 逐端点 `approved`、策略有效且用户显式 opt-in；脱敏记录请求和结果 |
 
 UI-029 至 UI-039 的真实平台、性能、稳定性、视觉发行和回滚用例继续保持 `NOT_RUN`，不能用 headless 或编译结果替代。
 
 ## 6. 远端 opt-in 与授权边界
+
+当前开发验收使用本地 mock 数据和回环 HTTP。用户于 `2026-12-23` 选定该范围。mock 验收不会改变任一真实来源的 rights 状态。真实服务请求继续按下列条件执行。
 
 - `reviewed` 来源不能直接创建网络任务。
 - `approved` 只表示完成了对应用途的权利审核。endpoint 还必须 active、未过期且通过 host/parser 校验。
@@ -120,7 +125,7 @@ UI-029 至 UI-039 的真实平台、性能、稳定性、视觉发行和回滚�
 
 ## 7. 提交、变基和回滚
 
-- 每个独立功能先完成对应验收，再创建一个 Conventional Commit。
+- 用户已明确要求本轮直接在 `main` 开发并推送。每个独立功能先完成对应验收、创建一个 Conventional Commit，再在变基到最新上游后普通推送到 `origin/main`。
 - 推送前执行 `git fetch origin`，确认分叉后使用 rebase。禁止强制推送。
 - 代码和文档分开提交。每次提交后读取远端 SHA，确认 `origin/main` 已同步。
 - 失败切片保留最后一个通过提交。回滚边界为回到该提交，不删除用户数据、不修改 LatestNews 和不触碰关联项目。
@@ -128,4 +133,4 @@ UI-029 至 UI-039 的真实平台、性能、稳定性、视觉发行和回滚�
 
 ## 8. 当前结论
 
-当前实现代码基线为 `b232c38b31de2dcee2b1e965bb011c90a666044d`，主题切换和桌面阅读布局记录见 [主题切换与阅读布局](ui/53-sidebar-theme-and-reader-layout.md)。本次代码已推送到 `main`。本地软件矩阵通过，已对同一程序构建执行 macOS 真实窗口检查。U5/U6 中的 VoiceOver、IME、设备性能、CI 和发布验收尚未执行或评估。S2 和 U2/U3/U4 的阶段状态继续按各自验收记录管理，后续仍先补齐本地服务矩阵，再按批准顺序进行真实服务联调。
+当前代码基线为 `b232c38b31de2dcee2b1e965bb011c90a666044d`，设计记录基线为 `3a6e84c75670525e16d9d6bfe07bec06c2b6179e`。本机根工作区、桌面、Python visual 和 token audit 已通过，GitHub UI baseline 在 `3a6e84c` 上完成全部步骤。主要软件缺口仍按 S2 验收记录跟踪。用户要求后续在 `main` 开发推送，并确认来源联调使用 mock 数据。先补本地 History、来源范围和 request/response 边界矩阵，再分别验收 U5/U6 原生、性能和发行项目。完整 S2、U5 和 U6 均不因当前切片而标记完成。
