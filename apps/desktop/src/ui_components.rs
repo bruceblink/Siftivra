@@ -6,7 +6,7 @@ use siftivra_core::reading::ReadingStatus;
 use crate::design_system::ThemeTokens;
 use crate::feed::{SourceOption, load_remote_history_snapshot, safe_external_url};
 use crate::state::{State, Workspace};
-use crate::ui_kit::{ControlSemantics, button};
+use crate::ui_kit::{ControlSemantics, button, icon_button};
 
 use super::super::source_summary;
 
@@ -242,6 +242,50 @@ fn bounded_status_label(state: &State) -> String {
     }
 }
 
+fn detail_reading_action_state(
+    action: &str,
+    current: ReadingStatus,
+) -> (ReadingStatus, &'static str, &'static str, bool) {
+    match action {
+        "save" if current == ReadingStatus::Saved => {
+            (ReadingStatus::Unread, "Unsave article", "★", true)
+        }
+        "save" => (ReadingStatus::Saved, "Save article", "☆", false),
+        "read" if current == ReadingStatus::Read => {
+            (ReadingStatus::Unread, "Mark unread", "✓", true)
+        }
+        "read" => (ReadingStatus::Read, "Mark read", "✓", false),
+        "hide" if current == ReadingStatus::Hidden => {
+            (ReadingStatus::Unread, "Unhide article", "×", true)
+        }
+        "hide" => (ReadingStatus::Hidden, "Hide article", "×", false),
+        _ => (ReadingStatus::Unread, "Reading action unavailable", "·", false),
+    }
+}
+
+fn detail_reading_action(
+    item_id: &str,
+    action: &str,
+    current: ReadingStatus,
+    theme: ThemeTokens,
+) -> El {
+    let (next_status, label, display, selected) = detail_reading_action_state(action, current);
+    let item_id = item_id.to_owned();
+    icon_button(
+        format!("detail-reading-{action}"),
+        display,
+        label,
+        theme,
+        ControlSemantics {
+            selected,
+            ..ControlSemantics::interactive()
+        },
+    )
+    .on_press(move |state: &mut State| {
+        state.set_reading_status(&item_id, next_status);
+    })
+}
+
 pub(super) fn detail_panel(
     selected_item: Option<&FeedItem>,
     state: &State,
@@ -324,6 +368,21 @@ pub(super) fn detail_panel(
                 .color(theme.text_secondary)
                 .wrap_anywhere(),
         );
+    let item_id = item.id.clone();
+    panel = panel.child(
+        row()
+            .key("article-reading-toolbar")
+            .role("toolbar")
+            .label("Reading actions")
+            .focusable(false)
+            .w_full()
+            .gap(6.0)
+            .children([
+                detail_reading_action(&item_id, "save", status, theme),
+                detail_reading_action(&item_id, "read", status, theme),
+                detail_reading_action(&item_id, "hide", status, theme),
+            ]),
+    );
     if state.workspace == Workspace::History {
         if state.history_event_id_for_article(&item.id).is_some() {
             let article_id = item.id.clone();
@@ -523,8 +582,10 @@ pub(super) fn brand(theme: ThemeTokens) -> El {
 #[cfg(test)]
 mod tests {
     use super::{
-        bounded_display_label, refresh_control_semantics, workspace_nav_key, workspace_nav_label,
+        bounded_display_label, detail_reading_action_state, refresh_control_semantics,
+        workspace_nav_key, workspace_nav_label,
     };
+    use siftivra_core::reading::ReadingStatus;
     use crate::state::Workspace;
 
     #[test]
@@ -560,5 +621,25 @@ mod tests {
         assert_eq!(bounded_display_label("short", 10), "short");
         assert_eq!(bounded_display_label("abcdefghijklmnop", 8), "abcdefgh…");
         assert_eq!(bounded_display_label("研究資料", 3), "研究資…");
+    }
+
+    #[test]
+    fn detail_reading_actions_toggle_the_existing_mutually_exclusive_status() {
+        assert_eq!(
+            detail_reading_action_state("save", ReadingStatus::Unread),
+            (ReadingStatus::Saved, "Save article", "☆", false)
+        );
+        assert_eq!(
+            detail_reading_action_state("save", ReadingStatus::Saved),
+            (ReadingStatus::Unread, "Unsave article", "★", true)
+        );
+        assert_eq!(
+            detail_reading_action_state("read", ReadingStatus::Read),
+            (ReadingStatus::Unread, "Mark unread", "✓", true)
+        );
+        assert_eq!(
+            detail_reading_action_state("hide", ReadingStatus::Hidden),
+            (ReadingStatus::Unread, "Unhide article", "×", true)
+        );
     }
 }
