@@ -33,6 +33,8 @@ mod ui_kit;
 #[cfg(test)]
 mod history_persistence_worker_tests;
 #[cfg(test)]
+mod history_scope_tests;
+#[cfg(test)]
 mod history_tests;
 #[cfg(test)]
 mod reading_persistence_tests;

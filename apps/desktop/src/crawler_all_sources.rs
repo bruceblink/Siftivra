@@ -119,6 +119,7 @@ pub(crate) fn load_all_crawler_fixture_items() -> Result<Vec<FeedItem>, String> 
 /// Opens the all-source scene without changing the default product fixture.
 pub(crate) fn all_sources_scene(state: &mut State) {
     state.cancel_remote_refresh();
+    state.clear_history_results();
     match load_all_crawler_fixture_items() {
         Ok(items) => {
             state.source_options = source_options_for_items(&items);

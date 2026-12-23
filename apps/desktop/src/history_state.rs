@@ -66,19 +66,43 @@ impl State {
         let waker = Arc::clone(&self.remote_waker);
         thread::spawn(move || {
             let result = loader(&base_url, &query);
-            let _ = sender.send((ticket, RemotePayload::History(result)));
+            let _ = sender.send((
+                ticket,
+                RemotePayload::History {
+                    base_url,
+                    query,
+                    result,
+                },
+            ));
             if let Some(waker) = waker.lock().unwrap_or_else(PoisonError::into_inner).clone() {
                 waker();
             }
         });
     }
 
-    pub(crate) fn apply_history_result(&mut self, result: Result<HistorySearchResult, String>) {
+    pub(crate) fn apply_history_result(
+        &mut self,
+        base_url: String,
+        query: String,
+        result: Result<HistorySearchResult, String>,
+    ) {
+        if self.workspace != Workspace::History {
+            return;
+        }
+        if validate_remote_base_url(&self.remote_base_url.text).as_deref() != Ok(base_url.as_str())
+            || self.history_query.text != query
+        {
+            self.status =
+                FeedStatus::HistoryError("history request scope changed; search again".to_owned());
+            return;
+        }
+
         match result {
             Ok(result) => {
                 self.feed_items = result.items;
                 self.history_event_ids = result.event_ids;
                 self.history_event_session = None;
+                self.history_results_base_url = Some(base_url);
                 self.history_event_id = None;
                 self.history_event_items.clear();
                 self.history_event_error = None;
@@ -205,6 +229,7 @@ impl State {
                                 self.feed_items = result.items;
                                 self.history_event_ids = result.event_ids;
                                 self.history_event_session = None;
+                                self.history_results_base_url = Some(base_url.clone());
                                 self.history_event_id = None;
                                 self.history_event_items.clear();
                                 self.history_event_error = None;
@@ -308,6 +333,7 @@ pub(crate) fn history_fixture_scene(state: &mut State) {
     state.source_options = source_options_for_items(&state.feed_items);
     state.selected_source = crate::feed::ALL_SOURCES.to_owned();
     state.history_event_ids = BTreeMap::from([(ARTICLE_ID.to_owned(), EVENT_ID.to_owned())]);
+    state.history_results_base_url = None;
     state.history_event_session = None;
     state.history_event_id = Some(EVENT_ID.to_owned());
     state.history_event_items = vec![event_item];

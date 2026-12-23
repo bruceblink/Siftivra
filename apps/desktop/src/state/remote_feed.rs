@@ -1,0 +1,289 @@
+use std::sync::mpsc::{self, TryRecvError};
+use std::sync::{Arc, PoisonError};
+use std::thread;
+
+use rune::{TextEdit, Waker};
+use siftivra_api::UreqTransport;
+#[cfg(test)]
+use siftivra_core::feed::FeedItem;
+
+use crate::feed::{
+    ALL_SOURCES, DEFAULT_REMOTE_SOURCE_ID, FeedStatus, REMOTE_BASE_URL_ENV, REMOTE_FEED_REQUEST_ID,
+    REMOTE_SOURCES_REQUEST_ID, SourceOption, load_remote_items_for_source_with_transport,
+    load_remote_sources_with_transport, source_options_for_items, validate_remote_base_url,
+};
+use crate::remote_feed_result::RemoteFeedResult;
+
+use super::{RemotePayload, RemoteTransportControl, State};
+
+impl State {
+    pub(crate) fn set_waker(&mut self, waker: Waker) {
+        *self
+            .remote_waker
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(waker.clone());
+        if self.remote_result.is_some() {
+            waker();
+        }
+    }
+
+    pub(crate) fn begin_remote_refresh(&mut self) {
+        let source_id = if self.selected_source == ALL_SOURCES {
+            DEFAULT_REMOTE_SOURCE_ID.to_owned()
+        } else {
+            self.selected_source.clone()
+        };
+        let mut transport = UreqTransport::new();
+        let control = RemoteTransportControl::new(transport.clone(), REMOTE_FEED_REQUEST_ID);
+        self.begin_remote_refresh_with_control(
+            move |base_url| {
+                load_remote_items_for_source_with_transport(base_url, &source_id, &mut transport)
+            },
+            Some(control),
+        );
+    }
+
+    #[cfg(test)]
+    pub(crate) fn begin_remote_refresh_with<F>(&mut self, loader: F)
+    where
+        F: FnOnce(&str) -> Result<Vec<FeedItem>, String> + Send + 'static,
+    {
+        self.begin_remote_refresh_with_control(
+            move |base_url| loader(base_url).map(RemoteFeedResult::Complete),
+            None,
+        );
+    }
+
+    fn begin_remote_refresh_with_control<F>(
+        &mut self,
+        loader: F,
+        control: Option<RemoteTransportControl>,
+    ) where
+        F: FnOnce(&str) -> Result<RemoteFeedResult, String> + Send + 'static,
+    {
+        self.cancel_remote_refresh();
+        let base_url = match validate_remote_base_url(&self.remote_base_url.text) {
+            Ok(url) => url,
+            Err(error) => {
+                self.refresh.cancel();
+                self.status = FeedStatus::RemoteError(error);
+                return;
+            }
+        };
+        let Some(ticket) = self.refresh.start() else {
+            self.status = FeedStatus::RemoteError("refresh sequence exhausted".into());
+            return;
+        };
+        let (sender, receiver) = mpsc::channel();
+        self.remote_result = Some(receiver);
+        self.remote_control = control;
+        self.status = FeedStatus::RemoteLoading;
+        let waker = Arc::clone(&self.remote_waker);
+        thread::spawn(move || {
+            let result = loader(&base_url);
+            let _ = sender.send((ticket, RemotePayload::Feed(result)));
+            if let Some(waker) = waker.lock().unwrap_or_else(PoisonError::into_inner).clone() {
+                waker();
+            }
+        });
+    }
+
+    pub(crate) fn begin_source_discovery(&mut self) {
+        let mut transport = UreqTransport::new();
+        let control = RemoteTransportControl::new(transport.clone(), REMOTE_SOURCES_REQUEST_ID);
+        self.begin_source_discovery_with_control(
+            move |base_url| load_remote_sources_with_transport(base_url, &mut transport),
+            Some(control),
+        );
+    }
+
+    #[cfg(test)]
+    pub(crate) fn begin_source_discovery_with<F>(&mut self, loader: F)
+    where
+        F: FnOnce(&str) -> Result<Vec<SourceOption>, String> + Send + 'static,
+    {
+        self.begin_source_discovery_with_control(loader, None);
+    }
+
+    fn begin_source_discovery_with_control<F>(
+        &mut self,
+        loader: F,
+        control: Option<RemoteTransportControl>,
+    ) where
+        F: FnOnce(&str) -> Result<Vec<SourceOption>, String> + Send + 'static,
+    {
+        self.cancel_remote_refresh();
+        let base_url = match validate_remote_base_url(&self.remote_base_url.text) {
+            Ok(url) => url,
+            Err(error) => {
+                self.refresh.cancel();
+                self.status = FeedStatus::RemoteSourcesError(error);
+                return;
+            }
+        };
+        let Some(ticket) = self.refresh.start() else {
+            self.status = FeedStatus::RemoteSourcesError("refresh sequence exhausted".into());
+            return;
+        };
+        let (sender, receiver) = mpsc::channel();
+        self.remote_result = Some(receiver);
+        self.remote_control = control;
+        self.status = FeedStatus::RemoteSourcesLoading;
+        let waker = Arc::clone(&self.remote_waker);
+        thread::spawn(move || {
+            let result = loader(&base_url);
+            let _ = sender.send((ticket, RemotePayload::Sources(result)));
+            if let Some(waker) = waker.lock().unwrap_or_else(PoisonError::into_inner).clone() {
+                waker();
+            }
+        });
+    }
+
+    pub(crate) fn apply_remote_result(&mut self, result: Result<RemoteFeedResult, String>) {
+        match result {
+            Ok(RemoteFeedResult::Complete(items)) => {
+                self.clear_history_results();
+                self.feed_items = items;
+                let previous_selection = self.selected_source.clone();
+                let previous_sources = self.source_options.clone();
+                let mut source_options = source_options_for_items(&self.feed_items);
+                for source in &mut source_options {
+                    if let Some(previous) = previous_sources
+                        .iter()
+                        .find(|previous| previous.id == source.id)
+                    {
+                        source.name = previous.name.clone();
+                    }
+                }
+                self.source_options = source_options;
+                self.selected_source = if previous_selection == ALL_SOURCES
+                    || self
+                        .source_options
+                        .iter()
+                        .any(|source| source.id == previous_selection)
+                {
+                    previous_selection
+                } else {
+                    ALL_SOURCES.to_owned()
+                };
+                self.refreshed = false;
+                self.status = FeedStatus::RemoteRefreshed;
+                self.restore_feed_scroll_after_items_change();
+                self.retain_selected_item();
+            }
+            Ok(RemoteFeedResult::Degraded(degraded)) => {
+                self.status = FeedStatus::RemoteDegraded(degraded);
+            }
+            Err(error) => {
+                self.status = FeedStatus::RemoteError(error);
+            }
+        }
+    }
+
+    pub(crate) fn apply_remote_sources(&mut self, result: Result<Vec<SourceOption>, String>) {
+        match result {
+            Ok(source_options) => {
+                let previous_selection = self.selected_source.clone();
+                self.source_options = source_options;
+                self.selected_source = self
+                    .source_options
+                    .iter()
+                    .find(|source| source.id == previous_selection)
+                    .map(|source| source.id.clone())
+                    .or_else(|| self.source_options.first().map(|source| source.id.clone()))
+                    .unwrap_or_else(|| ALL_SOURCES.to_owned());
+                self.status = FeedStatus::RemoteSourcesRefreshed;
+            }
+            Err(error) => {
+                self.status = FeedStatus::RemoteSourcesError(error);
+            }
+        }
+    }
+
+    pub(crate) fn poll_remote(&mut self) -> bool {
+        let message = self
+            .remote_result
+            .as_ref()
+            .map(|receiver| receiver.try_recv());
+        match message {
+            Some(Ok((ticket, payload))) => {
+                self.remote_result = None;
+                if !self.refresh.settle(ticket) {
+                    return false;
+                }
+                self.remote_control = None;
+                match payload {
+                    RemotePayload::Feed(result) => self.apply_remote_result(result),
+                    RemotePayload::Sources(result) => self.apply_remote_sources(result),
+                    RemotePayload::History {
+                        base_url,
+                        query,
+                        result,
+                    } => self.apply_history_result(base_url, query, result),
+                    RemotePayload::HistoryEvent {
+                        base_url,
+                        request,
+                        result,
+                    } => self.apply_history_event_result(base_url, request, result),
+                }
+                true
+            }
+            Some(Err(TryRecvError::Empty)) => false,
+            Some(Err(TryRecvError::Disconnected)) => {
+                self.remote_result = None;
+                self.remote_control = None;
+                false
+            }
+            None => false,
+        }
+    }
+
+    pub(crate) fn selected_source_name(&self) -> &str {
+        if self.selected_source == ALL_SOURCES {
+            return "All sources";
+        }
+        self.source_options
+            .iter()
+            .find(|source| source.id == self.selected_source)
+            .map(|source| source.name.as_str())
+            .unwrap_or(self.selected_source.as_str())
+    }
+
+    pub(crate) fn cancel_remote_refresh(&mut self) {
+        self.refresh.cancel();
+        self.remote_result = None;
+        if let Some(mut control) = self.remote_control.take() {
+            control.cancel_and_fence();
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn active_remote_transport(&self) -> Option<UreqTransport> {
+        self.remote_control
+            .as_ref()
+            .map(RemoteTransportControl::transport)
+    }
+}
+
+pub(crate) fn refresh_remote_scene(state: &mut State) {
+    if let Ok(base_url) = std::env::var(REMOTE_BASE_URL_ENV) {
+        state.remote_base_url = TextEdit::new(base_url);
+    }
+    state.begin_remote_refresh();
+}
+
+pub(crate) fn discover_remote_sources_scene(state: &mut State) {
+    let _ = discover_remote_sources_with_base_url(state, std::env::var(REMOTE_BASE_URL_ENV).ok());
+}
+
+pub(crate) fn discover_remote_sources_with_base_url(
+    state: &mut State,
+    base_url: Option<String>,
+) -> bool {
+    let Some(base_url) = base_url else {
+        return false;
+    };
+    state.remote_base_url = TextEdit::new(base_url);
+    state.begin_source_discovery();
+    true
+}

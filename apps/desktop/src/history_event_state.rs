@@ -11,8 +11,29 @@ use crate::history_event::{history_items, load_remote_history_event_with_transpo
 use crate::state::{RemotePayload, RemoteTransportControl, State, Workspace};
 
 impl State {
+    fn history_event_endpoint(&self) -> Result<String, String> {
+        if self.workspace != Workspace::History {
+            return Err("history event endpoint changed; search again".to_owned());
+        }
+        let Some(history_endpoint) = &self.history_results_base_url else {
+            return Err("search the selected history service before loading event details".into());
+        };
+        let current_endpoint = validate_remote_base_url(&self.remote_base_url.text)?;
+        if &current_endpoint != history_endpoint {
+            return Err("history event endpoint changed; search again".to_owned());
+        }
+        Ok(history_endpoint.clone())
+    }
+
     /// Starts the first read-only event page for a selected History result.
     pub(crate) fn begin_history_event_refresh(&mut self, article_id: &str) {
+        let base_url = match self.history_event_endpoint() {
+            Ok(base_url) => base_url,
+            Err(error) => {
+                self.set_history_event_error(error);
+                return;
+            }
+        };
         self.cancel_remote_refresh();
         let Some(event_id) = self.history_event_ids.get(article_id).cloned() else {
             self.history_event_error =
@@ -42,6 +63,7 @@ impl State {
         let control =
             RemoteTransportControl::new(transport.clone(), REMOTE_HISTORY_EVENT_REQUEST_ID);
         self.spawn_history_event_request(
+            base_url,
             request,
             move |base_url, http_request| {
                 load_remote_history_event_with_transport(&base_url, &http_request, &mut transport)
@@ -57,6 +79,13 @@ impl State {
         {
             return;
         }
+        let base_url = match self.history_event_endpoint() {
+            Ok(base_url) => base_url,
+            Err(error) => {
+                self.set_history_event_error(error);
+                return;
+            }
+        };
         let Some(request) = self
             .history_event_session
             .as_mut()
@@ -68,6 +97,7 @@ impl State {
         let control =
             RemoteTransportControl::new(transport.clone(), REMOTE_HISTORY_EVENT_REQUEST_ID);
         self.spawn_history_event_request(
+            base_url,
             request,
             move |base_url, http_request| {
                 load_remote_history_event_with_transport(&base_url, &http_request, &mut transport)
@@ -81,6 +111,13 @@ impl State {
     where
         F: FnOnce(&ArticleEventRequest) -> Result<ArticleEventResponse, String> + Send + 'static,
     {
+        let base_url = match self.history_event_endpoint() {
+            Ok(base_url) => base_url,
+            Err(error) => {
+                self.set_history_event_error(error);
+                return;
+            }
+        };
         let Some(event_id) = self.history_event_ids.get(article_id).cloned() else {
             self.set_history_event_error("selected history article has no registered event".into());
             return;
@@ -103,6 +140,7 @@ impl State {
             return;
         };
         self.spawn_history_event_request(
+            base_url,
             request,
             move |_, http_request| loader(&http_request),
             None,
@@ -114,6 +152,13 @@ impl State {
     where
         F: FnOnce(&ArticleEventRequest) -> Result<ArticleEventResponse, String> + Send + 'static,
     {
+        let base_url = match self.history_event_endpoint() {
+            Ok(base_url) => base_url,
+            Err(error) => {
+                self.set_history_event_error(error);
+                return;
+            }
+        };
         let Some(request) = self
             .history_event_session
             .as_mut()
@@ -122,6 +167,7 @@ impl State {
             return;
         };
         self.spawn_history_event_request(
+            base_url,
             request,
             move |_, http_request| loader(&http_request),
             None,
@@ -161,6 +207,7 @@ impl State {
 
     fn spawn_history_event_request<F>(
         &mut self,
+        base_url: String,
         request: ArchiveRequest,
         loader: F,
         control: Option<RemoteTransportControl>,
@@ -169,13 +216,6 @@ impl State {
             + Send
             + 'static,
     {
-        let base_url = match validate_remote_base_url(&self.remote_base_url.text) {
-            Ok(url) => url,
-            Err(error) => {
-                self.fail_history_event_request(&request, error);
-                return;
-            }
-        };
         let Some(session) = self.history_event_session.as_ref() else {
             self.set_history_event_error("history event session is unavailable".into());
             return;
@@ -206,8 +246,15 @@ impl State {
         self.status = FeedStatus::HistoryEventLoading;
         let waker = Arc::clone(&self.remote_waker);
         thread::spawn(move || {
-            let result = loader(base_url, http_request);
-            let _ = sender.send((ticket, RemotePayload::HistoryEvent { request, result }));
+            let result = loader(base_url.clone(), http_request);
+            let _ = sender.send((
+                ticket,
+                RemotePayload::HistoryEvent {
+                    base_url,
+                    request,
+                    result,
+                },
+            ));
             if let Some(waker) = waker.lock().unwrap_or_else(PoisonError::into_inner).clone() {
                 waker();
             }
@@ -216,9 +263,22 @@ impl State {
 
     pub(crate) fn apply_history_event_result(
         &mut self,
+        base_url: String,
         request: ArchiveRequest,
         result: Result<ArticleEventResponse, String>,
     ) {
+        if self.workspace != Workspace::History || self.history_event_session.is_none() {
+            return;
+        }
+        let scope_matches = self.history_event_endpoint().as_deref() == Ok(base_url.as_str());
+        if !scope_matches {
+            self.fail_history_event_request(
+                &request,
+                "history event endpoint changed; search again".to_owned(),
+            );
+            return;
+        }
+
         let Some(session) = self.history_event_session.as_mut() else {
             return;
         };
