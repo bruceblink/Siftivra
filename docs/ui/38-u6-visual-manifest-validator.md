@@ -60,12 +60,25 @@ PYTHONDONTWRITEBYTECODE=1 python3 \
 
 结果：14 个 capture 的文件、哈希、尺寸、tree warning 和 key 计数均通过；manifest 的实际状态仍为 `PENDING_HUMAN_APPROVAL`，工具输出 `validated=true`、`accepted=false`。该目录在 `/tmp`，不是仓库内的可追踪批准 golden。
 
+## 当前候选软件差分
+
+在当前候选 app SHA `a898223a5562f4439ace975e1b4289c7aeac170` 上，重新生成了同一组
+14 个 product captures。最终临时目录为：
+`/var/folders/w4/9yt8jwwd0_55l5fcs1j14hc80000gn/T/siftivra-u2-current-fixed-day86_nz`。
+
+- 当前 manifest SHA-256：`90b3ffcbe0af581c2ed378d65aa94ec16f3e077b1cd5b1710c6d724b0082b84f`。
+- 14 个 capture 均为 `validated=true`，`warnings=[]`，viewport 和 `key_count` 与基线匹配。
+- manifest 状态仍为 `PENDING_HUMAN_APPROVAL`，所以 `accepted=false` 只表示未取得新的人工批准。
+- 与原候选 manifest `f481d4ffbe2dac8234de8dccf3626e48c98b5842449a6f6fcd52efd94118e36e` 的比较结果为
+  `validated=true`、`comparison_complete=true`、`changed_total=0`、`nonzero=[]`；14 个 PNG SHA 全部相同。
+- 首次临时生成曾把 selected capture 使用成 refreshed ID，导致两份文件覆盖；该目录已废弃，以上 fixed 目录是重新生成后的有效结果。
+
 ## UI-038 当前边界
 
 UI-038 仍保持 `NOT_RUN`，原因如下：
 
 - 仓库没有纳入版本控制的批准 PNG/tree 基线索引；
-- 工具可以执行新候选与基线之间的精确像素差分，但当前没有纳入版本控制的批准基线，也没有完成差异人工审阅和 release SHA 绑定；
+- 当前候选与原临时基线的 14 个场景像素差分为零，但基线仍未纳入版本控制，也没有完成差异人工审阅和 release SHA 绑定；
 - 真实窗口、字体回退、IME、VoiceOver、Retina、GPU、release 包和目标平台仍由 U5/U6 独立验收。
 
 本切片只提供 fail-closed 的 manifest 复核和差分入口，不能单独放行 UI-038 或 U6。
