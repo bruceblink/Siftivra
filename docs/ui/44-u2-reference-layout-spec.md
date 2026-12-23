@@ -1,6 +1,6 @@
 # U2 参考布局详细设计规范
 
-状态：**软件设计规范已实现**。本规范以用户提供的 Siftivra 三栏原型图为设计依据，说明当前 Rune 桌面候选的布局、状态、交互和软件验收规则。
+状态：**UI-015 软件视觉基线已批准**。本规范以用户提供的 Siftivra 三栏原型图为设计依据，说明当前 Rune 桌面候选的布局、状态、交互和软件验收规则。当前代码基线为 `650ecb5`。
 
 ## 1. 术语和范围
 
@@ -93,7 +93,7 @@
 - `RemoteError`、来源错误和 History 错误显示 Error。
 - `RemoteDegraded` 显示 Partial，并保留旧 Feed。
 - 合法空结果可以替换 Feed 为空。
-- 当前 `FeedStatus` 没有 `Stale` 枚举。软件实现不把陈旧结果伪装成 fresh。
+- `FeedStatus::Stale` 保留缓存文章并显示 `Stale cache · refresh recommended`。软件实现不把陈旧结果标记为 `RemoteRefreshed`。
 
 ## 6. 键盘和无障碍语义
 
@@ -114,8 +114,8 @@
 | 紧凑布局 | `960×640` PNG/tree，PNG SHA-256 `02b90c41cddbe894655bf9c22ce0964a97955b15110f4f22bf5fc30e5d74d019` |
 | 结构树 | 两档 `warnings=[]`，viewport 与命令尺寸一致 |
 | 标题栏安全区 | 两档 Rune `--chrome` 输出均为 `0 overlapping elements` |
-| 桌面功能回归 | `cargo test --manifest-path apps/desktop/Cargo.toml --locked -- --test-threads=1`，`164/164` |
+| 桌面功能回归 | `cargo test --manifest-path apps/desktop/Cargo.toml --locked -- --test-threads=1`，`165/165` |
 | 工作区回归 | `cargo test --workspace --locked -- --test-threads=1`，全部通过 |
 | 质量检查 | `cargo fmt --all -- --check`、workspace strict Clippy、`git diff --check` 均通过 |
 
-本规范绑定当前软件候选。视觉基线是否替换 UI-015 旧 golden 由后续人工视觉签核决定。真实窗口、字体回退、IME、VoiceOver、Retina、GPU 和发行签核继续按各自验收用例记录。
+本规范绑定当前软件候选。用户已批准三栏候选作为 UI-015 软件视觉基线。真实窗口、字体回退、IME、VoiceOver、Retina、GPU 和发行签核继续按各自验收用例记录。
