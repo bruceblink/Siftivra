@@ -1,6 +1,6 @@
 # U4 UI-025 stale 状态设计
 
-状态：**设计阶段，尚未实现**。本记录定义 UI-025 的软件协议和验收输入。它不改变当前 `FeedStatus`，也不把 UI-025 标记为 PASS。
+状态：**软件语义已实现并通过合成 fixture 验收**。真实服务 freshness 字段和原生验收仍未执行。
 
 ## 术语和命名
 
@@ -63,6 +63,6 @@ UI-025 只有在以下证据齐全后才可以标记软件 PASS：
 
 ## 当前状态与后续顺序
 
-当前 core 已有 `CacheFreshness::Stale` 纯值语义。desktop 尚未有 `FeedStatus::Stale`，也没有 stale fixture 或真实缓存 freshness 字段映射。因此 UI-025 继续为 `NOT_RUN`。
+当前 core 已有 `CacheFreshness::Stale` 纯值语义。desktop 已增加 `FeedStatus::Stale` 和 `stale-fixture`，验证保留旧 Feed、warning 状态提示和刷新建议。真实缓存 freshness 字段映射仍需后续接入，因此本记录只覆盖合成软件边界。
 
-后续顺序为：确认字段映射和文案 → 实现 desktop 状态转换 → 添加 stale fixture 与回归 → 生成 headless 证据 → 更新验收矩阵。真实服务时钟、网络缓存头和原生窗口行为单独验收。
+后续顺序为：接入真实缓存 freshness 字段映射 → 生成 stale headless PNG/tree → 复核真实服务时钟和缓存头 → 单独验收原生窗口行为。

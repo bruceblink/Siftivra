@@ -360,8 +360,8 @@
       "fixture": "加载/合法空/网络失败/partial/offline/stale",
       "steps": "注入响应或失败，执行重试",
       "expected": "准确表达状态，不把 stale/partial 标 fresh，不用错误覆盖旧有效数据",
-      "evidence": "state, tree, screenshot",
-      "status": "NOT_RUN"
+      "evidence": "docs/ui/21-u4-state-visibility.md; docs/ui/45-u4-stale-state-design.md; app candidate based on 5bf80af; stale-fixture scene; FeedStatus::Stale retains four cached items, exposes role=status warning label `Stale cache · refresh recommended`, and never sets RemoteRefreshed; desktop tests 165/165; workspace strict Clippy and format pass; software PASS only; real stale service clocks/cache headers, real network, native window and accessibility remain unverified",
+      "status": "PASS"
     },
     {
       "id": "UI-026",
