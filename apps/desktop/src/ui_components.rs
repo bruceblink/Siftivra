@@ -46,10 +46,12 @@ pub(super) fn workspace_nav_button(
         theme.text
     };
     row()
+        .key(workspace_nav_key(label))
         .role("button")
-        .label(format!("Open {label} workspace"))
+        .label(workspace_nav_label(label, active))
         .focusable(true)
-        .focus_selected(false)
+        .focus_selected(active)
+        .a11y_selected(active)
         .h(50.0)
         .w_full()
         .px(14.0)
@@ -57,6 +59,24 @@ pub(super) fn workspace_nav_button(
         .radius(12.0)
         .fill(if active { theme.accent } else { theme.card })
         .child(text(format!("{icon}  {label}")).color(text_color))
+}
+
+fn workspace_nav_key(label: &str) -> &'static str {
+    match label {
+        "Feed" => "workspace-feed",
+        "History archive" => "workspace-history",
+        "Reading list" => "workspace-reading-list",
+        "Hidden" => "workspace-hidden",
+        _ => "workspace-unknown",
+    }
+}
+
+fn workspace_nav_label(label: &str, active: bool) -> String {
+    if active {
+        format!("Open {label} workspace (selected)")
+    } else {
+        format!("Open {label} workspace")
+    }
 }
 
 pub(super) fn pill(label: impl Into<String>, active: bool, theme: ThemeTokens) -> El {
@@ -456,7 +476,7 @@ pub(super) fn brand(theme: ThemeTokens) -> El {
 
 #[cfg(test)]
 mod tests {
-    use super::refresh_control_semantics;
+    use super::{refresh_control_semantics, workspace_nav_key, workspace_nav_label};
     use crate::state::Workspace;
 
     #[test]
@@ -464,5 +484,26 @@ mod tests {
         assert!(refresh_control_semantics(Workspace::Feed).accepts_activation());
         assert!(!refresh_control_semantics(Workspace::ReadingList).accepts_activation());
         assert!(!refresh_control_semantics(Workspace::Hidden).accepts_activation());
+    }
+
+    #[test]
+    fn workspace_navigation_has_stable_keys_and_selected_labels() {
+        let entries = [
+            ("Feed", "workspace-feed"),
+            ("History archive", "workspace-history"),
+            ("Reading list", "workspace-reading-list"),
+            ("Hidden", "workspace-hidden"),
+        ];
+        for (label, key) in entries {
+            assert_eq!(workspace_nav_key(label), key);
+            assert_eq!(
+                workspace_nav_label(label, false),
+                format!("Open {label} workspace")
+            );
+            assert_eq!(
+                workspace_nav_label(label, true),
+                format!("Open {label} workspace (selected)")
+            );
+        }
     }
 }
