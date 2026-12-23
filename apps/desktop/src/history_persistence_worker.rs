@@ -6,8 +6,8 @@
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 
 use siftivra_api::ArticleSearchRequest;
@@ -140,11 +140,7 @@ impl Drop for Handle {
     }
 }
 
-pub(crate) fn spawn(
-    path: PathBuf,
-    notify: Notify,
-    generation: u64,
-) -> Handle {
+pub(crate) fn spawn(path: PathBuf, notify: Notify, generation: u64) -> Handle {
     let (command_sender, command_receiver) = mpsc::sync_channel(COMMAND_CAPACITY);
     let (event_sender, event_receiver) = mpsc::channel();
     let terminated = Arc::new(AtomicBool::new(false));
@@ -221,9 +217,7 @@ fn run_worker(
                 payload,
             } => match persistence.save(&base_url, &request, fetched_at_ms, &payload) {
                 Ok(_) => send_event(&event_sender, &notify, Event::WriteApplied),
-                Err(error) => {
-                    send_event(&event_sender, &notify, Event::Error(format_error(error)))
-                }
+                Err(error) => send_event(&event_sender, &notify, Event::Error(format_error(error))),
             },
             Command::Stop => {
                 send_event(&event_sender, &notify, Event::Stopped);
@@ -251,4 +245,3 @@ fn send_event(sender: &mpsc::Sender<Event>, notify: &Notify, event: Event) {
 fn format_error(error: HistoryPersistenceError) -> String {
     format!("history persistence error: {error}")
 }
-

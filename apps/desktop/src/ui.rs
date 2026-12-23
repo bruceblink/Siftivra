@@ -28,9 +28,10 @@ pub(crate) fn filtered_items<'a>(
                     .title
                     .to_lowercase()
                     .contains(normalized_filter.as_str())
-                || item.source_ids.iter().any(|source| {
-                    source.to_lowercase().contains(normalized_filter.as_str())
-                });
+                || item
+                    .source_ids
+                    .iter()
+                    .any(|source| source.to_lowercase().contains(normalized_filter.as_str()));
             source_matches && query_matches
         })
         .collect()
@@ -109,7 +110,6 @@ pub(crate) fn on_key(state: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
         _ => false,
     }
 }
-
 
 pub(crate) fn source_summary(items: &[FeedItem]) -> Vec<(String, usize)> {
     let mut counts = BTreeMap::new();

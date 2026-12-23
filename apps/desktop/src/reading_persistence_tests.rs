@@ -81,7 +81,10 @@ fn explicit_reading_adapter_persists_statuses_after_reopen() {
         reopened.status("article-saved").unwrap(),
         ReadingStatus::Saved
     );
-    assert_eq!(reopened.status("article-read").unwrap(), ReadingStatus::Read);
+    assert_eq!(
+        reopened.status("article-read").unwrap(),
+        ReadingStatus::Read
+    );
     assert_eq!(
         reopened.status("article-hidden").unwrap(),
         ReadingStatus::Hidden
@@ -127,14 +130,9 @@ fn explicit_reading_adapter_import_replaces_target_and_survives_reopen() {
 
     {
         let mut target = ReadingPersistence::open(&target_database.path, scope()).unwrap();
-        target
-            .set("article-old", ReadingStatus::Read, 20)
-            .unwrap();
+        target.set("article-old", ReadingStatus::Read, 20).unwrap();
         target.import_snapshot(&exported).unwrap();
-        assert_eq!(
-            target.status("article-old").unwrap(),
-            ReadingStatus::Unread
-        );
+        assert_eq!(target.status("article-old").unwrap(), ReadingStatus::Unread);
         assert_eq!(
             target.status("article-imported").unwrap(),
             ReadingStatus::Saved

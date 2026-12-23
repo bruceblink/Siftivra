@@ -106,7 +106,11 @@ fn start_sequential_batch_fixture(
                     break;
                 }
             }
-            let reason = if status == 200 { "OK" } else { "Service Unavailable" };
+            let reason = if status == 200 {
+                "OK"
+            } else {
+                "Service Unavailable"
+            };
             let response_headers = format!(
                 "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                 body.len()
@@ -221,26 +225,23 @@ fn partial_generic_error_is_visible_and_keeps_old_feed() {
 #[test]
 fn public_remote_loader_keeps_partial_error_boundary() {
     let _fixture_lock = fixture_lock();
-    let (base_url, worker) = start_batch_fixture(batch_body(
-        true,
-        Some("hackernews"),
-        "source unavailable",
-    ));
+    let (base_url, worker) =
+        start_batch_fixture(batch_body(true, Some("hackernews"), "source unavailable"));
 
     let error = crate::load_remote_items(&base_url).expect_err("partial response must not load");
     worker.join().expect("batch fixture worker");
 
-    assert_eq!(error, "remote response partial: hackernews: source unavailable");
+    assert_eq!(
+        error,
+        "remote response partial: hackernews: source unavailable"
+    );
 }
 
 #[test]
 fn partial_items_are_retained_as_diagnostics_and_do_not_replace_old_feed() {
     let _fixture_lock = fixture_lock();
-    let (base_url, worker) = start_batch_fixture(batch_body(
-        true,
-        Some("hackernews"),
-        "source unavailable",
-    ));
+    let (base_url, worker) =
+        start_batch_fixture(batch_body(true, Some("hackernews"), "source unavailable"));
     let previous_item = old_item();
     let mut state = State {
         remote_base_url: TextEdit::new(base_url),
@@ -305,11 +306,8 @@ fn partial_omitted_source_is_degraded_and_keeps_old_feed() {
 #[test]
 fn non_partial_error_remains_remote_error_and_keeps_old_feed() {
     let _fixture_lock = fixture_lock();
-    let (base_url, worker) = start_batch_fixture(batch_body(
-        false,
-        Some("hackernews"),
-        "source unavailable",
-    ));
+    let (base_url, worker) =
+        start_batch_fixture(batch_body(false, Some("hackernews"), "source unavailable"));
     let previous_item = old_item();
     let mut state = State {
         remote_base_url: TextEdit::new(base_url),
@@ -357,7 +355,10 @@ fn explicit_remote_retry_after_http_error_replaces_old_feed() {
     assert!(changed, "first remote refresh did not publish HTTP error");
     assert!(state.remote_result.is_none());
     let FeedStatus::RemoteError(error) = &state.status else {
-        panic!("expected RemoteError after HTTP 503, got {:?}", state.status);
+        panic!(
+            "expected RemoteError after HTTP 503, got {:?}",
+            state.status
+        );
     };
     assert!(error.contains("HTTP 503"), "unexpected HTTP error: {error}");
     assert_eq!(state.feed_items, vec![previous_item.clone()]);
@@ -379,12 +380,16 @@ fn explicit_remote_retry_after_http_error_replaces_old_feed() {
     assert!(state.remote_result.is_none());
     assert_ne!(state.feed_items, vec![previous_item]);
     assert_eq!(state.feed_items.len(), 2);
-    assert!(state
-        .feed_items
-        .iter()
-        .any(|item| item.id == "fixture-rust-offline"));
-    assert!(state
-        .source_options
-        .iter()
-        .any(|source| source.id == "hackernews"));
+    assert!(
+        state
+            .feed_items
+            .iter()
+            .any(|item| item.id == "fixture-rust-offline")
+    );
+    assert!(
+        state
+            .source_options
+            .iter()
+            .any(|source| source.id == "hackernews")
+    );
 }

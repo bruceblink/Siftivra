@@ -5,8 +5,8 @@
 //! command channel and a pollable event channel.
 
 use std::path::PathBuf;
-use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 
@@ -114,12 +114,7 @@ impl Drop for Handle {
     }
 }
 
-pub(crate) fn spawn(
-    path: PathBuf,
-    scope: StorageScope,
-    notify: Notify,
-    generation: u64,
-) -> Handle {
+pub(crate) fn spawn(path: PathBuf, scope: StorageScope, notify: Notify, generation: u64) -> Handle {
     let (command_sender, command_receiver) = mpsc::sync_channel(COMMAND_CAPACITY);
     let (event_sender, event_receiver) = mpsc::channel();
     let terminated = Arc::new(AtomicBool::new(false));
@@ -165,7 +160,11 @@ fn run_worker(
     let mut persistence = match ReadingPersistence::open(path, scope) {
         Ok(persistence) => persistence,
         Err(error) => {
-            send_event(&event_sender, &notify, Event::Error(format_storage_error(error)));
+            send_event(
+                &event_sender,
+                &notify,
+                Event::Error(format_storage_error(error)),
+            );
             terminated.store(true, Ordering::Release);
             return;
         }
@@ -173,7 +172,11 @@ fn run_worker(
     match persistence.hydrate() {
         Ok(records) => send_event(&event_sender, &notify, Event::Hydrated(records)),
         Err(error) => {
-            send_event(&event_sender, &notify, Event::Error(format_storage_error(error)));
+            send_event(
+                &event_sender,
+                &notify,
+                Event::Error(format_storage_error(error)),
+            );
             terminated.store(true, Ordering::Release);
             return;
         }
@@ -220,4 +223,3 @@ fn send_event(sender: &mpsc::Sender<Event>, notify: &Notify, event: Event) {
 fn format_storage_error(error: StorageError) -> String {
     format!("reading persistence error: {error:?}")
 }
-

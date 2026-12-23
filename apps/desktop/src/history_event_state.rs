@@ -15,7 +15,8 @@ impl State {
     pub(crate) fn begin_history_event_refresh(&mut self, article_id: &str) {
         self.cancel_remote_refresh();
         let Some(event_id) = self.history_event_ids.get(article_id).cloned() else {
-            self.history_event_error = Some("selected history article has no registered event".into());
+            self.history_event_error =
+                Some("selected history article has no registered event".into());
             self.status = FeedStatus::HistoryEventError(
                 "selected history article has no registered event".into(),
             );
@@ -38,10 +39,15 @@ impl State {
             return;
         };
         let mut transport = UreqTransport::new();
-        let control = RemoteTransportControl::new(transport.clone(), REMOTE_HISTORY_EVENT_REQUEST_ID);
-        self.spawn_history_event_request(request, move |base_url, http_request| {
-            load_remote_history_event_with_transport(&base_url, &http_request, &mut transport)
-        }, Some(control));
+        let control =
+            RemoteTransportControl::new(transport.clone(), REMOTE_HISTORY_EVENT_REQUEST_ID);
+        self.spawn_history_event_request(
+            request,
+            move |base_url, http_request| {
+                load_remote_history_event_with_transport(&base_url, &http_request, &mut transport)
+            },
+            Some(control),
+        );
     }
 
     /// Starts the next cursor page after the current event page.
@@ -59,7 +65,8 @@ impl State {
             return;
         };
         let mut transport = UreqTransport::new();
-        let control = RemoteTransportControl::new(transport.clone(), REMOTE_HISTORY_EVENT_REQUEST_ID);
+        let control =
+            RemoteTransportControl::new(transport.clone(), REMOTE_HISTORY_EVENT_REQUEST_ID);
         self.spawn_history_event_request(
             request,
             move |base_url, http_request| {
@@ -70,14 +77,9 @@ impl State {
     }
 
     #[cfg(test)]
-    pub(crate) fn begin_history_event_refresh_with<F>(
-        &mut self,
-        article_id: &str,
-        loader: F,
-    ) where
-        F: FnOnce(&ArticleEventRequest) -> Result<ArticleEventResponse, String>
-            + Send
-            + 'static,
+    pub(crate) fn begin_history_event_refresh_with<F>(&mut self, article_id: &str, loader: F)
+    where
+        F: FnOnce(&ArticleEventRequest) -> Result<ArticleEventResponse, String> + Send + 'static,
     {
         let Some(event_id) = self.history_event_ids.get(article_id).cloned() else {
             self.set_history_event_error("selected history article has no registered event".into());
@@ -110,9 +112,7 @@ impl State {
     #[cfg(test)]
     pub(crate) fn load_next_history_event_with<F>(&mut self, loader: F)
     where
-        F: FnOnce(&ArticleEventRequest) -> Result<ArticleEventResponse, String>
-            + Send
-            + 'static,
+        F: FnOnce(&ArticleEventRequest) -> Result<ArticleEventResponse, String> + Send + 'static,
     {
         let Some(request) = self
             .history_event_session
@@ -184,12 +184,13 @@ impl State {
             self.fail_history_event_request(&request, "history event id is unavailable".into());
             return;
         };
-        let expected_identity = session.identity().map(|identity| {
-            siftivra_contract::ArticleEventIdentity {
-                canonical_event_id: identity.canonical_id.clone(),
-                registered_at: identity.registered_at_ms,
-            }
-        });
+        let expected_identity =
+            session
+                .identity()
+                .map(|identity| siftivra_contract::ArticleEventIdentity {
+                    canonical_event_id: identity.canonical_id.clone(),
+                    registered_at: identity.registered_at_ms,
+                });
         let http_request = ArticleEventRequest {
             event_id,
             after: request.after.clone(),
@@ -206,10 +207,7 @@ impl State {
         let waker = Arc::clone(&self.remote_waker);
         thread::spawn(move || {
             let result = loader(base_url, http_request);
-            let _ = sender.send((
-                ticket,
-                RemotePayload::HistoryEvent { request, result },
-            ));
+            let _ = sender.send((ticket, RemotePayload::HistoryEvent { request, result }));
             if let Some(waker) = waker.lock().unwrap_or_else(PoisonError::into_inner).clone() {
                 waker();
             }

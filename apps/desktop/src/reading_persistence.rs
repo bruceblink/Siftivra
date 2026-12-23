@@ -6,11 +6,11 @@
 use std::path::Path;
 
 use siftivra_core::reading::ReadingStatus;
+#[cfg(test)]
+use siftivra_storage::StorageKey;
 use siftivra_storage::{
     ReadingStatus as StorageReadingStatus, Storage, StorageError, StorageScope,
 };
-#[cfg(test)]
-use siftivra_storage::StorageKey;
 
 /// A bounded storage boundary for one desktop reading scope.
 pub struct ReadingPersistence {
@@ -21,10 +21,7 @@ pub struct ReadingPersistence {
 impl ReadingPersistence {
     /// Opens the explicit database path without changing the default offline
     /// desktop startup path.
-    pub fn open(
-        path: impl AsRef<Path>,
-        scope: StorageScope,
-    ) -> Result<Self, StorageError> {
+    pub fn open(path: impl AsRef<Path>, scope: StorageScope) -> Result<Self, StorageError> {
         Ok(Self {
             storage: Storage::open(path)?,
             scope,

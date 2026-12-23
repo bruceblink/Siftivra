@@ -47,8 +47,10 @@ fn visible_items_for_view(state: &State) -> Arc<Vec<FeedItem>> {
 }
 
 fn filter_status(state: &State, visible_count: usize) -> String {
-    let reading_persistence_status = bounded_error_suffix(state.reading_persistence_error.as_deref());
-    let history_persistence_status = bounded_error_suffix(state.history_persistence_error.as_deref());
+    let reading_persistence_status =
+        bounded_error_suffix(state.reading_persistence_error.as_deref());
+    let history_persistence_status =
+        bounded_error_suffix(state.history_persistence_error.as_deref());
     format!(
         "Showing {visible_count} · source: {} · saved: {}{reading_persistence_status}{history_persistence_status}",
         state.selected_source_name(),
@@ -76,7 +78,9 @@ fn remote_context(state: &State, theme: tok::Theme) -> El {
     col()
         .key("remote-status")
         .role("status")
-        .label(format!("LatestNews remote access explicit opt-in · {catalog_status}"))
+        .label(format!(
+            "LatestNews remote access explicit opt-in · {catalog_status}"
+        ))
         .w_full()
         .padding(14.0)
         .gap(4.0)
@@ -140,14 +144,14 @@ fn sidebar(state: &State, theme: tok::Theme, compact_height: bool) -> El {
             .w_full()
             .px(14.0)
             .center_y()
-        .radius(12.0)
-        .fill(if state.selected_source == ALL_SOURCES {
-            tok::accent(0, true)
-        } else {
-            theme.bg
-        })
+            .radius(12.0)
+            .fill(if state.selected_source == ALL_SOURCES {
+                tok::accent(0, true)
+            } else {
+                theme.bg
+            })
             .on_press(|state: &mut State| state.selected_source = ALL_SOURCES.to_owned())
-        .child(text("All sources").color(theme.text)),
+            .child(text("All sources").color(theme.text)),
     )
     .chain(
         state
@@ -171,8 +175,9 @@ fn sidebar(state: &State, theme: tok::Theme, compact_height: bool) -> El {
         theme,
     )
     .on_press(|state: &mut State| state.set_workspace(Workspace::ReadingList));
-    let hidden_nav = workspace_nav_button("×", "Hidden", state.workspace == Workspace::Hidden, theme)
-        .on_press(|state: &mut State| state.set_workspace(Workspace::Hidden));
+    let hidden_nav =
+        workspace_nav_button("×", "Hidden", state.workspace == Workspace::Hidden, theme)
+            .on_press(|state: &mut State| state.set_workspace(Workspace::Hidden));
     let mut source_list = col()
         .key("source-list")
         .w_full()
@@ -208,29 +213,23 @@ fn sidebar(state: &State, theme: tok::Theme, compact_height: bool) -> El {
     sidebar
 }
 
-fn toolbar(
-    state: &State,
-    filter_status: String,
-    theme: tok::Theme,
-    compact_width: bool,
-) -> El {
+fn toolbar(state: &State, filter_status: String, theme: tok::Theme, compact_width: bool) -> El {
     let retry_persistence_button = (state.persistence_state == PersistenceState::Unavailable
         && state.persistence_path.is_some())
-        .then(|| {
-            el()
-                .key("retry-persistence")
-                .role("button")
-                .label("Retry local storage")
-                .focusable(true)
-                .size(170.0, 36.0)
-                .radius(9.0)
-                .center()
-                .fill(theme.bg)
-                .on_press(|state: &mut State| {
-                    state.retry_persistence();
-                })
-                .child(text("Retry local storage").color(theme.text))
-        });
+    .then(|| {
+        el().key("retry-persistence")
+            .role("button")
+            .label("Retry local storage")
+            .focusable(true)
+            .size(170.0, 36.0)
+            .radius(9.0)
+            .center()
+            .fill(theme.bg)
+            .on_press(|state: &mut State| {
+                state.retry_persistence();
+            })
+            .child(text("Retry local storage").color(theme.text))
+    });
     let history_query_input = (state.workspace == Workspace::History).then(|| {
         text_input(&state.history_query, tok::type_::BODY)
             .key("history-query")
@@ -273,27 +272,19 @@ fn toolbar(
             .on_press(|state: &mut State| state.begin_remote_refresh())
             .child(text("Connect service").color(theme.text));
         if compact_width {
-            col()
-                .w_full()
-                .gap(8.0)
-                .child(remote_base_input)
-                .child(
-                    row()
-                        .w_full()
-                        .gap(8.0)
-                        .children([remote_discover_button, remote_connect_button]),
-                )
+            col().w_full().gap(8.0).child(remote_base_input).child(
+                row()
+                    .w_full()
+                    .gap(8.0)
+                    .children([remote_discover_button, remote_connect_button]),
+            )
         } else {
-            col()
-                .w_full()
-                .gap(10.0)
-                .child(remote_base_input)
-                .child(
-                    row()
-                        .w_full()
-                        .gap(10.0)
-                        .children([remote_discover_button, remote_connect_button]),
-                )
+            col().w_full().gap(10.0).child(remote_base_input).child(
+                row()
+                    .w_full()
+                    .gap(10.0)
+                    .children([remote_discover_button, remote_connect_button]),
+            )
         }
     });
     let remote_access_label = (state.workspace == Workspace::Feed)
@@ -305,7 +296,11 @@ fn toolbar(
     let scope_row = {
         let label = text("Scope").color(theme.text_secondary);
         let workspace = pill(workspace_copy(state.workspace).0, true, theme);
-        let source = pill(format!("Source · {}", state.selected_source_name()), false, theme);
+        let source = pill(
+            format!("Source · {}", state.selected_source_name()),
+            false,
+            theme,
+        );
         let status = text(filter_status).color(theme.text_secondary);
         if compact_width {
             col()
@@ -444,7 +439,9 @@ fn right_rail(
         .min_w(200.0)
         .gap(6.0)
         .child(detail_panel(selected_item, state, theme))
-        .children((state.workspace == Workspace::History).then(|| history_event_panel(state, theme)))
+        .children(
+            (state.workspace == Workspace::History).then(|| history_event_panel(state, theme)),
+        )
         .child(reading_summary(visible_items, state, theme))
         .child(summary_panel(visible_items, theme));
     if compact_width {
@@ -473,11 +470,7 @@ fn topbar(state: &State, theme: tok::Theme, compact_width: bool) -> El {
         .w(if compact_width { 320.0 } else { 420.0 })
         .h(40.0)
         .on_edit(|state: &mut State| &mut state.filter_text);
-    let mut bar = row()
-        .w_full()
-        .gap(10.0)
-        .center_y()
-        .child(search);
+    let mut bar = row().w_full().gap(10.0).center_y().child(search);
     if !compact_width {
         bar = bar.child(
             col()

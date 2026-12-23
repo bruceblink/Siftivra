@@ -5,10 +5,10 @@
 // panic unwinding and debug information; suppress only this macOS diagnostic.
 #![cfg_attr(target_os = "macos", allow(linker_messages))]
 
-mod feed;
 mod crawler_catalog;
 mod crawler_fixture;
 mod crawler_outcome;
+mod feed;
 mod history_event;
 mod history_event_state;
 mod history_persistence;
@@ -25,9 +25,9 @@ mod state;
 mod ui;
 
 #[cfg(test)]
-mod history_tests;
-#[cfg(test)]
 mod history_persistence_worker_tests;
+#[cfg(test)]
+mod history_tests;
 #[cfg(test)]
 mod reading_persistence_tests;
 #[cfg(test)]
@@ -43,8 +43,8 @@ mod tests;
 #[cfg(test)]
 mod window_tests;
 
-use rune::AppSpec;
 use history_state::history_fixture_scene;
+use rune::AppSpec;
 use state::{
     State, discover_remote_sources_scene, history_scene, poll, refresh_remote_scene, setup,
 };

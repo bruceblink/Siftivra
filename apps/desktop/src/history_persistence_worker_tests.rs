@@ -172,10 +172,12 @@ fn setup_keeps_existing_history_worker_until_quiesced() {
     assert!(matches!(wait_event(worker), Event::WriteApplied));
     let persistence = HistoryPersistence::open(&first_database.path)
         .expect("existing worker database remains active");
-    assert!(persistence
-        .hydrate("https://fixture.test", &request("rust"))
-        .expect("hydrate existing worker database")
-        .is_some());
+    assert!(
+        persistence
+            .hydrate("https://fixture.test", &request("rust"))
+            .expect("hydrate existing worker database")
+            .is_some()
+    );
 }
 
 #[test]
@@ -194,11 +196,7 @@ fn worker_saves_and_hydrates_validated_snapshot_after_reopen() {
     assert!(matches!(wait_event(&first), Event::WriteApplied));
     drop(first);
 
-    let reopened = history_persistence_worker::spawn(
-        database.path.clone(),
-        notify(),
-        0,
-    );
+    let reopened = history_persistence_worker::spawn(database.path.clone(), notify(), 0);
     wait_ready(&reopened);
     reopened
         .try_hydrate("https://fixture.test".to_owned(), request("rust"))
@@ -222,7 +220,10 @@ fn worker_keeps_queries_isolated() {
     let database = TempDatabase::new();
     let worker = history_persistence_worker::spawn(database.path.clone(), notify(), 0);
     wait_ready(&worker);
-    for (query, payload) in [("rust", payload_for("rust")), ("cargo", payload_for("cargo"))] {
+    for (query, payload) in [
+        ("rust", payload_for("rust")),
+        ("cargo", payload_for("cargo")),
+    ] {
         worker
             .try_save(
                 "https://fixture.test".to_owned(),
@@ -237,11 +238,15 @@ fn worker_keeps_queries_isolated() {
         .try_hydrate("https://fixture.test".to_owned(), request("cargo"))
         .expect("cargo hydration should be queued");
     match wait_event(&worker) {
-        Event::Hydrated { request, payload, .. } => {
+        Event::Hydrated {
+            request, payload, ..
+        } => {
             assert_eq!(request.query, "cargo");
-            assert!(String::from_utf8(payload)
-                .expect("payload is utf8")
-                .contains("\"query\": \"cargo\""));
+            assert!(
+                String::from_utf8(payload)
+                    .expect("payload is utf8")
+                    .contains("\"query\": \"cargo\"")
+            );
         }
         other => panic!("unexpected history worker event: {}", event_name(&other)),
     }
@@ -249,11 +254,15 @@ fn worker_keeps_queries_isolated() {
         .try_hydrate("https://fixture.test".to_owned(), request("rust"))
         .expect("rust hydration should be queued");
     match wait_event(&worker) {
-        Event::Hydrated { request, payload, .. } => {
+        Event::Hydrated {
+            request, payload, ..
+        } => {
             assert_eq!(request.query, "rust");
-            assert!(String::from_utf8(payload)
-                .expect("payload is utf8")
-                .contains("\"query\": \"rust\""));
+            assert!(
+                String::from_utf8(payload)
+                    .expect("payload is utf8")
+                    .contains("\"query\": \"rust\"")
+            );
         }
         other => panic!("unexpected history worker event: {}", event_name(&other)),
     }
@@ -299,10 +308,7 @@ fn worker_keeps_base_urls_isolated() {
                 assert_eq!(hydrated_base_url, base_url);
                 assert_eq!(payload, expected_payload);
             }
-            other => panic!(
-                "unexpected history worker event: {}",
-                event_name(&other)
-            ),
+            other => panic!("unexpected history worker event: {}", event_name(&other)),
         }
     }
 }
@@ -394,10 +400,18 @@ fn adapter_rejects_invalid_payload_without_storage_mutation() {
             b"{}",
         )
         .expect_err("invalid payload must fail closed");
-    assert!(matches!(error, crate::history_persistence::HistoryPersistenceError::InvalidPayload));
+    assert!(matches!(
+        error,
+        crate::history_persistence::HistoryPersistenceError::InvalidPayload
+    ));
     let scope = history_scope("https://fixture.test", &request("rust")).unwrap();
     let storage = siftivra_storage::Storage::open(&database.path).unwrap();
-    assert!(storage.get_history_search_snapshot(&scope).unwrap().is_none());
+    assert!(
+        storage
+            .get_history_search_snapshot(&scope)
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[test]
@@ -593,4 +607,3 @@ fn event_name(event: &Event) -> &'static str {
         Event::Error(_) => "error",
     }
 }
-

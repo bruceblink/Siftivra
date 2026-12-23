@@ -45,7 +45,10 @@ fn reading_status_rejects_invalid_article_keys_and_workspace_resets_selection() 
         ..State::default()
     };
     assert!(!state.set_reading_status("bad article key", ReadingStatus::Saved));
-    assert_eq!(state.reading_status("bad article key"), ReadingStatus::Unread);
+    assert_eq!(
+        state.reading_status("bad article key"),
+        ReadingStatus::Unread
+    );
 
     state.set_workspace(Workspace::ReadingList);
     assert_eq!(state.workspace, Workspace::ReadingList);

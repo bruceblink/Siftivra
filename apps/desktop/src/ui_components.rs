@@ -22,7 +22,11 @@ pub(super) fn source_button(source: &SourceOption, state: &State, theme: tok::Th
         .px(14.0)
         .center_y()
         .radius(12.0)
-        .fill(if selected { tok::accent(0, true) } else { theme.bg })
+        .fill(if selected {
+            tok::accent(0, true)
+        } else {
+            theme.bg
+        })
         .on_press(move |state: &mut State| state.selected_source = source_id.clone())
         .child(text(source.name.clone()).color(theme.text))
 }
@@ -38,7 +42,11 @@ pub(super) fn workspace_nav_button(icon: &str, label: &str, active: bool, theme:
         .px(14.0)
         .center_y()
         .radius(12.0)
-        .fill(if active { tok::accent(0, true) } else { theme.card })
+        .fill(if active {
+            tok::accent(0, true)
+        } else {
+            theme.card
+        })
         .child(text(format!("{icon}  {label}")).color(theme.text))
 }
 
@@ -48,7 +56,11 @@ pub(super) fn pill(label: impl Into<String>, active: bool, theme: tok::Theme) ->
         .px(10.0)
         .center_y()
         .radius(999.0)
-        .fill(if active { tok::accent(0, true) } else { theme.bg })
+        .fill(if active {
+            tok::accent(0, true)
+        } else {
+            theme.bg
+        })
         .child(text(label.into()).color(theme.text))
 }
 
@@ -142,14 +154,11 @@ pub(super) fn hero_panel(
             .child(refresh_action(state, theme))
     };
     let status_label = bounded_status_label(state);
-    let status_pills = row()
-        .w_full()
-        .gap(6.0)
-        .children([
-            pill("● Read-only mode", true, theme),
-            pill(format!("{visible_count} visible"), false, theme),
-            pill(status_label, false, theme),
-        ]);
+    let status_pills = row().w_full().gap(6.0).children([
+        pill("● Read-only mode", true, theme),
+        pill(format!("{visible_count} visible"), false, theme),
+        pill(status_label, false, theme),
+    ]);
     col()
         .key("workspace-hero")
         .w_full()
@@ -174,7 +183,11 @@ fn bounded_status_label(state: &State) -> String {
     }
 }
 
-pub(super) fn detail_panel(selected_item: Option<&FeedItem>, state: &State, theme: tok::Theme) -> El {
+pub(super) fn detail_panel(
+    selected_item: Option<&FeedItem>,
+    state: &State,
+    theme: tok::Theme,
+) -> El {
     let mut panel = col()
         .key("article-detail")
         .w(286.0)
@@ -185,14 +198,10 @@ pub(super) fn detail_panel(selected_item: Option<&FeedItem>, state: &State, them
         .radius(16.0)
         .border(1.0, theme.separator)
         .fill(theme.card)
-        .child(
-            row()
-                .w_full()
-                .children([
-                    text("Article detail").font(type_::BODY).color(theme.text),
-                    text(" ").color(theme.text_secondary),
-                ]),
-        );
+        .child(row().w_full().children([
+            text("Article detail").font(type_::BODY).color(theme.text),
+            text(" ").color(theme.text_secondary),
+        ]));
     let Some(item) = selected_item else {
         return panel.child(
             col()
@@ -235,8 +244,7 @@ pub(super) fn detail_panel(selected_item: Option<&FeedItem>, state: &State, them
         if state.history_event_id_for_article(&item.id).is_some() {
             let article_id = item.id.clone();
             panel = panel.child(
-                el()
-                    .key("history-event-load")
+                el().key("history-event-load")
                     .role("button")
                     .label("Load registered event detail")
                     .focusable(true)
@@ -264,8 +272,7 @@ pub(super) fn detail_panel(selected_item: Option<&FeedItem>, state: &State, them
     }
     if let Some(url) = safe_external_url(&item.url) {
         panel = panel.child(
-            el()
-                .key("detail-open")
+            el().key("detail-open")
                 .role("button")
                 .label("Open selected article")
                 .focusable(true)
@@ -321,8 +328,7 @@ pub(super) fn history_event_panel(state: &State, theme: tok::Theme) -> El {
     }
     if state.history_event_can_load_next() {
         panel = panel.child(
-            el()
-                .key("history-event-next")
+            el().key("history-event-next")
                 .role("button")
                 .label("Load next registered event page")
                 .focusable(true)
@@ -362,13 +368,12 @@ pub(super) fn summary_panel(items: &[FeedItem], theme: tok::Theme) -> El {
         .border(1.0, theme.separator)
         .fill(theme.card)
         .child(
-            row()
-                .w_full()
-                .gap(6.0)
-                .children([
-                    text("Source distribution").font(type_::BODY).color(theme.text),
-                    text(format!("{} visible", items.len())).color(theme.text_secondary),
-                ]),
+            row().w_full().gap(6.0).children([
+                text("Source distribution")
+                    .font(type_::BODY)
+                    .color(theme.text),
+                text(format!("{} visible", items.len())).color(theme.text_secondary),
+            ]),
         );
     if summaries.is_empty() {
         return panel.child(text("No sources yet").color(theme.text_secondary));
@@ -413,8 +418,7 @@ pub(super) fn brand(theme: tok::Theme) -> El {
         .gap(10.0)
         .center_y()
         .child(
-            el()
-                .size(38.0, 38.0)
+            el().size(38.0, 38.0)
                 .radius(11.0)
                 .center()
                 .fill(tok::accent(0, true))

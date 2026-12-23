@@ -94,7 +94,8 @@ pub(crate) fn history_scope(
     if base_url.is_empty() || base_url != base_url.trim_end_matches('/') {
         return Err(HistoryPersistenceError::InvalidRequest);
     }
-    let limit = u32::try_from(request.limit).map_err(|_| HistoryPersistenceError::InvalidRequest)?;
+    let limit =
+        u32::try_from(request.limit).map_err(|_| HistoryPersistenceError::InvalidRequest)?;
     let mut input = HistorySearchScopeInput::new(
         NODE_SCOPE,
         base_url,
@@ -131,4 +132,3 @@ fn validate_payload(
         .map_err(|_: HistoryValidationError| HistoryPersistenceError::InvalidPayload)?;
     Ok(response)
 }
-

@@ -4,16 +4,17 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+pub(crate) use crate::persistence_session::PersistenceState;
 use rune::{TextEdit, Tx, Waker};
-use siftivra_contract::ArticleEventResponse;
 use siftivra_api::{HttpTransport, RequestId, UreqTransport};
-use siftivra_core::feed::FeedItem;
+use siftivra_contract::ArticleEventResponse;
 use siftivra_core::archive::Request as ArchiveRequest;
+use siftivra_core::feed::FeedItem;
 use siftivra_core::reading::{ArticleKey, ReadingScope, ReadingStatus, ReadingStore};
 use siftivra_core::refresh::{RefreshGate, Ticket};
 use siftivra_core::virtual_feed::{ScrollAnchor, VirtualFeedWindow};
-pub(crate) use crate::persistence_session::PersistenceState;
 
+use crate::crawler_catalog::{CrawlerSourceSummary, reviewed_sources};
 use crate::feed::{
     ALL_SOURCES, DEFAULT_HISTORY_QUERY, DEFAULT_REMOTE_SOURCE_ID, FeedStatus, HistorySearchResult,
     REMOTE_BASE_URL_ENV, REMOTE_FEED_REQUEST_ID, REMOTE_SOURCES_REQUEST_ID, SourceOption,
@@ -21,10 +22,9 @@ use crate::feed::{
     load_remote_items_for_source_with_transport, load_remote_sources_with_transport,
     source_options_for_items, validate_remote_base_url,
 };
-use crate::crawler_catalog::{CrawlerSourceSummary, reviewed_sources};
 use crate::history_persistence_worker;
-use crate::remote_feed_result::RemoteFeedResult;
 use crate::reading_persistence_worker::{self, STORAGE_PATH_ENV};
+use crate::remote_feed_result::RemoteFeedResult;
 
 pub(crate) enum RemotePayload {
     Feed(Result<RemoteFeedResult, String>),

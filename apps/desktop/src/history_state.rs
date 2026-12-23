@@ -8,8 +8,8 @@ use rune::TextEdit;
 use siftivra_core::feed::FeedItem;
 
 use crate::feed::{
-    DEFAULT_HISTORY_QUERY, FeedStatus, HistorySearchResult, history_result_from_payload,
-    history_request, load_remote_history_snapshot, source_options_for_items,
+    DEFAULT_HISTORY_QUERY, FeedStatus, HistorySearchResult, history_request,
+    history_result_from_payload, load_remote_history_snapshot, source_options_for_items,
     validate_remote_base_url,
 };
 use crate::history_persistence_worker;

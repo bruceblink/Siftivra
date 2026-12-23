@@ -44,8 +44,7 @@ fn reading_action_button(
     } else {
         theme.text_secondary
     };
-    el()
-        .key(format!("reading-{action}-{item_id}"))
+    el().key(format!("reading-{action}-{item_id}"))
         .role("button")
         .label(label.to_owned())
         .focusable(true)
@@ -132,11 +131,7 @@ pub(crate) fn feed_item_row(
         ReadingStatus::Hidden => "Hidden",
     };
     item_row
-        .child(
-            text(item.title.clone())
-                .color(theme.text)
-                .wrap_anywhere(),
-        )
+        .child(text(item.title.clone()).color(theme.text).wrap_anywhere())
         .child(
             text(format!(
                 "Source: {source_names} · Time: {} · Status: {status_label}",

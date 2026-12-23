@@ -63,4 +63,3 @@ pub(crate) fn load_remote_history_event_with_transport(
         .event(REMOTE_HISTORY_EVENT_REQUEST_ID, request)
         .map_err(|error| format!("history event request failed: {error}"))
 }
-

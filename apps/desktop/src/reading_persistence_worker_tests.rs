@@ -52,8 +52,7 @@ impl Drop for TempDatabase {
 }
 
 fn scope() -> StorageScope {
-    StorageScope::new("desktop", "v1", "local", "default", "reading")
-        .expect("valid worker scope")
+    StorageScope::new("desktop", "v1", "local", "default", "reading").expect("valid worker scope")
 }
 
 fn notify() -> reading_persistence_worker::Notify {
@@ -87,12 +86,7 @@ fn worker_hydrates_and_writes_statuses_on_a_background_thread() {
             .unwrap();
     }
 
-    let handle = reading_persistence_worker::spawn(
-        database.path.clone(),
-        scope(),
-        notify(),
-        0,
-    );
+    let handle = reading_persistence_worker::spawn(database.path.clone(), scope(), notify(), 0);
     let hydrated = match wait_event(&handle) {
         Event::Hydrated(records) => records,
         other => panic!("unexpected first worker event: {}", event_name(&other)),
@@ -179,7 +173,10 @@ fn rollover_fences_old_generation_events_and_waits_for_worker_quiesce() {
     }
     assert!(state.persistence_workers_quiesced());
     assert_eq!(state.persistence_generation, 1);
-    assert_eq!(state.reading_status("article-existing"), ReadingStatus::Unread);
+    assert_eq!(
+        state.reading_status("article-existing"),
+        ReadingStatus::Unread
+    );
 }
 
 #[test]
@@ -189,10 +186,7 @@ fn hydration_override_limit_rejects_without_queueing_the_extra_write() {
         ..State::default()
     };
     for index in 0..256 {
-        assert!(state.set_reading_status(
-            &format!("article-{index}"),
-            ReadingStatus::Saved
-        ));
+        assert!(state.set_reading_status(&format!("article-{index}"), ReadingStatus::Saved));
     }
     assert!(!state.set_reading_status("article-overflow", ReadingStatus::Saved));
     assert_eq!(state.reading_pending_overrides.len(), 256);
@@ -289,12 +283,7 @@ fn retry_persistence_requires_an_explicit_unavailable_path() {
 #[test]
 fn worker_stop_drains_writes_and_rejects_follow_up_commands() {
     let database = TempDatabase::new();
-    let handle = reading_persistence_worker::spawn(
-        database.path.clone(),
-        scope(),
-        notify(),
-        0,
-    );
+    let handle = reading_persistence_worker::spawn(database.path.clone(), scope(), notify(), 0);
     assert!(matches!(wait_event(&handle), Event::Hydrated(_)));
     assert!(matches!(wait_event(&handle), Event::Ready));
 
@@ -311,7 +300,10 @@ fn worker_stop_drains_writes_and_rejects_follow_up_commands() {
     assert!(matches!(wait_event(&handle), Event::Stopped));
     assert_eq!(handle.try_stop(), Err(SendError::WorkerStopped));
     let reopened = ReadingPersistence::open(&database.path, scope()).unwrap();
-    assert_eq!(reopened.status("queued-article").unwrap(), ReadingStatus::Read);
+    assert_eq!(
+        reopened.status("queued-article").unwrap(),
+        ReadingStatus::Read
+    );
 }
 
 fn event_name(event: &Event) -> &'static str {
@@ -323,4 +315,3 @@ fn event_name(event: &Event) -> &'static str {
         Event::Error(_) => "error",
     }
 }
-

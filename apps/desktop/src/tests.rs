@@ -4,15 +4,15 @@ use std::sync::{Mutex, mpsc};
 use std::thread::{self, JoinHandle};
 
 use rune::{Key, KeyEvent, TextEdit, Tx};
-use siftivra_core::feed::{ApplyOutcome, FeedItem, Reducer, Scope, SourceResult};
 use siftivra_contract::SourceResponse;
+use siftivra_core::feed::{ApplyOutcome, FeedItem, Reducer, Scope, SourceResult};
 
+use crate::crawler_catalog::{reviewed_sources, status_label};
 use crate::feed::{
     ALL_SOURCES, FIXTURE_REMOTE_BATCH_JSON, FIXTURE_SOURCES_JSON, FeedStatus, SourceOption,
     apply_fixture_result, load_fixture_items, load_remote_sources, safe_external_url,
     source_items_to_feed, validate_remote_base_url,
 };
-use crate::crawler_catalog::{reviewed_sources, status_label};
 use crate::load_remote_items;
 use crate::state::{State, discover_remote_sources_with_base_url};
 use crate::ui::{filtered_items, next_selected_item, on_key};
@@ -180,7 +180,10 @@ fn undated_source_items_use_updated_time_and_sort_stably() {
         "url": "https://example.test/articles/dated",
         "pubDate": "2026-12-20T02:45:00Z"
     });
-    let first = make_snapshot(make_source(serde_json::json!([dated.clone(), undated.clone()])));
+    let first = make_snapshot(make_source(serde_json::json!([
+        dated.clone(),
+        undated.clone()
+    ])));
     let second = make_snapshot(make_source(serde_json::json!([undated, dated])));
 
     assert_eq!(first, second);
@@ -285,10 +288,7 @@ fn string_dates_stay_unchanged_and_invalid_numbers_use_updated_time() {
 
     let items = source_items_to_feed(source);
 
-    assert_eq!(
-        items[0].published_at,
-        "2026-12-20T02:45:00+01:00"
-    );
+    assert_eq!(items[0].published_at, "2026-12-20T02:45:00+01:00");
     assert_eq!(items[1].published_at, "2026-12-20T03:00:00Z");
 }
 

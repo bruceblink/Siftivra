@@ -3,9 +3,9 @@
 //! The provider is called from a background worker.  It never returns a
 //! plaintext fallback when the platform secure store is unavailable.
 
-use std::fmt;
 #[cfg(test)]
 use std::collections::BTreeMap;
+use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use siftivra_storage::{STORAGE_KEY_BYTES, StorageKey};
@@ -16,7 +16,10 @@ const KEYCHAIN_SERVICE: &str = "com.bruceblink.siftivra.storage";
 pub(crate) enum KeyProviderError {
     #[cfg(not(target_os = "macos"))]
     EncryptionUnavailable,
-    InvalidSecretLength { expected: usize, actual: usize },
+    InvalidSecretLength {
+        expected: usize,
+        actual: usize,
+    },
     RandomSource,
     SecureStore,
 }
@@ -27,7 +30,10 @@ impl fmt::Display for KeyProviderError {
             #[cfg(not(target_os = "macos"))]
             Self::EncryptionUnavailable => formatter.write_str("encryption unavailable"),
             Self::InvalidSecretLength { expected, actual } => {
-                write!(formatter, "invalid storage key length: expected {expected}, got {actual}")
+                write!(
+                    formatter,
+                    "invalid storage key length: expected {expected}, got {actual}"
+                )
             }
             Self::RandomSource => formatter.write_str("secure random source unavailable"),
             Self::SecureStore => formatter.write_str("secure storage unavailable"),
@@ -123,11 +129,7 @@ impl StorageKeyProvider for MemoryKeyProvider {
 #[cfg(test)]
 fn deterministic_test_secret(profile: &str, account_scope: &str) -> Vec<u8> {
     let mut secret = [0xA5; STORAGE_KEY_BYTES];
-    for (index, byte) in profile
-        .bytes()
-        .chain(account_scope.bytes())
-        .enumerate()
-    {
+    for (index, byte) in profile.bytes().chain(account_scope.bytes()).enumerate() {
         secret[index % STORAGE_KEY_BYTES] ^= byte;
     }
     secret.to_vec()
@@ -207,7 +209,10 @@ impl StorageKeyProvider for PlatformKeyProvider {
                 None => create_keychain_key(&entry)?,
             }
         };
-        *cached = Some(CachedKey { identity, key: key.clone() });
+        *cached = Some(CachedKey {
+            identity,
+            key: key.clone(),
+        });
         Ok(key)
     }
 
@@ -252,8 +257,8 @@ mod tests {
         CachedKey, KeyProviderError, MemoryKeyProvider, PlatformKeyProvider, StorageKeyProvider,
         cached_key_for_identity, key_identity,
     };
-    use std::sync::{Arc, Mutex, PoisonError};
     use siftivra_storage::STORAGE_KEY_BYTES;
+    use std::sync::{Arc, Mutex, PoisonError};
 
     #[test]
     fn memory_provider_reuses_key_per_scope() {
@@ -296,11 +301,13 @@ mod tests {
 
         provider.clear_cached_key();
 
-        assert!(provider
-            .key
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .is_none());
+        assert!(
+            provider
+                .key
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .is_none()
+        );
     }
 
     #[test]
@@ -326,7 +333,10 @@ mod tests {
         let secret = [0x44; STORAGE_KEY_BYTES];
         let provider = MemoryKeyProvider::with_secret(&secret);
         let key = provider.get_or_create("default", "default").unwrap();
-        assert_eq!(key, siftivra_storage::StorageKey::from_bytes(&secret).unwrap());
+        assert_eq!(
+            key,
+            siftivra_storage::StorageKey::from_bytes(&secret).unwrap()
+        );
     }
 
     #[test]

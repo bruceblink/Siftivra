@@ -1,18 +1,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use serde_json::Value;
 use siftivra_api::{
     ArticleSearchRequest, HistoryClient, HttpRequest, HttpTransport, RequestId, SourceBatchRequest,
-    UreqTransport, build_source_batch_request,
-    decode_batch_for_request, decode_sources,
+    UreqTransport, build_source_batch_request, decode_batch_for_request, decode_sources,
 };
-use serde_json::Value;
-use siftivra_contract::{
-    ArticleSearchResponse, SourceResponse, normalize_history_since,
-};
+use siftivra_contract::{ArticleSearchResponse, SourceResponse, normalize_history_since};
 use siftivra_core::feed::{ApplyOutcome, FeedItem, Reducer, Scope, SourceResult};
 
-use crate::remote_feed_result::RemoteFeedResult;
 use crate::history_event::history_items_with_events;
+use crate::remote_feed_result::RemoteFeedResult;
 
 pub(crate) const ALL_SOURCES: &str = "all";
 pub(crate) const DEFAULT_REMOTE_BASE_URL: &str = "https://news.likanug.top";
@@ -292,7 +289,11 @@ pub(crate) fn load_remote_items_for_source_with_transport(
     let partial = batch.meta.partial;
     let omitted_source_ids = batch.meta.omitted_source_ids.clone();
     let errors = batch.errors.clone();
-    let items: Vec<_> = batch.data.into_iter().flat_map(source_items_to_feed).collect();
+    let items: Vec<_> = batch
+        .data
+        .into_iter()
+        .flat_map(source_items_to_feed)
+        .collect();
     let scope = Scope::from("remote");
     let items = reduce_items(scope, items, "remote")?;
     Ok(RemoteFeedResult::from_parts(
@@ -410,9 +411,7 @@ fn format_unix_millis(milliseconds: u64) -> Option<String> {
     Some(if millisecond == 0 {
         format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
     } else {
-        format!(
-            "{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.{millisecond:03}Z"
-        )
+        format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.{millisecond:03}Z")
     })
 }
 
@@ -427,9 +426,8 @@ fn civil_date_from_days(days: i64) -> Option<(i64, u8, u8)> {
         (z - 146_096) / 146_097
     };
     let day_of_era = z - era * 146_097;
-    let year_of_era = (day_of_era - day_of_era / 1_460 + day_of_era / 36_524
-        - day_of_era / 146_096)
-        / 365;
+    let year_of_era =
+        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
     let year = year_of_era + era * 400;
     let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
     let month_prime = (5 * day_of_year + 2) / 153;

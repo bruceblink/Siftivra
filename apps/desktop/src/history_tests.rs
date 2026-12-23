@@ -11,8 +11,8 @@ use std::time::Duration;
 
 use rune::TextEdit;
 use serde_json::json;
-use siftivra_core::feed::FeedItem;
 use siftivra_contract::ArticleEventResponse;
+use siftivra_core::feed::FeedItem;
 
 use crate::feed::{FeedStatus, history_request, history_result_from_payload, load_remote_history};
 use crate::history_state::history_fixture_scene;
@@ -162,14 +162,20 @@ fn history_fixture_scene_sets_history_and_event_state() {
     assert_eq!(state.status, FeedStatus::HistoryRefreshed);
     assert_eq!(state.feed_items.len(), 1);
     assert_eq!(state.feed_items[0].id, "history-fixture-article");
-    assert_eq!(state.selected_item.as_deref(), Some("history-fixture-article"));
+    assert_eq!(
+        state.selected_item.as_deref(),
+        Some("history-fixture-article")
+    );
     assert_eq!(state.source_options.len(), 1);
     assert_eq!(state.source_options[0].id, "history-fixture-source");
     assert_eq!(
         state.history_event_ids.get("history-fixture-article"),
         Some(&"history-fixture-event".to_owned())
     );
-    assert_eq!(state.history_event_id.as_deref(), Some("history-fixture-event"));
+    assert_eq!(
+        state.history_event_id.as_deref(),
+        Some("history-fixture-event")
+    );
     assert_eq!(state.history_event_items.len(), 1);
     assert_eq!(
         state.history_event_items[0].id,
@@ -187,9 +193,11 @@ fn history_article_without_event_id_has_no_load_target() {
         ..State::default()
     };
 
-    assert!(state
-        .history_event_id_for_article("history-without-event")
-        .is_none());
+    assert!(
+        state
+            .history_event_id_for_article("history-without-event")
+            .is_none()
+    );
 }
 
 #[test]
@@ -309,7 +317,10 @@ fn history_search_preserves_registered_event_ids() {
     let result = history_result_from_payload(&history_request("rust"), HISTORY_SEARCH_JSON)
         .expect("history fixture should decode");
 
-    assert_eq!(result.event_ids.get("history-1"), Some(&"event-1".to_owned()));
+    assert_eq!(
+        result.event_ids.get("history-1"),
+        Some(&"event-1".to_owned())
+    );
 }
 
 #[test]
@@ -531,13 +542,25 @@ fn late_history_event_result_cannot_replace_newer_event() {
     state.begin_history_event_refresh_with("old-article", move |_| {
         old_started_tx.send(()).expect("old event started");
         old_release_rx.recv().expect("old event release");
-        Ok(event_response("old-event", None, 1_780_000_000_000, &["old-row"], None))
+        Ok(event_response(
+            "old-event",
+            None,
+            1_780_000_000_000,
+            &["old-row"],
+            None,
+        ))
     });
     old_started_rx.recv().expect("old event started");
 
     state.begin_history_event_refresh_with("new-article", move |_| {
         new_done_tx.send(()).expect("new event completed");
-        Ok(event_response("new-event", None, 1_780_000_000_000, &["new-row"], None))
+        Ok(event_response(
+            "new-event",
+            None,
+            1_780_000_000_000,
+            &["new-row"],
+            None,
+        ))
     });
     new_done_rx.recv().expect("new event completed");
     wait_for_poll(&mut state);
