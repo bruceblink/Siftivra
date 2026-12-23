@@ -31,7 +31,7 @@ pub(super) fn source_button(source: &SourceOption, state: &State, theme: ThemeTo
         .radius(12.0)
         .fill(if selected { theme.accent } else { theme.bg })
         .on_press(move |state: &mut State| state.selected_source = source_id.clone())
-        .child(text(source.name.clone()).color(text_color))
+        .child(text(source.name.clone()).color(text_color).wrap_anywhere())
 }
 
 pub(super) fn workspace_nav_button(
@@ -276,12 +276,37 @@ pub(super) fn detail_panel(
         ReadingStatus::Hidden => "Hidden",
     };
     panel = panel
-        .child(text(format!("Source · {source_names}")).color(theme.accent))
-        .child(text(item.title.clone()).font(type_::BODY).color(theme.text))
-        .child(text("Selected · ready to open").color(theme.text_secondary))
-        .child(text(format!("Published · {}", item.published_at)).color(theme.text_secondary))
-        .child(text(format!("Article ID · {}", item.id)).color(theme.text_secondary))
-        .child(text(format!("Status · {status_label}")).color(theme.text_secondary));
+        .child(
+            text(format!("Source · {source_names}"))
+                .color(theme.accent)
+                .wrap_anywhere(),
+        )
+        .child(
+            text(item.title.clone())
+                .font(type_::BODY)
+                .color(theme.text)
+                .wrap_anywhere(),
+        )
+        .child(
+            text("Selected · ready to open")
+                .color(theme.text_secondary)
+                .wrap_anywhere(),
+        )
+        .child(
+            text(format!("Published · {}", item.published_at))
+                .color(theme.text_secondary)
+                .wrap_anywhere(),
+        )
+        .child(
+            text(format!("Article ID · {}", item.id))
+                .color(theme.text_secondary)
+                .wrap_anywhere(),
+        )
+        .child(
+            text(format!("Status · {status_label}"))
+                .color(theme.text_secondary)
+                .wrap_anywhere(),
+        );
     if state.workspace == Workspace::History {
         if state.history_event_id_for_article(&item.id).is_some() {
             let article_id = item.id.clone();
