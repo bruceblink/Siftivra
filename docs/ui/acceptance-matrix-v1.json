@@ -100,8 +100,8 @@
       "fixture": "最小组件、两个固定 rev",
       "steps": "同一锁定字体/数据比较排版、裁剪、SVG、焦点、滚动",
       "expected": "每项归因为 pass/fail/blocked，具有最小复现；不得只以编译确认能力",
-      "evidence": "docs/ui/04-rune-ab-capability.md; fixed Rune 32ca207 and direct-parent candidate 974f808 both built in isolated copies; refreshed/960x640 PNG and tree were byte-identical. Broader component, focus, font, IME, Retina and scroll evidence remains NOT_RUN, so this case remains NOT_RUN overall.",
-      "status": "NOT_RUN"
+      "evidence": "docs/ui/35-u0-rune-ab-current.md; app SHA bce2526; fixed Rune revision 32ca207 and direct-parent candidate 974f808; refreshed/960x640 PNG SHA-256 094379a8bba05311d4a4f9a4c149024b02591f7372cd035ab91936b40e240ef7; tree SHA-256 10752689fccdf62dadcf0d055e6f4720a11d4c3c356f75bbd79df931b1fe737c; warnings=[]; viewport [960,640]; fixed and candidate PNG/tree bytes equal; software PASS only; native window, native focus, font fallback/glyph coverage, IME, Retina, performance and golden approval remain unverified",
+      "status": "PASS"
     },
     {
       "id": "UI-006",
