@@ -55,7 +55,7 @@
 1. **文档一致性收口**：同步当前 HEAD、软件测试计数、UI-015 新基线和 `c54754e` 的 SourceItems degraded/error round-trip 记录。历史 SHA 继续保留在历史证据中。
 2. **UI-025 stale 状态设计**：`FeedStatus::Stale`、`stale-fixture` 和软件合成验收已完成。后续接入真实缓存 freshness 字段时，复用该协议并单独补充真实服务时钟证据。
 3. **桌面职责拆分**：按 State 编排、remote/history worker、Feed view model 和 UI components 拆分超过 600 行的文件。每次拆分保持接口和测试结果不变。
-4. **crawler 投影复用**：提取 desktop 内共享的 batch→contract→core→Feed 投影辅助函数，默认 fixture 与 `crawler-all-sources` 保持独立数据，并复用同一验证边界。
+4. **crawler 投影复用**：已在 `d581083` 提取 desktop 内共享的 batch→contract→core→Feed 投影辅助函数，默认 fixture 与 `crawler-all-sources` 保持独立数据，并复用同一验证边界；desktop `165/165`、workspace strict Clippy 和格式检查通过。
 5. **已授权来源低频 opt-in**：只有逐端点 rights 状态为 `approved`、策略未过期且用户显式 opt-in 后，才执行低频 transport 复核。默认启动继续使用离线 fixture。
 6. **U6 延后证据**：继续保留 release SHA、原生窗口、真实帧时间、长时间运行、安装回滚和签名证据的 `NOT_RUN` 状态，不能用 headless 或编译结果替代。
 
