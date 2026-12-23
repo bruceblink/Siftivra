@@ -1,7 +1,12 @@
+import os
 import struct
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
 import unittest
 import zlib
 
+from capture import profile, prove_offline
 from validate import COMMON, REMOTE, PNG_SIGNATURE, decode_png, pixel_diff, tree_geometry
 
 
@@ -118,6 +123,28 @@ class EvidenceTests(unittest.TestCase):
                 e["rect"][3] = float("nan")
             with self.assertRaises(ValueError):
                 tree_geometry(t, (960, 640), "feed")
+
+    def test_virtual_content_can_extend_beyond_viewport(self):
+        t = tree()
+        next(e for e in t["elements"] if e["key"] == "feed-rows")["rect"][3] = 500
+        tree_geometry(t, (960, 640), "feed")
+
+    def test_isolated_environment(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {
+            "SIFTIVRA_STORAGE_PATH": "/real/db", "HTTPS_PROXY": "bad",
+            "RUNE_INSPECT_SOCKET": "bad", "GITHUB_TOKEN": "secret",
+        }):
+            home = Path(tmp) / "home"
+            env = profile(home)
+            self.assertEqual(env["HOME"], str(home))
+            self.assertTrue(Path(env["TMPDIR"]).is_dir())
+            self.assertTrue(all(k not in env for k in ("SIFTIVRA_STORAGE_PATH",
+                "HTTPS_PROXY", "RUNE_INSPECT_SOCKET", "GITHUB_TOKEN")))
+
+    def test_offline_fails_closed_without_macos(self):
+        with patch("capture.platform.system", return_value="Linux"):
+            with self.assertRaisesRegex(ValueError, "refusing unsandboxed capture"):
+                prove_offline(None, None, None)
 
     def test_pixel_diff(self):
         self.assertEqual(pixel_diff(PIXELS, PIXELS)["changed_pixels"], 0)

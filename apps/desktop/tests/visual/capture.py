@@ -1,6 +1,5 @@
 """Collect U0.1 evidence from the pinned desktop binary on macOS; no golden."""
 import argparse
-
 import json
 import os
 import platform
@@ -42,8 +41,13 @@ def write_json(path, value):
 def run_logged(args, directory, name, *, cwd, env=None, expected=0):
     with (directory / (name + ".stdout.log")).open("wb") as out, (
             directory / (name + ".stderr.log")).open("wb") as err:
-        result = subprocess.run(args, cwd=cwd, env=env, stdout=out, stderr=err,
-                                timeout=180, check=False)
+        try:
+            result = subprocess.run(args, cwd=cwd, env=env, stdout=out, stderr=err,
+                                    timeout=180, check=False)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            write_json(directory / (name + ".command.json"),
+                       {"argv": list(map(str, args)), "exit_code": None, "error": str(exc)})
+            raise
     write_json(directory / (name + ".command.json"),
                {"argv": list(map(str, args)), "exit_code": result.returncode})
     require(result.returncode == expected,

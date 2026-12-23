@@ -7,7 +7,7 @@ from collections import Counter
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 COMMON = {
-    "workspace-sidebar", "workspace-hero", "feed-toolbar", "feed-rows",
+    "workspace-sidebar", "workspace-hero", "feed-toolbar", "feed-items", "feed-rows",
     "detail-inspector", "article-detail", "reading-summary", "source-summary",
 }
 REMOTE = {"remote-base-url", "remote-discover", "remote-refresh"}
@@ -143,7 +143,7 @@ def tree_geometry(tree, size, scene):
         geometry[key] = rect
     # On compact screens the detail is below the scrolling Feed, not required
     # to be visible in the initial viewport. Validate layout, not visibility.
-    a, b = geometry["feed-rows"], geometry["detail-inspector"]
+    a, b = geometry["feed-items"], geometry["detail-inspector"]
     if size[0] < 1200 or size[1] < 820:
         require(a[1] + a[3] <= b[1] + 0.01, "compact Feed/detail overlap")
     else:
