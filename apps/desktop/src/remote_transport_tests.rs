@@ -1,6 +1,7 @@
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -70,6 +71,49 @@ fn start_delayed_http_fixture(
     (format!("http://{address}"), started_rx, release_tx, worker)
 }
 
+struct CountingHttpFixture {
+    base_url: String,
+    request_count: Arc<AtomicUsize>,
+    request_rx: mpsc::Receiver<Vec<u8>>,
+    release_tx: mpsc::Sender<()>,
+    worker: JoinHandle<()>,
+}
+
+fn start_counting_http_fixture(body: Vec<u8>) -> CountingHttpFixture {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind counting fixture");
+    let address = listener.local_addr().expect("counting fixture address");
+    let request_count = Arc::new(AtomicUsize::new(0));
+    let (request_tx, request_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let count_for_worker = Arc::clone(&request_count);
+    let worker = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("accept counting request");
+        count_for_worker.fetch_add(1, Ordering::SeqCst);
+        let request = read_http_request(&mut stream);
+        request_tx
+            .send(request)
+            .expect("counting fixture request receiver");
+        release_rx.recv().expect("release counting response");
+        let response_headers = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        );
+        stream
+            .write_all(response_headers.as_bytes())
+            .expect("write counting response headers");
+        stream
+            .write_all(&body)
+            .expect("write counting response body");
+    });
+    CountingHttpFixture {
+        base_url: format!("http://{address}"),
+        request_count,
+        request_rx,
+        release_tx,
+        worker,
+    }
+}
+
 fn sample_item(id: &str) -> FeedItem {
     FeedItem::new(
         id,
@@ -115,9 +159,71 @@ fn default_state_stays_offline_until_explicit_remote_action() {
     assert!(state.active_remote_transport().is_some());
 
     state.cancel_remote_refresh();
-    release_tx.send(()).expect("release cancelled fixture response");
+    release_tx
+        .send(())
+        .expect("release cancelled fixture response");
     worker.join().expect("local fixture worker");
     assert!(state.remote_result.is_none());
+}
+
+#[test]
+fn discover_and_connect_only_increment_spy_after_explicit_actions() {
+    let discover = start_counting_http_fixture(FIXTURE_SOURCES_JSON.to_vec());
+    let mut state = State {
+        remote_base_url: TextEdit::new(discover.base_url.clone()),
+        appearance: crate::design_system::Appearance::Light,
+        filter_text: TextEdit::new("offline"),
+        ..State::default()
+    };
+
+    assert_eq!(discover.request_count.load(Ordering::SeqCst), 0);
+    assert!(
+        discover
+            .request_rx
+            .recv_timeout(Duration::from_millis(20))
+            .is_err()
+    );
+    state.begin_source_discovery();
+    let discover_request = discover
+        .request_rx
+        .recv_timeout(Duration::from_secs(1))
+        .expect("Discover must start the local request");
+    assert_eq!(discover.request_count.load(Ordering::SeqCst), 1);
+    assert!(String::from_utf8_lossy(&discover_request).starts_with("GET /api/v1/sources "));
+    state.cancel_remote_refresh();
+    discover
+        .release_tx
+        .send(())
+        .expect("release Discover response");
+    discover.worker.join().expect("Discover fixture worker");
+
+    let connect = start_counting_http_fixture(FIXTURE_REMOTE_BATCH_JSON.to_vec());
+    state.remote_base_url = TextEdit::new(connect.base_url.clone());
+    state.selected_source = crate::feed::ALL_SOURCES.to_owned();
+    assert_eq!(connect.request_count.load(Ordering::SeqCst), 0);
+    assert!(
+        connect
+            .request_rx
+            .recv_timeout(Duration::from_millis(20))
+            .is_err()
+    );
+    state.begin_remote_refresh();
+    let connect_request = connect
+        .request_rx
+        .recv_timeout(Duration::from_secs(1))
+        .expect("Connect must start the local request");
+    assert_eq!(connect.request_count.load(Ordering::SeqCst), 1);
+    assert!(
+        String::from_utf8_lossy(&connect_request).starts_with("POST /api/v1/sources/batch "),
+        "unexpected Connect request: {}",
+        String::from_utf8_lossy(&connect_request)
+    );
+    state.cancel_remote_refresh();
+    connect
+        .release_tx
+        .send(())
+        .expect("release Connect response");
+    connect.worker.join().expect("Connect fixture worker");
 }
 
 #[test]

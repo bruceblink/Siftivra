@@ -1,6 +1,6 @@
 # U4 远程授权与状态区分矩阵审计
 
-状态：**本地软件边界已取得证据；UI-024、UI-025 的完整矩阵仍未通过**。
+状态：**UI-024 本地软件子范围已取得计数证据；真实 UI/服务边界仍未完成。UI-025 仍未通过**。
 
 ## UI-024 远程显式授权
 
@@ -12,11 +12,16 @@
 - 取消、刷新替换和 workspace 切换执行 cancellation/fencing；
 - 非 HTTP(S) endpoint 在 transport 启动前失败，并保留旧 Feed；
 - appearance、source filter 和 title filter 不自动启动远程请求。
+- 新增 `discover_and_connect_only_increment_spy_after_explicit_actions`：本地 HTTP spy 在配置
+  endpoint、切换主题和过滤后保持 `0`；Discover 只产生一条 `GET /api/v1/sources`，Connect 只产生
+  一条 `POST /api/v1/sources/batch`；两条请求均在显式 State action 后出现，并在取消后释放。
 
-桌面测试结果为 `148/148`。测试不访问公网，不使用真实账户、token、Cookie 或生产数据。
+当前 desktop 全量测试结果为 `155/155`。该结果只表示本地软件测试；测试不访问公网，不使用真实账户、
+token、Cookie 或生产数据。
 
-完整 UI-024 步骤还要求真实 UI 的 Discover/Connect 操作、真实窗口交互和完整请求计数记录。
-这些证据尚未绑定当前矩阵，因此保持 `NOT_RUN`。
+完整 UI-024 步骤仍要求真实窗口的 Discover/Connect 点击和真实服务边界。当前新增证据只覆盖
+本地软件和 Rune headless 控件树；主会话提交后可将 UI-024 记录为软件 `PASS`，但不得写成原生或
+真实服务验收通过。
 
 ## UI-025 状态区分
 
