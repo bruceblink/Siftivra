@@ -373,8 +373,8 @@
       "fixture": "不同 scope/generation 的 mock",
       "steps": "发起旧请求切换 scope，再完成旧请求，注入重复响应",
       "expected": "只接受当前 scope/generation，旧结果不覆盖",
-      "evidence": "worker/contract logs",
-      "status": "NOT_RUN"
+      "evidence": "docs/ui/23-u4-history-boundaries.md; docs/ui/24-u4-history-matrix.md; app SHA bdb1509bef91d0336374072d3b087c68b394fba4; history_tests 18/18; late_history_result_cannot_replace_newer_result; switching_workspace_cancels_pending_history_result; late_history_event_result_cannot_replace_newer_event; event identity mismatch is rejected; query/workspace generation fencing keeps old responses from replacing current state; command: cargo test --manifest-path apps/desktop/Cargo.toml --locked -- --test-threads=1 history_tests",
+      "status": "PASS"
     },
     {
       "id": "UI-027",
@@ -399,8 +399,8 @@
       "fixture": "history-fixture，本地 HTTP mock",
       "steps": "查询、异常、空可见页、分页、取消、无 eventId",
       "expected": "合法空与错误区分；失败不推进游标；无 ID 不发 event GET",
-      "evidence": "request transcript, state, tree",
-      "status": "NOT_RUN"
+      "evidence": "docs/ui/23-u4-history-boundaries.md; docs/ui/24-u4-history-matrix.md; app SHA bdb1509; history_tests 18/18; history_loader_maps_validated_rows_to_feed_items request transcript; history_event_empty_page_advances_cursor_without_fabricating_items; workspace cancellation, late query/event fencing, error pages, cursor pagination and missing eventId load-target checks; command: cargo test --manifest-path apps/desktop/Cargo.toml --locked -- --test-threads=1 history_tests; local synthetic responses only; real service/native/persistence remain unverified",
+      "status": "PASS"
     },
     {
       "id": "UI-029",
