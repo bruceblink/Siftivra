@@ -165,7 +165,7 @@
       "fixture": "已有选中/已读/保存状态和在途 mock 请求",
       "steps": "System/Light/Dark 切换；模拟系统变化（若支持）",
       "expected": "不丢状态/焦点，依赖能力及降级有证据",
-      "evidence": "docs/ui/09-u2-adapter-evidence.md; ThemeTokens::for_appearance(false) is unit-tested, but the desktop UI still uses dark by default and no runtime theme switch has been validated.",
+      "evidence": "docs/ui/09-u2-adapter-evidence.md; docs/ui/11-u2-theme-evidence.md; explicit Dark/Light toggle and offline light scene are verified with desktop tests 127/127, theme-toggle/feed-items/detail-inspector keys, warnings=[] and distinct Light PNG/tree hashes. System/native theme listening, native focus and hardware evidence remain NOT_RUN, so this case remains NOT_RUN overall.",
       "status": "NOT_RUN"
     },
     {

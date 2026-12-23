@@ -1,7 +1,7 @@
 # Siftivra UI 重构开发与测试验收规范 V1.0
 
 日期：2026-12-23（Asia/Hong_Kong）
-状态：产品视觉方向已获用户同意；U0.1 离线基线采集已完成，详见 [U0.1 UI 离线基线证据](00-baseline.md)。UI-001 至 UI-004 为 PASS。U0.2 的软件子范围已取得独立证据；原生字体、IME、焦点和 Retina 项保持 `NOT_RUN/DEFERRED`，按当前软件优先范围不阻塞软件开发。U0.3 软件 CI/结构门禁配置已完成，本地检查见 [U0.3 软件 CI 与结构门禁记录](05-u03-ci-evidence.md)，远端 Actions 运行未轮询。U1.1 独立高保真原型已实现并通过构建、Sites 和真实浏览器软件检查，证据见 [U1.1 Siftivra 高保真原型记录](06-u1-prototype.md)；用户已于 2026-12-23 批准视觉方向，UI-008 为 PASS。U2.1 语义 token 和 U2.2 最小 adapter 已完成，本地证据见 [U2.1/U2.2 UI Kit 适配切片记录](09-u2-adapter-evidence.md)；U2 整体尚未完成，下一步为 U2.3 离线组件 gallery。本文是独立研发计划；除已记录的证据外，不代表后续代码已开发或其他门禁已通过。
+状态：产品视觉方向已获用户同意；U0.1 离线基线采集已完成，详见 [U0.1 UI 离线基线证据](00-baseline.md)。UI-001 至 UI-004 为 PASS。U0.2 的软件子范围已取得独立证据；原生字体、IME、焦点和 Retina 项保持 `NOT_RUN/DEFERRED`，按当前软件优先范围不阻塞软件开发。U0.3 软件 CI/结构门禁配置已完成，本地检查见 [U0.3 软件 CI 与结构门禁记录](05-u03-ci-evidence.md)，远端 Actions 运行未轮询。U1.1 独立高保真原型已实现并通过构建、Sites 和真实浏览器软件检查，证据见 [U1.1 Siftivra 高保真原型记录](06-u1-prototype.md)；用户已于 2026-12-23 批准视觉方向，UI-008 为 PASS。U2.1 语义 token、U2.2 最小 adapter、U2.3 离线 gallery 和显式 Dark/Light 软件切换已取得证据，分别见 [U2.1/U2.2 UI Kit 适配切片记录](09-u2-adapter-evidence.md)、[U2.3 离线组件 Gallery 记录](10-u2-gallery.md) 和 [U2.1 桌面主题切换证据](11-u2-theme-evidence.md)；System/native theme、Rune Kit 真实依赖、组件交互 golden 和原生状态仍未完成。U2 整体尚未完成。本文是独立研发计划；除已记录的证据外，不代表后续代码已开发或其他门禁已通过。
 
 ## 1. 目标、证据与范围
 
@@ -115,7 +115,7 @@ U0.3 基础 CI 加固：
 
 U1.1 当前状态：独立原型已在 `design-prototype/siftivra-v1/` 实现，使用合成数据和离线交互。构建、Sites 检查以及 1440×1024、1280×800、960×640、640×480 真实浏览器检查已记录在 [U1.1 Siftivra 高保真原型记录](06-u1-prototype.md)。用户已于 2026-12-23 批准该视觉方向，批准范围包括原型布局、颜色方向、文字层级、响应式行为和已记录的浏览器交互。该批准不包含 Rune 原生 golden、硬件能力或生产发布验收。
 
-U1.1 批准记录：原型提交 `18b3aba`；浏览器基线证据见 [U1.1 Siftivra 高保真原型记录](06-u1-prototype.md)；Design Tokens V1.0 见 [U1.1 Siftivra Design Tokens V1.0](07-u1-design-tokens.md)。U2.1 语义 token、U2.2 最小 adapter 和 U2.3 离线 gallery 已取得软件证据，分别见 [U2.1/U2.2 UI Kit 适配切片记录](09-u2-adapter-evidence.md) 和 [U2.3 离线组件 Gallery 记录](10-u2-gallery.md)。下一步需要补齐组件交互状态、真实 Rune Kit 依赖决策或保持 adapter 方案的批准记录；U2 尚未通过。
+U1.1 批准记录：原型提交 `18b3aba`；浏览器基线证据见 [U1.1 Siftivra 高保真原型记录](06-u1-prototype.md)；Design Tokens V1.0 见 [U1.1 Siftivra Design Tokens V1.0](07-u1-design-tokens.md)。U2.1 语义 token、U2.2 最小 adapter、U2.3 离线 gallery 和 Dark/Light 软件切换已取得证据，分别见 [U2.1/U2.2 UI Kit 适配切片记录](09-u2-adapter-evidence.md)、[U2.3 离线组件 Gallery 记录](10-u2-gallery.md) 和 [U2.1 桌面主题切换证据](11-u2-theme-evidence.md)。下一步需要补齐组件交互状态、真实 Rune Kit 依赖决策或保持 adapter 方案的批准记录；U2 尚未通过。
 
 ### U2：Design System 与 UI Kit（U2.1–U2.3，建议 5–8 日）
 - U2.1：语义 token、主题状态 System/Light/Dark、字号/间距、几何、图标；系统通知是否支持由 U0 证据决定，暂无能力则先提供显式主题选择；持久化偏好独立处理。主题切换不中断请求或改变阅读状态。
@@ -123,7 +123,7 @@ U1.1 批准记录：原型提交 `18b3aba`；浏览器基线证据见 [U1.1 Sift
 - U2.3：新增组件 gallery/离线视觉 scene，组件截图、语义树、键盘测试；以批准原型和实测 Rune 输出批准首批 golden，记录字体 SHA、renderer、DPI、工具链、fixture。校准 diff 阈值与负样本。
 - U2 门禁：组件必需状态全部通过，色值规则全覆盖，原生关键组件截图人工确认。业务逻辑未改，root 和 desktop 现有测试通过。
 
-U2 当前状态：U2.1 已提交 `692e2d1`，U2.2 最小 adapter 已提交 `6974ccf`，U2.3 离线 gallery 已提交 `125e310`。gallery 证据见 [U2.3 离线组件 Gallery 记录](10-u2-gallery.md)，desktop tests 为 `125/125`，结构树 `warnings=[]`。本轮未引入 `rune-kit`，未完成真实 Kit 组件运行、主题切换、hover/pressed/loading 交互和原生状态验收；详细证据见 [U2.1/U2.2 UI Kit 适配切片记录](09-u2-adapter-evidence.md)。U2 整体仍未完成。
+U2 当前状态：U2.1 已提交 `692e2d1`，U2.2 最小 adapter 已提交 `6974ccf`，U2.3 离线 gallery 已提交 `125e310`，Dark/Light 软件切换已提交 `c7a7443`。gallery 证据见 [U2.3 离线组件 Gallery 记录](10-u2-gallery.md)，主题证据见 [U2.1 桌面主题切换证据](11-u2-theme-evidence.md)，desktop tests 为 `127/127`，结构树 `warnings=[]`。本轮未引入 `rune-kit`，未完成真实 Kit 组件运行、hover/pressed/loading 交互、System/native theme 和原生状态验收；详细证据见 [U2.1/U2.2 UI Kit 适配切片记录](09-u2-adapter-evidence.md)。U2 整体仍未完成。
 
 ### U3：资讯工作台（U3.1–U3.3，建议 6–10 日）
 - U3.1：Workbench、Sidebar、Toolbar 及可用空间布局；保留 Feed、History、ReadingList、Hidden、source key；整改 no-op Refresh；不修改真实来源授权语义。
@@ -189,7 +189,7 @@ cargo run --manifest-path apps/desktop/Cargo.toml --locked -- \
   --snap evidence/history-fixture-960x640.png \
   --tree evidence/history-fixture-960x640.json
 ```
-U0.1 实际执行记录和证据索引见 [U0.1 UI 离线基线证据](00-baseline.md)。本轮已确认 UI-001 至 UI-004 为 PASS。U0.2 软件证据见 [Rune 能力核对](01-rune-capability.md)、[虚拟列表能力实验](02-virtual-list-capability.md) 和 [Rune A/B 记录](04-rune-ab-capability.md)；原生字体、输入法、焦点和缩放证据见 [原生窗口、文字与缩放能力记录](03-native-text-capability.md)，状态保持 `NOT_RUN/DEFERRED`。U0.3 软件 CI 配置和本地检查见 [U0.3 软件 CI 与结构门禁记录](05-u03-ci-evidence.md)；远端 Actions 运行未轮询。U1.1 原型软件检查见 [U1.1 Siftivra 高保真原型记录](06-u1-prototype.md)，用户已批准视觉方向。U2.1/U2.2 适配证据见 [U2.1/U2.2 UI Kit 适配切片记录](09-u2-adapter-evidence.md)；下一步为 U2.3 gallery。硬件原生证据不阻塞当前软件切片。theme/scale/fixture/interaction CLI 参数待核实后实现，不杜撰当前参数；debug headless 与 release 性能单独运行，未来 release 是否启用 devtools 需明确。
+U0.1 实际执行记录和证据索引见 [U0.1 UI 离线基线证据](00-baseline.md)。本轮已确认 UI-001 至 UI-004 为 PASS。U0.2 软件证据见 [Rune 能力核对](01-rune-capability.md)、[虚拟列表能力实验](02-virtual-list-capability.md) 和 [Rune A/B 记录](04-rune-ab-capability.md)；原生字体、输入法、焦点和缩放证据见 [原生窗口、文字与缩放能力记录](03-native-text-capability.md)，状态保持 `NOT_RUN/DEFERRED`。U0.3 软件 CI 配置和本地检查见 [U0.3 软件 CI 与结构门禁记录](05-u03-ci-evidence.md)；远端 Actions 运行未轮询。U1.1 原型软件检查见 [U1.1 Siftivra 高保真原型记录](06-u1-prototype.md)，用户已批准视觉方向。U2.1/U2.2 适配、U2.3 gallery 和 Dark/Light 软件切换证据见 [U2.1/U2.2 UI Kit 适配切片记录](09-u2-adapter-evidence.md)、[U2.3 离线组件 Gallery 记录](10-u2-gallery.md) 和 [U2.1 桌面主题切换证据](11-u2-theme-evidence.md)；下一步需要补齐真实 Kit/组件状态和批准边界。硬件原生证据不阻塞当前软件切片。theme/scale/fixture/interaction CLI 参数待核实后实现，不杜撰当前参数；debug headless 与 release 性能单独运行，未来 release 是否启用 devtools 需明确。
 
 ### 5.3 视觉差分门禁
 - 命名：<app-sha>/<rune-sha>/<platform-renderer-font-id>/<scene>/<theme>/<logical-size>@<scale>/{actual.png,tree.json,metadata.json,diff.png,log.txt}。
