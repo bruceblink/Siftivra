@@ -440,6 +440,49 @@ fn history_event_detail_loads_a_validated_first_page() {
 }
 
 #[test]
+fn history_event_empty_page_advances_cursor_without_fabricating_items() {
+    let mut state = State {
+        remote_base_url: TextEdit::new("https://fixture.test"),
+        workspace: Workspace::History,
+        ..State::default()
+    };
+    state
+        .history_event_ids
+        .insert("history-empty".into(), "event-empty".into());
+
+    state.begin_history_event_refresh_with("history-empty", |_| {
+        Ok(event_response(
+            "event-empty",
+            Some("canonical-empty"),
+            1_780_000_000_000,
+            &[],
+            Some("after-empty"),
+        ))
+    });
+    wait_for_poll(&mut state);
+
+    assert_eq!(state.status, FeedStatus::HistoryEventRefreshed);
+    assert!(state.history_event_items().is_empty());
+    assert!(state.history_event_can_load_next());
+
+    state.load_next_history_event_with(|request| {
+        assert_eq!(request.after.as_deref(), Some("after-empty"));
+        Ok(event_response(
+            "event-empty",
+            Some("canonical-empty"),
+            1_780_000_000_000,
+            &[],
+            None,
+        ))
+    });
+    wait_for_poll(&mut state);
+
+    assert_eq!(state.status, FeedStatus::HistoryEventRefreshed);
+    assert!(state.history_event_items().is_empty());
+    assert!(!state.history_event_can_load_next());
+}
+
+#[test]
 fn history_event_invalid_page_is_visible_as_an_error() {
     let mut state = State {
         remote_base_url: TextEdit::new("https://fixture.test"),
