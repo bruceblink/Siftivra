@@ -39,6 +39,10 @@
 创建 crawler worker，也不改变默认离线启动。三项来源仍是 `reviewed`，逐端点 rights approval、
 真实网络和显式 source UI opt-in 继续保持未完成。
 
+Rust Blog 的 `Tag("async")` 也有独立的 parser→contract 回归。测试验证 `source_id` 为
+`rust-blog-tag-async`、官方 URL 规范化、元数据保留以及 summary、author、descendants 清除。
+该切片将 crawler 测试计数更新为 `81/81`，仍只使用合成输入。
+
 `apps/desktop/src/crawler_outcome.rs` 定义了 crawler 结果到 Feed 的映射边界：`Parsed` 先经过 contract projection、`SourceResponse::validate` 和 core reducer；合法空结果替换为空 Feed；`NotModified` 保留旧 Feed；HTTP、解析、重定向、取消、限速和撤销失败都返回结构化 degraded 结果并保留旧 Feed。非法 URL 在 contract 层拒绝，不进入界面。
 
 ## fixture 内容
