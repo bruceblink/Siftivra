@@ -960,3 +960,19 @@ git diff --check
 ```
 
 本次文档编辑已完成 UTF-8/LF 与 `git diff --check` 检查；提交状态以交付记录为准。
+
+## 本轮 SourceBatch 本地端到端软件回归
+
+新增 `crates/siftivra-api/tests/source_roundtrip.rs`，把只读 SourceBatch 的
+builder、`FixtureTransport` 和 request-aware decoder 放入同一条本地回归路径：
+
+- `latest=true`、显式 source、column/type selector、since 和 limit 的 JSON wire
+  keys、RequestId、响应 echo 和 decode 全部匹配；
+- selector-only `latest=true` 的 partial 响应保留 omitted source 和未知 error code，
+  request-aware decode 成功；
+- 篡改 column echo 后 fail-closed。
+
+本地验证：`cargo test -p siftivra-api --locked -- --test-threads=1` 为 `72` 个测试通过，
+`cargo clippy -p siftivra-api --all-targets --locked -- -D warnings` 通过，且
+`cargo fmt --all -- --check`、`git diff --check` 通过。该切片只使用内存 fixture，
+不访问真实服务、不改变 LatestNews 契约，也不代表生产 HTTPS/TLS、DNS 或完整远端矩阵已通过。
