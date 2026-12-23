@@ -124,7 +124,7 @@ U1.1 批准记录：原型提交 `18b3aba`；浏览器基线证据见 [U1.1 Sift
 - U2.3：新增组件 gallery/离线视觉 scene，组件截图、语义树、键盘测试；以批准原型和实测 Rune 输出批准首批 golden，记录字体 SHA、renderer、DPI、工具链、fixture。校准 diff 阈值与负样本。
 - U2 门禁：组件必需状态全部通过，色值规则全覆盖，原生关键组件截图人工确认。业务逻辑未改，root 和 desktop 现有测试通过。
 
-U2 当前状态：U2.1–U2.3 的语义 token、Rune adapter、离线 gallery、主题切换、控件状态和回调边界已完成。UI-010 至 UI-013 的软件回归已完成。UI-015 当前软件视觉基线为三栏参考布局提交 `2ecd9bc`，详细规则见 [U2 参考布局详细设计规范](44-u2-reference-layout-spec.md)，旧 `b37b056` 的 14 个产品 captures 保留为历史 golden。当前基线通过 `1920×1080`/`960×640` headless tree、desktop `165/165`、workspace tests、workspace strict Clippy 和 `0` traffic-light overlap 验收。`650ecb5` 将 Article detail 与 reading action 拆到 `ui_detail_components.rs`，不改变三栏视觉基线。System/native theme 监听、真实 hover/native focus、IME、VoiceOver、Retina、真实窗口和发布验收仍未完成，以上软件证据不代表 U2 整体或发布通过。
+U2 当前状态：U2.1–U2.3 的语义 token、Rune adapter、离线 gallery、主题切换、控件状态和回调边界已完成。UI-010 至 UI-013 的软件回归已完成。UI-015 当前软件视觉基线为三栏参考布局提交 `2ecd9bc`，详细规则见 [U2 参考布局详细设计规范](44-u2-reference-layout-spec.md)，旧 `b37b056` 的 14 个产品 captures 保留为历史 golden。当前基线通过 `1920×1080`/`960×640` headless tree、desktop `165/165`、workspace tests、workspace strict Clippy 和 `0` traffic-light overlap 验收。`650ecb5` 将 Article detail 与 reading action 拆到 `ui_detail_components.rs`，`98f819a` 将响应式几何计算拆到 `ui_geometry.rs`，两次拆分均不改变三栏视觉基线。System/native theme 监听、真实 hover/native focus、IME、VoiceOver、Retina、真实窗口和发布验收仍未完成，以上软件证据不代表 U2 整体或发布通过。
 
 ### U3：资讯工作台（U3.1–U3.3，建议 6–10 日）
 - U3.1：Workbench、Sidebar、Toolbar 及可用空间布局；保留 Feed、History、ReadingList、Hidden、source key；整改 no-op Refresh；不修改真实来源授权语义。
