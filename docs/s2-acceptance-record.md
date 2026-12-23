@@ -1176,3 +1176,46 @@ PYTHONDONTWRITEBYTECODE=1 python3 apps/desktop/tests/visual/audit_ui_tokens.py
 ```
 
 需要回退该项代码时可以运行 `git revert 0a1e693c459613e172475f33852ed6b89d568bed`。本项没有完成完整 S2、U5 或 U6 验收。其他平台和辅助技术检查仍待执行。
+
+## 2026-12-24 History 缓存新鲜度与启动恢复
+
+代码提交 `5c2ec3cb0d1b2f752469c3ec8bd1c2c19a8631e6` 已推送到 `main`。桌面候选二进制 SHA-256 为 `404c28b636f36682c47ed58a199d0d332a8822f3d67329f8d94b3e25632af301`。本切片按现有 `CachePolicy` 读取已保存的 `fetched_at_ms`。缓存不超过 7 天时标为已保存。缓存超过 7 天时仍可用于本次失败回退，并显示陈旧标记。时间戳超前当前时间 60 秒以上时拒绝显示。边界值由确定性测试覆盖。
+
+每次 History 搜索都保存请求票据、规范化服务地址和完整搜索条件。较早搜索的缓存无法覆盖新搜索。用户取消搜索、切换工作区或编辑请求条件后，尚未返回的旧缓存不会再显示。用户仍在 History 工作区内编辑搜索条件时，已经显示的文章会保留，并标注来自上一搜索范围。当前请求成功返回时，网络结果优先应用。合法空结果也会清除当前旧文章和缓存状态提示。网络请求先失败且请求范围仍一致时，应用可以显示本地文章。错误提示保留网络失败诊断，并同时说明屏幕当前显示的是已保存或陈旧历史。加载事件详情时，缓存来源提示继续可见。
+
+缓存读取、响应格式与搜索条件校验以及文章映射仍在 History 持久化 worker 中完成。应用用文章搜索响应已有的 `meta.generatedAt` 作为快照时间，没有新增时间字段。显式 SQLite worker 正在启动时，只暂存最近一条已校验的成功响应。History worker 就绪后，应用写入该响应。SessionOnly 状态不暂存网络快照。确定性回归先在 `PersistenceState::Starting` 复现合法空成功丢失问题，再验证连续两次成功只写入最新一份空响应。该修复没有更改 SQLite schema、缓存保留期限或自动清理行为。
+
+验证环境为 macOS `27.2.1`（build `26B131`）ARM64、Rust `1.100.1` 和固定 Rune revision `32ca207562f0f043d00773373f914f389ac7dc34`。根工作区格式、全 target 检查、严格 Clippy、构建和串行测试通过，根工作区测试为 `343/343`。桌面格式、全 target 检查、严格 Clippy、构建和串行测试通过，桌面测试为 `213/213`。视觉 Python 测试为 `53/53`。UI token 审核扫描 `52` 个非注册表 Rust 文件并通过。`git diff --check` 通过。根和桌面 Cargo.lock 均未变化。
+
+本地模拟服务使用 ARM64 `nginx:1.31.9-alpine`，镜像摘要为 `sha256:fb4658584bd9a916ffb6f6e365f97c25cfdb2923801f551ea08356e695f14ff7`，只监听 `127.0.0.1:61007`。5 项隔离 SQLite 与离屏回归全部通过。超过未来容差的时间戳在加载和网络失败后均不进入文章列表。超过 7 天的快照在 HTTP `503` 后保留，并显示陈旧提示。验收时仍在 7 天内的快照在 HTTP `503` 后显示为已保存历史，同时保留实际错误。HTTP `200` 合法空响应清除旧文章和状态提示，并在 SQLite 中替换为零条文章的响应。
+
+最终构建的真实 macOS 窗口通过 Computer Use 读取并操作。界面复核了陈旧快照与近期快照遇到请求失败时的文章及错误提示，服务地址编辑后的“previous saved history”提示，合法空结果对旧行和错误提示的清除，以及未来时间戳在请求加载和失败后的拒绝。窗口退出后确认验收实例已结束。本地 SQLite 检查通过 `PRAGMA quick_check`，schema version 为 `2`。原有 `desktop/local/default` Saved 记录保持原值。离屏检查和原生窗口检查均绑定桌面候选二进制 SHA-256。
+
+本地验收工作目录为 `/var/folders/w4/9yt8jwwd0_55l5fcs1j14hc80000gn/T/siftivra-history-cache-5x8lou90/`。5 项离屏结果摘要位于 `history-acceptance/results.json`，SHA-256 为 `5a34fbb8d060d59cf6a95619375443fe743254dff43d817871d92e82f015e92d`。验证入口为 `verify-history-acceptance.py`，目录中保留各场景的结构树、PNG、隔离 SQLite 和日志。本地模拟 HTTP 请求日志 SHA-256 为 `8c7945754c9e657de41cae2d713e80924ba144a688b0b9486088b18565373347`。检查结束后，Compose 容器和网络已移除，监听端口也已关闭。
+
+同一代码提交的 U3 窄宽窗口、主题和工作区离屏矩阵通过 `50/50`。正式清单为 `u3-acceptance/manifest.json`，SHA-256 为 `cab4f03aea38c06a69ab2900e8b8f314fa460e159221e0db80acd42d897c031c`。文章详情与阅读操作矩阵通过 `4/4`。正式清单为 `u4-detail-acceptance/manifest.json`，SHA-256 为 `1242a64fc59535df322ead9be2da394b77b0e45c9acf37f3ec2cdfa6b56c9754`。两份离屏清单均将原生状态记录为 `NOT_RUN`。本节的真实窗口复核是独立的 History 交互证据，未更改两份清单的状态。
+
+复跑命令如下。模拟服务 Compose 文件位于本机验收临时目录。
+
+```sh
+cargo fmt --all -- --check
+cargo check --workspace --all-targets --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo build --workspace --locked
+cargo test --workspace --locked --quiet -- --test-threads=1
+
+cargo fmt --manifest-path apps/desktop/Cargo.toml -- --check
+cargo check --manifest-path apps/desktop/Cargo.toml --all-targets --locked
+cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -D warnings
+cargo test --manifest-path apps/desktop/Cargo.toml --locked --quiet -- --test-threads=1
+cargo build --manifest-path apps/desktop/Cargo.toml --locked --target-dir apps/desktop/target
+
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s apps/desktop/tests/visual -q
+PYTHONDONTWRITEBYTECODE=1 python3 apps/desktop/tests/visual/audit_ui_tokens.py
+
+docker compose -p siftivra-history-cache -f /var/folders/w4/9yt8jwwd0_55l5fcs1j14hc80000gn/T/siftivra-history-cache-5x8lou90/compose.yaml up -d --pull never --wait --wait-timeout 35
+python3 /var/folders/w4/9yt8jwwd0_55l5fcs1j14hc80000gn/T/siftivra-history-cache-5x8lou90/verify-history-acceptance.py apps/desktop/target/debug/siftivra-desktop
+docker compose -p siftivra-history-cache -f /var/folders/w4/9yt8jwwd0_55l5fcs1j14hc80000gn/T/siftivra-history-cache-5x8lou90/compose.yaml down --remove-orphans -t 2
+```
+
+需要回退该项代码时可以运行 `git revert 5c2ec3cb0d1b2f752469c3ec8bd1c2c19a8631e6`。本项只验收所列的 History 缓存和桌面矩阵。完整 S2、U5 和 U6 仍未完成。真实 LatestNews 服务、其他平台、VoiceOver、输入法和 Retina 验收均未执行。
