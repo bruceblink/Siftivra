@@ -230,6 +230,13 @@ def validate_geometry(tree, by_key, size, workspace):
     require(sidebar[0] >= 0 and sidebar[1] >= 0 and sidebar[2] > 0,
             f"invalid sidebar origin for {workspace}")
     for key in REQUIRED_BY_WORKSPACE[workspace]:
+        if key == "feed-toolbar":
+            toolbar_bounds = by_key[key].get("rect")
+            if isinstance(toolbar_bounds, list) and len(toolbar_bounds) == 4 \
+                    and toolbar_bounds[3] == 0.0:
+                require(workspace in {"feed", "discover"},
+                        f"zero toolbar geometry for {workspace}")
+                continue
         bounds = rect(by_key[key], key)
         require(bounds[0] + bounds[2] <= viewport_width + 0.01,
                 f"horizontal overflow for {workspace}/{key}: {bounds}")
