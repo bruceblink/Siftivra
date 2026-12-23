@@ -1,6 +1,6 @@
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -12,10 +12,29 @@ use crate::state::State;
 
 static REMOTE_FEED_FIXTURE_LOCK: Mutex<()> = Mutex::new(());
 
-fn fixture_lock() -> std::sync::MutexGuard<'static, ()> {
-    REMOTE_FEED_FIXTURE_LOCK
-        .lock()
-        .expect("remote feed fixture lock")
+fn recover_lock<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
+    match lock.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    }
+}
+
+fn fixture_lock() -> MutexGuard<'static, ()> {
+    recover_lock(&REMOTE_FEED_FIXTURE_LOCK)
+}
+
+#[test]
+fn poisoned_fixture_lock_can_be_recovered_without_hiding_the_original_panic() {
+    let lock = Arc::new(Mutex::new(()));
+    let worker_lock = Arc::clone(&lock);
+    let worker = thread::spawn(move || {
+        let _guard = worker_lock.lock().expect("local fixture lock");
+        panic!("synthetic fixture failure");
+    });
+
+    assert!(worker.join().is_err(), "the synthetic worker must fail");
+    drop(recover_lock(&lock));
+    assert!(lock.lock().is_err(), "the original poison marker must remain visible");
 }
 
 fn batch_body(partial: bool, source_id: Option<&str>, message: &str) -> Vec<u8> {
