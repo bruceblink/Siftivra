@@ -13,7 +13,7 @@
 
 ## 当前候选证据
 
-- 代码工作树：当前未提交候选，等待主会话验收。
+- 候选代码提交：`2ecd9bc`，已由主线提交并纳入当前文档基线 `223b782`。
 - 场景：`refreshed`，本地合成 fixture。
 - 输出目录：`/tmp/siftivra-ui-reference.mGxMgI/`
 - `1920×1080` PNG SHA-256：
