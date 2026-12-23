@@ -19,7 +19,10 @@ from validate import decode_png, require, sha
 
 RUNE = "32ca207562f0f043d00773373f914f389ac7dc34"
 TOOLCHAIN = "1.100.1"
-SIZES = ((1920, 1080), (1200, 820), (960, 640))
+# Keep the approved initial/minimum sizes and capture both sides of the
+# responsive width/height thresholds.  The exact threshold remains wide, while
+# the immediately smaller dimension exercises the compact branch.
+SIZES = ((1920, 1080), (1200, 820), (1199, 820), (1200, 819), (960, 640))
 SCENES = {
     "feed": "refreshed",
     "history": "history-fixture",
