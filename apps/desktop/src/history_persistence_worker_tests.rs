@@ -10,6 +10,7 @@ use rune::TextEdit;
 use siftivra_api::ArticleSearchRequest;
 use siftivra_core::feed::FeedItem;
 use siftivra_core::reading::ReadingStatus;
+use siftivra_core::refresh::RefreshGate;
 
 use crate::feed::{FeedStatus, HistorySearchResult, HistorySnapshotWrite};
 use crate::history_persistence::{HistoryPersistence, history_scope};
@@ -17,6 +18,9 @@ use crate::history_persistence_worker::{self, Event};
 use crate::state::{PersistenceState, State, Workspace};
 
 static TEMP_DATABASE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+#[path = "history_persistence_worker_tests/cache_hydration.rs"]
+mod cache_hydration;
 
 const HISTORY_SEARCH_JSON: &[u8] = br#"{
     "data": {
@@ -92,6 +96,10 @@ fn request(query: &str) -> ArticleSearchRequest {
         since: None,
         limit: 20,
     }
+}
+
+fn ticket() -> siftivra_core::refresh::Ticket {
+    RefreshGate::default().start().expect("refresh ticket")
 }
 
 fn payload_for(query: &str) -> Vec<u8> {
@@ -182,139 +190,6 @@ fn setup_keeps_existing_history_worker_until_quiesced() {
 }
 
 #[test]
-fn worker_saves_and_hydrates_validated_snapshot_after_reopen() {
-    let database = TempDatabase::new();
-    let first = history_persistence_worker::spawn(database.path.clone(), notify(), 0);
-    wait_ready(&first);
-    first
-        .try_save(
-            "https://fixture.test".to_owned(),
-            request("rust"),
-            1_780_000_000_000,
-            HISTORY_SEARCH_JSON.to_vec(),
-        )
-        .expect("valid history snapshot should be queued");
-    assert!(matches!(wait_event(&first), Event::WriteApplied));
-    drop(first);
-
-    let reopened = history_persistence_worker::spawn(database.path.clone(), notify(), 0);
-    wait_ready(&reopened);
-    reopened
-        .try_hydrate("https://fixture.test".to_owned(), request("rust"))
-        .expect("history hydration should be queued");
-    match wait_event(&reopened) {
-        Event::Hydrated {
-            base_url,
-            request,
-            payload,
-        } => {
-            assert_eq!(base_url, "https://fixture.test");
-            assert_eq!(request.query, "rust");
-            assert_eq!(payload, HISTORY_SEARCH_JSON);
-        }
-        other => panic!("unexpected history worker event: {}", event_name(&other)),
-    }
-}
-
-#[test]
-fn worker_keeps_queries_isolated() {
-    let database = TempDatabase::new();
-    let worker = history_persistence_worker::spawn(database.path.clone(), notify(), 0);
-    wait_ready(&worker);
-    for (query, payload) in [
-        ("rust", payload_for("rust")),
-        ("cargo", payload_for("cargo")),
-    ] {
-        worker
-            .try_save(
-                "https://fixture.test".to_owned(),
-                request(query),
-                1_780_000_000_000,
-                payload,
-            )
-            .expect("history snapshot should be queued");
-        assert!(matches!(wait_event(&worker), Event::WriteApplied));
-    }
-    worker
-        .try_hydrate("https://fixture.test".to_owned(), request("cargo"))
-        .expect("cargo hydration should be queued");
-    match wait_event(&worker) {
-        Event::Hydrated {
-            request, payload, ..
-        } => {
-            assert_eq!(request.query, "cargo");
-            assert!(
-                String::from_utf8(payload)
-                    .expect("payload is utf8")
-                    .contains("\"query\": \"cargo\"")
-            );
-        }
-        other => panic!("unexpected history worker event: {}", event_name(&other)),
-    }
-    worker
-        .try_hydrate("https://fixture.test".to_owned(), request("rust"))
-        .expect("rust hydration should be queued");
-    match wait_event(&worker) {
-        Event::Hydrated {
-            request, payload, ..
-        } => {
-            assert_eq!(request.query, "rust");
-            assert!(
-                String::from_utf8(payload)
-                    .expect("payload is utf8")
-                    .contains("\"query\": \"rust\"")
-            );
-        }
-        other => panic!("unexpected history worker event: {}", event_name(&other)),
-    }
-}
-
-#[test]
-fn worker_keeps_base_urls_isolated() {
-    let database = TempDatabase::new();
-    let worker = history_persistence_worker::spawn(database.path.clone(), notify(), 0);
-    wait_ready(&worker);
-    let second_payload = String::from_utf8(HISTORY_SEARCH_JSON.to_vec())
-        .expect("history fixture is utf8")
-        .replace("history-1", "history-2")
-        .into_bytes();
-    for (base_url, payload) in [
-        ("https://first.example.test", HISTORY_SEARCH_JSON.to_vec()),
-        ("https://second.example.test", second_payload.clone()),
-    ] {
-        worker
-            .try_save(
-                base_url.to_owned(),
-                request("rust"),
-                1_780_000_000_000,
-                payload,
-            )
-            .expect("history snapshot should be queued");
-        assert!(matches!(wait_event(&worker), Event::WriteApplied));
-    }
-
-    for (base_url, expected_payload) in [
-        ("https://first.example.test", HISTORY_SEARCH_JSON.to_vec()),
-        ("https://second.example.test", second_payload),
-    ] {
-        worker
-            .try_hydrate(base_url.to_owned(), request("rust"))
-            .expect("history hydration should be queued");
-        match wait_event(&worker) {
-            Event::Hydrated {
-                base_url: hydrated_base_url,
-                payload,
-                ..
-            } => {
-                assert_eq!(hydrated_base_url, base_url);
-                assert_eq!(payload, expected_payload);
-            }
-            other => panic!("unexpected history worker event: {}", event_name(&other)),
-        }
-    }
-}
-
-#[test]
 fn invalid_payload_is_visible_and_not_persisted() {
     let database = TempDatabase::new();
     let worker = history_persistence_worker::spawn(database.path.clone(), notify(), 0);
@@ -332,7 +207,7 @@ fn invalid_payload_is_visible_and_not_persisted() {
         other => panic!("unexpected history worker event: {}", event_name(&other)),
     }
     worker
-        .try_hydrate("https://fixture.test".to_owned(), request("rust"))
+        .try_hydrate(ticket(), "https://fixture.test".to_owned(), request("rust"))
         .expect("empty hydration should be queued");
     for _ in 0..100 {
         if let Some(event) = worker.try_event() {

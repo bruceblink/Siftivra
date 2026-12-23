@@ -16,6 +16,8 @@ use crate::feed::{FeedStatus, history_request, history_result_from_payload, load
 use crate::history_state::history_fixture_scene;
 use crate::state::{State, Workspace, history_scene_with_inputs};
 
+#[path = "history_tests/cache_fallback.rs"]
+mod cache_fallback;
 #[path = "history_tests/event_tests.rs"]
 mod event_tests;
 

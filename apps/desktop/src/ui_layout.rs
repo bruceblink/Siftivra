@@ -73,18 +73,29 @@ fn status_notice_label(state: &State) -> Option<(&'static str, String)> {
         | FeedStatus::HistoryEventError(_) => "Error",
         FeedStatus::RemoteDegraded(_) => "Partial",
         FeedStatus::Stale => "Stale",
+        FeedStatus::HistoryRefreshed | FeedStatus::HistoryEventRefreshed
+            if state.workspace == Workspace::History && state.history_cache_notice().is_some() =>
+        {
+            "Info"
+        }
         _ => return None,
     };
     Some((category, status_message(state)))
 }
 
 fn status_message(state: &State) -> String {
-    match &state.status {
+    let status = match &state.status {
         FeedStatus::RemoteDegraded(degraded) => {
             degraded.label_with_previous_feed_retained(!state.feed_items.is_empty())
         }
         status => status.label(),
+    };
+    if state.workspace == Workspace::History
+        && let Some(cache_notice) = state.history_cache_notice()
+    {
+        return format!("{status} · {cache_notice}");
     }
+    status
 }
 
 fn empty_state_label(state: &State) -> Option<&'static str> {

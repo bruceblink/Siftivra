@@ -11,7 +11,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 
 use siftivra_api::ArticleSearchRequest;
+use siftivra_core::refresh::Ticket;
 
+use crate::feed::{HistorySearchResult, history_result_from_payload};
 use crate::history_persistence::{HistoryPersistence, HistoryPersistenceError};
 
 const COMMAND_CAPACITY: usize = 32;
@@ -20,6 +22,7 @@ pub(crate) type Notify = Arc<dyn Fn() + Send + Sync + 'static>;
 
 enum Command {
     Hydrate {
+        ticket: Ticket,
         base_url: String,
         request: ArticleSearchRequest,
     },
@@ -34,9 +37,11 @@ enum Command {
 
 pub(crate) enum Event {
     Hydrated {
+        ticket: Ticket,
         base_url: String,
         request: ArticleSearchRequest,
-        payload: Vec<u8>,
+        fetched_at_ms: i64,
+        result: Result<Box<HistorySearchResult>, String>,
     },
     Ready,
     WriteApplied,
@@ -67,6 +72,7 @@ pub(crate) enum SendError {
 impl Handle {
     pub(crate) fn try_hydrate(
         &self,
+        ticket: Ticket,
         base_url: String,
         request: ArticleSearchRequest,
     ) -> Result<(), SendError> {
@@ -78,7 +84,11 @@ impl Handle {
             return Err(SendError::WorkerStopped);
         }
         self.sender
-            .try_send(Command::Hydrate { base_url, request })
+            .try_send(Command::Hydrate {
+                ticket,
+                base_url,
+                request,
+            })
             .map_err(map_send_error)
     }
 
@@ -193,23 +203,28 @@ fn run_worker(
 
     while let Ok(command) = command_receiver.recv() {
         match command {
-            Command::Hydrate { base_url, request } => {
-                match persistence.hydrate(&base_url, &request) {
-                    Ok(Some(payload)) => send_event(
+            Command::Hydrate {
+                ticket,
+                base_url,
+                request,
+            } => match persistence.hydrate_with_timestamp(&base_url, &request) {
+                Ok(Some((fetched_at_ms, payload))) => {
+                    let result = history_result_from_payload(&request, &payload).map(Box::new);
+                    send_event(
                         &event_sender,
                         &notify,
                         Event::Hydrated {
+                            ticket,
                             base_url,
                             request,
-                            payload,
+                            fetched_at_ms,
+                            result,
                         },
-                    ),
-                    Ok(None) => {}
-                    Err(error) => {
-                        send_event(&event_sender, &notify, Event::Error(format_error(error)))
-                    }
+                    )
                 }
-            }
+                Ok(None) => {}
+                Err(error) => send_event(&event_sender, &notify, Event::Error(format_error(error))),
+            },
             Command::Save {
                 base_url,
                 request,

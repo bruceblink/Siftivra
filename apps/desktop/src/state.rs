@@ -165,6 +165,8 @@ pub(crate) struct State {
     pub(crate) reading_persistence_ready: bool,
     pub(crate) history_persistence_ready: bool,
     pub(crate) history_event_ids: BTreeMap<String, String>,
+    pub(crate) history_cache_attempt: Option<crate::history_state::HistoryCacheAttempt>,
+    pub(crate) history_cache_display: Option<crate::history_state::HistoryCacheDisplay>,
     pub(crate) history_event_session: Option<siftivra_core::archive::Session>,
     pub(crate) history_event_id: Option<String>,
     pub(crate) history_event_items: Vec<FeedItem>,
@@ -219,6 +221,8 @@ impl Default for State {
             reading_persistence_ready: false,
             history_persistence_ready: false,
             history_event_ids: BTreeMap::new(),
+            history_cache_attempt: None,
+            history_cache_display: None,
             history_event_session: None,
             history_event_id: None,
             history_event_items: Vec::new(),
@@ -397,6 +401,7 @@ impl State {
 
     pub(crate) fn clear_history_results(&mut self) {
         self.history_results_base_url = None;
+        self.history_cache_display = None;
         self.history_event_ids.clear();
         self.history_event_session = None;
         self.history_event_id = None;

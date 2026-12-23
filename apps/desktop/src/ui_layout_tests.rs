@@ -1,11 +1,12 @@
-use rune::{Key, KeyEvent, Tx};
+use rune::{Key, KeyEvent, TextEdit, Tx};
 
 use super::ui_geometry::{
     MIN_FEED_WIDTH, ResponsiveLayout, responsive_geometry, responsive_layout, toolbar_stacks,
 };
-use super::{empty_state_label, status_notice_label};
+use super::{empty_state_label, status_message, status_notice_label};
 use crate::design_system::Appearance;
-use crate::feed::FeedStatus;
+use crate::feed::{FeedStatus, history_request};
+use crate::history_state::{HistoryCacheDisplay, HistoryCacheFreshness};
 use crate::remote_feed_result::{RemoteDegradedState, RemoteErrorDetail, RemoteFeedResult};
 use crate::state::{State, Workspace};
 use crate::ui::{filtered_items_for_state, on_key};
@@ -322,6 +323,51 @@ fn status_notice_is_visible_for_loading_error_and_partial_states() {
         Some(("Stale", "Stale cache · refresh recommended".to_owned()))
     );
     assert!(status_notice_label(&status(FeedStatus::RemoteRefreshed)).is_none());
+}
+
+#[test]
+fn history_cache_freshness_is_visible_with_the_existing_status_notice() {
+    let mut state = State {
+        workspace: Workspace::History,
+        status: FeedStatus::HistoryError("offline".to_owned()),
+        remote_base_url: TextEdit::new("https://fixture.test/".to_owned()),
+        history_query: TextEdit::new("rust".to_owned()),
+        history_cache_display: Some(HistoryCacheDisplay {
+            base_url: "https://fixture.test".to_owned(),
+            request: history_request("rust"),
+            freshness: HistoryCacheFreshness::Saved,
+        }),
+        ..State::default()
+    };
+    let (_, message) = status_notice_label(&state).expect("History error remains announced");
+    assert!(message.contains("Remote history error: offline"));
+    assert!(message.contains("Showing saved history"));
+
+    state.history_query.text = "cargo".to_owned();
+    state
+        .history_cache_display
+        .as_mut()
+        .expect("display")
+        .freshness = HistoryCacheFreshness::Stale;
+    assert!(status_message(&state).contains("Showing previous stale history"));
+
+    state.status = FeedStatus::HistoryLoading;
+    assert_eq!(
+        status_notice_label(&state).map(|(category, _)| category),
+        Some("Loading")
+    );
+    state.status = FeedStatus::HistoryEventLoading;
+    let (category, message) = status_notice_label(&state).expect("event loading notice");
+    assert_eq!(category, "Loading");
+    assert!(message.contains("Showing previous stale history"));
+    state.status = FeedStatus::HistoryEventError("offline".to_owned());
+    let (category, message) = status_notice_label(&state).expect("event error notice");
+    assert_eq!(category, "Error");
+    assert!(message.contains("Showing previous stale history"));
+    state.status = FeedStatus::HistoryEventRefreshed;
+    let (category, message) = status_notice_label(&state).expect("saved status persists");
+    assert_eq!(category, "Info");
+    assert!(message.contains("Showing previous stale history"));
 }
 
 #[test]

@@ -10,7 +10,8 @@ use std::path::Path;
 use siftivra_api::ArticleSearchRequest;
 use siftivra_contract::{ArticleSearchResponse, HistoryValidationError, normalize_history_since};
 use siftivra_storage::{
-    CacheWriteOutcome, HistorySearchScope, HistorySearchScopeInput, Storage, StorageError,
+    CacheWriteOutcome, HistorySearchScope, HistorySearchScopeInput, HistorySearchSnapshot, Storage,
+    StorageError,
 };
 
 const NODE_SCOPE: &str = "desktop";
@@ -51,11 +52,37 @@ impl HistoryPersistence {
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn hydrate(
         &self,
         base_url: &str,
         request: &ArticleSearchRequest,
     ) -> Result<Option<Vec<u8>>, HistoryPersistenceError> {
+        let Some(snapshot) = self.read_complete_snapshot(base_url, request)? else {
+            return Ok(None);
+        };
+        validate_payload(request, &snapshot.payload)?;
+        Ok(Some(snapshot.payload))
+    }
+
+    /// Returns a complete stored snapshot and its persisted timestamp.
+    /// The worker validates and converts the payload away from the UI thread.
+    pub(crate) fn hydrate_with_timestamp(
+        &self,
+        base_url: &str,
+        request: &ArticleSearchRequest,
+    ) -> Result<Option<(i64, Vec<u8>)>, HistoryPersistenceError> {
+        let Some(snapshot) = self.read_complete_snapshot(base_url, request)? else {
+            return Ok(None);
+        };
+        Ok(Some((snapshot.fetched_at_ms, snapshot.payload)))
+    }
+
+    fn read_complete_snapshot(
+        &self,
+        base_url: &str,
+        request: &ArticleSearchRequest,
+    ) -> Result<Option<HistorySearchSnapshot>, HistoryPersistenceError> {
         let scope = history_scope(base_url, request)?;
         let Some(snapshot) = self
             .storage
@@ -67,8 +94,7 @@ impl HistoryPersistence {
         if !snapshot.complete {
             return Ok(None);
         }
-        validate_payload(request, &snapshot.payload)?;
-        Ok(Some(snapshot.payload))
+        Ok(Some(snapshot))
     }
 
     pub(crate) fn save(

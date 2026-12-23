@@ -271,7 +271,7 @@ impl State {
                         base_url,
                         query,
                         result,
-                    } => self.apply_history_result(base_url, query, result),
+                    } => self.apply_history_request_result(ticket, base_url, query, result),
                     RemotePayload::HistoryEvent {
                         base_url,
                         request,
@@ -312,6 +312,7 @@ impl State {
     pub(crate) fn cancel_remote_refresh(&mut self) {
         self.refresh.cancel();
         self.remote_result = None;
+        self.history_cache_attempt = None;
         if let Some(mut control) = self.remote_control.take() {
             control.cancel_and_fence();
         }
