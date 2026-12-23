@@ -75,6 +75,8 @@ fn main() {
             ("history", history_scene),
             ("history-fixture", history_fixture_scene),
             ("light", State::light_scene),
+            ("reading-list", State::reading_list_scene),
+            ("hidden", State::hidden_scene),
             ("ui-gallery", gallery_scene),
         ],
         setup: Some(setup),

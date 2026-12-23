@@ -113,22 +113,32 @@ pub(super) fn refresh_action(state: &State, theme: ThemeTokens) -> El {
             state.begin_history_refresh_with_snapshot(query, load_remote_history_snapshot);
         });
     }
-    let label = if state.workspace == Workspace::Feed {
+    let enabled = state.workspace == Workspace::Feed;
+    let semantics = refresh_control_semantics(state.workspace);
+    let label = if enabled {
         "Refresh local fixture"
     } else {
-        "Refresh local fixture (Feed workspace only)"
+        "Refresh unavailable"
     };
-    let refresh_button = button(
-        "refresh",
-        "↻ Refresh",
-        theme,
-        ControlSemantics::interactive(),
-    )
-    .label(label);
-    if state.workspace == Workspace::Feed {
+    let refresh_button = button("refresh", "↻ Refresh", theme, semantics).label(label);
+    if enabled {
         refresh_button.on_press(|state: &mut State| state.refresh_fixture())
     } else {
-        refresh_button.on_press(|_: &mut State| {})
+        refresh_button
+    }
+}
+
+fn refresh_control_semantics(workspace: Workspace) -> ControlSemantics {
+    if workspace == Workspace::Feed {
+        ControlSemantics::interactive()
+    } else {
+        ControlSemantics {
+            focusable: false,
+            disabled: true,
+            selected: false,
+            pressed: false,
+            loading: false,
+        }
     }
 }
 
@@ -442,4 +452,17 @@ pub(super) fn brand(theme: ThemeTokens) -> El {
                 .child(text("Siftivra").font(type_::TITLE).color(theme.text))
                 .child(text("Discover what matters").color(theme.text_secondary)),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::refresh_control_semantics;
+    use crate::state::Workspace;
+
+    #[test]
+    fn refresh_is_interactive_only_in_feed_workspace() {
+        assert!(refresh_control_semantics(Workspace::Feed).accepts_activation());
+        assert!(!refresh_control_semantics(Workspace::ReadingList).accepts_activation());
+        assert!(!refresh_control_semantics(Workspace::Hidden).accepts_activation());
+    }
 }

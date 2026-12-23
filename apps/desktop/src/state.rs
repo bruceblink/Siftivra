@@ -208,6 +208,24 @@ impl State {
         state.refresh_fixture();
     }
 
+    pub(crate) fn reading_list_scene(state: &mut Self) {
+        state.refresh_fixture();
+        if let Some(item) = state.feed_items.first() {
+            let article_id = item.id.clone();
+            state.set_reading_status(&article_id, ReadingStatus::Saved);
+        }
+        state.set_workspace(Workspace::ReadingList);
+    }
+
+    pub(crate) fn hidden_scene(state: &mut Self) {
+        state.refresh_fixture();
+        if let Some(item) = state.feed_items.first() {
+            let article_id = item.id.clone();
+            state.set_reading_status(&article_id, ReadingStatus::Hidden);
+        }
+        state.set_workspace(Workspace::Hidden);
+    }
+
     pub(crate) fn refresh_fixture(&mut self) {
         self.cancel_remote_refresh();
         if let Some(ticket) = self.refresh.start() {
