@@ -6,6 +6,7 @@
 #![cfg_attr(target_os = "macos", allow(linker_messages))]
 
 mod crawler_catalog;
+mod crawler_all_sources;
 mod crawler_fixture;
 mod crawler_outcome;
 mod design_system;
@@ -53,6 +54,7 @@ use rune::AppSpec;
 use state::{
     State, discover_remote_sources_scene, history_scene, poll, refresh_remote_scene, setup,
 };
+use crawler_all_sources::all_sources_scene;
 use ui::{gallery_scene, on_key, view};
 
 pub use feed::load_remote_items;
@@ -80,6 +82,7 @@ fn main() {
             ("reading-list", State::reading_list_scene),
             ("hidden", State::hidden_scene),
             ("mixed-language", State::mixed_language_scene),
+            ("crawler-all-sources", all_sources_scene),
             ("ui-gallery", gallery_scene),
         ],
         setup: Some(setup),

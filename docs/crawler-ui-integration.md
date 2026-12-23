@@ -22,6 +22,23 @@
 
 桌面侧栏还显示只读的 `crawler-status` 区域。它列出 Hacker News、GitHub 和 Rust Blog 的 `reviewed` metadata-only 状态，并明确显示 `approval required`。该区域不接受任意 URL，不创建 worker，也不改变默认离线行为。只有完成人工批准后，后续切片才可以把对应 endpoint 交给 `CrawlerRuntime`。
 
+## 全来源离线联调场景
+
+新增独立的 `crawler-all-sources` Rune scene，用于在不改变默认 `refreshed` 场景和 UI-015
+视觉基线的前提下检查所有已实现的 Rust source adapter。该场景使用有界合成响应，依次执行：
+
+1. Hacker News `topstories` ID 列表、`HackerNewsRequestPlan` 和 item 响应合并；
+2. Rust Blog `Main` 与 `InsideRust` RSS/Atom source policy；
+3. GitHub release API 与 commit API parser；
+4. 每个 batch 的 contract projection、`SourceResponse::validate`、core reducer 和 Rune
+   `State`/Feed 映射。
+
+场景输出 6 条文章，覆盖 `hackernews`、`rust-blog`、`rust-blog-inside-rust`、
+`github-release` 和 `github-commit` 五个 source identity。测试确认文章 ID 不重复、source
+选项完整、首条文章可选中，且错误不会绕过既有 contract/core 边界。该场景不打开 socket、不
+创建 crawler worker，也不改变默认离线启动。三项来源仍是 `reviewed`，逐端点 rights approval、
+真实网络和显式 source UI opt-in 继续保持未完成。
+
 `apps/desktop/src/crawler_outcome.rs` 定义了 crawler 结果到 Feed 的映射边界：`Parsed` 先经过 contract projection、`SourceResponse::validate` 和 core reducer；合法空结果替换为空 Feed；`NotModified` 保留旧 Feed；HTTP、解析、重定向、取消、限速和撤销失败都返回结构化 degraded 结果并保留旧 Feed。非法 URL 在 contract 层拒绝，不进入界面。
 
 ## fixture 内容
@@ -50,7 +67,7 @@ cargo test --manifest-path apps/desktop/Cargo.toml --locked -- --test-threads=1
 cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -D warnings
 ```
 
-当前桌面测试为 118/118。真实 HTTPS/TLS、DNS/IP rebinding、真实来源显式 opt-in、原生窗口手工操作和真实服务 UI 联调仍未执行。
+当前桌面测试为 164/164。真实 HTTPS/TLS、DNS/IP rebinding、真实来源显式 opt-in、原生窗口手工操作和真实服务 UI 联调仍未执行。
 
 ## 当前提交的 Rune headless 验收
 
