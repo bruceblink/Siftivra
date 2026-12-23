@@ -178,8 +178,8 @@
       "fixture": "UI 源码",
       "steps": "检查非白名单模块中直接色值及样式常量",
       "expected": "不得新增未注册颜色；例外说明并经过审阅",
-      "evidence": "docs/ui/29-u2-token-rule-audit.md; apps/desktop/tests/visual/audit_ui_tokens.py; repository source audit passes with design_system.rs as the only color registry; clean and direct-oklcha negative samples pass/fail as expected; final app SHA must be bound by the integrating commit before changing status; Rune rendering, native focus and golden evidence remain unverified.",
-      "status": "NOT_RUN"
+      "evidence": "docs/ui/29-u2-token-rule-audit.md; app SHA b9652bc; audit_ui_tokens.py scans 34 non-registry Rust files and passes; direct Python regression passes clean and direct-oklcha negative samples; pytest runner was not executed because pytest is not installed; software PASS only; Rune rendering, native focus, approved golden and system theme evidence remain unverified",
+      "status": "PASS"
     },
     {
       "id": "UI-012",
