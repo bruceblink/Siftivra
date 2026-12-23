@@ -151,6 +151,8 @@ U4.1 当前状态：提交 `2aa7cb4` 增加 ArticleDetail ReadingToolbar，提�
 
 U4.2 当前状态：状态区分软件切片已完成，桌面测试为 `146/146`。测试覆盖离线默认、本地刷新、Partial/Error、旧 Feed 保留和合法空结果，证据见 [U4 状态区分软件证据](21-u4-state-visibility.md)。当前 `FeedStatus` 没有 `Stale` 枚举，因此本切片不把 stale 结果标记为 fresh。UI-025 和 U4 整体仍未通过；真实服务、乱序响应、取消、持久化和原生验收仍未完成。
 
+U4.2 增量状态：显式远程授权测试为 `148/148`，覆盖默认离线、显式开始、取消、fencing、workspace 切换和非法 endpoint，证据见 [U4 显式远程授权软件证据](23-u4-remote-optin.md)。History 定向测试为 `18/18`，覆盖旧结果、workspace 取消、无 `eventId`、错误页和合法空页 cursor，证据见 [U4 History 取消、乱序和事件分页软件证据](23-u4-history-boundaries.md)。这些证据只覆盖本地软件边界，UI-024/UI-026/UI-028、真实服务和 U4 整体门禁仍未完成。
+
 ### U4：详情阅读、搜索与信息发现（U4.1–U4.2，建议 4–7 日）
 - U4.1：ArticleDetail/ReadingToolbar、来源与绝对时间、外链和 Save/Read/Hide；全文无契约则只展示已有内容；Markdown 仅在实际可获得且可信/可安全渲染的数据存在时启用。禁止未经用户动作自动打开链接。
 - U4.2：本地 filter 与 History 远端查询在 UI 中明确区分；加载、错误、合法空、部分失败、取消、重试、陈旧缓存明确呈现；保留事件分页、稳定 scope、拒绝过期结果，远程 Discover/Connect 显式且可取消。
