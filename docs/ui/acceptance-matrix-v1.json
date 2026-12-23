@@ -165,7 +165,7 @@
       "fixture": "已有选中/已读/保存状态和在途 mock 请求",
       "steps": "System/Light/Dark 切换；模拟系统变化（若支持）",
       "expected": "不丢状态/焦点，依赖能力及降级有证据",
-      "evidence": "docs/ui/09-u2-adapter-evidence.md; docs/ui/11-u2-theme-evidence.md; explicit Dark/Light toggle and offline light scene are verified with desktop tests 127/127, theme-toggle/feed-items/detail-inspector keys, warnings=[] and distinct Light PNG/tree hashes. System/native theme listening, native focus and hardware evidence remain NOT_RUN, so this case remains NOT_RUN overall.",
+      "evidence": "docs/ui/09-u2-adapter-evidence.md; docs/ui/11-u2-theme-evidence.md; docs/ui/28-u2-theme-software.md; explicit Dark/Light toggle and offline light scene are verified with theme_tests::appearance_toggle_preserves_feed_reading_and_pending_remote_state; the main commit must rebind the integrated desktop test count and app SHA. Feed, selection, ReadingStatus, remote loading/pending receiver, endpoint, theme-toggle/feed-items/detail-inspector keys and warnings=[] remain stable. System/native theme listening, native focus and hardware evidence remain NOT_RUN; final app SHA is pending integration.",
       "status": "NOT_RUN"
     },
     {

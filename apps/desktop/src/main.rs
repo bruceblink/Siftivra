@@ -44,6 +44,8 @@ mod remote_transport_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod theme_tests;
+#[cfg(test)]
 mod window_tests;
 
 use history_state::history_fixture_scene;
