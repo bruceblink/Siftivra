@@ -1112,3 +1112,30 @@ UI 验收结束后，已运行
 
 上述结果只覆盖本地 SourceBatch wire status、界面状态转换和本轮 macOS mock 交互。它不证明
 服务端 freshness header、真实服务时钟、缓存年龄、其他平台或 U5/U6；S2 整体保持未通过。
+
+## 2026-12-24 Feed 响应请求范围核验
+
+代码提交 `142c32e2c643d42b5209de5ad96eb531add97e33` 已推送到 `main`。桌面候选二进制 SHA-256 为 `9df8bb574e1ea88ace1d8b081bd267ac9f07023ceb9c743dc4e773016cb8e1a4`。Feed 响应现在携带请求开始时规范化的服务地址和原始来源筛选。来源发现响应携带请求开始时的规范化服务地址。请求完成后，应用先核对这些值再更新状态。服务地址或 Feed 来源筛选已变更时，界面显示重新发起操作的诊断，保留原文章、来源列表、选中项和阅读状态。等价的尾部斜线写法仍通过核验。用户需要再次显式执行 Connect 或 Discover 才会请求新地址。
+
+对照基线为 `8b58f53dcd13197fedd4044655a1e766065491eb`，基线桌面二进制 SHA-256 为 `4a991d32e486f2cd458201808a77273e642b3c9d6c3a914f0ad6519eb7c658c9`。
+
+修复前新增的四项延迟 HTTP 回归中有三项按预期失败，定向测试为 `7/10`。失败分别覆盖请求等待时修改服务地址、修改 Feed 来源筛选，以及修改来源发现服务地址。尾部斜线规范等价地址用例通过。修复后增加筛选变化时来源发现仍成功的用例，`remote_transport_tests` 为 `11/11`，桌面串行测试为 `194/194`。
+
+验证环境为 macOS `27.2.1`（build `26B131`）ARM64、Rust `1.100.1` 和 Rune revision `32ca207562f0f043d00773373f914f389ac7dc34`。根工作区 fmt、严格 Clippy、build 和串行测试均通过，根工作区测试为 `340/340`。桌面 fmt、all-targets check、严格 Clippy、build 和串行测试均通过。视觉 Python 测试为 `53/53`，UI token 审核扫描 `47` 个非注册表 Rust 文件并通过，`git diff --check` 通过。
+
+本地合成 mock 使用 ARM64 `nginx:1.31.9-alpine`，镜像 ID 为 `sha256:fb4658584bd9a916ffb6f6e365f97c25cfdb2923801f551ea08356e695f14ff7`，绑定 `127.0.0.1:61005`。隔离 Feed 响应延迟约 `11` 秒，来源目录响应延迟约 `13` 秒。修复前原生窗口的 /old Feed 响应在界面已改为 /new 后覆盖四篇现有文章。修复后用同一场景复验，旧结果显示 `remote feed scope changed; refresh again`，原四篇文章、已选文章和 `Saved 1` 仍保留。手动 Connect 后，界面加载 /new 下的 `B explicitly refreshed article`。旧地址的来源发现响应显示 `source discovery scope changed; discover again`，保留原来源与文章。手动 Discover 后才加载 `B mock source`。
+
+原生复验只在地址变化时检查 Feed 和 Discover。Feed 来源筛选变化、等价尾部斜线和 Discover 期间的来源筛选变化由软件回归检查。请求访问日志位于 `/var/folders/w4/9yt8jwwd0_55l5fcs1j14hc80000gn/T/siftivra-remote-scope-7kkzbxdz/mock-requests.log`，SHA-256 为 `83ad81a551dcc7807440b9a47e623710457f0936e119fd0e7ede275c9de0559c`。编辑地址未触发额外请求。验收后已退出隔离应用并删除 mock 容器和 Compose 网络，端口无残留。本轮没有访问真实服务。完整 S2、U5 和 U6 仍未完成。
+
+复跑命令如下。mock Compose 文件和测试响应位于本机验收临时目录。
+
+```sh
+cargo test --manifest-path apps/desktop/Cargo.toml --locked remote_transport_tests:: -- --test-threads=1
+cargo test --manifest-path apps/desktop/Cargo.toml --locked --quiet -- --test-threads=1
+cargo test --workspace --locked --quiet -- --test-threads=1
+
+docker compose -p siftivra-scope-check -f /var/folders/w4/9yt8jwwd0_55l5fcs1j14hc80000gn/T/siftivra-remote-scope-7kkzbxdz/compose.yaml up -d --pull never --wait --wait-timeout 35
+docker compose -p siftivra-scope-check -f /var/folders/w4/9yt8jwwd0_55l5fcs1j14hc80000gn/T/siftivra-remote-scope-7kkzbxdz/compose.yaml down --remove-orphans -t 2
+```
+
+回退该实现可以运行 `git revert 142c32e2c643d42b5209de5ad96eb531add97e33`。

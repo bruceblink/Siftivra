@@ -42,3 +42,5 @@ cargo test --manifest-path apps/desktop/Cargo.toml --locked \\
 本记录证明软件层显式授权、请求计数、取消和 fencing。UI-024 已记录为软件 `PASS`，但真实 LatestNews 服务、TLS/DNS、生产配额、
 真实窗口点击和原生辅助技术仍未执行。Rune headless 树已验证 Discover/Connect 控件的稳定 key、
 role、focusable 和 explicit opt-in label；该树证据不等价于原生窗口点击。该软件 PASS 不代表 U4 整体通过。
+
+2026-12-24 延迟 mock 验证了 Feed 和来源发现响应的地址范围。地址变化时，旧响应不会替换现有文章或来源。详见 [S2 Feed 响应请求范围核验](../s2-acceptance-record.md#2026-12-24-feed-响应请求范围核验)。
