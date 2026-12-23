@@ -217,7 +217,7 @@
       "fixture": "操作菜单",
       "steps": "键盘打开/移动/关闭，Escape 返回焦点；禁用项尝试触发",
       "expected": "操作路径有效、关闭回到触发器、禁用项目无副作用",
-      "evidence": "focus tree, commands, screenshots",
+      "evidence": "docs/ui/29-u2-menu-dialog-boundary.md; current desktop view has persistent Button/IconButton/TextInput controls but no Menu/Dialog state or approved product path; UI-014 remains NOT_RUN until a concrete menu/dialog flow is approved and implemented with trigger focus return, keyboard movement, Escape close and disabled-item fail-closed tests",
       "status": "NOT_RUN"
     },
     {
