@@ -11,7 +11,7 @@ const SIDEBAR_SEARCH_STYLE: TextStyle = TextStyle::new(16.0, 400.0);
 
 fn remote_context(state: &State, theme: ThemeTokens) -> El {
     let catalog_status = status_label(state.crawler_catalog);
-    let body = if state.crawler_catalog.first().is_some()
+    let body = if !state.crawler_catalog.is_empty()
         && state
             .crawler_catalog
             .iter()

@@ -86,11 +86,7 @@ fn detail_open_url(item: &FeedItem) -> Option<&str> {
     safe_external_url(&item.url)
 }
 
-fn detail_header(
-    selected_item: Option<&FeedItem>,
-    state: &State,
-    theme: ThemeTokens,
-) -> El {
+fn detail_header(selected_item: Option<&FeedItem>, state: &State, theme: ThemeTokens) -> El {
     let mut actions = row().gap(6.0);
     if let Some(item) = selected_item {
         let status = state.reading_status(&item.id);
@@ -335,7 +331,10 @@ mod tests {
             "engineering",
         );
 
-        assert_eq!(detail_open_url(&valid), Some("https://example.test/article"));
+        assert_eq!(
+            detail_open_url(&valid),
+            Some("https://example.test/article")
+        );
         assert_eq!(detail_open_url(&invalid), None);
     }
 }

@@ -14,8 +14,8 @@ use siftivra_core::reading::{ArticleKey, ReadingScope, ReadingStatus, ReadingSto
 use siftivra_core::refresh::{RefreshGate, Ticket};
 use siftivra_core::virtual_feed::{RowKey, ScrollAnchor, VirtualFeedWindow};
 
-use crate::crawler_catalog::{CrawlerSourceSummary, reviewed_sources};
 use crate::crawler_all_sources::load_all_crawler_fixture_items;
+use crate::crawler_catalog::{CrawlerSourceSummary, reviewed_sources};
 use crate::crawler_fixture::load_mixed_language_fixture_items;
 use crate::design_system::Appearance;
 use crate::feed::{
@@ -739,7 +739,8 @@ impl State {
     }
 
     pub(crate) fn set_workspace(&mut self, workspace: Workspace) {
-        let leaving_discover = self.workspace == Workspace::Discover && workspace == Workspace::Feed;
+        let leaving_discover =
+            self.workspace == Workspace::Discover && workspace == Workspace::Feed;
         if self.workspace != workspace {
             self.cancel_remote_refresh();
             self.workspace = workspace;

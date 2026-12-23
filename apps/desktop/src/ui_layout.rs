@@ -230,12 +230,7 @@ fn feed_panel(
         .shrink()
         .min_w(0.0)
         .gap(6.0)
-        .child(hero_panel(
-            state,
-            visible_count,
-            theme,
-            stack_toolbar_rows,
-        ))
+        .child(hero_panel(state, visible_count, theme, stack_toolbar_rows))
         .children(status_notice(state, theme))
         .child(toolbar(state, status, theme, stack_toolbar_rows))
         .child(
@@ -381,16 +376,11 @@ fn window_chrome(theme: ThemeTokens) -> El {
         .center_y()
         .justify_between()
         .fill(theme.chrome)
-        .child(
-            row()
-                .key("window-chrome-controls")
-                .gap(6.0)
-                .children([
-                    text("●").color(theme.danger),
-                    text("●").color(theme.warning),
-                    text("●").color(theme.success),
-                ]),
-        )
+        .child(row().key("window-chrome-controls").gap(6.0).children([
+            text("●").color(theme.danger),
+            text("●").color(theme.warning),
+            text("●").color(theme.success),
+        ]))
         .child(text("Siftivra").color(theme.text_secondary))
         .child(el().size(42.0, 1.0).fill(theme.chrome))
 }

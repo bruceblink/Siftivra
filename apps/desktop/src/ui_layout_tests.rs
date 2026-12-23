@@ -169,7 +169,10 @@ fn keyboard_selection_and_detail_clear_are_stable_in_each_workspace() {
             .map(|item| item.id.clone())
             .expect("workspace fixture must contain a first article");
         assert!(on_key(&mut state, &KeyEvent::from(Key::Down), &mut tx));
-        assert_eq!(state.selected_item.as_deref(), Some(expected_first_id.as_str()));
+        assert_eq!(
+            state.selected_item.as_deref(),
+            Some(expected_first_id.as_str())
+        );
         assert!(on_key(&mut state, &KeyEvent::from(Key::Escape), &mut tx));
         assert!(state.selected_item.is_none());
         assert!(!on_key(&mut state, &KeyEvent::from(Key::Enter), &mut tx));

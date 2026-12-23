@@ -135,41 +135,38 @@ impl ThemeTokens {
     /// on the approved blue surface so both appearances meet the text ratio.
     pub(crate) fn for_appearance(dark: bool) -> Self {
         let base = tok::theme(dark);
-        let (bg, card, card_border, text, text_secondary, separator, chrome, surface, sidebar) = if dark {
-            (
-                oklcha(0.204236, 0.008553, 264.367, 1.0),
-                oklcha(0.251994, 0.009884, 268.285, 1.0),
-                oklcha(0.317953, 0.012747, 272.986, 1.0),
-                oklcha(0.949971, 0.003999, 286.323, 1.0),
-                oklcha(0.773779, 0.014545, 272.641, 1.0),
-                oklcha(0.317953, 0.012747, 272.986, 1.0),
-                oklcha(0.170000, 0.010000, 268.000, 1.0),
-                oklcha(0.251994, 0.009884, 268.285, 1.0),
-                oklcha(0.230805, 0.010112, 268.242, 1.0),
-            )
-        } else {
-            (
-                base.bg,
-                base.card,
-                base.card_border,
-                base.text,
-                base.text_secondary,
-                base.separator,
-                base.bg,
-                base.card,
-                base.card,
-            )
-        };
+        let (bg, card, card_border, text, text_secondary, separator, chrome, surface, sidebar) =
+            if dark {
+                (
+                    oklcha(0.204236, 0.008553, 264.367, 1.0),
+                    oklcha(0.251994, 0.009884, 268.285, 1.0),
+                    oklcha(0.317953, 0.012747, 272.986, 1.0),
+                    oklcha(0.949971, 0.003999, 286.323, 1.0),
+                    oklcha(0.773779, 0.014545, 272.641, 1.0),
+                    oklcha(0.317953, 0.012747, 272.986, 1.0),
+                    oklcha(0.170000, 0.010000, 268.000, 1.0),
+                    oklcha(0.251994, 0.009884, 268.285, 1.0),
+                    oklcha(0.230805, 0.010112, 268.242, 1.0),
+                )
+            } else {
+                (
+                    base.bg,
+                    base.card,
+                    base.card_border,
+                    base.text,
+                    base.text_secondary,
+                    base.separator,
+                    base.bg,
+                    base.card,
+                    base.card,
+                )
+            };
         let accent = if dark {
             oklcha(0.692303, 0.068296, 260.677, 1.0)
         } else {
             oklcha(0.540766, 0.140126, 255.185, 1.0)
         };
-        let accent_text = if dark {
-            bg
-        } else {
-            oklcha(1.0, 0.0, 0.0, 1.0)
-        };
+        let accent_text = if dark { bg } else { oklcha(1.0, 0.0, 0.0, 1.0) };
         let selected = if dark {
             oklcha(0.339271, 0.023180, 274.901, 1.0)
         } else {

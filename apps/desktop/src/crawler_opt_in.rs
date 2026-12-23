@@ -39,11 +39,7 @@ fn approved_opted_in_endpoint() -> Result<(), String> {
         .opt_in("synthetic-github", "release-fixture", SYNTHETIC_NOW_MILLIS)
         .map_err(|error| format!("synthetic opt-in failed: {error}"))?;
     registry
-        .endpoint_for_schedule(
-            "synthetic-github",
-            "release-fixture",
-            SYNTHETIC_NOW_MILLIS,
-        )
+        .endpoint_for_schedule("synthetic-github", "release-fixture", SYNTHETIC_NOW_MILLIS)
         .map(|_| ())
         .map_err(|error| format!("synthetic scheduling boundary failed: {error}"))
 }
@@ -91,7 +87,9 @@ mod tests {
             ))
             .expect("synthetic endpoint policy is valid");
         let mut registry = SourceRegistry::default();
-        registry.register(source).expect("synthetic source is valid");
+        registry
+            .register(source)
+            .expect("synthetic source is valid");
 
         assert!(matches!(
             registry.endpoint_for_schedule(
@@ -119,11 +117,7 @@ mod tests {
             .opt_in("synthetic-github", "release-fixture", SYNTHETIC_NOW_MILLIS)
             .expect("explicit opt-in is valid");
         let endpoint = registry
-            .endpoint_for_schedule(
-                "synthetic-github",
-                "release-fixture",
-                SYNTHETIC_NOW_MILLIS,
-            )
+            .endpoint_for_schedule("synthetic-github", "release-fixture", SYNTHETIC_NOW_MILLIS)
             .expect("approved opted-in endpoint is schedulable");
         assert_eq!(endpoint.source_id, "synthetic-github");
         assert_eq!(endpoint.endpoint_id, "release-fixture");

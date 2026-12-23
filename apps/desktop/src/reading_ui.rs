@@ -35,11 +35,23 @@ fn source_names(item: &FeedItem) -> String {
 }
 
 fn row_subtitle(item: &FeedItem) -> &'static str {
-    if item.source_ids.iter().any(|source| source.contains("hackernews")) {
+    if item
+        .source_ids
+        .iter()
+        .any(|source| source.contains("hackernews"))
+    {
         "Distributed systems"
-    } else if item.source_ids.iter().any(|source| source.contains("rust-blog")) {
+    } else if item
+        .source_ids
+        .iter()
+        .any(|source| source.contains("rust-blog"))
+    {
         "Language and tooling"
-    } else if item.source_ids.iter().any(|source| source.contains("github")) {
+    } else if item
+        .source_ids
+        .iter()
+        .any(|source| source.contains("github"))
+    {
         "Release and source updates"
     } else {
         "Engineering and reliability"
@@ -138,26 +150,18 @@ pub(crate) fn feed_item_row(
         ReadingStatus::Saved
     };
     let status_label = reading_status_label(reading_status);
-    let content = col()
-        .w_full()
+    let content = col().w_full().grow(1.0).gap(3.0).padding(10.0);
+    let mut metadata_row = row().w_full().gap(6.0).center_y().child(
+        text(format!(
+            "Source: {} · Time: {} · Status: {status_label}",
+            source_names(item),
+            item.published_at,
+        ))
         .grow(1.0)
-        .gap(3.0)
-        .padding(10.0);
-    let mut metadata_row = row()
-        .w_full()
-        .gap(6.0)
-        .center_y()
-        .child(
-            text(format!(
-                "Source: {} · Time: {} · Status: {status_label}",
-                source_names(item),
-                item.published_at,
-            ))
-            .grow(1.0)
-            .font(ROW_METADATA_STYLE)
-            .color(theme.text_secondary)
-            .wrap_anywhere(),
-        );
+        .font(ROW_METADATA_STYLE)
+        .color(theme.text_secondary)
+        .wrap_anywhere(),
+    );
     if selected {
         metadata_row = metadata_row.child(reading_action_button(
             &item.id,
@@ -190,7 +194,9 @@ pub(crate) fn feed_item_row(
                 .wrap_anywhere(),
         );
     let item_row = if selected {
-        item_row.child(el().w(3.0).h_full().fill(theme.focus)).child(content)
+        item_row
+            .child(el().w(3.0).h_full().fill(theme.focus))
+            .child(content)
     } else {
         item_row.child(content)
     };

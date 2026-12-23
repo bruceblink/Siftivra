@@ -79,7 +79,11 @@ pub(super) fn workspace_nav_button(
         .center_y()
         .radius(7.0)
         .fill(if active { theme.selected } else { theme.card })
-        .child(text(format!("{icon}  {label}")).font(NAV_STYLE).color(text_color))
+        .child(
+            text(format!("{icon}  {label}"))
+                .font(NAV_STYLE)
+                .color(text_color),
+        )
 }
 
 fn workspace_nav_key(label: &str) -> &'static str {
@@ -198,11 +202,19 @@ pub(super) fn hero_panel(
     let (title, eyebrow, description) = workspace_copy(state.workspace);
     let mut title_block = col().gap(2.0);
     if !eyebrow.is_empty() {
-        title_block = title_block.child(text(eyebrow).font(SECTION_STYLE).color(theme.text_secondary));
+        title_block = title_block.child(
+            text(eyebrow)
+                .font(SECTION_STYLE)
+                .color(theme.text_secondary),
+        );
     }
     let title_block = title_block
         .child(text(title).font(HERO_TITLE_STYLE).color(theme.text))
-        .child(text(description).font(HERO_BODY_STYLE).color(theme.text_secondary));
+        .child(
+            text(description)
+                .font(HERO_BODY_STYLE)
+                .color(theme.text_secondary),
+        );
     let heading = if stack_rows {
         col()
             .w_full()
@@ -217,24 +229,18 @@ pub(super) fn hero_panel(
             .child(refresh_action(state, theme))
     };
     let status_label = bounded_status_label(state);
-    let tabs = row()
-        .gap(5.0)
-        .children([
-            pill("All", true, theme),
-            pill("Unread", false, theme),
-            pill("Latest", false, theme),
-        ]);
+    let tabs = row().gap(5.0).children([
+        pill("All", true, theme),
+        pill("Unread", false, theme),
+        pill("Latest", false, theme),
+    ]);
     let status = pill(
         format!("{visible_count} visible · {status_label}"),
         false,
         theme,
     );
     let status_pills = if stack_rows {
-        col()
-            .w_full()
-            .gap(5.0)
-            .child(tabs.w_full())
-            .child(status)
+        col().w_full().gap(5.0).child(tabs.w_full()).child(status)
     } else {
         row().w_full().gap(5.0).children([tabs, status])
     };

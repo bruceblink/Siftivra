@@ -42,15 +42,14 @@ const REVIEWED_SOURCES: [CrawlerSourceSummary; 3] = [
     },
 ];
 
-const SYNTHETIC_APPROVED_OPTED_IN_SOURCES: [CrawlerSourceSummary; 1] =
-    [CrawlerSourceSummary {
-        source_id: "synthetic-github",
-        label: "Synthetic GitHub",
-        endpoint_id: "release-fixture",
-        host: "fixture.example",
-        status: "Approved",
-        scope: "synthetic-test-fixture",
-    }];
+const SYNTHETIC_APPROVED_OPTED_IN_SOURCES: [CrawlerSourceSummary; 1] = [CrawlerSourceSummary {
+    source_id: "synthetic-github",
+    label: "Synthetic GitHub",
+    endpoint_id: "release-fixture",
+    host: "fixture.example",
+    status: "Approved",
+    scope: "synthetic-test-fixture",
+}];
 
 pub(crate) fn reviewed_sources() -> &'static [CrawlerSourceSummary] {
     &REVIEWED_SOURCES
@@ -61,12 +60,10 @@ pub(crate) fn synthetic_approved_opted_in_sources() -> &'static [CrawlerSourceSu
 }
 
 pub(crate) fn status_label(sources: &[CrawlerSourceSummary]) -> String {
-    if sources
-        .first()
-        .is_some()
+    if !sources.is_empty()
         && sources
-        .iter()
-        .all(|source| source.status == "Approved" && source.scope == "synthetic-test-fixture")
+            .iter()
+            .all(|source| source.status == "Approved" && source.scope == "synthetic-test-fixture")
     {
         return format!(
             "Synthetic fixture · approved · explicit opt-in · {} source(s)",
