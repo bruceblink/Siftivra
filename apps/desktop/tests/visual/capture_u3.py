@@ -46,6 +46,12 @@ REQUIRED_BY_WORKSPACE = {
     "reading-list": REQUIRED_COMMON | {"detail-empty"},
     "hidden": REQUIRED_COMMON | {"detail-empty"},
 }
+WORKSPACE_NAV_KEYS = {
+    "feed": "workspace-feed",
+    "history": "workspace-history",
+    "reading-list": "workspace-reading-list",
+    "hidden": "workspace-hidden",
+}
 SANDBOX = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network*)"]
 
 
@@ -148,6 +154,28 @@ def require_control(by_key, key, *, role, focusable=True, disabled=False,
                 f"missing label text for {key}: {element.get('label')}")
 
 
+def validate_workspace_navigation(by_key, workspace):
+    """Require stable sidebar keys and exactly one selected workspace."""
+    selected_key = WORKSPACE_NAV_KEYS[workspace]
+    for name, key in WORKSPACE_NAV_KEYS.items():
+        element = by_key.get(key)
+        require(element is not None, f"missing workspace navigation key {key}")
+        require(element.get("role") == "button",
+                f"wrong role for workspace navigation {key}")
+        require(element.get("focusable") is True,
+                f"workspace navigation is not focusable: {key}")
+        selected = element.get("itemSelected", False) is True
+        label = element.get("label") or ""
+        if key == selected_key:
+            require(selected, f"workspace navigation is not selected: {key}")
+            require("(selected)" in label,
+                    f"selected workspace label is incomplete: {key}")
+        else:
+            require(not selected, f"unexpected selected workspace: {key}")
+            require("(selected)" not in label,
+                    f"unselected workspace label is selected: {key}")
+
+
 def validate_action_semantics(by_key, workspace):
     """Check key actions are reachable and unavailable refresh is fail-closed."""
     require_control(by_key, "theme-toggle", role="button",
@@ -248,6 +276,7 @@ def capture(root, binary, out, scratch, workspace, scene, size, theme):
     run_logged(SANDBOX + args, directory, cwd=home, env=env)
     _, image = decode_png((directory / "actual.png").read_bytes(), size)
     tree, by_key = tree_elements(directory / "tree.json", size, workspace)
+    validate_workspace_navigation(by_key, workspace)
     validate_action_semantics(by_key, workspace)
     geometry = validate_geometry(tree, by_key, size, workspace)
     entry = {
