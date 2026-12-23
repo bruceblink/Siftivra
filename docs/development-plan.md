@@ -68,6 +68,14 @@
 - 1920x1080、1280x820、960x640、720x480 的 headless tree `warnings` 均为空；真实窗口截图确认未选中和 Down 后选中状态。交通灯覆盖品牌块是原型效果，因此 `--chrome` 日志保留对应提示。
 - 刷新后的默认状态继续不选中文章，以保持现有键盘 Down 和 Escape 语义。真实来源请求、手工拖动窗口和逐端点授权仍属于后续或非阻塞边界，S2 不标记完成。
 
+### LatestNews 原型第二轮交互与响应式对齐（2026-12-22）
+
+- Feed 远程地址、`Discover sources` 和 `Connect service` 仅在 Feed 工作区显示。History 仅保留 `history-query`，ReadingList 和 Hidden 不显示 Feed 远程入口。
+- History event detail 已统一右栏卡片的宽度、圆角、内边距和表面。Source distribution 标题增加可见数量间距。
+- `960x640`、`720x480` 的 compact Feed 最小高度调整为 `700` logical px，避免 Feed 内容与右栏重叠。Feed 和 `history-fixture` headless tree 的 `warnings` 均为空。
+- 第三轮几何修复为 compact right rail 设置明确父高度。Feed、ReadingList、Hidden 使用 `520` logical px，History 使用 `660` logical px。`960x640`、`720x480` 的 Feed items 底部为 `772`，right rail 从 `790` 开始，子卡片顺序和父高度均已核验。
+- ReadingList 和 Hidden 的 Hero 刷新按钮保留原型层级，按钮不执行 Feed 刷新。该切片不改变默认刷新无选中项的键盘语义。
+
 范围调整（2026-12-21）：正式 account/login、Keychain 生命周期、桌面 app lock/unlock 和本机数据加密不属于当前主线。默认运行路径保持 `SessionOnly`；显式路径使用 plain SQLite。公开 LatestNews article-search 的 `q=rust` 与 `q=rust&source=hackernews` 样本均返回 `event_ids=0`，因此未发送 event GET；这是公开测试数据限制。事件 endpoint 未执行，仅保留为 eventId 出现后的可选后续审查，不作为当前 S2 必需验收；本地 contract/fixture 已完成事件分页验证。后续主线聚焦真实 UI/响应式验收、远端显式 opt-in、worker recovery 和完整服务兼容性。
 
 ## 软件层与平台层验收分层（2026-12-21）

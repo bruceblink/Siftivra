@@ -241,59 +241,63 @@ fn toolbar(
             .h(36.0)
             .on_edit(|state: &mut State| &mut state.history_query)
     });
-    let remote_base_input = text_input(&state.remote_base_url, tok::type_::BODY)
-        .key("remote-base-url")
-        .label("Remote base URL (explicit opt-in)")
-        .placeholder(DEFAULT_REMOTE_BASE_URL, theme.text_secondary)
-        .single_line()
-        .w_full()
-        .h(40.0)
-        .on_edit(|state: &mut State| &mut state.remote_base_url);
-    let remote_discover_button = el()
-        .key("remote-discover")
-        .role("button")
-        .label("Discover remote sources (explicit opt-in)")
-        .focusable(true)
-        .size(180.0, 44.0)
-        .radius(12.0)
-        .center()
-        .fill(theme.bg)
-        .on_press(|state: &mut State| state.begin_source_discovery())
-        .child(text("Discover sources").color(theme.text));
-    let remote_connect_button = el()
-        .key("remote-refresh")
-        .role("button")
-        .label("Connect to real service (explicit opt-in)")
-        .focusable(true)
-        .size(180.0, 44.0)
-        .radius(12.0)
-        .center()
-        .fill(theme.bg)
-        .on_press(|state: &mut State| state.begin_remote_refresh())
-        .child(text("Connect service").color(theme.text));
-    let remote_controls = if compact_width {
-        col()
+    let remote_controls = (state.workspace == Workspace::Feed).then(|| {
+        let remote_base_input = text_input(&state.remote_base_url, tok::type_::BODY)
+            .key("remote-base-url")
+            .label("Remote base URL (explicit opt-in)")
+            .placeholder(DEFAULT_REMOTE_BASE_URL, theme.text_secondary)
+            .single_line()
             .w_full()
-            .gap(8.0)
-            .child(remote_base_input)
-            .child(
-                row()
-                    .w_full()
-                    .gap(8.0)
-                    .children([remote_discover_button, remote_connect_button]),
-            )
-    } else {
-        col()
-            .w_full()
-            .gap(10.0)
-            .child(remote_base_input)
-            .child(
-                row()
-                    .w_full()
-                    .gap(10.0)
-                    .children([remote_discover_button, remote_connect_button]),
-            )
-    };
+            .h(40.0)
+            .on_edit(|state: &mut State| &mut state.remote_base_url);
+        let remote_discover_button = el()
+            .key("remote-discover")
+            .role("button")
+            .label("Discover remote sources (explicit opt-in)")
+            .focusable(true)
+            .size(180.0, 44.0)
+            .radius(12.0)
+            .center()
+            .fill(theme.bg)
+            .on_press(|state: &mut State| state.begin_source_discovery())
+            .child(text("Discover sources").color(theme.text));
+        let remote_connect_button = el()
+            .key("remote-refresh")
+            .role("button")
+            .label("Connect to real service (explicit opt-in)")
+            .focusable(true)
+            .size(180.0, 44.0)
+            .radius(12.0)
+            .center()
+            .fill(theme.bg)
+            .on_press(|state: &mut State| state.begin_remote_refresh())
+            .child(text("Connect service").color(theme.text));
+        if compact_width {
+            col()
+                .w_full()
+                .gap(8.0)
+                .child(remote_base_input)
+                .child(
+                    row()
+                        .w_full()
+                        .gap(8.0)
+                        .children([remote_discover_button, remote_connect_button]),
+                )
+        } else {
+            col()
+                .w_full()
+                .gap(10.0)
+                .child(remote_base_input)
+                .child(
+                    row()
+                        .w_full()
+                        .gap(10.0)
+                        .children([remote_discover_button, remote_connect_button]),
+                )
+        }
+    });
+    let remote_access_label = (state.workspace == Workspace::Feed)
+        .then(|| text("Remote access · explicit opt-in").color(theme.text_secondary));
     let mut action_buttons = Vec::new();
     if let Some(retry_persistence_button) = retry_persistence_button {
         action_buttons.push(retry_persistence_button);
@@ -336,8 +340,8 @@ fn toolbar(
         .fill(theme.bg)
         .child(scope_row)
         .child(filter_row)
-        .child(text("Remote access · explicit opt-in").color(theme.text_secondary))
-        .child(remote_controls)
+        .children(remote_access_label)
+        .children(remote_controls)
         .children(history_query_input)
         .child(row().gap(8.0).children(action_buttons))
 }
@@ -416,7 +420,7 @@ fn feed_panel(
                 .child(feed_rows),
         );
     if compact_width {
-        panel = panel.min_h(420.0);
+        panel = panel.min_h(700.0);
     } else {
         panel = panel.h_full();
     }
@@ -444,7 +448,16 @@ fn right_rail(
         .child(reading_summary(visible_items, state, theme))
         .child(summary_panel(visible_items, theme));
     if compact_width {
-        rail = rail.w_full().min_w(0.0).min_h(0.0);
+        // The compact workspace scrolls the Feed and inspector as one column.
+        // Give the inspector a measurable parent height so its three cards are
+        // part of the outer scroll geometry instead of rendering outside a
+        // zero-height parent.
+        let min_height = if state.workspace == Workspace::History {
+            660.0
+        } else {
+            520.0
+        };
+        rail = rail.w_full().min_w(0.0).min_h(min_height);
     } else {
         rail = rail.h_full();
     }

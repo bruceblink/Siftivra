@@ -94,17 +94,26 @@ pub(super) fn refresh_action(state: &State, theme: tok::Theme) -> El {
             })
             .child(text("Search history").color(theme.text));
     }
-    el()
+    let label = if state.workspace == Workspace::Feed {
+        "Refresh local fixture"
+    } else {
+        "Refresh local fixture (Feed workspace only)"
+    };
+    let refresh_button = el()
         .key("refresh")
         .role("button")
-        .label("Refresh local fixture")
+        .label(label)
         .focusable(true)
         .size(180.0, 44.0)
         .radius(12.0)
         .center()
         .fill(tok::accent(0, true))
-        .on_press(|state: &mut State| state.refresh_fixture())
-        .child(text("↻ Refresh").color(theme.text))
+        .child(text("↻ Refresh").color(theme.text));
+    if state.workspace == Workspace::Feed {
+        refresh_button.on_press(|state: &mut State| state.refresh_fixture())
+    } else {
+        refresh_button.on_press(|_: &mut State| {})
+    }
 }
 
 pub(super) fn hero_panel(
@@ -275,14 +284,14 @@ pub(super) fn detail_panel(selected_item: Option<&FeedItem>, state: &State, them
 pub(super) fn history_event_panel(state: &State, theme: tok::Theme) -> El {
     let mut panel = col()
         .key("history-event-detail")
-        .w(250.0)
+        .w(286.0)
         .shrink()
         .min_w(200.0)
-        .padding(10.0)
-        .gap(7.0)
-        .radius(8.0)
+        .padding(16.0)
+        .gap(10.0)
+        .radius(16.0)
         .border(1.0, theme.separator)
-        .fill(theme.bg)
+        .fill(theme.card)
         .child(text("Registered event").font(type_::BODY).color(theme.text));
     let Some(event_id) = state.history_event_id() else {
         return panel.child(text("Select a result to load its event.").color(theme.text_secondary));
@@ -355,6 +364,7 @@ pub(super) fn summary_panel(items: &[FeedItem], theme: tok::Theme) -> El {
         .child(
             row()
                 .w_full()
+                .gap(6.0)
                 .children([
                     text("Source distribution").font(type_::BODY).color(theme.text),
                     text(format!("{} visible", items.len())).color(theme.text_secondary),
