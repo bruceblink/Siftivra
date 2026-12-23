@@ -66,17 +66,18 @@ fn stale_cache_and_degraded_cache_with_items_are_displayed_as_stale() {
             start_batch_fixture(source_status_body(wire_status, false, None, false));
         let mut state = State {
             remote_base_url: TextEdit::new(base_url),
-            feed_items: vec![existing_remote_article()],
-            selected_source: "hackernews".to_owned(),
-            selected_item: Some("fixture-rust-offline".to_owned()),
-            source_options: vec![SourceOption {
-                id: "hackernews".to_owned(),
-                name: "Hacker News".to_owned(),
-            }],
-            feed_scroll_anchor: Some(ScrollAnchor::new(RowKey::new(0), 12.0)),
-            feed_scroll_anchor_id: Some("fixture-rust-offline".to_owned()),
             ..State::default()
         };
+        state.begin_remote_refresh_with(|_| Ok(vec![existing_remote_article()]));
+        assert!(poll_remote_until_ready(&mut state));
+        state.selected_source = "hackernews".to_owned();
+        state.selected_item = Some("fixture-rust-offline".to_owned());
+        state.source_options = vec![SourceOption {
+            id: "hackernews".to_owned(),
+            name: "Hacker News".to_owned(),
+        }];
+        state.feed_scroll_anchor = Some(ScrollAnchor::new(RowKey::new(0), 12.0));
+        state.feed_scroll_anchor_id = Some("fixture-rust-offline".to_owned());
         assert!(state.set_reading_status("fixture-rust-offline", ReadingStatus::Saved));
 
         state.begin_remote_refresh();

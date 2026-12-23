@@ -26,7 +26,11 @@ use crate::reading_persistence_worker::{self, STORAGE_PATH_ENV};
 use crate::remote_feed_result::RemoteFeedResult;
 
 mod feed_scroll;
+mod reading_scope;
 mod remote_feed;
+
+#[cfg(test)]
+mod reading_scope_tests;
 
 #[cfg(test)]
 pub(crate) use remote_feed::discover_remote_sources_with_base_url;
@@ -147,7 +151,7 @@ pub(crate) struct State {
     pub(crate) reading_persistence: Option<reading_persistence_worker::Handle>,
     pub(crate) reading_persistence_error: Option<String>,
     pub(crate) reading_hydration_pending: bool,
-    pub(crate) reading_pending_overrides: BTreeMap<String, ReadingStatus>,
+    pub(crate) reading_pending_overrides: BTreeMap<(ReadingScope, String), ReadingStatus>,
     pub(crate) history_persistence: Option<history_persistence_worker::Handle>,
     pub(crate) history_persistence_error: Option<String>,
     pub(crate) history_persistence_enabled: bool,
@@ -169,8 +173,7 @@ pub(crate) struct State {
 
 impl Default for State {
     fn default() -> Self {
-        let reading_scope = ReadingScope::new("desktop", "local", "default")
-            .expect("desktop reading scope is valid");
+        let reading_scope = reading_scope::local_reading_scope();
         Self {
             gallery_mode: false,
             gallery_action_count: 0,
@@ -270,6 +273,7 @@ impl State {
     pub(crate) fn discover_fixture(&mut self) {
         self.cancel_remote_refresh();
         self.set_workspace(Workspace::Discover);
+        self.use_local_reading_scope();
         match load_all_crawler_fixture_items() {
             Ok(items) => {
                 self.source_options = source_options_for_items(&items);
@@ -294,6 +298,7 @@ impl State {
     pub(crate) fn mixed_language_scene(state: &mut Self) {
         state.cancel_remote_refresh();
         state.clear_history_results();
+        state.use_local_reading_scope();
         match load_mixed_language_fixture_items() {
             Ok(items) => {
                 state.source_options = source_options_for_items(&items);
@@ -322,6 +327,7 @@ impl State {
         state.clear_history_results();
         match load_fixture_items() {
             Ok(items) => {
+                state.use_local_reading_scope();
                 state.source_options = fixture_sources();
                 state.feed_items = items;
                 state.selected_source = ALL_SOURCES.to_owned();
@@ -344,6 +350,9 @@ impl State {
             let result = load_fixture_items();
             if self.refresh.settle(ticket) {
                 let (items, status) = apply_fixture_result(&self.feed_items, result);
+                if matches!(status, FeedStatus::Refreshed) {
+                    self.use_local_reading_scope();
+                }
                 self.feed_items = items;
                 self.refreshed = matches!(status, FeedStatus::Refreshed);
                 self.status = status;
@@ -402,12 +411,36 @@ impl State {
         self.reading_store.status(&self.reading_scope, &article)
     }
 
+    pub(crate) fn use_local_reading_scope(&mut self) {
+        self.use_reading_scope(reading_scope::local_reading_scope());
+    }
+
+    pub(crate) fn use_endpoint_reading_scope(&mut self, base_url: &str) {
+        self.use_reading_scope(reading_scope::endpoint_reading_scope(base_url));
+    }
+
+    pub(crate) fn use_reading_scope(&mut self, scope: ReadingScope) {
+        if self.reading_scope == scope {
+            return;
+        }
+        self.reading_scope = scope;
+        self.selected_item = None;
+        self.feed_scroll_anchor = None;
+        self.feed_scroll_anchor_id = None;
+        self.feed_scroll_offset = 0.0;
+        self.feed_scroll_scope.clear();
+    }
+
     pub(crate) fn set_reading_status(&mut self, article_id: &str, status: ReadingStatus) -> bool {
         let Some(article) = ArticleKey::new(article_id.to_owned()) else {
             return false;
         };
+        let reading_scope = self.reading_scope.clone();
+        let pending_override = (reading_scope.clone(), article_id.to_owned());
         if self.reading_hydration_pending
-            && !self.reading_pending_overrides.contains_key(article_id)
+            && !self
+                .reading_pending_overrides
+                .contains_key(&pending_override)
             && self.reading_pending_overrides.len() >= MAX_PENDING_READING_OVERRIDES
         {
             self.reading_persistence_error =
@@ -415,29 +448,27 @@ impl State {
             return false;
         }
         if let Some(worker) = &self.reading_persistence
-            && let Err(error) = worker.try_set(article_id.to_owned(), status, current_time_ms())
+            && let Err(error) = worker.try_set(
+                reading_scope.clone(),
+                article_id.to_owned(),
+                status,
+                current_time_ms(),
+            )
         {
             self.reading_persistence_error =
                 Some(format!("reading persistence write rejected: {error:?}"));
             return false;
         }
+        self.reading_store.set(reading_scope, article, status);
         if self.reading_hydration_pending {
             self.reading_pending_overrides
-                .insert(article_id.to_owned(), status);
+                .insert(pending_override, status);
         }
-        self.reading_store
-            .set(self.reading_scope.clone(), article, status);
         true
     }
 
     pub(crate) fn saved_count(&self) -> usize {
-        self.reading_store
-            .export()
-            .into_iter()
-            .filter(|record| {
-                record.scope == self.reading_scope && record.status == ReadingStatus::Saved
-            })
-            .count()
+        self.reading_store.saved_count(&self.reading_scope)
     }
 
     pub(crate) fn retain_selected_item(&mut self) {

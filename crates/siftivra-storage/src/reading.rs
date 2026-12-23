@@ -86,16 +86,50 @@ impl Storage {
         let mut records = Vec::new();
         for row in rows {
             let (article_key, status, updated_at_ms) = row?;
-            if !valid_text(&article_key, MAX_ARTICLE_KEY_LENGTH) || updated_at_ms < 0 {
-                return Err(StorageError::InvalidArticleKey);
+            records.push(decode_reading_state(article_key, status, updated_at_ms)?);
+        }
+        if records.len() > MAX_READING_STATES {
+            return Err(StorageError::ExportTooLarge);
+        }
+        Ok(records)
+    }
+
+    /// Lists one account and profile's reading states across known services.
+    ///
+    /// Results are ordered by node scope and article key. The existing row
+    /// limit applies across the complete account/profile result.
+    pub fn list_reading_states_for_profile(
+        &self,
+        scope: &StorageScope,
+    ) -> Result<Vec<(String, ReadingStateRecord)>, StorageError> {
+        if !scope.valid() {
+            return Err(StorageError::InvalidScope);
+        }
+        let limit =
+            i64::try_from(MAX_READING_STATES + 1).expect("reading state bound fits SQLite integer");
+        let mut statement = self.connection.prepare(
+            "SELECT node_scope, article_key, status, updated_at_ms FROM reading_state \
+             WHERE account_scope = ?1 AND profile = ?2 \
+             ORDER BY node_scope, article_key LIMIT ?3",
+        )?;
+        let rows =
+            statement.query_map(params![scope.account_scope, scope.profile, limit], |row| {
+                let node_scope: String = row.get(0)?;
+                let article_key: String = row.get(1)?;
+                let status: String = row.get(2)?;
+                let updated_at_ms: i64 = row.get(3)?;
+                Ok((node_scope, article_key, status, updated_at_ms))
+            })?;
+        let mut records = Vec::new();
+        for row in rows {
+            let (node_scope, article_key, status, updated_at_ms) = row?;
+            if !valid_text(&node_scope, MAX_SCOPE_LENGTH) {
+                return Err(StorageError::InvalidScope);
             }
-            let status =
-                ReadingStatus::from_stored(&status).ok_or(StorageError::InvalidReadingStatus)?;
-            records.push(ReadingStateRecord {
-                article_key,
-                status,
-                updated_at_ms,
-            });
+            records.push((
+                node_scope,
+                decode_reading_state(article_key, status, updated_at_ms)?,
+            ));
         }
         if records.len() > MAX_READING_STATES {
             return Err(StorageError::ExportTooLarge);
@@ -120,4 +154,20 @@ impl Storage {
         )?;
         Ok(changed == 1)
     }
+}
+
+fn decode_reading_state(
+    article_key: String,
+    status: String,
+    updated_at_ms: i64,
+) -> Result<ReadingStateRecord, StorageError> {
+    if !valid_text(&article_key, MAX_ARTICLE_KEY_LENGTH) || updated_at_ms < 0 {
+        return Err(StorageError::InvalidArticleKey);
+    }
+    let status = ReadingStatus::from_stored(&status).ok_or(StorageError::InvalidReadingStatus)?;
+    Ok(ReadingStateRecord {
+        article_key,
+        status,
+        updated_at_ms,
+    })
 }

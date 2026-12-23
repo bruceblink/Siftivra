@@ -146,13 +146,22 @@ impl State {
         });
     }
 
+    #[cfg(test)]
     pub(crate) fn apply_remote_result(&mut self, result: Result<RemoteFeedResult, String>) {
+        self.apply_remote_result_in_reading_scope(result, self.reading_scope.clone());
+    }
+
+    fn apply_remote_result_in_reading_scope(
+        &mut self,
+        result: Result<RemoteFeedResult, String>,
+        reading_scope: siftivra_core::reading::ReadingScope,
+    ) {
         match result {
             Ok(RemoteFeedResult::Complete(items)) => {
-                self.apply_complete_remote_feed(items, FeedStatus::RemoteRefreshed);
+                self.apply_complete_remote_feed(items, FeedStatus::RemoteRefreshed, reading_scope);
             }
             Ok(RemoteFeedResult::Stale(items)) => {
-                self.apply_complete_remote_feed(items, FeedStatus::Stale);
+                self.apply_complete_remote_feed(items, FeedStatus::Stale, reading_scope);
             }
             Ok(RemoteFeedResult::Degraded(degraded)) => {
                 self.status = FeedStatus::RemoteDegraded(degraded);
@@ -163,7 +172,13 @@ impl State {
         }
     }
 
-    fn apply_complete_remote_feed(&mut self, items: Vec<FeedItem>, status: FeedStatus) {
+    fn apply_complete_remote_feed(
+        &mut self,
+        items: Vec<FeedItem>,
+        status: FeedStatus,
+        reading_scope: siftivra_core::reading::ReadingScope,
+    ) {
+        self.use_reading_scope(reading_scope);
         self.clear_history_results();
         self.feed_items = items;
         let previous_selection = self.selected_source.clone();
@@ -237,7 +252,10 @@ impl State {
                                 "remote feed scope changed; refresh again".into(),
                             );
                         } else {
-                            self.apply_remote_result(result);
+                            self.apply_remote_result_in_reading_scope(
+                                result,
+                                super::reading_scope::endpoint_reading_scope(&base_url),
+                            );
                         }
                     }
                     RemotePayload::Sources { base_url, result } => {
@@ -328,4 +346,80 @@ pub(crate) fn discover_remote_sources_with_base_url(
     state.remote_base_url = TextEdit::new(base_url);
     state.begin_source_discovery();
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use siftivra_core::feed::FeedItem;
+    use siftivra_core::reading::ReadingStatus;
+
+    use super::State;
+    use crate::feed::FeedStatus;
+    use crate::remote_feed_result::RemoteFeedResult;
+    use crate::state::reading_scope::endpoint_reading_scope;
+
+    fn item(id: &str, title: &str) -> FeedItem {
+        FeedItem::new(
+            id,
+            title,
+            format!("https://example.test/{id}"),
+            "2026-12-20T03:00:00Z",
+            "hackernews",
+        )
+    }
+
+    #[test]
+    fn stale_complete_feed_commits_its_endpoint_reading_scope() {
+        let mut state = State::default();
+        assert!(state.set_reading_status("shared-article", ReadingStatus::Saved));
+
+        state.apply_remote_result_in_reading_scope(
+            Ok(RemoteFeedResult::Stale(vec![item(
+                "shared-article",
+                "Stale endpoint article",
+            )])),
+            endpoint_reading_scope("https://endpoint.example"),
+        );
+
+        assert_eq!(state.status, FeedStatus::Stale);
+        assert_eq!(state.feed_items[0].title, "Stale endpoint article");
+        assert_eq!(
+            state.reading_status("shared-article"),
+            ReadingStatus::Unread
+        );
+    }
+
+    #[test]
+    fn partial_or_failed_feed_keeps_the_previous_reading_scope() {
+        let mut state = State::default();
+        state.use_endpoint_reading_scope("https://first.example");
+        state.feed_items = vec![item("shared-article", "First endpoint article")];
+        assert!(state.set_reading_status("shared-article", ReadingStatus::Saved));
+        let partial = RemoteFeedResult::from_parts(
+            true,
+            false,
+            vec![],
+            vec![item("partial-article", "Partial article")],
+            vec![],
+        );
+        let expected_partial = match &partial {
+            RemoteFeedResult::Degraded(degraded) => degraded.clone(),
+            _ => unreachable!("partial source data is degraded"),
+        };
+
+        state.apply_remote_result_in_reading_scope(
+            Ok(partial),
+            endpoint_reading_scope("https://second.example"),
+        );
+        assert_eq!(state.status, FeedStatus::RemoteDegraded(expected_partial));
+        assert_eq!(state.feed_items[0].title, "First endpoint article");
+        assert_eq!(state.reading_status("shared-article"), ReadingStatus::Saved);
+
+        state.apply_remote_result_in_reading_scope(
+            Err("service unavailable".to_owned()),
+            endpoint_reading_scope("https://second.example"),
+        );
+        assert!(matches!(state.status, FeedStatus::RemoteError(_)));
+        assert_eq!(state.reading_status("shared-article"), ReadingStatus::Saved);
+    }
 }

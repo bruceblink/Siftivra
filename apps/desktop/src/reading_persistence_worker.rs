@@ -10,8 +10,8 @@ use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 
-use siftivra_core::reading::ReadingStatus;
-use siftivra_storage::{StorageError, StorageScope};
+use siftivra_core::reading::{ReadingScope, ReadingStatus};
+use siftivra_storage::StorageError;
 
 use crate::reading_persistence::ReadingPersistence;
 
@@ -22,6 +22,7 @@ pub(crate) type Notify = Arc<dyn Fn() + Send + Sync + 'static>;
 
 enum Command {
     Set {
+        scope: ReadingScope,
         article_key: String,
         status: ReadingStatus,
         updated_at_ms: i64,
@@ -30,7 +31,7 @@ enum Command {
 }
 
 pub(crate) enum Event {
-    Hydrated(Vec<(String, ReadingStatus)>),
+    Hydrated(Vec<(ReadingScope, String, ReadingStatus)>),
     Ready,
     WriteApplied,
     Stopped,
@@ -60,6 +61,7 @@ pub(crate) enum SendError {
 impl Handle {
     pub(crate) fn try_set(
         &self,
+        scope: ReadingScope,
         article_key: String,
         status: ReadingStatus,
         updated_at_ms: i64,
@@ -73,6 +75,7 @@ impl Handle {
         }
         self.sender
             .try_send(Command::Set {
+                scope,
                 article_key,
                 status,
                 updated_at_ms,
@@ -114,7 +117,7 @@ impl Drop for Handle {
     }
 }
 
-pub(crate) fn spawn(path: PathBuf, scope: StorageScope, notify: Notify, generation: u64) -> Handle {
+pub(crate) fn spawn(path: PathBuf, scope: ReadingScope, notify: Notify, generation: u64) -> Handle {
     let (command_sender, command_receiver) = mpsc::sync_channel(COMMAND_CAPACITY);
     let (event_sender, event_receiver) = mpsc::channel();
     let terminated = Arc::new(AtomicBool::new(false));
@@ -151,13 +154,13 @@ impl Handle {
 
 fn run_worker(
     path: PathBuf,
-    scope: StorageScope,
+    scope: ReadingScope,
     command_receiver: mpsc::Receiver<Command>,
     event_sender: mpsc::Sender<Event>,
     notify: Notify,
     terminated: Arc<AtomicBool>,
 ) {
-    let mut persistence = match ReadingPersistence::open(path, scope) {
+    let mut persistence = match ReadingPersistence::open_for_profile(path, &scope) {
         Ok(persistence) => persistence,
         Err(error) => {
             send_event(
@@ -169,7 +172,7 @@ fn run_worker(
             return;
         }
     };
-    match persistence.hydrate() {
+    match persistence.hydrate_all_nodes(&scope) {
         Ok(records) => send_event(&event_sender, &notify, Event::Hydrated(records)),
         Err(error) => {
             send_event(
@@ -186,10 +189,11 @@ fn run_worker(
     while let Ok(command) = command_receiver.recv() {
         match command {
             Command::Set {
+                scope,
                 article_key,
                 status,
                 updated_at_ms,
-            } => match persistence.set(&article_key, status, updated_at_ms) {
+            } => match persistence.set_for_scope(&scope, &article_key, status, updated_at_ms) {
                 Ok(()) => send_event(&event_sender, &notify, Event::WriteApplied),
                 Err(error) => send_event(
                     &event_sender,

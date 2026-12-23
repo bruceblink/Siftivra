@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use siftivra_core::reading::ArticleKey;
-use siftivra_storage::StorageScope;
 
 use crate::history_persistence_worker;
 use crate::reading_persistence_worker;
@@ -78,13 +77,15 @@ impl State {
             }
             match event.event {
                 reading_persistence_worker::Event::Hydrated(records) => {
-                    for (article_key, status) in records {
-                        if self.reading_pending_overrides.contains_key(&article_key) {
+                    for (scope, article_key, status) in records {
+                        if self
+                            .reading_pending_overrides
+                            .contains_key(&(scope.clone(), article_key.clone()))
+                        {
                             continue;
                         }
                         if let Some(article) = ArticleKey::new(article_key) {
-                            self.reading_store
-                                .set(self.reading_scope.clone(), article, status);
+                            self.reading_store.set(scope, article, status);
                         }
                     }
                     changed = true;
@@ -174,11 +175,9 @@ impl State {
         self.persistence_state = PersistenceState::Starting;
         self.reading_persistence_ready = false;
         self.history_persistence_ready = false;
-        let scope = StorageScope::new("desktop", "v1", "local", "default", "reading")
-            .expect("desktop reading storage scope is valid");
         self.reading_persistence = Some(reading_persistence_worker::spawn(
             path.clone(),
-            scope,
+            self.reading_scope.clone(),
             Arc::clone(&notify),
             self.persistence_generation,
         ));

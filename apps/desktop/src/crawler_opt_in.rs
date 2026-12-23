@@ -47,6 +47,7 @@ fn approved_opted_in_endpoint() -> Result<(), String> {
 pub(crate) fn crawler_opt_in_fixture_scene(state: &mut State) {
     state.cancel_remote_refresh();
     state.clear_history_results();
+    state.use_local_reading_scope();
     let result = approved_opted_in_endpoint().and_then(|_| load_all_crawler_fixture_items());
     match result {
         Ok(items) => {

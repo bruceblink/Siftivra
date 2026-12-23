@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use siftivra_core::reading::ReadingStatus;
+use siftivra_core::reading::{ReadingScope, ReadingStatus};
 use siftivra_storage::StorageScope;
 
 use crate::reading_persistence::ReadingPersistence;
@@ -55,6 +55,10 @@ fn scope() -> StorageScope {
     StorageScope::new("desktop", "v1", "local", "default", "reading").expect("valid worker scope")
 }
 
+fn reading_scope(node_scope: &str) -> ReadingScope {
+    ReadingScope::new(node_scope, "local", "default").expect("valid reading scope")
+}
+
 fn notify() -> reading_persistence_worker::Notify {
     Arc::new(|| {})
 }
@@ -86,25 +90,127 @@ fn worker_hydrates_and_writes_statuses_on_a_background_thread() {
             .unwrap();
     }
 
-    let handle = reading_persistence_worker::spawn(database.path.clone(), scope(), notify(), 0);
+    let handle = reading_persistence_worker::spawn(
+        database.path.clone(),
+        reading_scope("desktop"),
+        notify(),
+        0,
+    );
     let hydrated = match wait_event(&handle) {
         Event::Hydrated(records) => records,
         other => panic!("unexpected first worker event: {}", event_name(&other)),
     };
     assert_eq!(
         hydrated,
-        vec![("article-existing".to_owned(), ReadingStatus::Saved)]
+        vec![(
+            reading_scope("desktop"),
+            "article-existing".to_owned(),
+            ReadingStatus::Saved,
+        )]
     );
     assert!(matches!(wait_event(&handle), Event::Ready));
 
     handle
-        .try_set("article-new".to_owned(), ReadingStatus::Read, 20)
+        .try_set(
+            reading_scope("desktop"),
+            "article-new".to_owned(),
+            ReadingStatus::Read,
+            20,
+        )
         .unwrap();
     assert!(matches!(wait_event(&handle), Event::WriteApplied));
     drop(handle);
 
     let reopened = ReadingPersistence::open(&database.path, scope()).unwrap();
     assert_eq!(reopened.status("article-new").unwrap(), ReadingStatus::Read);
+}
+
+#[test]
+fn worker_hydrates_and_writes_same_article_key_in_multiple_endpoint_scopes() {
+    let database = TempDatabase::new();
+    let local_scope = reading_scope("desktop");
+    let first_endpoint_scope = reading_scope("desktop-endpoint-v1:first");
+    let second_endpoint_scope = reading_scope("desktop-endpoint-v1:second");
+    {
+        let mut persistence = ReadingPersistence::open_for_profile(&database.path, &local_scope)
+            .expect("open explicit profile");
+        persistence
+            .set_for_scope(&local_scope, "shared-article", ReadingStatus::Saved, 10)
+            .unwrap();
+        persistence
+            .set_for_scope(
+                &first_endpoint_scope,
+                "shared-article",
+                ReadingStatus::Hidden,
+                20,
+            )
+            .unwrap();
+    }
+
+    let mut state = State {
+        reading_scope: second_endpoint_scope.clone(),
+        reading_persistence: Some(reading_persistence_worker::spawn(
+            database.path.clone(),
+            local_scope.clone(),
+            notify(),
+            0,
+        )),
+        reading_hydration_pending: true,
+        ..State::default()
+    };
+    assert!(state.set_reading_status("shared-article", ReadingStatus::Read));
+
+    for _ in 0..200 {
+        state.poll_reading_persistence();
+        if !state.reading_hydration_pending
+            && state.reading_status("shared-article") == ReadingStatus::Read
+        {
+            break;
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+    let article = siftivra_core::reading::ArticleKey::new("shared-article")
+        .expect("shared article key is valid");
+    assert_eq!(
+        state.reading_store.status(&local_scope, &article),
+        ReadingStatus::Saved
+    );
+    assert_eq!(
+        state.reading_store.status(&first_endpoint_scope, &article),
+        ReadingStatus::Hidden
+    );
+    assert_eq!(state.reading_status("shared-article"), ReadingStatus::Read);
+
+    state.rollover_persistence_session();
+    for _ in 0..200 {
+        state.poll_reading_persistence();
+        if state.persistence_workers_quiesced() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert!(state.persistence_workers_quiesced());
+
+    let reopened_local = ReadingPersistence::open_for_profile(&database.path, &local_scope)
+        .expect("reopen local scope");
+    let reopened_first =
+        ReadingPersistence::open_for_profile(&database.path, &first_endpoint_scope)
+            .expect("reopen first endpoint scope");
+    let reopened_second =
+        ReadingPersistence::open_for_profile(&database.path, &second_endpoint_scope)
+            .expect("reopen second endpoint scope");
+    assert_eq!(
+        reopened_local.status("shared-article").unwrap(),
+        ReadingStatus::Saved
+    );
+    assert_eq!(
+        reopened_first.status("shared-article").unwrap(),
+        ReadingStatus::Hidden
+    );
+    assert_eq!(
+        reopened_second.status("shared-article").unwrap(),
+        ReadingStatus::Read
+    );
 }
 
 #[test]
@@ -119,7 +225,7 @@ fn hydration_does_not_override_a_pre_ready_user_update() {
     let mut state = State {
         reading_persistence: Some(reading_persistence_worker::spawn(
             database.path.clone(),
-            scope(),
+            reading_scope("desktop"),
             notify(),
             0,
         )),
@@ -153,7 +259,7 @@ fn rollover_fences_old_generation_events_and_waits_for_worker_quiesce() {
     let mut state = State {
         reading_persistence: Some(reading_persistence_worker::spawn(
             database.path.clone(),
-            scope(),
+            reading_scope("desktop"),
             notify(),
             0,
         )),
@@ -199,12 +305,16 @@ fn hydration_override_limit_rejects_without_queueing_the_extra_write() {
 #[test]
 fn worker_open_failure_is_visible_and_stops_later_writes() {
     let path = std::env::temp_dir();
-    let handle = reading_persistence_worker::spawn(path, scope(), notify(), 0);
+    let handle = reading_persistence_worker::spawn(path, reading_scope("desktop"), notify(), 0);
     assert!(matches!(wait_event(&handle), Event::Error(_)));
     assert_eq!(handle.try_stop(), Err(SendError::WorkerStopped));
     for _ in 0..100 {
-        if handle.try_set("article".to_owned(), ReadingStatus::Saved, 10)
-            == Err(SendError::WorkerStopped)
+        if handle.try_set(
+            reading_scope("desktop"),
+            "article".to_owned(),
+            ReadingStatus::Saved,
+            10,
+        ) == Err(SendError::WorkerStopped)
         {
             return;
         }
@@ -283,16 +393,31 @@ fn retry_persistence_requires_an_explicit_unavailable_path() {
 #[test]
 fn worker_stop_drains_writes_and_rejects_follow_up_commands() {
     let database = TempDatabase::new();
-    let handle = reading_persistence_worker::spawn(database.path.clone(), scope(), notify(), 0);
+    let handle = reading_persistence_worker::spawn(
+        database.path.clone(),
+        reading_scope("desktop"),
+        notify(),
+        0,
+    );
     assert!(matches!(wait_event(&handle), Event::Hydrated(_)));
     assert!(matches!(wait_event(&handle), Event::Ready));
 
     handle
-        .try_set("queued-article".to_owned(), ReadingStatus::Read, 20)
+        .try_set(
+            reading_scope("desktop"),
+            "queued-article".to_owned(),
+            ReadingStatus::Read,
+            20,
+        )
         .expect("write should be queued before stop");
     assert_eq!(handle.try_stop(), Ok(()));
     assert_eq!(
-        handle.try_set("after-stop".to_owned(), ReadingStatus::Saved, 30),
+        handle.try_set(
+            reading_scope("desktop"),
+            "after-stop".to_owned(),
+            ReadingStatus::Saved,
+            30,
+        ),
         Err(SendError::WorkerStopped)
     );
 

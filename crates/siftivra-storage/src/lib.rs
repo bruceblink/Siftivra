@@ -300,6 +300,8 @@ mod history_tests;
 #[cfg(test)]
 mod migration_publish_tests;
 #[cfg(test)]
+mod reading_scope_tests;
+#[cfg(test)]
 mod recovery_tests;
 #[cfg(all(test, unix))]
 mod sigkill_recovery_tests;

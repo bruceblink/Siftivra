@@ -9,6 +9,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use rune::TextEdit;
 use siftivra_api::ArticleSearchRequest;
 use siftivra_core::feed::FeedItem;
+use siftivra_core::reading::ReadingStatus;
 
 use crate::feed::{FeedStatus, HistorySearchResult, HistorySnapshotWrite};
 use crate::history_persistence::{HistoryPersistence, history_scope};
@@ -415,43 +416,6 @@ fn adapter_rejects_invalid_payload_without_storage_mutation() {
 }
 
 #[test]
-fn explicit_setup_hydrates_history_without_using_the_ui_thread_for_storage() {
-    let database = TempDatabase::new();
-    let payload = payload_with_event_id();
-    {
-        let mut persistence = HistoryPersistence::open(&database.path).expect("open storage");
-        persistence
-            .save(
-                "https://fixture.test",
-                &request("rust"),
-                1_780_000_000_000,
-                &payload,
-            )
-            .expect("save history snapshot");
-    }
-    let mut state = State {
-        workspace: Workspace::History,
-        status: FeedStatus::HistoryLoading,
-        remote_base_url: TextEdit::new("https://fixture.test"),
-        ..State::default()
-    };
-    state.setup_history_persistence(database.path.clone(), notify());
-    for _ in 0..200 {
-        state.poll_history_persistence();
-        if state.feed_items.iter().any(|item| item.id == "history-1") {
-            break;
-        }
-        thread::sleep(Duration::from_millis(1));
-    }
-    assert_eq!(state.status, FeedStatus::HistoryLoading);
-    assert_eq!(state.feed_items[0].id, "history-1");
-    assert_eq!(
-        state.history_event_ids.get("history-1").map(String::as_str),
-        Some("event-1")
-    );
-}
-
-#[test]
 fn retry_persistence_starts_history_worker_and_reopens_snapshot() {
     let database = TempDatabase::new();
     let reading_notify = Arc::new(|| {}) as crate::reading_persistence_worker::Notify;
@@ -607,3 +571,7 @@ fn event_name(event: &Event) -> &'static str {
         Event::Error(_) => "error",
     }
 }
+
+#[cfg(test)]
+#[path = "history_persistence_worker_tests/reading_scope_hydration.rs"]
+mod reading_scope_hydration;

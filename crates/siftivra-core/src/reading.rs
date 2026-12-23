@@ -181,6 +181,15 @@ impl ReadingStore {
         self.entries.get(scope).map_or(0, BTreeMap::len)
     }
 
+    pub fn saved_count(&self, scope: &ReadingScope) -> usize {
+        self.entries.get(scope).map_or(0, |articles| {
+            articles
+                .values()
+                .filter(|status| **status == ReadingStatus::Saved)
+                .count()
+        })
+    }
+
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
@@ -295,5 +304,20 @@ mod tests {
         assert!(store.clear_scope(&first));
         assert_eq!(store.scope_len(&first), 0);
         assert_eq!(store.status(&second, &article), ReadingStatus::Hidden);
+    }
+
+    #[test]
+    fn saved_count_only_counts_saved_articles_in_the_requested_scope() {
+        let first = scope("node-a", "account", "profile");
+        let second = scope("node-b", "account", "profile");
+        let mut store = ReadingStore::default();
+
+        assert_eq!(store.saved_count(&first), 0);
+        store.set(first.clone(), article("shared"), ReadingStatus::Saved);
+        store.set(second.clone(), article("shared"), ReadingStatus::Hidden);
+        store.set(first.clone(), article("read"), ReadingStatus::Read);
+
+        assert_eq!(store.saved_count(&first), 1);
+        assert_eq!(store.saved_count(&second), 0);
     }
 }

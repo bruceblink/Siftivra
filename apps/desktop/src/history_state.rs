@@ -99,6 +99,7 @@ impl State {
 
         match result {
             Ok(result) => {
+                self.use_endpoint_reading_scope(&base_url);
                 self.feed_items = result.items;
                 self.history_event_ids = result.event_ids;
                 self.history_event_session = None;
@@ -226,6 +227,7 @@ impl State {
                     {
                         match history_result_from_payload(&request, &payload) {
                             Ok(result) => {
+                                self.use_endpoint_reading_scope(&base_url);
                                 self.feed_items = result.items;
                                 self.history_event_ids = result.event_ids;
                                 self.history_event_session = None;
@@ -311,6 +313,7 @@ pub(crate) fn history_fixture_scene(state: &mut State) {
     const SOURCE_ID: &str = "history-fixture-source";
 
     state.cancel_remote_refresh();
+    state.use_local_reading_scope();
     let article = FeedItem::new(
         ARTICLE_ID,
         "History fixture article",
