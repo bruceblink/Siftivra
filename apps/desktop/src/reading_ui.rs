@@ -12,6 +12,37 @@ struct ReadingActionContext {
     theme: ThemeTokens,
 }
 
+fn reading_status_label(status: ReadingStatus) -> &'static str {
+    match status {
+        ReadingStatus::Unread => "Unread",
+        ReadingStatus::Read => "Read",
+        ReadingStatus::Saved => "Saved",
+        ReadingStatus::Hidden => "Hidden",
+    }
+}
+
+fn source_names(item: &FeedItem) -> String {
+    item.source_ids
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Keep the row's accessible name tied to the same stable metadata rendered in
+/// the row. The selection prefix changes with the state, while the item key
+/// remains `item-{id}` for Rune's scroll anchor and virtual row lookup.
+fn article_row_label(item: &FeedItem, status: ReadingStatus, selected: bool) -> String {
+    let selection = if selected { "Selected article" } else { "Article" };
+    format!(
+        "{selection} {} · Source: {} · Time: {} · Status: {}",
+        item.title,
+        source_names(item),
+        item.published_at,
+        reading_status_label(status),
+    )
+}
+
 fn reading_action_button(
     item_id: &str,
     action: &str,
@@ -59,16 +90,11 @@ pub(crate) fn feed_item_row(
 ) -> El {
     let selected = selected_id == Some(item.id.as_str());
     let reading_status = state.reading_status(&item.id);
-    let source_names = item
-        .source_ids
-        .iter()
-        .map(String::as_str)
-        .collect::<Vec<_>>()
-        .join(", ");
     let item_id = item.id.clone();
     let item_row = col()
         .key(format!("item-{}", item.id))
-        .label(format!("Select article {}", item.title))
+        .role("article")
+        .label(article_row_label(item, reading_status, selected))
         .focusable(true)
         .focus_selected(selected)
         .w_full()
@@ -112,12 +138,7 @@ pub(crate) fn feed_item_row(
     } else {
         ReadingStatus::Hidden
     };
-    let status_label = match reading_status {
-        ReadingStatus::Unread => "Unread",
-        ReadingStatus::Read => "Read",
-        ReadingStatus::Saved => "Saved",
-        ReadingStatus::Hidden => "Hidden",
-    };
+    let status_label = reading_status_label(reading_status);
     item_row
         .child(
             text(item.title.clone())
@@ -130,7 +151,8 @@ pub(crate) fn feed_item_row(
         )
         .child(
             text(format!(
-                "Source: {source_names} · Time: {} · Status: {status_label}",
+                "Source: {} · Time: {} · Status: {status_label}",
+                source_names(item),
                 item.published_at,
             ))
             .color(if selected {
@@ -185,3 +207,7 @@ pub(crate) fn feed_item_row(
                 .h(30.0),
         )
 }
+
+#[cfg(test)]
+#[path = "reading_ui_tests.rs"]
+mod tests;
