@@ -269,7 +269,7 @@
       "fixture": "正常及多 scope 同 ID",
       "steps": "Save/Unsave、Read/Unread、Hide/Unhide、切换 scope 与刷新",
       "expected": "保持现有互斥状态、正确 scope，跨 scope 不污染",
-      "evidence": "state and persistence tests",
+      "evidence": "docs/ui/26-u3-reading-state-scope.md; apps/desktop/src/reading_tests.rs; State::saved_count filters the active ReadingScope; reading_actions_are_mutually_exclusive_across_workspaces and reading_scope_change_does_not_leak_status_or_counts; local synthetic fixture; targeted desktop reading_tests 4/4; final app SHA must be bound by the integrating commit before changing status",
       "status": "NOT_RUN"
     },
     {

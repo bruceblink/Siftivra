@@ -141,6 +141,8 @@ U3.3 当前状态：提交 `3a6d78c` 已增加 `responsive_geometry`，保持 `1
 
 U3.4 当前状态：提交 `95c7c7ee3e07c661d81d41a29665002008d06036` 已补齐 UI-017 键盘选择的软件边界。桌面测试为 `141/141`，覆盖默认/Up/Down 边界、Escape、空结果、安全/不安全 Enter，以及 `feed-items` scope 下的 `item-1`/`item-2` 滚动目标；证据见 [U3 键盘选择矩阵软件证据](17-u3-keyboard-matrix.md) 与 [U3 键盘滚动锚点软件证据](18-u3-keyboard-scroll-anchor.md)。UI-017 已在机器矩阵中标记为 `PASS`。
 
+U3.6 当前状态：UI-018 的软件候选证据已补齐。`State::saved_count` 只统计当前 `ReadingScope`，新增桌面回归覆盖 `Saved/Read/Hidden/Unread` 互斥状态、ReadingList/Hidden/Feed 过滤以及同一文章 ID 的多作用域隔离；定向 `reading_tests` 为 `4/4`。证据见 [U3 阅读状态和作用域软件证据](26-u3-reading-state-scope.md)。机器矩阵在整合提交 SHA 绑定前保持 `NOT_RUN`，不把工作树证据写成最终通过。
+
 U3.5 当前状态：提交 2eb7692 已补齐 UI-021 的软件混合语言场景。Dark/Light、1920×1080/960×640 共 4/4 headless captures 通过，ArticleRow/detail labels 保留英文、中文、日文、emoji、长标题和长来源；源侧栏与摘要显示使用有界文本，完整内容仍保留在 accessible label。证据见 [U3 混合语言与长文本 headless 软件证据](20-u3-mixed-language-headless.md)，UI-021 已在机器矩阵中标记为 PASS。
 
 U3 当前边界：UI-016、UI-017、UI-020 和 UI-021 已通过软件验收；字体 fallback、字形存在、中文 IME、真实原生窗口交互、真实窗口截图、VoiceOver/IME/Retina 和真实远程请求仍未执行。以上软件切片不改变原生发布门禁，U3 整体不能标记为通过。

@@ -604,7 +604,9 @@ impl State {
         self.reading_store
             .export()
             .into_iter()
-            .filter(|record| record.status == ReadingStatus::Saved)
+            .filter(|record| {
+                record.scope == self.reading_scope && record.status == ReadingStatus::Saved
+            })
             .count()
     }
 
