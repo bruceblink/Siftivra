@@ -100,7 +100,7 @@
       "fixture": "最小组件、两个固定 rev",
       "steps": "同一锁定字体/数据比较排版、裁剪、SVG、焦点、滚动",
       "expected": "每项归因为 pass/fail/blocked，具有最小复现；不得只以编译确认能力",
-      "evidence": "two manifests, captures, reproducer",
+      "evidence": "docs/ui/04-rune-ab-capability.md; fixed Rune 32ca207 and direct-parent candidate 974f808 both built in isolated copies; refreshed/960x640 PNG and tree were byte-identical. Broader component, focus, font, IME, Retina and scroll evidence remains NOT_RUN, so this case remains NOT_RUN overall.",
       "status": "NOT_RUN"
     },
     {
@@ -113,7 +113,7 @@
       "fixture": "3000/10000 长短标题",
       "steps": "比较固定高度和候选可变高度，滚动、过滤、插入、删除",
       "expected": "查明可变高度是否支持，固定高度保底方案保留虚拟化及完整详情",
-      "evidence": "scroll/tree logs, experiment report",
+      "evidence": "docs/ui/02-virtual-list-capability.md; core VirtualFeedWindow tests passed for 3000/10000 rows, anchor round-trips, append, filter and delete. Rune UI rendering, dynamic height, real scroll_into_view and performance remain NOT_RUN, so this case remains NOT_RUN overall.",
       "status": "NOT_RUN"
     },
     {
@@ -126,7 +126,7 @@
       "fixture": "当前 Rune rev",
       "steps": "核对 rune-kit facade/core、features、许可、类型，再编译小例",
       "expected": "逐项有复用/包装/缺失/未验证记录；无重复 Rune 类型",
-      "evidence": "cargo metadata/tree, component inventory",
+      "evidence": "docs/ui/01-rune-capability.md; cargo metadata/tree, fixed-revision feature/source review and one headless probe recorded. Direct Rune Kit component probes, license inventory and native accessibility remain NOT_RUN, so this case remains NOT_RUN overall.",
       "status": "NOT_RUN"
     },
     {

@@ -1,7 +1,7 @@
 # Siftivra UI 重构开发与测试验收规范 V1.0
 
 日期：2026-12-23（Asia/Hong_Kong）
-状态：产品视觉方向已获用户同意；U0.1 离线基线采集已完成，详见 [U0.1 UI 离线基线证据](00-baseline.md)。UI-001 至 UI-004 为 PASS；U0.2 尚未完成，下一步为 U0.2 Rune 能力实验。其余视觉参数仍为候选规范，待 U0.2/U1 实证和原型批准。本文是独立研发计划；除已记录的 U0.1 证据外，不代表后续代码已开发或其他门禁已通过。
+状态：产品视觉方向已获用户同意；U0.1 离线基线采集已完成，详见 [U0.1 UI 离线基线证据](00-baseline.md)。UI-001 至 UI-004 为 PASS。U0.2 的软件子范围已取得独立证据；原生字体、IME、焦点和 Retina 项保持 `NOT_RUN/DEFERRED`，按当前软件优先范围不阻塞软件开发。U0.2 整体尚未完成，下一步为 U0.3 软件 CI/结构门禁。其余视觉参数仍为候选规范，待 U1 实证和原型批准。本文是独立研发计划；除已记录的证据外，不代表后续代码已开发或其他门禁已通过。
 
 ## 1. 目标、证据与范围
 
@@ -27,7 +27,7 @@
 - Rune 固定依赖版本的 crates/rune-kit/src/lib.rs 为 rune-kit-core 的兼容重导出；Cargo.toml 显示语义 Kit、可选择 markdown/menu/shell-layout 等特性；Rune 本体默认包含 text-full、embedded fonts、headless、icons、virtual-list、a11y 等。源码声明存在不等于实际产品验收通过。
 - docs/ui-prototype-alignment-2026-12-22.md 记载 macOS 118/118 测试通过和 headless 几何检查；其原生截图链接位于 /tmp。该记录是仓库历史证据，不是本次独立实测。
 
-U0.1 实际状态：已在隔离 macOS 环境完成离线采集与重复性检查，固定环境、采集清单、16 个截图、tree、哈希和结果记录见 [U0.1 UI 离线基线证据](00-baseline.md)。UI-001、UI-002、UI-003、UI-004 均为 PASS。该结果只覆盖 U0.1；U0.2 的 Rune 能力实验仍未完成。
+U0.1 实际状态：已在隔离 macOS 环境完成离线采集与重复性检查，固定环境、采集清单、16 个截图、tree、哈希和结果记录见 [U0.1 UI 离线基线证据](00-baseline.md)。UI-001、UI-002、UI-003、UI-004 均为 PASS。该结果只覆盖 U0.1。
 
 不在本次范围：新的采集协议、AI 摘要、真实全文获取、账户登录、Keychain 生命周期、应用锁、本地数据加密、同步、服务端接口修改、旧客户端迁移。阅读区先展示当前契约已有字段；正文仅在合法数据源及契约允许时引入，另行评审。保留默认 SessionOnly、显式 SQLite 路径、远端显式 opt-in、请求隔离和现有 safe_external_url。
 
@@ -94,15 +94,16 @@ U0.1 固定基线与重现工具（已完成；证据见 [U0.1 UI 离线基线�
 - 从固定 Siftivra SHA 检查两份锁文件、工具链和 licenses；建立临时 HOME、临时 SQLite、固定 fixture、冻结时钟、固定随机种子。默认禁止真实网络、清理生产相关环境变量，不读真实配置。
 - 采集 refreshed、history-fixture、真实可用的离线场景，以及 1920x1080、1280x820、960x640、720x480；至少采集未选择/选择，并保存 PNG、tree、stdout、stderr 和 SHA-256。保留历史视觉基线，不设置已有截图为新视觉金标准。
 - 验证两次同环境运行的稳定性及图像解析、颜色分布、尺寸；故意空白、错尺寸、缺 key 的证据必须被拒。
-- U0.1 结果：UI-001 至 UI-004 均为 PASS；U0.2 尚未完成，下一步按本计划执行 Rune 能力实验。
-U0.2 独立 Rune 能力实验（下一步，未完成）：
-- 在当前 rev 与候选 rev 比较同一最小场景。先对固定版本运行，以不相干的独立目录验证候选；禁止悄悄更新生产 lock。
-- 验证字体、字重、行高、CJK/emoji fallback、选择、IME、SVG/图标、圆角、边框、裁剪、透明/阴影、焦点、主题切换、嵌套滚动和可访问性树。原生 macOS Retina 1x/2x 或实际可用缩放与 Headless 分别记录。
-- 固定与可变高度虚拟列表：3000/10000 合成条目、长标题、过滤、插入、重排、删除锚点。检查框架是否提供测量、回收和 scroll_into_view；不能则用固定高度 + 详情完整标题作为保底，或单独设计测量缓存，不能直接关虚拟化。
-- 依据 Rune Kit 真实 API 逐组件列“直接复用/包装/缺失/未测试”，同时核对 feature、依赖身份、许可。升级仅有可复现收益才进入独立决策。
+- U0.1 结果：UI-001 至 UI-004 均为 PASS。
+U0.2 独立 Rune 能力实验（软件子范围已完成，原生项延期）：
+- 固定版本 `32ca207` 与直接父提交候选 `974f808` 在独立临时目录构建成功。同一 `refreshed/960x640` headless 场景的 PNG 与 tree 相同；生产 `Cargo.toml` 和 `Cargo.lock` 未改变。证据见 [Rune A/B 记录](04-rune-ab-capability.md)。
+- `VirtualFeedWindow` 对 3000/10000 行、边界偏移、锚点往返、追加、过滤和删除的有界几何模型通过 2 个测试；Rune UI 的真实回收、动态行高、性能和原生滚动仍未执行。证据见 [虚拟列表能力实验](02-virtual-list-capability.md)。
+- 固定 Rune 依赖身份、默认 feature、源码 API 和一次 headless 结构 probe 已记录在 [Rune 能力核对](01-rune-capability.md)。
+- 原生字体、CJK/emoji fallback、IME、native focus、Retina 和生命周期检查已完成受控启动尝试，但因当前未打包二进制无法绑定原生窗口，全部保持 `NOT_RUN/DEFERRED`；证据见 [原生窗口、文字与缩放能力记录](03-native-text-capability.md)。这些硬件证据按当前软件优先范围不阻塞下一软件切片。
+- U0.2 整体仍未完成。下一步执行 U0.3 软件 CI/结构门禁；不得将本轮软件证据写成 U0 或 U1 阶段通过，也不得跳过 U1 原型批准。
 U0.3 基础 CI 加固：
 - 保留现有 core 和 rune-probe；强制桌面 lock 已提交，新增 clippy、tree、矩阵和结构断言。开发中的视觉阈值可报告，不宣称金标准门禁已启用。
-- 出具能力矩阵和最小复现证据，分类为应用层/组件层/当前 rev/框架缺陷/环境问题/未知。缺失关键原生环境或字体能力时，U0 对应项为 BLOCKED，不安静跳过。
+- 出具能力矩阵和最小复现证据，分类为应用层/组件层/当前 rev/框架缺陷/环境问题/未知。缺失关键原生环境或字体能力时，对应原生用例保持 `NOT_RUN/DEFERRED`；这不阻塞软件 CI，但会保持平台/原生发布门禁未完成。
 
 ### U1：高保真产品设计（U1.1，建议 3–5 日）
 - 在独立原型更新 Feed、History、ReadingList、Hidden、详情、搜索、连接设置。使用相同离线 fixture 和现有交互说明；明确未实现能力，不造虚假数据。
@@ -181,7 +182,7 @@ cargo run --manifest-path apps/desktop/Cargo.toml --locked -- \
   --snap evidence/history-fixture-960x640.png \
   --tree evidence/history-fixture-960x640.json
 ```
-U0.1 实际执行记录和证据索引见 [U0.1 UI 离线基线证据](00-baseline.md)。本轮已确认 UI-001 至 UI-004 为 PASS。U0.2 的当前 rev/候选 rev、字体、输入法、原生缩放和虚拟列表实验尚未执行，不能从 U0.1 的 headless 采集推断通过。后续执行仍由 U0 runner 创建隔离 HOME、固定时钟和临时数据目录，验证不访问网络；真实原生证据在专用 macOS runner 或实际用户设备取得。theme/scale/fixture/interaction CLI 参数待核实后实现，不杜撰当前参数；debug headless 与 release 性能单独运行，未来 release 是否启用 devtools 需明确。
+U0.1 实际执行记录和证据索引见 [U0.1 UI 离线基线证据](00-baseline.md)。本轮已确认 UI-001 至 UI-004 为 PASS。U0.2 软件证据见 [Rune 能力核对](01-rune-capability.md)、[虚拟列表能力实验](02-virtual-list-capability.md) 和 [Rune A/B 记录](04-rune-ab-capability.md)；原生字体、输入法、焦点和缩放证据见 [原生窗口、文字与缩放能力记录](03-native-text-capability.md)，状态保持 `NOT_RUN/DEFERRED`。后续 U0.3 继续使用隔离 HOME、固定时钟和临时数据目录，验证不访问网络；硬件原生证据在专用 macOS runner 或实际用户设备取得，但不阻塞当前软件切片。theme/scale/fixture/interaction CLI 参数待核实后实现，不杜撰当前参数；debug headless 与 release 性能单独运行，未来 release 是否启用 devtools 需明确。
 
 ### 5.3 视觉差分门禁
 - 命名：<app-sha>/<rune-sha>/<platform-renderer-font-id>/<scene>/<theme>/<logical-size>@<scale>/{actual.png,tree.json,metadata.json,diff.png,log.txt}。
@@ -226,7 +227,7 @@ PR 流程：小切片→本地 locked checks→PR 审阅及 CI→独立产品视
 ## 8. 第一批开发任务记录（U0.1 已完成）
 
 U0.1 已完成固定基线和离线采集，不在该切片中升级 Rune、重构业务或请求真实来源。结果见 [U0.1 UI 离线基线证据](00-baseline.md)：UI-001 至 UI-004 均为 PASS，证据目录和 manifest 状态已记录。
-U0.2 尚未完成。下一步执行 U0.2 Rune 能力实验；U0.2 通过独立实验记录结果后，才能评估进入 U0.3。不得直接从 U0 跳到 U3。
+U0.2 的软件子范围已完成独立记录，但原生硬件项延期，U0.2 整体仍未完成。下一步执行 U0.3 软件 CI/结构门禁；U1 仍需用户批准高保真原型，不能直接从 U0 跳到 U3。
 
 ## 9. 固定源码链接
 
