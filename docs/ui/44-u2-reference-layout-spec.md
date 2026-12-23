@@ -1,6 +1,6 @@
 # U2 参考布局详细设计规范
 
-状态：**UI-015 软件视觉基线已批准**。本规范以用户提供的 Siftivra 三栏原型图为设计依据，说明当前 Rune 桌面候选的布局、状态、交互和软件验收规则。当前代码基线为 `c84e220`。
+状态：**UI-015 软件视觉基线已批准**。本规范以用户提供的 Siftivra 三栏原型图为设计依据，说明当前 Rune 桌面候选的布局、状态、交互和软件验收规则。当前代码基线为 `9b9f935`。
 
 ## 1. 术语和范围
 
@@ -41,8 +41,9 @@
 | 来源按钮高度 | `34px` | `source_button` |
 | 筛选标签高度 | `28px` | `pill` |
 | 详情内容内边距 | `28px` | `detail_panel` |
+| 窄 Feed 堆叠阈值 | Feed 宽度 `< 560px` 时，toolbar 和 hero 内容纵向堆叠 | `TOOLBAR_STACK_WIDTH`、`toolbar_stacks` |
 
-在 `1920×1080` 下，主区可用宽度约为 `1684px`，Feed 宽度约为 `707px`，详情栏使用剩余宽度。宽度小于 `1200px` 时进入紧凑宽度布局，Feed 和详情栏改为纵向排列。高度小于 `820px` 时侧栏启用纵向滚动。
+在 `1920×1080` 下，主区可用宽度约为 `1684px`，Feed 宽度约为 `707px`，详情栏使用剩余宽度。Feed 宽度小于 `560px` 时，toolbar 的 Scope/Filters 行和 hero 的标题、刷新动作、状态标签改为纵向堆叠。宽度小于 `1200px` 时进入紧凑宽度布局，Feed 和详情栏改为纵向排列。高度小于 `820px` 时侧栏启用纵向滚动。
 
 紧凑宽度使用以下最小内容高度，确保文章列表和详情内容可滚动查看：Feed `760px`，普通详情栏 `520px`，History 详情栏 `660px`。窗口不会通过负宽度或负高度压缩控件。
 
@@ -114,8 +115,10 @@
 | 紧凑布局 | `960×640` PNG/tree，PNG SHA-256 `02b90c41cddbe894655bf9c22ce0964a97955b15110f4f22bf5fc30e5d74d019` |
 | 结构树 | 两档 `warnings=[]`，viewport 与命令尺寸一致 |
 | 标题栏安全区 | 两档 Rune `--chrome` 输出均为 `0 overlapping elements` |
-| 桌面功能回归 | `cargo test --manifest-path apps/desktop/Cargo.toml --locked -- --test-threads=1`，`165/165` |
+| 窄 Feed 响应式回归 | `1280×820` 工具栏和 History hero 无 Rune warnings，`toolbar_stacks` 几何回归通过 |
+| 桌面功能回归 | `cargo test --manifest-path apps/desktop/Cargo.toml --locked -- --test-threads=1`，`166/166` |
 | 工作区回归 | `cargo test --workspace --locked -- --test-threads=1`，全部通过 |
-| 质量检查 | `cargo fmt --all -- --check`、workspace strict Clippy、`git diff --check` 均通过 |
+| Headless 矩阵 | Feed、selected、History 在四种尺寸共 16 个 captures 通过，warnings `[]`，重复 Feed capture changed pixels `0` |
+| 质量检查 | `cargo fmt --all -- --check`、workspace strict Clippy、Python visual `31/31`、token audit、`git diff --check` 均通过 |
 
 本规范绑定当前软件候选。用户已批准三栏候选作为 UI-015 软件视觉基线。真实窗口、字体回退、IME、VoiceOver、Retina、GPU 和发行签核继续按各自验收用例记录。
