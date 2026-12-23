@@ -137,11 +137,11 @@ U3.1 当前状态：软件切片已通过，提交 `68ac4bb`。Feed 使用 `Refr
 
 U3.2 当前状态：提交 `40670df` 已稳定 ArticleRow 的软件语义。行继续使用 `item-{article_id}` 作为虚拟列表 key 和滚动锚点，增加 `article` role，并将标题、来源、发布时间、阅读状态和选中状态纳入 accessible label；固定 `FEED_ROW_HEIGHT`、筛选、阅读状态和安全外链行为保持不变。ArticleRow 定向测试为 `2/2`，证据见 [U3.2 ArticleRow 语义与稳定锚点记录](16-u3-article-row.md)。这不足以将 UI-016、UI-017 或 UI-019 标记为 PASS。
 
-U3.3 当前状态：提交 `3a6d78c` 已增加 `responsive_geometry`，保持 `1920×1080` 初始窗口、`960×640` 原生最小窗口和 `1200×820` 紧凑阈值，并覆盖四个 workspace 的软件几何与键盘选择/清除边界。该切片记录 desktop 测试为 `135/135`，证据见 [U3.3 响应式与键盘软件证据](16-u3-responsive-keyboard.md)。随后在提交 `534be84` 上完成五尺寸、双主题、四 workspace 的 headless PNG/tree 几何矩阵 `40/40`，已充分补齐 UI-020 的软件候选证据；该结果仍不等价于真实窗口或原生验收。
+U3.3 当前状态：提交 `3a6d78c` 已增加 `responsive_geometry`，保持 `1920×1080` 初始窗口、`960×640` 原生最小窗口和 `1200×820` 紧凑阈值，并覆盖四个 workspace 的软件几何与键盘选择/清除边界。该切片记录 desktop 测试为 `135/135`，证据见 [U3.3 响应式与键盘软件证据](16-u3-responsive-keyboard.md)。随后在提交 `7e715b2` 上完成五尺寸、双主题、四 workspace 的 headless PNG/tree 几何矩阵 `40/40`，并验证关键动作的 role、focusable、disabled 和显式 opt-in 标签；UI-020 软件验收已通过，证据 manifest SHA-256 为 `9d6067f5cf3ad15b7166359ad9ab1be4f67a449336e0cff8b6fe555d74311234`，该结果仍不等价于真实窗口或原生验收。
 
-U3 当前边界：UI-016、UI-017、UI-021 仍未完整通过；UI-020 已有充分的软件候选证据，但机器矩阵尚未改写。UI-021 的字体证据、真实原生窗口交互、真实窗口截图、VoiceOver/IME/Retina 和真实远程请求仍未执行。以上软件切片不改变原生发布门禁，U3 整体不能标记为通过。
+U3 当前边界：UI-020 已通过软件验收；UI-016、UI-017、UI-021 仍未完整通过。UI-021 的字体证据、真实原生窗口交互、真实窗口截图、VoiceOver/IME/Retina 和真实远程请求仍未执行。以上软件切片不改变原生发布门禁，U3 整体不能标记为通过。
 
-U3 headless 软件候选证据：在 clean HEAD `534be84` 上，四个 workspace、Dark/Light 和 `1920×1080`、`1200×820`、`1199×820`、`1200×819`、`960×640` 共 `40/40` captures 通过；PNG 解码、结构树关键 key、`warnings=[]`、wide/compact Feed 与详情几何检查均通过。证据见 [U3 headless 工作区矩阵证据](17-u3-headless-matrix.md)，manifest SHA-256 为 `8cde17e0bd2ac1e87376acc5e5dc07cf453ea75cc4ac970ed30686e0ed12f3f2`。该结果充分覆盖 UI-020 的软件候选证据，但不能替代真实窗口或原生验收，机器矩阵仍保持当前状态。
+U3 headless 软件候选证据：在 clean HEAD `7e715b2` 上，四个 workspace、Dark/Light 和 `1920×1080`、`1200×820`、`1199×820`、`1200×819`、`960×640` 共 `40/40` captures 通过；PNG 解码、结构树关键 key、`warnings=[]`、wide/compact Feed 与详情几何以及关键动作语义检查均通过。证据见 [U3 headless 工作区矩阵证据](17-u3-headless-matrix.md)，manifest SHA-256 为 `9d6067f5cf3ad15b7166359ad9ab1be4f67a449336e0cff8b6fe555d74311234`。UI-020 已在机器矩阵中标记为 `PASS`；该结果不能替代真实窗口或原生验收。
 
 ### U4：详情阅读、搜索与信息发现（U4.1–U4.2，建议 4–7 日）
 - U4.1：ArticleDetail/ReadingToolbar、来源与绝对时间、外链和 Save/Read/Hide；全文无契约则只展示已有内容；Markdown 仅在实际可获得且可信/可安全渲染的数据存在时启用。禁止未经用户动作自动打开链接。

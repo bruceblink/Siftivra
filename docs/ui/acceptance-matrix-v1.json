@@ -295,8 +295,8 @@
       "fixture": "四工作区及更新后阈值",
       "steps": "主尺寸与阈值两侧, light/dark",
       "expected": "无非预期重叠、横向溢出、零高度滚动区；关键动作可达",
-      "evidence": "PNG/tree/geometry log",
-      "status": "NOT_RUN"
+      "evidence": "docs/ui/17-u3-headless-matrix.md; app SHA 7e715b2118631c6cb80ca46cd7245d7eb0dac956; 40/40 direct-script captures; Feed/History/ReadingList/Hidden; Dark/Light; 1920x1080, 1200x820, 1199x820, 1200x819, 960x640; PNG/tree/geometry checks; warnings=[]; no overlap, horizontal overflow, or zero geometry; theme-toggle, ArticleRow, Save/Read/Hide, refresh/search role/focusable/disabled and explicit opt-in labels verified; manifest /tmp/siftivra-u3-headless-final/manifest.json SHA-256 9d6067f5cf3ad15b7166359ad9ab1be4f67a449336e0cff8b6fe555d74311234; command: PYTHONDONTWRITEBYTECODE=1 python3 apps/desktop/tests/visual/capture_u3.py",
+      "status": "PASS"
     },
     {
       "id": "UI-021",
