@@ -131,6 +131,48 @@ def rect(element, key):
     return value
 
 
+def require_control(by_key, key, *, role, focusable=True, disabled=False,
+                    label_contains=None):
+    element = by_key.get(key)
+    require(element is not None, f"missing control {key}")
+    require(element.get("role") == role,
+            f"wrong role for {key}: {element.get('role')}")
+    require(element.get("focusable") is focusable,
+            f"wrong focusable state for {key}: {element.get('focusable')}")
+    actual_disabled = element.get("disabled", False)
+    require(actual_disabled is disabled,
+            f"wrong disabled state for {key}: {actual_disabled}")
+    if label_contains is not None:
+        label = element.get("label") or ""
+        require(label_contains.lower() in label.lower(),
+                f"missing label text for {key}: {element.get('label')}")
+
+
+def validate_action_semantics(by_key, workspace):
+    """Check key actions are reachable and unavailable refresh is fail-closed."""
+    require_control(by_key, "theme-toggle", role="button",
+                    label_contains="theme")
+    first_row = next((key for key in by_key if key.startswith("item-")), None)
+    require(first_row is not None, f"missing ArticleRow for {workspace}")
+    require_control(by_key, first_row, role="article", label_contains="Article")
+    for action in ("save", "read", "hide"):
+        require_control(by_key, f"reading-{action}-{first_row[5:]}", role="button")
+
+    if workspace == "feed":
+        require_control(by_key, "refresh", role="button",
+                        label_contains="Refresh local fixture")
+        for key in ("remote-discover", "remote-refresh"):
+            require_control(by_key, key, role="button", label_contains="explicit opt-in")
+        require_control(by_key, "remote-base-url", role="textbox",
+                        label_contains="explicit opt-in")
+    elif workspace == "history":
+        require_control(by_key, "history-search", role="button",
+                        label_contains="explicit opt-in")
+    else:
+        require_control(by_key, "refresh", role="button", focusable=False,
+                        disabled=True, label_contains="Refresh unavailable")
+
+
 def validate_geometry(tree, by_key, size, workspace):
     viewport_width = float(size[0])
     sidebar = rect(by_key["workspace-sidebar"], "workspace-sidebar")
@@ -206,6 +248,7 @@ def capture(root, binary, out, scratch, workspace, scene, size, theme):
     run_logged(SANDBOX + args, directory, cwd=home, env=env)
     _, image = decode_png((directory / "actual.png").read_bytes(), size)
     tree, by_key = tree_elements(directory / "tree.json", size, workspace)
+    validate_action_semantics(by_key, workspace)
     geometry = validate_geometry(tree, by_key, size, workspace)
     entry = {
         "id": label,
