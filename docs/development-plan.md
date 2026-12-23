@@ -21,7 +21,8 @@
 - U3.2/U3.3 的后续软件回归已分别记录键盘完整边界和混合语言/长文本边界，证据见 [U3 键盘选择矩阵软件证据](ui/17-u3-keyboard-matrix.md) 与 [U3.3 混合语言与长文本软件回归](ui/17-u3-mixed-language.md)。这些记录只证明状态机和字符串边界，不证明原生焦点、字体回退、IME 或像素结果。
 - U3 headless 软件矩阵最终在 clean HEAD `3f9e04c` 执行 `40/40`：Feed、History、ReadingList、Hidden，Dark/Light，`1920×1080`、`1200×820`、`1199×820`、`1200×819`、`960×640`，所有结构树 `warnings=[]`，PNG/tree 几何、四工作区导航和关键动作语义检查通过。manifest SHA-256 为 `60c73198eb6e1b06ad0989dcf031f6ffaae364fdcbb48763a3b88948d32b25ca`，证据见 [U3 headless 工作区矩阵证据](ui/17-u3-headless-matrix.md)。UI-016 和 UI-020 已写入机器矩阵并标记为软件 `PASS`；真实窗口和原生门禁仍未完成。
 - UI-017 键盘选择软件验收已在 `95c7c7ee3e07c661d81d41a29665002008d06036` 完成：桌面测试 `141/141`，覆盖边界、空结果、安全 Enter 和 `feed-items` 滚动锚点，证据见 [U3 键盘选择矩阵软件证据](ui/17-u3-keyboard-matrix.md) 与 [U3 键盘滚动锚点软件证据](ui/18-u3-keyboard-scroll-anchor.md)，机器矩阵已标记为 `PASS`。
-- 上述切片只提供软件层证据；UI-021 的完整验收、真实原生窗口交互和真实窗口截图仍未执行。UI-016、UI-017 与 UI-020 仅表示软件验收通过，U3 整体仍未完成。
+- UI-021 混合语言软件验收已在 2eb7692 完成：mixed-language scene 通过 Dark/Light、1920×1080/960×640 共 4/4 headless captures，ArticleRow/detail labels 保留英文、中文、日文、emoji 和长文本，源侧栏与摘要使用有界显示文本；证据见 [U3 混合语言与长文本 headless 软件证据](ui/20-u3-mixed-language-headless.md)，机器矩阵已标记为 PASS。
+- 上述切片只提供软件层证据；字体 fallback、字形存在、中文 IME、真实原生窗口交互和真实窗口截图仍未执行。UI-016、UI-017、UI-020 与 UI-021 仅表示软件验收通过，U3 整体仍未完成。
 - 既有 UI 第一阶段软件验收记录仍有效；本序列升级的是产品视觉、交互和发行质量。保留 S2 当前未完成状态及现有 crawler 授权/联调顺序；不追溯阻塞已有软件层 S2 门槛，不修改 LatestNews 契约、存储或上游。U0.1 的状态只覆盖已记录的离线证据；其余未执行用例按矩阵记录，不能将 U0.1 视为 U0 或 UI 发布完成。
 
 ## 当前主线顺序（2026-12-22）

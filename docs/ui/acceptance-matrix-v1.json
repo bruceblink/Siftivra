@@ -308,8 +308,8 @@
       "fixture": "英文/CJK/emoji/长链接/长标题",
       "steps": "在主标准和最小尺寸检查列表和详情",
       "expected": "无缺字、不可预期裁剪；全文标题在详情及语义可读",
-      "evidence": "PNG/tree/font manifest",
-      "status": "NOT_RUN"
+      "evidence": "docs/ui/20-u3-mixed-language-headless.md; app SHA 2eb769239e1d0bcc89511c9a780f274158a320df; mixed-language scene; 4/4 direct captures; Dark/Light; 1920x1080 and 960x640; English/CJK/Japanese/emoji title, bounded long title/source/HTTPS URL; ArticleRow/detail labels retain full fragments; PNG/tree warnings=[]; wide/compact geometry and horizontal overflow checks; safe HTTPS detail entry; manifest /tmp/siftivra-u3-mixed-headless-v4/manifest.json SHA-256 8abbd670b4ea849ad98a3ad849ad8f0ec80acb03d1438c86bfe0c375581642e3; command: PYTHONDONTWRITEBYTECODE=1 python3 apps/desktop/tests/visual/capture_u3_mixed.py",
+      "status": "PASS"
     },
     {
       "id": "UI-022",
