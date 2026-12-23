@@ -26,24 +26,21 @@ fn bounded_display_label(value: &str, max_chars: usize) -> String {
 pub(super) fn source_button(source: &SourceOption, state: &State, theme: ThemeTokens) -> El {
     let selected = state.selected_source == source.id;
     let source_id = source.id.clone();
-    let text_color = if selected {
-        theme.accent_text
-    } else {
-        theme.text
-    };
+    let text_color = theme.text;
     row()
         .key(format!("source-{}", source.id))
         .role("button")
         .label(format!("Select source {}", source.name))
         .focusable(true)
         .focus_selected(false)
-        .h(46.0)
+        .h(34.0)
         .w_full()
-        .px(14.0)
+        .px(10.0)
         .center_y()
-        .radius(12.0)
-        .fill(if selected { theme.accent } else { theme.bg })
+        .radius(7.0)
+        .fill(if selected { theme.selected } else { theme.card })
         .on_press(move |state: &mut State| state.selected_source = source_id.clone())
+        .child(text("●").color(theme.accent))
         .child(
             text(bounded_display_label(&source.name, SOURCE_BUTTON_DISPLAY_CHARS))
                 .color(text_color)
@@ -57,11 +54,7 @@ pub(super) fn workspace_nav_button(
     active: bool,
     theme: ThemeTokens,
 ) -> El {
-    let text_color = if active {
-        theme.accent_text
-    } else {
-        theme.text
-    };
+    let text_color = theme.text;
     row()
         .key(workspace_nav_key(label))
         .role("button")
@@ -69,12 +62,12 @@ pub(super) fn workspace_nav_button(
         .focusable(true)
         .focus_selected(active)
         .a11y_selected(active)
-        .h(50.0)
+        .h(38.0)
         .w_full()
-        .px(14.0)
+        .px(10.0)
         .center_y()
-        .radius(12.0)
-        .fill(if active { theme.accent } else { theme.card })
+        .radius(7.0)
+        .fill(if active { theme.selected } else { theme.card })
         .child(text(format!("{icon}  {label}")).color(text_color))
 }
 
@@ -114,9 +107,9 @@ pub(super) fn pill(label: impl Into<String>, active: bool, theme: ThemeTokens) -
 pub(super) fn workspace_copy(workspace: Workspace) -> (&'static str, &'static str, &'static str) {
     match workspace {
         Workspace::Feed => (
-            "Unified Feed",
-            "WORKSPACE / LIVE DISCOVERY",
-            "One list for sources, time and reading actions.",
+            "Today",
+            "TODAY",
+            "Your daily intelligence feed",
         ),
         Workspace::History => (
             "History archive",
@@ -188,7 +181,7 @@ pub(super) fn hero_panel(
     let (title, eyebrow, description) = workspace_copy(state.workspace);
     let title_block = col()
         .gap(2.0)
-        .child(text(eyebrow).color(theme.accent))
+        .child(text(eyebrow).color(theme.text_secondary))
         .child(text(title).font(type_::TITLE).color(theme.text))
         .child(text(description).color(theme.text_secondary));
     let heading = if compact_width {
@@ -206,26 +199,28 @@ pub(super) fn hero_panel(
     };
     let status_label = bounded_status_label(state);
     let status_pills = if compact_width {
-        col().w_full().gap(6.0).children([
-            pill("● Read-only mode", true, theme),
-            pill(format!("{visible_count} visible"), false, theme),
-            pill(status_label, false, theme),
+        col().w_full().gap(5.0).children([
+            pill("All", true, theme),
+            pill("Unread", false, theme),
+            pill("Latest", false, theme),
+            pill(format!("{visible_count} visible · {status_label}"), false, theme),
         ])
     } else {
-        row().w_full().gap(6.0).children([
-            pill("● Read-only mode", true, theme),
-            pill(format!("{visible_count} visible"), false, theme),
-            pill(status_label, false, theme),
+        row().w_full().gap(5.0).children([
+            pill("All", true, theme),
+            pill("Unread", false, theme),
+            pill("Latest", false, theme),
+            pill(format!("{visible_count} visible · {status_label}"), false, theme),
         ])
     };
     col()
         .key("workspace-hero")
         .w_full()
-        .padding(20.0)
-        .gap(10.0)
-        .radius(16.0)
-        .border(1.0, theme.separator)
-        .fill(theme.card)
+        .padding(12.0)
+        .gap(8.0)
+        .radius(0.0)
+        .border(0.0, theme.separator)
+        .fill(theme.bg)
         .child(heading)
         .child(status_pills)
 }
@@ -293,16 +288,17 @@ pub(super) fn detail_panel(
 ) -> El {
     let mut panel = col()
         .key("article-detail")
-        .w(286.0)
+        .w_full()
+        .grow(1.0)
         .shrink()
-        .min_w(200.0)
-        .padding(16.0)
-        .gap(10.0)
-        .radius(16.0)
-        .border(1.0, theme.separator)
-        .fill(theme.card)
+        .min_w(0.0)
+        .padding(28.0)
+        .gap(12.0)
+        .radius(0.0)
+        .border(0.0, theme.separator)
+        .fill(theme.bg)
         .child(row().w_full().children([
-            text("Article detail").font(type_::BODY).color(theme.text),
+            text("Article").font(type_::BODY).color(theme.text),
             text(" ").color(theme.text_secondary),
         ]));
     let Some(item) = selected_item else {
@@ -434,7 +430,7 @@ pub(super) fn detail_panel(
 pub(super) fn history_event_panel(state: &State, theme: ThemeTokens) -> El {
     let mut panel = col()
         .key("history-event-detail")
-        .w(286.0)
+        .w_full()
         .shrink()
         .min_w(200.0)
         .padding(16.0)
@@ -506,7 +502,7 @@ pub(super) fn summary_panel(items: &[FeedItem], theme: ThemeTokens) -> El {
     let summaries = source_summary(items);
     let mut panel = col()
         .key("source-summary")
-        .w(286.0)
+        .w_full()
         .shrink()
         .min_w(200.0)
         .padding(16.0)
@@ -543,7 +539,7 @@ pub(super) fn reading_summary(items: &[FeedItem], state: &State, theme: ThemeTok
     }
     col()
         .key("reading-summary")
-        .w(286.0)
+        .w_full()
         .shrink()
         .min_w(200.0)
         .padding(16.0)

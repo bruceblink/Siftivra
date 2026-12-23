@@ -18,11 +18,13 @@ use ui_components::{
     brand, detail_panel, hero_panel, history_event_panel, pill, reading_summary, source_button,
     summary_panel, workspace_copy, workspace_nav_button,
 };
-const SIDEBAR_WIDTH: f32 = 244.0;
-const DETAIL_RAIL_WIDTH: f32 = 286.0;
-pub(crate) const MIN_FEED_WIDTH: f32 = 280.0;
-const MAIN_PADDING: f32 = 18.0;
-const WORKSPACE_GAP: f32 = 18.0;
+const SIDEBAR_WIDTH: f32 = 236.0;
+const DETAIL_RAIL_MIN_WIDTH: f32 = 520.0;
+pub(crate) const MIN_FEED_WIDTH: f32 = 320.0;
+const MAIN_PADDING: f32 = 0.0;
+const WORKSPACE_GAP: f32 = 0.0;
+const WIDE_FEED_RATIO: f32 = 0.42;
+const WIDE_FEED_MAX_WIDTH: f32 = 720.0;
 const COMPACT_FEED_MIN_HEIGHT: f32 = 760.0;
 const COMPACT_RAIL_MIN_HEIGHT: f32 = 520.0;
 const COMPACT_HISTORY_RAIL_MIN_HEIGHT: f32 = 660.0;
@@ -49,16 +51,19 @@ pub(crate) struct ResponsiveGeometry {
 pub(crate) fn responsive_geometry(width: f32, height: f32) -> ResponsiveGeometry {
     let layout = responsive_layout(width, height);
     let inner_width = (width - SIDEBAR_WIDTH - 2.0 * MAIN_PADDING).max(0.0);
-    let feed_width = if layout.compact_width {
-        inner_width
+    let (feed_width, detail_width) = if layout.compact_width {
+        (inner_width.max(MIN_FEED_WIDTH), DETAIL_RAIL_MIN_WIDTH)
     } else {
-        (inner_width - DETAIL_RAIL_WIDTH - WORKSPACE_GAP).max(0.0)
-    }
-    .max(MIN_FEED_WIDTH);
+        let feed = (inner_width * WIDE_FEED_RATIO)
+            .clamp(MIN_FEED_WIDTH, WIDE_FEED_MAX_WIDTH)
+            .min((inner_width - DETAIL_RAIL_MIN_WIDTH).max(MIN_FEED_WIDTH));
+        let detail = (inner_width - feed - WORKSPACE_GAP).max(DETAIL_RAIL_MIN_WIDTH);
+        (feed, detail)
+    };
     ResponsiveGeometry {
         layout,
         feed_width,
-        detail_width: DETAIL_RAIL_WIDTH,
+        detail_width,
         feed_min_height: if layout.compact_width {
             COMPACT_FEED_MIN_HEIGHT
         } else {
@@ -156,6 +161,52 @@ fn status_notice(state: &State, theme: ThemeTokens) -> Option<El> {
     Some(kit_status_notice("status-notice", label, tone, theme))
 }
 
+fn remote_opt_in_controls(state: &State, theme: ThemeTokens) -> El {
+    let remote_base_input = text_field(
+        &state.remote_base_url,
+        tok::type_::BODY,
+        "remote-base-url",
+        "Remote base URL (explicit opt-in)",
+        DEFAULT_REMOTE_BASE_URL,
+        theme,
+    )
+    .w_full()
+    .h(34.0)
+    .on_edit(|state: &mut State| &mut state.remote_base_url);
+    let remote_discover_button = el()
+        .key("remote-discover")
+        .role("button")
+        .label("Discover remote sources (explicit opt-in)")
+        .focusable(true)
+        .h(34.0)
+        .w_full()
+        .radius(7.0)
+        .center()
+        .fill(theme.bg)
+        .on_press(|state: &mut State| state.begin_source_discovery())
+        .child(text("Discover sources").color(theme.text));
+    let remote_connect_button = el()
+        .key("remote-refresh")
+        .role("button")
+        .label("Connect to real service (explicit opt-in)")
+        .focusable(true)
+        .h(34.0)
+        .w_full()
+        .radius(7.0)
+        .center()
+        .fill(theme.bg)
+        .on_press(|state: &mut State| state.begin_remote_refresh())
+        .child(text("Connect service").color(theme.text));
+    col()
+        .key("remote-opt-in-controls")
+        .w_full()
+        .gap(5.0)
+        .child(text("REMOTE OPT-IN").color(theme.text_secondary))
+        .child(remote_base_input)
+        .child(remote_discover_button)
+        .child(remote_connect_button)
+}
+
 fn sidebar(state: &State, theme: ThemeTokens, compact_height: bool) -> El {
     let source_buttons = std::iter::once(
         row()
@@ -168,24 +219,18 @@ fn sidebar(state: &State, theme: ThemeTokens, compact_height: bool) -> El {
             })
             .focusable(true)
             .focus_selected(false)
-            .h(46.0)
+            .h(34.0)
             .w_full()
-            .px(14.0)
+            .px(10.0)
             .center_y()
-            .radius(12.0)
+            .radius(7.0)
             .fill(if state.selected_source == ALL_SOURCES {
-                theme.accent
+                theme.selected
             } else {
-                theme.bg
+                theme.card
             })
             .on_press(|state: &mut State| state.selected_source = ALL_SOURCES.to_owned())
-            .child(
-                text("All sources").color(if state.selected_source == ALL_SOURCES {
-                    theme.accent_text
-                } else {
-                    theme.text
-                }),
-            ),
+            .child(text("All sources").color(theme.text)),
     )
     .chain(
         state
@@ -215,8 +260,8 @@ fn sidebar(state: &State, theme: ThemeTokens, compact_height: bool) -> El {
     let mut source_list = col()
         .key("source-list")
         .w_full()
-        .min_h(if compact_height { 110.0 } else { 0.0 })
-        .gap(7.0)
+            .min_h(if compact_height { 110.0 } else { 0.0 })
+            .gap(4.0)
         .scroll(ScrollSpec::default())
         .children(source_buttons);
     if !compact_height {
@@ -224,15 +269,32 @@ fn sidebar(state: &State, theme: ThemeTokens, compact_height: bool) -> El {
     }
     let mut sidebar = col()
         .key("workspace-sidebar")
-        .w(244.0)
+        .w(SIDEBAR_WIDTH)
         .shrink()
-        .min_w(244.0)
+        .min_w(SIDEBAR_WIDTH)
         .h_full()
-        .padding(20.0)
-        .gap(12.0)
+        .padding(14.0)
+        .gap(8.0)
         .border(1.0, theme.separator)
         .fill(theme.card)
+        // The headless `--chrome` overlay occupies the native title-bar band.
+        // Keep the product sidebar below that band so traffic lights never
+        // cover the brand or the first navigation control.
+        .child(el().key("window-chrome-inset").w_full().h(46.0).fill(theme.card))
         .child(brand(theme))
+        .child(
+            text_field(
+                &state.filter_text,
+                tok::type_::BODY,
+                "global-search",
+                "Search title or source",
+                "Search",
+                theme,
+            )
+            .w_full()
+            .h(34.0)
+            .on_edit(|state: &mut State| &mut state.filter_text),
+        )
         .child(text("WORKSPACE").color(theme.text_secondary))
         .child(feed_nav)
         .child(history_nav)
@@ -240,7 +302,9 @@ fn sidebar(state: &State, theme: ThemeTokens, compact_height: bool) -> El {
         .child(hidden_nav)
         .child(text("SOURCES").color(theme.text_secondary))
         .child(source_list)
-        .child(remote_context(state, theme));
+        .child(remote_context(state, theme))
+        .child(remote_opt_in_controls(state, theme))
+        .child(text("Settings").color(theme.text_secondary));
     if compact_height {
         sidebar = sidebar.scroll(ScrollSpec::default());
     }
@@ -277,58 +341,8 @@ fn toolbar(state: &State, filter_status: String, theme: ThemeTokens, compact_wid
         .h(36.0)
         .on_edit(|state: &mut State| &mut state.history_query)
     });
-    let remote_controls = (state.workspace == Workspace::Feed).then(|| {
-        let remote_base_input = text_field(
-            &state.remote_base_url,
-            tok::type_::BODY,
-            "remote-base-url",
-            "Remote base URL (explicit opt-in)",
-            DEFAULT_REMOTE_BASE_URL,
-            theme,
-        )
-        .w_full()
-        .h(40.0)
-        .on_edit(|state: &mut State| &mut state.remote_base_url);
-        let remote_discover_button = el()
-            .key("remote-discover")
-            .role("button")
-            .label("Discover remote sources (explicit opt-in)")
-            .focusable(true)
-            .size(180.0, 44.0)
-            .radius(12.0)
-            .center()
-            .fill(theme.bg)
-            .on_press(|state: &mut State| state.begin_source_discovery())
-            .child(text("Discover sources").color(theme.text));
-        let remote_connect_button = el()
-            .key("remote-refresh")
-            .role("button")
-            .label("Connect to real service (explicit opt-in)")
-            .focusable(true)
-            .size(180.0, 44.0)
-            .radius(12.0)
-            .center()
-            .fill(theme.bg)
-            .on_press(|state: &mut State| state.begin_remote_refresh())
-            .child(text("Connect service").color(theme.text));
-        if compact_width {
-            col().w_full().gap(8.0).child(remote_base_input).child(
-                row()
-                    .w_full()
-                    .gap(8.0)
-                    .children([remote_discover_button, remote_connect_button]),
-            )
-        } else {
-            col().w_full().gap(10.0).child(remote_base_input).child(
-                row()
-                    .w_full()
-                    .gap(10.0)
-                    .children([remote_discover_button, remote_connect_button]),
-            )
-        }
-    });
     let remote_access_label = (state.workspace == Workspace::Feed)
-        .then(|| text("Remote access · explicit opt-in").color(theme.text_secondary));
+        .then(|| text("Local feed · remote opt-in in sidebar").color(theme.text_secondary));
     let mut action_buttons = Vec::new();
     if let Some(retry_persistence_button) = retry_persistence_button {
         action_buttons.push(retry_persistence_button);
@@ -368,15 +382,14 @@ fn toolbar(state: &State, filter_status: String, theme: ThemeTokens, compact_wid
     col()
         .key("feed-toolbar")
         .w_full()
-        .padding(10.0)
-        .gap(6.0)
-        .radius(8.0)
-        .border(1.0, theme.separator)
+        .padding(4.0)
+        .gap(4.0)
+        .radius(0.0)
+        .border(0.0, theme.separator)
         .fill(theme.bg)
         .child(scope_row)
         .child(filter_row)
         .children(remote_access_label)
-        .children(remote_controls)
         .children(history_query_input)
         .child(row().gap(8.0).children(action_buttons))
 }
@@ -478,7 +491,7 @@ fn right_rail(
         .w(geometry.detail_width)
         .shrink()
         .min_w(200.0)
-        .gap(6.0)
+        .gap(0.0)
         .child(detail_panel(selected_item, state, theme))
         .children(
             (state.workspace == Workspace::History).then(|| history_event_panel(state, theme)),
@@ -500,17 +513,11 @@ fn right_rail(
 }
 
 fn topbar(state: &State, theme: ThemeTokens, compact_width: bool) -> El {
-    let search = text_field(
-        &state.filter_text,
-        tok::type_::BODY,
-        "global-search",
-        "Search title or source",
-        "Search title or source",
-        theme,
-    )
-    .w(if compact_width { 320.0 } else { 420.0 })
-    .h(40.0)
-    .on_edit(|state: &mut State| &mut state.filter_text);
+    let (title, _, description) = workspace_copy(state.workspace);
+    let title_block = col()
+        .gap(2.0)
+        .child(text(title).font(tok::type_::TITLE).color(theme.text))
+        .child(text(description).color(theme.text_secondary));
     let theme_toggle = icon_button(
         "theme-toggle",
         if state.appearance.is_dark() {
@@ -523,12 +530,7 @@ fn topbar(state: &State, theme: ThemeTokens, compact_width: bool) -> El {
         ControlSemantics::interactive(),
     )
     .on_press(|state: &mut State| state.toggle_appearance());
-    let mut bar = row()
-        .w_full()
-        .gap(10.0)
-        .center_y()
-        .child(search)
-        .child(theme_toggle);
+    let mut bar = row().w_full().gap(10.0).center_y().child(title_block);
     if !compact_width {
         bar = bar.child(
             col()
@@ -537,7 +539,7 @@ fn topbar(state: &State, theme: ThemeTokens, compact_width: bool) -> El {
                 .child(text("Siftivra / LatestNews reference").color(theme.text_secondary)),
         );
     }
-    bar
+    bar.child(theme_toggle)
 }
 
 fn workspace_layout(
@@ -548,6 +550,11 @@ fn workspace_layout(
 ) -> El {
     let compact_width = geometry.layout.compact_width;
     let feed = feed_panel(state, Arc::clone(visible_items), theme, geometry);
+    let feed = if compact_width {
+        feed
+    } else {
+        feed.w(geometry.feed_width).shrink()
+    };
     let rail = right_rail(state, visible_items, theme, geometry);
     if compact_width {
         col()

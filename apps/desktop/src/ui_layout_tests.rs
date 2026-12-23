@@ -84,7 +84,9 @@ fn representative_sizes_keep_a_nonzero_feed_column_for_each_workspace_and_theme(
                 "feed column must remain positive at {width}x{height}"
             );
             assert!(geometry.detail_width > 0.0);
-            assert!(layout.compact_width || geometry.feed_width > geometry.detail_width);
+            // The reference workbench gives the article inspector the larger
+            // share of the wide window; the feed remains a bounded timeline.
+            assert!(layout.compact_width || geometry.detail_width >= geometry.feed_width);
             assert_eq!(geometry.feed_min_height > 0.0, layout.compact_width);
             assert_eq!(geometry.rail_min_height > 0.0, layout.compact_width);
             assert_eq!(

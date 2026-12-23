@@ -99,11 +99,11 @@ pub(crate) fn feed_item_row(
         .focus_selected(selected)
         .w_full()
         .h(FEED_ROW_HEIGHT as f32)
-        .gap(4.0)
-        .padding(12.0)
-        .radius(10.0)
+        .gap(3.0)
+        .padding(10.0)
+        .radius(6.0)
         .border(1.0, theme.separator)
-        .fill(if selected { theme.accent } else { theme.card })
+        .fill(if selected { theme.selected } else { theme.bg })
         // Selecting a row is local. Opening an external URL remains explicit in
         // the detail rail or keyboard Enter path, so reading actions cannot
         // accidentally navigate away from the workspace.
@@ -142,11 +142,7 @@ pub(crate) fn feed_item_row(
     item_row
         .child(
             text(item.title.clone())
-                .color(if selected {
-                    theme.accent_text
-                } else {
-                    theme.text
-                })
+                .color(theme.text)
                 .wrap_anywhere(),
         )
         .child(
@@ -155,11 +151,7 @@ pub(crate) fn feed_item_row(
                 source_names(item),
                 item.published_at,
             ))
-            .color(if selected {
-                theme.accent_text
-            } else {
-                theme.text_secondary
-            })
+            .color(theme.text_secondary)
             .wrap_anywhere(),
         )
         .child(
