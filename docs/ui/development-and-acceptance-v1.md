@@ -124,7 +124,7 @@ U1.1 批准记录：原型提交 `18b3aba`；浏览器基线证据见 [U1.1 Sift
 - U2.3：新增组件 gallery/离线视觉 scene，组件截图、语义树、键盘测试；以批准原型和实测 Rune 输出批准首批 golden，记录字体 SHA、renderer、DPI、工具链、fixture。校准 diff 阈值与负样本。
 - U2 门禁：组件必需状态全部通过，色值规则全覆盖，原生关键组件截图人工确认。业务逻辑未改，root 和 desktop 现有测试通过。
 
-U2 当前状态：U2.1 已提交 `692e2d1`，U2.2 最小 adapter 已提交 `6974ccf`，U2.3 离线 gallery 已提交 `125e310`，Dark/Light 软件切换已提交 `c7a7443`，pressed/loading 状态已提交 `366950b`，synthetic gallery callback boundary 已提交 `bac24a5`。当前软件切片已继续完成：UI-010 在 `6c5f95c` 通过主题切换回归（`theme_tests` `1/1`，desktop `161/161`）；UI-011 在 `b9652bc` 通过源码 token audit（34 个非注册表 Rust 文件、直接 Python 回归和负样本）；UI-012 在 `9ba80ed` 通过控件状态回归（`ui_kit` `6/6`、离线 tree validator PASS、desktop `161/161`）；UI-013 在 `863c640` 通过输入框键盘和 Unicode 边界回归（3 个定向测试、desktop `161/161`）；UI-015 在 `b37b056` 的 14 个产品 headless captures 获得用户软件视觉基线批准。`ui-gallery` 窄窗口溢出已由 `5816c07` 修复，证据见 [U2 gallery 响应式证据](32-u2-gallery-responsive.md)。UI-014 对当前批准产品范围 `NOT_APPLICABLE`；未来若新增菜单或对话框路径，再重新打开该用例。System/native theme 监听、真实 hover/native focus、IME、VoiceOver、Retina、真实窗口和发布验收仍未完成；这些软件 PASS 不代表 U2 整体完成。
+U2 当前状态：U2.1–U2.3 的语义 token、Rune adapter、离线 gallery、主题切换、控件状态和回调边界已完成。UI-010 至 UI-013 的软件回归已完成。UI-015 当前软件视觉基线为三栏参考布局提交 `2ecd9bc`，详细规则见 [U2 参考布局详细设计规范](44-u2-reference-layout-spec.md)，旧 `b37b056` 的 14 个产品 captures 保留为历史 golden。当前基线通过 `1920×1080`/`960×640` headless tree、desktop `164/164`、workspace tests、workspace strict Clippy 和 `0` traffic-light overlap 验收。System/native theme 监听、真实 hover/native focus、IME、VoiceOver、Retina、真实窗口和发布验收仍未完成，以上软件证据不代表 U2 整体或发布通过。
 
 ### U3：资讯工作台（U3.1–U3.3，建议 6–10 日）
 - U3.1：Workbench、Sidebar、Toolbar 及可用空间布局；保留 Feed、History、ReadingList、Hidden、source key；整改 no-op Refresh；不修改真实来源授权语义。
@@ -154,7 +154,7 @@ U3 headless 软件候选证据：在 clean HEAD `3f9e04c` 上，四个 workspace
 
 U4.1 当前状态：提交 `2aa7cb4` 增加 ArticleDetail ReadingToolbar，提交 `f00e33c` 的 4/4 headless captures 验证 Save/Read/Hide、详情 link 和 selected ArticleRow。UI-023 已在机器矩阵中标记为软件 `PASS`，证据见 [U4.1 ArticleDetail 与 ReadingToolbar headless 软件证据](22-u4-detail-headless.md)。真实外链、真实窗口和原生焦点仍未执行。
 
-U4.2 当前状态：状态区分软件切片已完成，桌面测试为 `146/146`。测试覆盖离线默认、本地刷新、Partial/Error、旧 Feed 保留和合法空结果，证据见 [U4 状态区分软件证据](21-u4-state-visibility.md)。当前 `FeedStatus` 没有 `Stale` 枚举，因此本切片不把 stale 结果标记为 fresh。UI-025 和 U4 整体仍未通过；真实服务、乱序响应、取消、持久化和原生验收仍未完成。
+U4.2 当前状态：离线默认、本地刷新、Loading、Error、Partial/Error、旧 Feed 保留和合法空结果的软件边界已完成，证据见 [U4 状态区分软件证据](21-u4-state-visibility.md)。Core 已有 `CacheFreshness::Stale` 纯值语义，但 desktop `FeedStatus` 尚未定义 stale 产品协议。UI-025 继续保持 `NOT_RUN`，先完成 [UI-025 stale 状态设计](45-u4-stale-state-design.md)，再决定合成场景、状态文案和矩阵 PASS。真实服务、乱序响应、取消、持久化和原生验收仍未完成。
 
 U4.2 增量状态：UI-024 已完成软件验收，提交 `4a7afbe`。远程显式授权测试为 `155/155` 全量回归，其中 `remote_transport_tests` 定向为 `6/6`，覆盖默认离线、显式开始、请求计数、取消、fencing、workspace 切换和非法 endpoint，证据见 [U4 显式远程授权软件证据](23-u4-remote-optin.md)。History 定向测试为 `18/18`，覆盖旧结果、workspace 取消、无 `eventId`、错误页和合法空页 cursor，证据见 [U4 History 取消、乱序和事件分页软件证据](23-u4-history-boundaries.md) 与 [U4 History 矩阵软件证据](24-u4-history-matrix.md)。UI-024、UI-026/UI-028 已完成软件验收并在机器矩阵中标记为 `PASS`；UI-027 已绑定候选 `a377881d34108219d86beb27827c3ecaf85e31fa`、桌面测试 `146/146` 和 [U4 持久化和失败恢复软件矩阵证据](25-u4-persistence-matrix.md)，完成软件验收并标记为 `PASS`。这些证据只覆盖本地软件边界，真实服务、TLS/DNS、生产网络、真实 profile、断电、kernel panic、跨设备恢复、原生状态、UI-025 和 U4 整体门禁仍未完成。
 

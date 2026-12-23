@@ -2,7 +2,7 @@
 
 当前 S2。S1 阶段验收已通过，进入 S2 开发；原项目继续运行。S2 尚未完成，不得提前标记完成。工期为工程量级粗估，不是承诺。
 
-当前验收基线为 `c05fd60`（当前代码与文档 HEAD，远端 `origin/main` 已同步）。最新软件计数为 API `77/77`、contract `61/61`、core `45/45`、storage `61/61`、desktop `164/164`。`b040577` 已完成 SourceBatch builder→FixtureTransport→request-aware decoder 本地闭环；`25a5fad` 已完成 SourceItems `latest=true` GET 本地闭环；`a898223` 已完成 SourceBatch/SourceItems raw `limit=101` clamp round-trip。这些结果只使用本地合成 fixture 或 headless 软件证据，不代表真实服务、release/native 验收或 S2 整体完成。UI-015 的 14 个产品 headless captures 已获得用户软件视觉基线批准，批准记录绑定 `b37b056` 和 manifest SHA `f481d4ffbe2dac8234de8dccf3626e48c98b5842449a6f6fcd52efd94118e36e`；该批准不包含真实窗口、字体回退、IME、VoiceOver、Retina、GPU 或发布签核。UI-038 当前候选仍保持 `NOT_RUN`，因为缺少仓库内 baseline、release SHA 和原生检查。
+当前验收基线为 `c54754e`（当前代码与文档 HEAD，远端 `origin/main` 已同步）。最新软件计数为 API `77/77`、contract `61/61`、core `45/45`、storage `61/61`、crawler `81/81`、crawler-transport `12/12`、desktop `164/164`。`b040577` 已完成 SourceBatch builder→FixtureTransport→request-aware decoder 本地闭环；`25a5fad` 已完成 SourceItems `latest=true` GET 本地闭环；`a898223` 已完成 SourceBatch/SourceItems raw `limit=101` clamp round-trip；`c54754e` 已完成 SourceItems degraded/error round-trip，保留结构化诊断并拒绝错误的 limit echo。这些结果只使用本地合成 fixture 或 headless 软件证据，不代表真实服务、release/native 验收或 S2 整体完成。当前 UI-015 软件基线为三栏参考布局代码 `2ecd9bc`，旧 `b37b056` 与 manifest SHA `f481d4ffbe2dac8234de8dccf3626e48c98b5842449a6f6fcd52efd94118e36e` 保留为历史 golden 证据；新基线不包含真实窗口、字体回退、IME、VoiceOver、Retina、GPU 或发布签核。UI-038 当前候选仍保持 `NOT_RUN`，因为缺少 release SHA、仓库 baseline 和原生检查。
 
 最新真实服务复核指针已追加到 [`docs/remote-multi-source-selector-since-limit1-audit-2026-12-22.md`](remote-multi-source-selector-since-limit1-audit-2026-12-22.md)。该报告覆盖两个显式来源与 selector、since、latest=false、limit=1 的低负载请求。
 
@@ -49,6 +49,15 @@
 3. **最后做爬虫与 UI 联调**：本地 crawler fixture 已通过 contract/core 和 Feed reducer 进入 Rune UI；真实来源仍需明确 opt-in 的低频只读服务复核，不能把 LatestNews `remote_node` 适配误称为爬虫。
 
 当前 UI 第一阶段已收口，主线进入第二步的爬虫准备与实现；不提前实现爬虫与 UI 联调。P2 未授权来源不开发；用户 RSS/Atom/OPML 使用预览、确认和显式订阅流程。
+
+### 2026-12-23 代码与计划复审后的优化顺序
+
+1. **文档一致性收口**：同步当前 HEAD、软件测试计数、UI-015 新基线和 `c54754e` 的 SourceItems degraded/error round-trip 记录。历史 SHA 继续保留在历史证据中。
+2. **UI-025 stale 状态设计**：先完成 stale 状态协议和独立设计记录，再决定是否实现 `FeedStatus`、合成 scene、tree/PNG 验收和矩阵 PASS。协议未确认前保持 `NOT_RUN`。
+3. **桌面职责拆分**：按 State 编排、remote/history worker、Feed view model 和 UI components 拆分超过 600 行的文件。每次拆分保持接口和测试结果不变。
+4. **crawler 投影复用**：提取 desktop 内共享的 batch→contract→core→Feed 投影辅助函数，默认 fixture 与 `crawler-all-sources` 保持独立数据，并复用同一验证边界。
+5. **已授权来源低频 opt-in**：只有逐端点 rights 状态为 `approved`、策略未过期且用户显式 opt-in 后，才执行低频 transport 复核。默认启动继续使用离线 fixture。
+6. **U6 延后证据**：继续保留 release SHA、原生窗口、真实帧时间、长时间运行、安装回滚和签名证据的 `NOT_RUN` 状态，不能用 headless 或编译结果替代。
 
 ### 爬虫阶段增量（2026-12-22）
 
