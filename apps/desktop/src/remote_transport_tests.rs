@@ -94,6 +94,53 @@ fn poll_until_changed(state: &mut State, timeout: Duration) -> bool {
 }
 
 #[test]
+fn default_state_stays_offline_until_explicit_remote_action() {
+    let mut state = State::default();
+    assert_eq!(state.status, FeedStatus::Idle);
+    assert!(state.remote_result.is_none());
+    assert!(state.remote_control.is_none());
+
+    let (base_url, started_rx, release_tx, worker) =
+        start_delayed_http_fixture(FIXTURE_REMOTE_BATCH_JSON.to_vec());
+    state.remote_base_url = TextEdit::new(base_url);
+
+    // Merely configuring the endpoint must not contact it. The request starts
+    // only after the explicit refresh action below.
+    assert!(started_rx.recv_timeout(Duration::from_millis(20)).is_err());
+    state.begin_remote_refresh();
+    started_rx
+        .recv_timeout(Duration::from_secs(1))
+        .expect("explicit refresh should start the local fixture request");
+    assert!(state.remote_result.is_some());
+    assert!(state.active_remote_transport().is_some());
+
+    state.cancel_remote_refresh();
+    release_tx.send(()).expect("release cancelled fixture response");
+    worker.join().expect("local fixture worker");
+    assert!(state.remote_result.is_none());
+}
+
+#[test]
+fn invalid_remote_endpoint_fails_before_starting_transport() {
+    let previous = vec![sample_item("previous")];
+    let mut state = State {
+        feed_items: previous.clone(),
+        remote_base_url: TextEdit::new("file:///tmp/news"),
+        ..State::default()
+    };
+
+    state.begin_remote_refresh();
+
+    assert_eq!(
+        state.status,
+        FeedStatus::RemoteError("remote base URL must be an absolute HTTP(S) URL".to_owned())
+    );
+    assert!(state.remote_result.is_none());
+    assert!(state.remote_control.is_none());
+    assert_eq!(state.feed_items, previous);
+}
+
+#[test]
 fn superseding_remote_refresh_cancels_transport_and_old_feed_cannot_win() {
     let (base_url, started_rx, release_tx, worker) =
         start_delayed_http_fixture(FIXTURE_REMOTE_BATCH_JSON.to_vec());
