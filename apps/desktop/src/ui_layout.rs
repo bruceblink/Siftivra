@@ -415,7 +415,7 @@ fn feed_panel(
                 .child(feed_rows),
         );
     if compact_width {
-        panel = panel.min_h(700.0);
+        panel = panel.min_h(760.0);
     } else {
         panel = panel.h_full();
     }
