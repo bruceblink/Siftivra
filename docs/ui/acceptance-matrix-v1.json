@@ -320,9 +320,9 @@
       "scenario": "实际可用的刷新控制",
       "fixture": "Feed、ReadingList、Hidden",
       "steps": "每 workspace 聚焦并激活刷新或检查其隐藏/禁用",
-      "expected": "Feed 按现有语义；其他无可点击 no-op；错误提示明确",
-      "evidence": "tree, command count",
-      "status": "NOT_RUN"
+      "expected": "Feed 按现有语义；其他 workspace 明确 disabled 且不能触发命令；错误提示明确",
+      "evidence": "docs/ui/15-u3-refresh-semantics.md; commit 68ac4bb; Feed/History/ReadingList/Hidden software scenes; tree roles/labels/focusable/disabled verified with warnings=[]; desktop tests 130/130",
+      "status": "PASS"
     },
     {
       "id": "UI-023",
