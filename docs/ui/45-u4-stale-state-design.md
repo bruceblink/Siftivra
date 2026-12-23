@@ -1,6 +1,6 @@
 # U4 UI-025 stale 状态设计
 
-状态：**软件语义已实现并通过合成 fixture 验收**。真实服务 freshness 字段和原生验收仍未执行。
+状态：**软件语义已实现并通过本地 SourceBatch mock 验收**。原生窗口完成了本地 mock 交互复验。真实服务 freshness 响应和缓存年龄验收仍未执行。
 
 ## 术语和命名
 
@@ -25,7 +25,7 @@
 5. 合法的远程空结果可以替换 Feed 为空。空结果不能被标记为 stale。
 6. stale 状态不能只通过颜色表达。结构树必须包含稳定 key、`role=status` 和完整 label。
 
-该语义与 core 的 `CacheFreshness::Stale` 保持一致。desktop 需要在接入缓存观察值时建立明确字段映射，不从时间字符串或 UI 文案推断 freshness。
+该语义与 core 的 `CacheFreshness::Stale` 保持一致。桌面按经 contract 验证的 LatestNews 来源状态建立字段映射，不从文章时间、墙上时间或 UI 文案推断 freshness。当前实现不声称知道缓存年龄。
 
 ## 建议的数据状态
 
@@ -63,6 +63,8 @@ UI-025 只有在以下证据齐全后才可以标记软件 PASS：
 
 ## 当前状态与后续顺序
 
-当前 core 已有 `CacheFreshness::Stale` 纯值语义。desktop 已增加 `FeedStatus::Stale` 和 `stale-fixture`，验证保留旧 Feed、warning 状态提示和刷新建议。真实缓存 freshness 字段映射仍需后续接入，因此本记录只覆盖合成软件边界。
+core 已有 `CacheFreshness::Stale` 纯值语义。desktop 有 `FeedStatus::Stale` 和 `stale-fixture`。在线只读 SourceBatch 路径现在也映射 `stale-cache` 与 `degraded-cache`。只有状态为这两种之一且来源含有文章时，完整响应才进入 stale 提示。partial 或错误诊断沿用现有处理并保留旧 Feed。空文章结果继续使用正常的空 Feed 语义。
 
-后续顺序为：接入真实缓存 freshness 字段映射 → 生成 stale headless PNG/tree → 复核真实服务时钟和缓存头 → 单独验收原生窗口行为。
+2026-12-24 的本地验收通过 Docker Compose SourceBatch mock，覆盖正常刷新、带文章的 stale-cache、degraded-cache、合法空结果和 partial。Computer Use 在 macOS 原生窗口验证 stale 提示、文章选择、`Saved 1` 和恢复后的提示清除。desktop 全量测试 `189/189`、格式检查、all-targets check、严格 Clippy 和 build 通过。根工作区测试 `340/340`，严格 Clippy、格式检查和 build 通过。完整环境、二进制 SHA、Docker 镜像及原始视图 SHA 记于 [`docs/s2-acceptance-record.md`](../s2-acceptance-record.md)。
+
+这项映射接受服务返回的缓存分类，不测量本地缓存年龄，不解析真实服务时钟，也不验收缓存相关响应头。真实服务 freshness 字段、clock skew 和生产缓存语义仍需独立核实。完整 S2、U5 和 U6 仍保持各自未完成状态。

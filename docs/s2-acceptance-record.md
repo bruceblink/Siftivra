@@ -1026,3 +1026,82 @@ git diff --check                                                             PAS
 macOS 原生窗口使用隔离应用 bundle 和本地 mock 服务 `127.0.0.1:60990`。查询 `rust` 返回一条带 `event-1` 的历史文章。应用成功加载事件首屏后，将服务地址改为 `http://127.0.0.1:60990/alternate` 并点击下一页。界面显示 `history event endpoint changed; search again`，并保留原事件文章。访问日志只有两次直接 mock 冒烟 GET、一次 History 搜索 GET 和一次事件首屏 GET。分页没有向 `/alternate` 发出请求。测试命令为 `python3 -u -m http.server 60990 --bind 127.0.0.1 --directory /tmp/siftivra-history-native-fixture-aefs4x6a`。应用和本地服务在检查后均已退出。
 
 本结果只证明当前提交的软件检查和这一项 macOS 原生窗口 History mock 交互。它没有复验真实服务、其他操作系统、VoiceOver、IME、发布包、完整 U5/U6 或整个 S2；这些验收状态继续保持各自记录的值。
+
+## 2026-12-24 SourceBatch 来源缺失诊断与请求范围
+
+提交 `bc82dc2eea6cbad2836895645088be511e4617a5` 修正 request-aware
+SourceBatch 解码器的显式来源缺失处理。固定 LatestNews revision
+`de296df70c427be159539793e03f533a9208a96a` 会将无效或不可用的显式来源从
+`filters.sourceIds` 中省略，在 `requestedSourceCount` 中计数，并在 `errors` 中返回对应
+`sourceId`。解码器现在只在每个未回显的显式来源都有精确匹配的来源诊断且来源计数足够时接受
+该部分响应。诊断缺失、通用诊断、诊断指向其他来源、计数不足和无 selector 请求外来源仍拒绝。
+响应来源集合、selector、since、limit 和其余 request echo 校验仍然生效。
+
+旧解码器的本地红测在 `decode_batch_for_request` 返回 `InvalidBatchMeta` 时失败。修复后的
+contract 回归和完整 `FixtureTransport` → request-aware decoder 回归通过。验证环境为 macOS
+`27.2.1` ARM64 和 Rust `1.100.1`。提交 SHA 为 `bc82dc2eea6cbad2836895645088be511e4617a5`，
+并已推送到 `origin/main`。
+
+```text
+cargo test -p siftivra-contract -p siftivra-api --locked -- --test-threads=1  141/141 PASS
+cargo clippy -p siftivra-contract -p siftivra-api --all-targets --locked -- -D warnings  PASS
+cargo fmt --all -- --check                                                        PASS
+git diff --check                                                                  PASS
+cargo test --workspace --locked --quiet -- --test-threads=1                       340/340 PASS
+cargo clippy --workspace --all-targets --locked -- -D warnings                   PASS
+cargo build --workspace --locked                                                 PASS
+```
+
+该修复只增加固定来源诊断缺失场景的兼容性，未访问真实服务、未更改 LatestNews 仓库和
+服务端契约。它不证明完整来源矩阵、全部 selector 组合或 S2 整体通过。
+
+## 2026-12-24 SourceBatch stale-cache 状态显示
+
+提交 `b8e25ee8876cd26cda46e8fda880663936482cc9` 将完整 SourceBatch 中带有效文章的
+`stale-cache` 和 `degraded-cache` 状态映射到 `FeedStatus::Stale`，并显示
+`Stale cache · refresh recommended`。映射读取已验证来源状态，未用本机当前时间推算新鲜度。
+partial 和错误诊断沿用现有优先级并保留旧 Feed。合法空响应仍为正常远端刷新结果。兼容 API
+`load_remote_items` 仍返回通过验证的陈旧文章。与状态和文章组合方式的对照基线为 [固定
+LatestNews revision `de296df70c427be159539793e03f533a9208a96a`](https://github.com/bruceblink/LatestNews/blob/de296df70c427be159539793e03f533a9208a96a/src/routes/feed.tsx)。
+
+环境为 macOS `27.2.1` ARM64、Rust `1.100.1`、Rune revision
+`32ca207562f0f043d00773373f914f389ac7dc34`。隔离构建程序 SHA-256 为
+`bbe928501823027dba8a9a351fb41c869d28c7e719003d1a8b2de431b2b88486`。四条新增 SourceBatch
+状态回归和完整 desktop 串行测试 `189/189` 通过。workspace 的 `340/340` 是根工作区测试
+候选结果。以下 desktop 检查通过：
+
+```text
+cargo +1.100.1 fmt --manifest-path apps/desktop/Cargo.toml -- --check  PASS
+cargo check --manifest-path apps/desktop/Cargo.toml --locked --all-targets  PASS
+cargo clippy --manifest-path apps/desktop/Cargo.toml --locked --all-targets -- -D warnings  PASS
+cargo test --manifest-path apps/desktop/Cargo.toml --locked --quiet -- --test-threads=1  189/189 PASS
+cargo build --manifest-path apps/desktop/Cargo.toml --locked  PASS
+git diff --check  PASS
+```
+
+本地 SourceBatch 服务使用只读容器和合成文章数据。镜像为本机 ARM64
+`nginx:1.31.9-alpine`，image ID 为
+`sha256:fb4658584bd9a916ffb6f6e365f97c25cfdb2923801f551ea08356e695f14ff7`。容器通过
+`127.0.0.1:61004` 接收请求。`health` 健康检查通过，五种 SourceBatch POST 场景均返回
+HTTP `200`，错误方法返回 `405`，未定义路径返回 `404`。测试覆盖正常响应、stale-cache、
+degraded-cache、合法空响应和 partial 响应。
+
+Computer Use 在 macOS 原生窗口依次触发正常刷新、保存文章、stale-cache 刷新、partial
+响应和正常恢复。stale-cache 与 partial 提示准确，已选文章和 `Saved 1` 状态均保留；恢复
+响应后陈旧或部分提示消失。Headless 结构/截图取自相同的 mock 数据。`stale` 视图
+`1920×1080` 的 tree SHA-256 为
+`e3a1056f37f272b3bdecc4f7e416e2a22b35f5524d79621ced48b45a6970c921`，PNG SHA-256 为
+`7f7ffefd2d0c02b0f8b21cac5b78997074e3b7e2de495621ae3cd09cb3af190f`。最小窗口
+`960×640` 的 tree SHA-256 为
+`5d707c53da20e4fb5b52087a2d1cb0a9afd11321c3e4715f080e3be28f54b68d`，PNG SHA-256 为
+`623943a8a4fafb7f1c9e6b2d10c72f4a891a18ee8a9fb62903a01c00f5f3fdec`。
+
+本次 partial 响应仍暴露一项已有的长诊断文字越界。`1920×1080` 视图的 notice 超出父区域
+约 `246.7pt`。相同问题在之前的 `552f94d0...` 布局版本也出现，见
+`/tmp/siftivra-cache-acceptance.il9mjc/baseline-partial.json`。该问题不影响本次状态映射和
+旧 Feed 保留测试，也不能据此标记 partial 长文本布局通过。当前 Docker mock 为后续界面
+修复验收继续运行。停止服务使用
+`docker compose -p siftivra-cache-acceptance -f <mock目录>/compose.yaml down --remove-orphans`。
+
+上述结果只覆盖本地 SourceBatch wire status、界面状态转换和本轮 macOS mock 交互。它不证明
+服务端 freshness header、真实服务时钟、缓存年龄、其他平台或 U5/U6；S2 整体保持未通过。
