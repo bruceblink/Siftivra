@@ -15,7 +15,7 @@
 用户已同意保留 Rune、建立 Siftivra UI Kit 和 Design Tokens，并新增独立 U0–U6 UI 研发序列。唯一详细规范见 [UI 重构开发与测试验收规范 V1.0](ui/development-and-acceptance-v1.md)，配套 [40 项机器可读验收用例矩阵](ui/acceptance-matrix-v1.json)。
 
 - U0 技术能力验证 → U1 高保真设计批准 → U2 Design System / UI Kit → U3 资讯工作台 → U4 阅读、搜索与信息发现 → U5 平台与可访问性 → U6 产品级发布验收。每个切片独立 PR；先取得可核验证据再进入下一门禁。
-- U0.1 离线基线采集已完成：结果见 [U0.1 UI 离线基线证据](ui/00-baseline.md)，UI-001 至 UI-004 均为 PASS；该切片未升级 Rune、重构业务或新增真实来源请求。U0.2 的软件子范围已经取得独立证据：Rune 固定版本与候选父提交的离线 A/B、核心虚拟列表边界和现有 headless 结构分别记录在 [Rune 能力核对](ui/01-rune-capability.md)、[虚拟列表能力实验](ui/02-virtual-list-capability.md) 和 [Rune A/B 记录](ui/04-rune-ab-capability.md)。原生字体、IME、焦点和 Retina 证据仍为 `NOT_RUN/DEFERRED`，按当前软件优先范围不阻塞后续软件切片；U0.2 整体和 U1 仍未完成。下一项 UI 开发为 U0.3 软件 CI/结构门禁，U1 仍需用户批准实际高保真原型，U2 之后才能大规模实施界面。
+- U0.1 离线基线采集已完成：结果见 [U0.1 UI 离线基线证据](ui/00-baseline.md)，UI-001 至 UI-004 均为 PASS；该切片未升级 Rune、重构业务或新增真实来源请求。U0.2 的软件子范围已经取得独立证据：Rune 固定版本与候选父提交的离线 A/B、核心虚拟列表边界和现有 headless 结构分别记录在 [Rune 能力核对](ui/01-rune-capability.md)、[虚拟列表能力实验](ui/02-virtual-list-capability.md) 和 [Rune A/B 记录](ui/04-rune-ab-capability.md)。原生字体、IME、焦点和 Retina 证据仍为 `NOT_RUN/DEFERRED`，按当前软件优先范围不阻塞后续软件切片。U0.3 软件 CI/结构门禁配置已完成，本地证据见 [U0.3 软件 CI 与结构门禁记录](ui/05-u03-ci-evidence.md)；远端 Actions 运行未轮询。U0.2 整体仍未完成，U1.1 仍需用户批准实际高保真原型，U2 之后才能大规模实施界面。
 - 既有 UI 第一阶段软件验收记录仍有效；本序列升级的是产品视觉、交互和发行质量。保留 S2 当前未完成状态及现有 crawler 授权/联调顺序；不追溯阻塞已有软件层 S2 门槛，不修改 LatestNews 契约、存储或上游。U0.1 的状态只覆盖已记录的离线证据；其余未执行用例按矩阵记录，不能将 U0.1 视为 U0 或 UI 发布完成。
 
 ## 当前主线顺序（2026-12-22）
