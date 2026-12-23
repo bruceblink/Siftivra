@@ -190,6 +190,33 @@ fn keyboard_matrix_covers_default_edges_empty_results_and_safe_enter() {
 }
 
 #[test]
+fn keyboard_selection_requests_the_scoped_scroll_anchor() {
+    let mut state = State::default();
+    state.refresh_fixture();
+    let mut tx = Tx::default();
+
+    assert!(on_key(&mut state, &KeyEvent::from(Key::Down), &mut tx));
+    let reveals = tx.reveals_asked();
+    assert_eq!(reveals.len(), 1);
+    assert_eq!(reveals[0].scope.as_deref(), Some("feed-items"));
+    assert_eq!(reveals[0].key, "item-1");
+
+    let mut next_tx = Tx::default();
+    assert!(on_key(&mut state, &KeyEvent::from(Key::Down), &mut next_tx));
+    let next_reveals = next_tx.reveals_asked();
+    assert_eq!(next_reveals.len(), 1);
+    assert_eq!(next_reveals[0].scope.as_deref(), Some("feed-items"));
+    assert_eq!(next_reveals[0].key, "item-2");
+
+    let mut empty = State::default();
+    empty.refresh_fixture();
+    empty.filter_text.text = "no matching article".to_owned();
+    let mut empty_tx = Tx::default();
+    assert!(on_key(&mut empty, &KeyEvent::from(Key::Down), &mut empty_tx));
+    assert!(empty_tx.reveals_asked().is_empty());
+}
+
+#[test]
 fn keyboard_enter_opens_only_the_selected_safe_url() {
     let mut state = State::default();
     state.refresh_fixture();
