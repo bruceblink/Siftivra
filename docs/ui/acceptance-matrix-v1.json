@@ -191,7 +191,7 @@
       "fixture": "Button/IconButton",
       "steps": "依次 hover、focus、press、disable、loading；键盘激活",
       "expected": "可见状态明确，disabled/loading 防重复命令，语义名称正确",
-      "evidence": "docs/ui/09-u2-adapter-evidence.md; docs/ui/10-u2-gallery.md; docs/ui/12-u2-component-states.md; adapter tests and offline gallery state probe cover semantic keys, roles, selected/disabled/pressed/loading samples and status tones. Real hover/pressed/native interaction, action-count checks and approved Rune golden remain NOT_RUN.",
+      "evidence": "docs/ui/09-u2-adapter-evidence.md; docs/ui/10-u2-gallery.md; docs/ui/12-u2-component-states.md; adapter tests and offline gallery state probe cover semantic keys, roles, selected/disabled/pressed/loading samples and status tones. Commit bac24a5 verifies the synthetic default callback updates only gallery state and leaves disabled/loading controls without callbacks. Real hover/pressed/native interaction and approved Rune golden remain NOT_RUN.",
       "status": "NOT_RUN"
     },
     {
