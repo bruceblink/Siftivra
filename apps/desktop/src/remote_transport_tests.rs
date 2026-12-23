@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use rune::TextEdit;
 use siftivra_core::feed::FeedItem;
+use siftivra_core::reading::ReadingStatus;
 
 use crate::feed::{
     FIXTURE_REMOTE_BATCH_JSON, FIXTURE_SOURCES_JSON, FeedStatus, REMOTE_FEED_REQUEST_ID,
@@ -337,4 +338,135 @@ fn explicit_remote_cancel_drops_pending_result_and_keeps_feed() {
     worker.join().expect("cancelled remote fixture worker");
     poll_until_changed(&mut state, Duration::from_millis(100));
     assert_eq!(state.feed_items, previous);
+}
+
+#[test]
+fn feed_response_for_changed_endpoint_does_not_replace_existing_state() {
+    let (base_url, started_rx, release_tx, worker) =
+        start_delayed_http_fixture(FIXTURE_REMOTE_BATCH_JSON.to_vec());
+    let previous: Vec<_> = (0..6)
+        .map(|index| sample_item(&format!("previous-{index}")))
+        .collect();
+    let mut state = State {
+        feed_items: previous.clone(),
+        selected_item: Some(previous[3].id.clone()),
+        selected_source: "hackernews".into(),
+        remote_base_url: TextEdit::new(base_url),
+        ..State::default()
+    };
+    state.set_reading_status(&previous[3].id, ReadingStatus::Saved);
+    state.record_feed_scroll_for_items(&previous, 280.0, 104.0, "feed|all");
+    let previous_scroll_offset = state.feed_scroll_offset;
+    let previous_scroll_anchor_id = state.feed_scroll_anchor_id.clone();
+
+    state.begin_remote_refresh();
+    started_rx.recv().expect("remote request started");
+    state.remote_base_url = TextEdit::new("http://other.example.test");
+    release_tx.send(()).expect("release fixture response");
+    worker.join().expect("remote fixture worker");
+
+    assert!(poll_until_changed(&mut state, Duration::from_secs(1)));
+    assert_eq!(state.feed_items, previous);
+    assert_eq!(state.selected_item.as_deref(), Some("previous-3"));
+    assert_eq!(state.selected_source, "hackernews");
+    assert_eq!(state.reading_status("previous-3"), ReadingStatus::Saved);
+    assert_eq!(state.feed_scroll_offset, previous_scroll_offset);
+    assert_eq!(state.feed_scroll_anchor_id, previous_scroll_anchor_id);
+    assert!(matches!(state.status, FeedStatus::RemoteError(message)
+        if message.contains("scope changed") && message.contains("refresh again")));
+}
+
+#[test]
+fn feed_response_for_changed_source_filter_does_not_replace_existing_state() {
+    let (base_url, started_rx, release_tx, worker) =
+        start_delayed_http_fixture(FIXTURE_REMOTE_BATCH_JSON.to_vec());
+    let previous = sample_item("previous");
+    let mut state = State {
+        feed_items: vec![previous.clone()],
+        selected_item: Some(previous.id.clone()),
+        selected_source: crate::feed::ALL_SOURCES.into(),
+        remote_base_url: TextEdit::new(base_url),
+        ..State::default()
+    };
+
+    state.begin_remote_refresh();
+    started_rx.recv().expect("remote request started");
+    state.selected_source = "hackernews".into();
+    release_tx.send(()).expect("release fixture response");
+    worker.join().expect("remote fixture worker");
+
+    assert!(poll_until_changed(&mut state, Duration::from_secs(1)));
+    assert_eq!(state.feed_items, vec![previous.clone()]);
+    assert_eq!(state.selected_item.as_deref(), Some(previous.id.as_str()));
+    assert!(matches!(state.status, FeedStatus::RemoteError(message)
+        if message.contains("scope changed") && message.contains("refresh again")));
+}
+
+#[test]
+fn source_discovery_response_for_changed_endpoint_preserves_source_selection() {
+    let (base_url, started_rx, release_tx, worker) =
+        start_delayed_http_fixture(FIXTURE_SOURCES_JSON.to_vec());
+    let previous_sources = fixture_sources();
+    let mut state = State {
+        source_options: previous_sources.clone(),
+        selected_source: "hackernews".into(),
+        remote_base_url: TextEdit::new(base_url),
+        ..State::default()
+    };
+
+    state.begin_source_discovery();
+    started_rx.recv().expect("source discovery request started");
+    state.remote_base_url = TextEdit::new("http://other.example.test");
+    release_tx.send(()).expect("release fixture response");
+    worker.join().expect("source discovery fixture worker");
+
+    assert!(poll_until_changed(&mut state, Duration::from_secs(1)));
+    assert_eq!(state.source_options, previous_sources);
+    assert_eq!(state.selected_source, "hackernews");
+    assert!(
+        matches!(state.status, FeedStatus::RemoteSourcesError(message)
+        if message.contains("scope changed") && message.contains("discover again"))
+    );
+}
+
+#[test]
+fn source_filter_change_does_not_reject_source_discovery_response() {
+    let (base_url, started_rx, release_tx, worker) =
+        start_delayed_http_fixture(FIXTURE_SOURCES_JSON.to_vec());
+    let mut state = State {
+        remote_base_url: TextEdit::new(base_url),
+        ..State::default()
+    };
+
+    state.begin_source_discovery();
+    started_rx.recv().expect("source discovery request started");
+    state.selected_source = "hackernews".into();
+    release_tx.send(()).expect("release fixture response");
+    worker.join().expect("source discovery fixture worker");
+
+    assert!(poll_until_changed(&mut state, Duration::from_secs(1)));
+    assert_eq!(state.selected_source, "hackernews");
+    assert_eq!(state.source_options, fixture_sources()[..1]);
+    assert_eq!(state.status, FeedStatus::RemoteSourcesRefreshed);
+}
+
+#[test]
+fn feed_response_accepts_a_canonical_equivalent_endpoint_edit() {
+    let (base_url, started_rx, release_tx, worker) =
+        start_delayed_http_fixture(FIXTURE_REMOTE_BATCH_JSON.to_vec());
+    let mut state = State {
+        remote_base_url: TextEdit::new(format!("{base_url}/")),
+        selected_source: "hackernews".into(),
+        ..State::default()
+    };
+
+    state.begin_remote_refresh();
+    started_rx.recv().expect("remote request started");
+    state.remote_base_url = TextEdit::new(format!("{base_url}///"));
+    release_tx.send(()).expect("release fixture response");
+    worker.join().expect("remote fixture worker");
+
+    assert!(poll_until_changed(&mut state, Duration::from_secs(1)));
+    assert_eq!(state.status, FeedStatus::RemoteRefreshed);
+    assert!(!state.feed_items.is_empty());
 }

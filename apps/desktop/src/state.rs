@@ -33,8 +33,15 @@ pub(crate) use remote_feed::discover_remote_sources_with_base_url;
 pub(crate) use remote_feed::{discover_remote_sources_scene, refresh_remote_scene};
 
 pub(crate) enum RemotePayload {
-    Feed(Result<RemoteFeedResult, String>),
-    Sources(Result<Vec<SourceOption>, String>),
+    Feed {
+        base_url: String,
+        selected_source: String,
+        result: Result<RemoteFeedResult, String>,
+    },
+    Sources {
+        base_url: String,
+        result: Result<Vec<SourceOption>, String>,
+    },
     History {
         base_url: String,
         query: String,

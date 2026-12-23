@@ -73,6 +73,7 @@ impl State {
             self.status = FeedStatus::RemoteError("refresh sequence exhausted".into());
             return;
         };
+        let selected_source = self.selected_source.clone();
         let (sender, receiver) = mpsc::channel();
         self.remote_result = Some(receiver);
         self.remote_control = control;
@@ -80,7 +81,14 @@ impl State {
         let waker = Arc::clone(&self.remote_waker);
         thread::spawn(move || {
             let result = loader(&base_url);
-            let _ = sender.send((ticket, RemotePayload::Feed(result)));
+            let _ = sender.send((
+                ticket,
+                RemotePayload::Feed {
+                    base_url,
+                    selected_source,
+                    result,
+                },
+            ));
             if let Some(waker) = waker.lock().unwrap_or_else(PoisonError::into_inner).clone() {
                 waker();
             }
@@ -131,7 +139,7 @@ impl State {
         let waker = Arc::clone(&self.remote_waker);
         thread::spawn(move || {
             let result = loader(&base_url);
-            let _ = sender.send((ticket, RemotePayload::Sources(result)));
+            let _ = sender.send((ticket, RemotePayload::Sources { base_url, result }));
             if let Some(waker) = waker.lock().unwrap_or_else(PoisonError::into_inner).clone() {
                 waker();
             }
@@ -219,8 +227,28 @@ impl State {
                 }
                 self.remote_control = None;
                 match payload {
-                    RemotePayload::Feed(result) => self.apply_remote_result(result),
-                    RemotePayload::Sources(result) => self.apply_remote_sources(result),
+                    RemotePayload::Feed {
+                        base_url,
+                        selected_source,
+                        result,
+                    } => {
+                        if !self.remote_feed_scope_matches(&base_url, &selected_source) {
+                            self.status = FeedStatus::RemoteError(
+                                "remote feed scope changed; refresh again".into(),
+                            );
+                        } else {
+                            self.apply_remote_result(result);
+                        }
+                    }
+                    RemotePayload::Sources { base_url, result } => {
+                        if !self.remote_endpoint_matches(&base_url) {
+                            self.status = FeedStatus::RemoteSourcesError(
+                                "source discovery scope changed; discover again".into(),
+                            );
+                        } else {
+                            self.apply_remote_sources(result);
+                        }
+                    }
                     RemotePayload::History {
                         base_url,
                         query,
@@ -253,6 +281,14 @@ impl State {
             .find(|source| source.id == self.selected_source)
             .map(|source| source.name.as_str())
             .unwrap_or(self.selected_source.as_str())
+    }
+
+    fn remote_feed_scope_matches(&self, base_url: &str, selected_source: &str) -> bool {
+        self.remote_endpoint_matches(base_url) && self.selected_source == selected_source
+    }
+
+    fn remote_endpoint_matches(&self, expected_base_url: &str) -> bool {
+        validate_remote_base_url(&self.remote_base_url.text).as_deref() == Ok(expected_base_url)
     }
 
     pub(crate) fn cancel_remote_refresh(&mut self) {
