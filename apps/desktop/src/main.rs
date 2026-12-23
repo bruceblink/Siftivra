@@ -5,8 +5,8 @@
 // panic unwinding and debug information; suppress only this macOS diagnostic.
 #![cfg_attr(target_os = "macos", allow(linker_messages))]
 
-mod crawler_catalog;
 mod crawler_all_sources;
+mod crawler_catalog;
 mod crawler_fixture;
 mod crawler_outcome;
 mod crawler_projection;
@@ -50,12 +50,12 @@ mod theme_tests;
 #[cfg(test)]
 mod window_tests;
 
+use crawler_all_sources::all_sources_scene;
 use history_state::history_fixture_scene;
 use rune::AppSpec;
 use state::{
     State, discover_remote_sources_scene, history_scene, poll, refresh_remote_scene, setup,
 };
-use crawler_all_sources::all_sources_scene;
 use ui::{gallery_scene, on_key, view};
 
 pub use feed::load_remote_items;

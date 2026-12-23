@@ -25,7 +25,12 @@ fn detail_reading_action_state(
             (ReadingStatus::Unread, "Unhide article", "×", true)
         }
         "hide" => (ReadingStatus::Hidden, "Hide article", "×", false),
-        _ => (ReadingStatus::Unread, "Reading action unavailable", "·", false),
+        _ => (
+            ReadingStatus::Unread,
+            "Reading action unavailable",
+            "·",
+            false,
+        ),
     }
 }
 

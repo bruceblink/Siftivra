@@ -42,9 +42,12 @@ pub(super) fn source_button(source: &SourceOption, state: &State, theme: ThemeTo
         .on_press(move |state: &mut State| state.selected_source = source_id.clone())
         .child(text("●").color(theme.accent))
         .child(
-            text(bounded_display_label(&source.name, SOURCE_BUTTON_DISPLAY_CHARS))
-                .color(text_color)
-                .wrap_anywhere(),
+            text(bounded_display_label(
+                &source.name,
+                SOURCE_BUTTON_DISPLAY_CHARS,
+            ))
+            .color(text_color)
+            .wrap_anywhere(),
         )
 }
 
@@ -106,11 +109,7 @@ pub(super) fn pill(label: impl Into<String>, active: bool, theme: ThemeTokens) -
 
 pub(super) fn workspace_copy(workspace: Workspace) -> (&'static str, &'static str, &'static str) {
     match workspace {
-        Workspace::Feed => (
-            "Today",
-            "TODAY",
-            "Your daily intelligence feed",
-        ),
+        Workspace::Feed => ("Today", "TODAY", "Your daily intelligence feed"),
         Workspace::History => (
             "History archive",
             "WORKSPACE / ARCHIVE",
@@ -203,14 +202,22 @@ pub(super) fn hero_panel(
             pill("All", true, theme),
             pill("Unread", false, theme),
             pill("Latest", false, theme),
-            pill(format!("{visible_count} visible · {status_label}"), false, theme),
+            pill(
+                format!("{visible_count} visible · {status_label}"),
+                false,
+                theme,
+            ),
         ])
     } else {
         row().w_full().gap(5.0).children([
             pill("All", true, theme),
             pill("Unread", false, theme),
             pill("Latest", false, theme),
-            pill(format!("{visible_count} visible · {status_label}"), false, theme),
+            pill(
+                format!("{visible_count} visible · {status_label}"),
+                false,
+                theme,
+            ),
         ])
     };
     col()
@@ -294,10 +301,7 @@ pub(super) fn history_event_panel(state: &State, theme: ThemeTokens) -> El {
 }
 
 fn summary_row(label: String, count: usize, theme: ThemeTokens) -> El {
-    let display = bounded_display_label(
-        &format!("{label} · {count}"),
-        SUMMARY_DISPLAY_CHARS,
-    );
+    let display = bounded_display_label(&format!("{label} · {count}"), SUMMARY_DISPLAY_CHARS);
     row()
         .w_full()
         .h(40.0)
@@ -426,5 +430,4 @@ mod tests {
         assert_eq!(bounded_display_label("abcdefghijklmnop", 8), "abcdefgh…");
         assert_eq!(bounded_display_label("研究資料", 3), "研究資…");
     }
-
 }

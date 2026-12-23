@@ -60,15 +60,9 @@ pub(crate) fn load_crawler_fixture_items() -> Result<Vec<FeedItem>, String> {
 /// The item enters the same core reducer boundary as the normal crawler fixture;
 /// it never represents a reviewed or network-backed source.
 pub(crate) fn load_mixed_language_fixture_items() -> Result<Vec<FeedItem>, String> {
-    let title = format!(
-        "系统设计：Rust の未来 🚀 — {}",
-        "A".repeat(180)
-    );
+    let title = format!("系统设计：Rust の未来 🚀 — {}", "A".repeat(180));
     let source = format!("source-{}-研究", "x".repeat(64));
-    let url = format!(
-        "https://example.test/articles/{}",
-        "segment/".repeat(24)
-    );
+    let url = format!("https://example.test/articles/{}", "segment/".repeat(24));
     let item = FeedItem::with_sources(
         "fixture-mixed-language",
         title,
@@ -117,8 +111,8 @@ mod tests {
     use siftivra_crawler_transport::CrawlerRuntime;
 
     use super::*;
-    use crate::feed::{FeedStatus, apply_fixture_result};
     use crate::crawler_outcome::outcome_to_feed_result;
+    use crate::feed::{FeedStatus, apply_fixture_result};
     use crate::remote_feed_result::RemoteFeedResult;
 
     const GITHUB_RELEASE_FIXTURE: &[u8] = br#"

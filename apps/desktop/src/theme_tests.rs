@@ -41,7 +41,10 @@ fn appearance_toggle_preserves_feed_reading_and_pending_remote_state() {
         assert_eq!(state.feed_items, feed_before);
         assert_eq!(state.selected_item.as_deref(), Some("fixture-rust-offline"));
         assert_eq!(state.selected_source, "hackernews");
-        assert_eq!(state.reading_status("fixture-rust-offline"), ReadingStatus::Saved);
+        assert_eq!(
+            state.reading_status("fixture-rust-offline"),
+            ReadingStatus::Saved
+        );
         assert_eq!(state.remote_base_url.text, remote_base_url);
         assert_eq!(state.status, FeedStatus::RemoteLoading);
         assert!(state.remote_result.is_some());

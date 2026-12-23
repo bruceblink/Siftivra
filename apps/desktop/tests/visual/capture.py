@@ -133,7 +133,11 @@ def provenance(root, binary, metadata, out):
         p.name: digest(p) for p in rune_root.glob("LICENSE*") if p.is_file()}
     require(bool(result["rune_license_sha256"]), "no Rune license file")
     for rel in ("apps/desktop/src/crawler_fixture.rs", "apps/desktop/src/history_state.rs",
-                "apps/desktop/src/state.rs", "apps/desktop/src/ui_layout.rs"):
+                "apps/desktop/src/state.rs", "apps/desktop/src/ui_layout.rs",
+                "apps/desktop/src/ui_geometry.rs", "apps/desktop/src/ui_components.rs",
+                "apps/desktop/src/ui_detail_components.rs",
+                "apps/desktop/tests/visual/validate.py",
+                "apps/desktop/tests/visual/capture.py"):
         result["inputs_sha256"][rel] = digest(root / rel)
     for command, name in ((["rustc", "-Vv"], "rustc"), (["cargo", "-V"], "cargo")):
         run_logged(command, out, name, cwd=root)

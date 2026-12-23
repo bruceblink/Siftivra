@@ -34,7 +34,10 @@ fn poisoned_fixture_lock_can_be_recovered_without_hiding_the_original_panic() {
 
     assert!(worker.join().is_err(), "the synthetic worker must fail");
     drop(recover_lock(&lock));
-    assert!(lock.lock().is_err(), "the original poison marker must remain visible");
+    assert!(
+        lock.lock().is_err(),
+        "the original poison marker must remain visible"
+    );
 }
 
 fn batch_body(partial: bool, source_id: Option<&str>, message: &str) -> Vec<u8> {

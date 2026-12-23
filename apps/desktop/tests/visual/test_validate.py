@@ -7,7 +7,7 @@ import unittest
 import zlib
 
 from capture import profile, prove_offline
-from validate import COMMON, REMOTE, PNG_SIGNATURE, decode_png, pixel_diff, tree_geometry
+from validate import COMMON, SIDEBAR_CONTROLS, PNG_SIGNATURE, decode_png, pixel_diff, tree_geometry
 
 
 def png(rows, width=2, color=6):
@@ -24,10 +24,11 @@ PIXELS = b"\xff\x00\x00\xff\x00\xff\x00\xff"
 
 def tree(scene="feed", size=(960, 640)):
     keys = COMMON | ({"history-query", "history-event-detail", "detail-open"}
-                    if scene == "history" else REMOTE |
+                    if scene == "history" else
                     {"detail-empty" if scene == "feed" else "detail-open"})
     rects = {k: [0, 0, 100, 100] for k in keys}
-    rects["detail-inspector"] = [0, 110, 100, 100]
+    rects["detail-inspector"] = ([0, 110, 100, 100] if size[0] < 1200
+                                 else [110, 0, 100, 100])
     return {"viewport": list(size), "scale": 1, "warnings": [], "elements":
             [{"key": k, "rect": r} for k, r in rects.items()] +
             [{"key": "item-a", "rect": [0, 0, 20, 20]}]}
@@ -100,6 +101,43 @@ class EvidenceTests(unittest.TestCase):
                 t["elements"].pop(0)
             with self.assertRaises(ValueError):
                 tree_geometry(t, (960, 640), "feed")
+
+    def test_shared_sidebar_controls_are_required_exactly_once_in_every_scene(self):
+        for scene in ("feed", "selected", "history"):
+            for key in sorted(SIDEBAR_CONTROLS):
+                with self.subTest(scene=scene, key=key):
+                    for duplicate in (False, True):
+                        t = tree(scene)
+                        element = next(e for e in t["elements"] if e["key"] == key)
+                        if duplicate:
+                            t["elements"].append(element.copy())
+                        else:
+                            t["elements"].remove(element)
+                        with self.assertRaisesRegex(ValueError, "missing/duplicate key"):
+                            tree_geometry(t, (960, 640), scene)
+
+    def test_sidebar_control_must_remain_inside_sidebar_horizontally(self):
+        for scene in ("feed", "selected", "history"):
+            t = tree(scene)
+            element = next(e for e in t["elements"] if e["key"] == "remote-refresh")
+            element["rect"] = [101, 700, 30, 20]
+            with self.assertRaisesRegex(ValueError, "sidebar control outside sidebar"):
+                tree_geometry(t, (960, 640), scene)
+            # A vertically scrolled control outside the initial viewport is valid.
+            element["rect"] = [10, 700, 30, 20]
+            tree_geometry(t, (960, 640), scene)
+
+    def test_width_and_height_breakpoints_are_independent(self):
+        for size in ((1200, 820), (1200, 819), (1199, 820), (960, 640)):
+            with self.subTest(size=size):
+                t = tree(size=size)
+                tree_geometry(t, size, "feed")
+                detail = next(e for e in t["elements"] if e["key"] == "detail-inspector")
+                # Reversing the expected orientation must fail the overlap guard.
+                detail["rect"] = ([0, 110, 100, 100] if size[0] >= 1200
+                                  else [110, 0, 100, 100])
+                with self.assertRaisesRegex(ValueError, "Feed/detail overlap"):
+                    tree_geometry(t, size, "feed")
 
     def test_wrong_scene(self):
         with self.assertRaises(ValueError):

@@ -1,7 +1,4 @@
-use std::sync::Arc;
-use rune::tok;
-use rune::{Cx, El, GrowthSpec, ScrollSpec, col, el, row, text};
-use siftivra_core::feed::FeedItem;
+use super::filtered_items_for_state;
 use crate::crawler_catalog::status_label;
 use crate::design_system::ThemeTokens;
 use crate::feed::{ALL_SOURCES, DEFAULT_REMOTE_BASE_URL, FeedStatus};
@@ -10,21 +7,23 @@ use crate::state::{FEED_ROW_HEIGHT, PersistenceState, State, Workspace};
 use crate::ui_kit::{
     ControlSemantics, NoticeTone, icon_button, status_notice as kit_status_notice, text_field,
 };
-use super::filtered_items_for_state;
-#[path = "ui_geometry.rs"]
-mod ui_geometry;
+use rune::tok;
+use rune::{Cx, El, GrowthSpec, ScrollSpec, col, el, row, text};
+use siftivra_core::feed::FeedItem;
+use std::sync::Arc;
 #[path = "ui_components.rs"]
 mod ui_components;
 #[path = "ui_detail_components.rs"]
 mod ui_detail_components;
+#[path = "ui_geometry.rs"]
+mod ui_geometry;
 use ui_components::{
     brand, hero_panel, history_event_panel, pill, reading_summary, source_button, summary_panel,
     workspace_copy, workspace_nav_button,
 };
 use ui_detail_components::detail_panel;
 use ui_geometry::{
-    MAIN_PADDING, MIN_FEED_WIDTH, ResponsiveGeometry, ResponsiveLayout, SIDEBAR_WIDTH,
-    WORKSPACE_GAP, responsive_geometry, responsive_layout,
+    MAIN_PADDING, ResponsiveGeometry, SIDEBAR_WIDTH, WORKSPACE_GAP, responsive_geometry,
 };
 fn visible_items_for_view(state: &State) -> Arc<Vec<FeedItem>> {
     Arc::new(
@@ -206,8 +205,8 @@ fn sidebar(state: &State, theme: ThemeTokens, compact_height: bool) -> El {
     let mut source_list = col()
         .key("source-list")
         .w_full()
-            .min_h(if compact_height { 110.0 } else { 0.0 })
-            .gap(4.0)
+        .min_h(if compact_height { 110.0 } else { 0.0 })
+        .gap(4.0)
         .scroll(ScrollSpec::default())
         .children(source_buttons);
     if !compact_height {
@@ -226,7 +225,12 @@ fn sidebar(state: &State, theme: ThemeTokens, compact_height: bool) -> El {
         // The headless `--chrome` overlay occupies the native title-bar band.
         // Keep the product sidebar below that band so traffic lights never
         // cover the brand or the first navigation control.
-        .child(el().key("window-chrome-inset").w_full().h(46.0).fill(theme.card))
+        .child(
+            el().key("window-chrome-inset")
+                .w_full()
+                .h(46.0)
+                .fill(theme.card),
+        )
         .child(brand(theme))
         .child(
             text_field(
@@ -535,12 +539,7 @@ pub(crate) fn view(state: &State, cx: &mut Cx<State>) -> El {
         .gap(14.0)
         .fill(theme.bg)
         .child(topbar(state, theme, geometry.layout.compact_width))
-        .child(workspace_layout(
-            state,
-            &visible_items,
-            theme,
-            geometry,
-        ));
+        .child(workspace_layout(state, &visible_items, theme, geometry));
     row()
         .w_full()
         .h_full()

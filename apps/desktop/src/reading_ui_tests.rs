@@ -56,7 +56,10 @@ fn mixed_language_and_emoji_are_preserved_in_the_article_label() {
         "2026-12-23T10:00:00+08:00",
         "Status: Read",
     ] {
-        assert!(label.contains(fragment), "missing {fragment:?} in {label:?}");
+        assert!(
+            label.contains(fragment),
+            "missing {fragment:?} in {label:?}"
+        );
     }
 }
 

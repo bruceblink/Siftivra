@@ -641,7 +641,11 @@ fn virtual_feed_items(count: usize) -> Vec<FeedItem> {
                 format!("Synthetic article {index}"),
                 format!("https://example.test/articles/{index}"),
                 "2026-12-23T00:00:00Z",
-                if index % 2 == 0 { "rust-blog" } else { "hackernews" },
+                if index % 2 == 0 {
+                    "rust-blog"
+                } else {
+                    "hackernews"
+                },
             )
         })
         .collect()
@@ -668,7 +672,10 @@ fn filtered_scroll_keeps_a_surviving_article_anchor_after_index_shift() {
         .expect("filtered results keep a valid anchor");
     assert_eq!(state.feed_scroll_anchor_id.as_deref(), Some("item-25"));
     assert_eq!(anchor.row.index(), 15);
-    assert_eq!(state.feed_scroll_offset, 15.0 * crate::state::FEED_ROW_HEIGHT + 17.0);
+    assert_eq!(
+        state.feed_scroll_offset,
+        15.0 * crate::state::FEED_ROW_HEIGHT + 17.0
+    );
 }
 
 #[test]
@@ -688,7 +695,11 @@ fn feed_refresh_uses_article_id_then_deterministic_index_fallback() {
     state.restore_feed_scroll_after_items_change();
     assert_eq!(state.feed_scroll_anchor_id.as_deref(), Some("item-25"));
     assert_eq!(
-        state.feed_scroll_anchor.expect("reordered anchor").row.index(),
+        state
+            .feed_scroll_anchor
+            .expect("reordered anchor")
+            .row
+            .index(),
         60
     );
 
@@ -696,7 +707,11 @@ fn feed_refresh_uses_article_id_then_deterministic_index_fallback() {
     state.restore_feed_scroll_after_items_change();
     assert_eq!(state.feed_scroll_anchor_id.as_deref(), Some("item-61"));
     assert_eq!(
-        state.feed_scroll_anchor.expect("fallback anchor").row.index(),
+        state
+            .feed_scroll_anchor
+            .expect("fallback anchor")
+            .row
+            .index(),
         60
     );
 }

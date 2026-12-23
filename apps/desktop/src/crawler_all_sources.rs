@@ -8,8 +8,8 @@ use std::collections::BTreeSet;
 
 use siftivra_core::feed::FeedItem;
 use siftivra_crawler::{
-    CrawlLimits, HackerNewsRequestPlan, HACKERNEWS_SOURCE_ID,
-    RustBlogFeed, parse_github_commit_api, parse_github_release_api, parse_hackernews_item_responses,
+    CrawlLimits, HACKERNEWS_SOURCE_ID, HackerNewsRequestPlan, RustBlogFeed,
+    parse_github_commit_api, parse_github_release_api, parse_hackernews_item_responses,
     parse_hackernews_story_ids, parse_rust_blog,
 };
 
@@ -84,7 +84,9 @@ pub(crate) fn load_all_crawler_fixture_items() -> Result<Vec<FeedItem>, String> 
     let request_plan = HackerNewsRequestPlan::from_story_ids(&hackernews_ids, limits.max_items)
         .map_err(|error| format!("Hacker News request plan failed: {error}"))?;
     if request_plan.item_endpoints.len() != 2 {
-        return Err("Hacker News fixture request plan did not preserve two item endpoints".to_owned());
+        return Err(
+            "Hacker News fixture request plan did not preserve two item endpoints".to_owned(),
+        );
     }
     let hackernews = parse_hackernews_item_responses(
         HACKERNEWS_SOURCE_ID,
@@ -164,7 +166,10 @@ mod tests {
                 "github-commit",
             ])
         );
-        let ids = items.iter().map(|item| item.id.as_str()).collect::<BTreeSet<_>>();
+        let ids = items
+            .iter()
+            .map(|item| item.id.as_str())
+            .collect::<BTreeSet<_>>();
         assert_eq!(ids.len(), items.len());
     }
 
@@ -179,6 +184,11 @@ mod tests {
             state.feed_items.first().map(|item| item.id.as_str())
         );
         assert_eq!(state.source_options.len(), 5);
-        assert!(state.source_options.iter().any(|source| source.id == "github-release"));
+        assert!(
+            state
+                .source_options
+                .iter()
+                .any(|source| source.id == "github-release")
+        );
     }
 }

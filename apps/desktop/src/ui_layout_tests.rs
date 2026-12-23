@@ -1,8 +1,7 @@
 use rune::{Key, KeyEvent, Tx};
 
-use super::{
-    MIN_FEED_WIDTH, ResponsiveLayout, responsive_geometry, responsive_layout, status_notice_label,
-};
+use super::status_notice_label;
+use super::ui_geometry::{MIN_FEED_WIDTH, ResponsiveLayout, responsive_geometry, responsive_layout};
 use crate::design_system::Appearance;
 use crate::feed::FeedStatus;
 use crate::remote_feed_result::{RemoteDegradedState, RemoteErrorDetail, RemoteFeedResult};
@@ -89,10 +88,7 @@ fn representative_sizes_keep_a_nonzero_feed_column_for_each_workspace_and_theme(
             assert!(layout.compact_width || geometry.detail_width >= geometry.feed_width);
             assert_eq!(geometry.feed_min_height > 0.0, layout.compact_width);
             assert_eq!(geometry.rail_min_height > 0.0, layout.compact_width);
-            assert_eq!(
-                geometry.history_rail_min_height > 0.0,
-                layout.compact_width
-            );
+            assert_eq!(geometry.history_rail_min_height > 0.0, layout.compact_width);
             for workspace in workspaces {
                 let mut state = State {
                     appearance,
@@ -215,7 +211,11 @@ fn keyboard_selection_requests_the_scoped_scroll_anchor() {
     empty.refresh_fixture();
     empty.filter_text.text = "no matching article".to_owned();
     let mut empty_tx = Tx::default();
-    assert!(on_key(&mut empty, &KeyEvent::from(Key::Down), &mut empty_tx));
+    assert!(on_key(
+        &mut empty,
+        &KeyEvent::from(Key::Down),
+        &mut empty_tx
+    ));
     assert!(empty_tx.reveals_asked().is_empty());
 }
 
@@ -229,7 +229,10 @@ fn keyboard_enter_opens_only_the_selected_safe_url() {
     assert!(on_key(&mut state, &KeyEvent::from(Key::Enter), &mut tx));
     let requests = tx.take_cold(|cold| &mut cold.open_urls);
     assert_eq!(requests.len(), 1);
-    assert_eq!(requests[0].url, "https://example.test/articles/rust-offline");
+    assert_eq!(
+        requests[0].url,
+        "https://example.test/articles/rust-offline"
+    );
 
     state.feed_items[0].url = "javascript:alert(1)".to_owned();
     let mut unsafe_tx = Tx::default();
@@ -292,7 +295,10 @@ fn offline_fixture_and_local_refresh_are_not_remote_statuses() {
     let mut state = State::default();
 
     assert_eq!(state.status, FeedStatus::Idle);
-    assert_eq!(state.status.label(), "Offline fixture · no server connected");
+    assert_eq!(
+        state.status.label(),
+        "Offline fixture · no server connected"
+    );
     assert!(status_notice_label(&state.status).is_none());
 
     state.refresh_fixture();
