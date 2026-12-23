@@ -1,7 +1,8 @@
 use serde_json::{Value, json};
 use siftivra_api::{
-    FIXTURE_BASE_URL, FixtureTransport, HttpMethod, HttpTransport, RequestId, SourceBatchRequest,
-    build_source_batch_request, decode_batch_for_request,
+    FIXTURE_BASE_URL, FixtureResponse, FixtureTransport, HttpMethod, HttpTransport, RequestId,
+    SourceBatchRequest, SourceItemsRequest, build_source_batch_request, build_source_items_request,
+    decode_batch_for_request, decode_source_items_for_request,
 };
 
 fn latest_batch_body() -> Vec<u8> {
@@ -63,6 +64,34 @@ fn selector_only_partial_body() -> Vec<u8> {
         }]
     }))
     .expect("selector-only partial fixture JSON")
+}
+
+fn source_items_body(include_optional_echo: bool) -> Vec<u8> {
+    let mut body = json!({
+        "data": {
+            "id": "rss",
+            "status": "stale-cache",
+            "updatedTime": 1_780_000_000_000_u64,
+            "items": []
+        },
+        "meta": {
+            "generatedAt": 1_780_000_000_000_u64,
+            "sourceId": "rss",
+            "status": "stale-cache",
+            "itemCount": 0,
+            "unfilteredItemCount": 0
+        },
+        "errors": [{
+            "code": "FUTURE_SOURCE_ERROR",
+            "sourceId": "rss",
+            "message": "served from stale cache"
+        }]
+    });
+    if include_optional_echo {
+        body["meta"]["since"] = json!(1_780_000_000_000_u64);
+        body["meta"]["limit"] = json!(20);
+    }
+    serde_json::to_vec(&body).expect("source-items fixture JSON")
 }
 
 fn latest_explicit_request() -> SourceBatchRequest {
@@ -163,4 +192,105 @@ fn selector_echo_mismatch_fails_closed_after_fixture_transport() {
         FixtureTransport::new().batch(serde_json::to_vec(&body).expect("mismatched fixture JSON"));
     let response = transport.send(built).expect("fixture route responds");
     assert!(decode_batch_for_request(response, &request_context).is_err());
+}
+
+#[test]
+fn latest_source_items_round_trip_preserves_get_query_echo_and_error_diagnostic() {
+    let request_context = SourceItemsRequest {
+        expected_source_id: "rss".into(),
+        since: Some(json!(1_780_000_000_000_u64)),
+        limit: Some(20),
+        latest: true,
+    };
+    let built = build_source_items_request(RequestId::new(51), FIXTURE_BASE_URL, &request_context)
+        .expect("source-items request builder accepts fixture request");
+    assert_eq!(built.method, HttpMethod::Get);
+    assert_eq!(
+        built.url,
+        format!(
+            "{FIXTURE_BASE_URL}/api/v1/sources/rss/items?latest=true&limit=20&since=1780000000000"
+        )
+    );
+
+    let mut transport = FixtureTransport::new().route(
+        HttpMethod::Get,
+        built.url.clone(),
+        FixtureResponse::ok(source_items_body(true)),
+    );
+    let response = transport.send(built).expect("fixture route responds");
+    assert_eq!(response.request_id, RequestId::new(51));
+    let decoded = decode_source_items_for_request(response, &request_context)
+        .expect("source-items request-aware decode");
+    assert_eq!(decoded.meta.source_id, "rss");
+    assert_eq!(decoded.meta.limit, Some(20));
+    assert_eq!(
+        decoded.errors[0].code.as_deref(),
+        Some("FUTURE_SOURCE_ERROR")
+    );
+}
+
+#[test]
+fn source_items_source_echo_mismatch_fails_closed_after_fixture_transport() {
+    let request_context = SourceItemsRequest {
+        expected_source_id: "rss".into(),
+        since: None,
+        limit: Some(20),
+        latest: false,
+    };
+    let built = build_source_items_request(RequestId::new(52), FIXTURE_BASE_URL, &request_context)
+        .expect("source-items request builder accepts fixture request");
+    let mut body: Value =
+        serde_json::from_slice(&source_items_body(true)).expect("source-items fixture JSON");
+    body["data"]["id"] = json!("other");
+    body["meta"]["sourceId"] = json!("other");
+    let mut transport = FixtureTransport::new().route(
+        HttpMethod::Get,
+        built.url.clone(),
+        FixtureResponse::ok(
+            serde_json::to_vec(&body).expect("mismatched source-items fixture JSON"),
+        ),
+    );
+    let response = transport.send(built).expect("fixture route responds");
+    assert!(decode_source_items_for_request(response, &request_context).is_err());
+}
+
+#[test]
+fn source_items_missing_optional_echo_is_compatible_only_when_request_omits_it() {
+    let compatible_request = SourceItemsRequest {
+        expected_source_id: "rss".into(),
+        since: None,
+        limit: None,
+        latest: false,
+    };
+    let compatible_builder =
+        build_source_items_request(RequestId::new(53), FIXTURE_BASE_URL, &compatible_request)
+            .expect("optional source-items request builder accepts fixture request");
+    let mut compatible_transport = FixtureTransport::new().route(
+        HttpMethod::Get,
+        compatible_builder.url.clone(),
+        FixtureResponse::ok(source_items_body(false)),
+    );
+    let compatible_response = compatible_transport
+        .send(compatible_builder)
+        .expect("fixture route responds");
+    assert!(decode_source_items_for_request(compatible_response, &compatible_request).is_ok());
+
+    let strict_request = SourceItemsRequest {
+        expected_source_id: "rss".into(),
+        since: Some(json!(1_780_000_000_000_u64)),
+        limit: Some(20),
+        latest: false,
+    };
+    let strict_builder =
+        build_source_items_request(RequestId::new(54), FIXTURE_BASE_URL, &strict_request)
+            .expect("strict source-items request builder accepts fixture request");
+    let mut strict_transport = FixtureTransport::new().route(
+        HttpMethod::Get,
+        strict_builder.url.clone(),
+        FixtureResponse::ok(source_items_body(false)),
+    );
+    let strict_response = strict_transport
+        .send(strict_builder)
+        .expect("fixture route responds");
+    assert!(decode_source_items_for_request(strict_response, &strict_request).is_err());
 }
