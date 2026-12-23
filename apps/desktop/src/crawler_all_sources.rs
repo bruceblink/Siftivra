@@ -6,16 +6,15 @@
 
 use std::collections::BTreeSet;
 
-use siftivra_core::feed::{ApplyOutcome, FeedItem, Reducer, Scope, SourceResult};
+use siftivra_core::feed::FeedItem;
 use siftivra_crawler::{
-    CrawlBatch, CrawlLimits, CrawlerOutcome, HackerNewsRequestPlan, HACKERNEWS_SOURCE_ID,
+    CrawlLimits, HackerNewsRequestPlan, HACKERNEWS_SOURCE_ID,
     RustBlogFeed, parse_github_commit_api, parse_github_release_api, parse_hackernews_item_responses,
     parse_hackernews_story_ids, parse_rust_blog,
 };
 
-use crate::crawler_outcome::outcome_to_feed_result;
+use crate::crawler_projection::project_batches_to_feed;
 use crate::feed::{ALL_SOURCES, FeedStatus, source_options_for_items};
-use crate::remote_feed_result::RemoteFeedResult;
 use crate::state::{State, Workspace};
 
 const OBSERVED_AT_MILLIS: u64 = 1_797_735_600_000;
@@ -103,13 +102,18 @@ pub(crate) fn load_all_crawler_fixture_items() -> Result<Vec<FeedItem>, String> 
     let github_commit = parse_github_commit_api("github-commit", GITHUB_COMMITS, limits)
         .map_err(|error| format!("GitHub commit parse failed: {error}"))?;
 
-    project_batches(&[
-        hackernews,
-        rust_main,
-        rust_inside,
-        github_release,
-        github_commit,
-    ])
+    project_batches_to_feed(
+        &[
+            hackernews,
+            rust_main,
+            rust_inside,
+            github_release,
+            github_commit,
+        ],
+        OBSERVED_AT_MILLIS,
+        "offline-all-crawler-sources",
+        "all-source crawler fixture",
+    )
 }
 
 /// Opens the all-source scene without changing the default product fixture.
@@ -135,35 +139,6 @@ pub(crate) fn all_sources_scene(state: &mut State) {
         }
     }
     state.workspace = Workspace::Feed;
-}
-
-fn project_batches(batches: &[CrawlBatch]) -> Result<Vec<FeedItem>, String> {
-    let mut items = Vec::new();
-    for batch in batches {
-        let outcome = CrawlerOutcome::Parsed {
-            batch: batch.clone(),
-        };
-        let RemoteFeedResult::Complete(mut source_items) =
-            outcome_to_feed_result(&outcome, &[], OBSERVED_AT_MILLIS)?
-        else {
-            return Err("all-source crawler fixture produced a degraded result".to_owned());
-        };
-        items.append(&mut source_items);
-    }
-
-    let mut ids = BTreeSet::new();
-    if items.iter().any(|item| !ids.insert(item.id.clone())) {
-        return Err("all-source crawler fixture produced duplicate article IDs".to_owned());
-    }
-    let scope = Scope::from("offline-all-crawler-sources");
-    let mut reducer = Reducer::default();
-    if reducer.apply(scope.clone(), SourceResult::complete(items)) != ApplyOutcome::Applied {
-        return Err("all-source crawler fixture reducer rejected the sources".to_owned());
-    }
-    reducer
-        .snapshot(scope)
-        .map(|snapshot| snapshot.items().to_vec())
-        .ok_or_else(|| "all-source crawler fixture produced no feed snapshot".to_owned())
 }
 
 #[cfg(test)]

@@ -6,12 +6,9 @@
 //! LatestNews data directory is involved.
 
 use siftivra_core::feed::{ApplyOutcome, FeedItem, Reducer, Scope, SourceResult};
-use siftivra_crawler::{
-    CrawlBatch, CrawlLimits, CrawlerOutcome, RustBlogFeed, parse_hackernews, parse_rust_blog,
-};
+use siftivra_crawler::{CrawlBatch, CrawlLimits, RustBlogFeed, parse_hackernews, parse_rust_blog};
 
-use crate::crawler_outcome::outcome_to_feed_result;
-use crate::remote_feed_result::RemoteFeedResult;
+use crate::crawler_projection::project_batches_to_feed;
 
 const OBSERVED_AT_MILLIS: u64 = 1_797_735_600_000;
 
@@ -92,7 +89,12 @@ pub(crate) fn load_mixed_language_fixture_items() -> Result<Vec<FeedItem>, Strin
 
 fn load_crawler_items_from_inputs(rss: &[u8], hackernews: &[u8]) -> Result<Vec<FeedItem>, String> {
     let batches = parse_batches(rss, hackernews)?;
-    project_batches(&batches)
+    project_batches_to_feed(
+        &batches,
+        OBSERVED_AT_MILLIS,
+        "offline-crawler-fixture",
+        "crawler fixture",
+    )
 }
 
 fn parse_batches(rss: &[u8], hackernews: &[u8]) -> Result<Vec<CrawlBatch>, String> {
@@ -102,30 +104,6 @@ fn parse_batches(rss: &[u8], hackernews: &[u8]) -> Result<Vec<CrawlBatch>, Strin
     let hackernews = parse_hackernews("hackernews", hackernews, limits)
         .map_err(|error| format!("Hacker News crawler parse failed: {error}"))?;
     Ok(vec![rss, hackernews])
-}
-
-fn project_batches(batches: &[CrawlBatch]) -> Result<Vec<FeedItem>, String> {
-    let mut items = Vec::new();
-    for batch in batches {
-        let outcome = CrawlerOutcome::Parsed {
-            batch: batch.clone(),
-        };
-        let RemoteFeedResult::Complete(mut source_items) =
-            outcome_to_feed_result(&outcome, &[], OBSERVED_AT_MILLIS)?
-        else {
-            return Err("crawler fixture produced a degraded source result".to_owned());
-        };
-        items.append(&mut source_items);
-    }
-    let scope = Scope::from("offline-crawler-fixture");
-    let mut reducer = Reducer::default();
-    if reducer.apply(scope.clone(), SourceResult::complete(items)) != ApplyOutcome::Applied {
-        return Err("crawler fixture feed reducer rejected the projected sources".to_owned());
-    }
-    reducer
-        .snapshot(scope)
-        .map(|snapshot| snapshot.items().to_vec())
-        .ok_or_else(|| "crawler fixture feed reducer produced no snapshot".to_owned())
 }
 
 #[cfg(test)]
@@ -140,6 +118,8 @@ mod tests {
 
     use super::*;
     use crate::feed::{FeedStatus, apply_fixture_result};
+    use crate::crawler_outcome::outcome_to_feed_result;
+    use crate::remote_feed_result::RemoteFeedResult;
 
     const GITHUB_RELEASE_FIXTURE: &[u8] = br#"
 [
@@ -197,7 +177,13 @@ mod tests {
             CrawlLimits::default(),
         )
         .expect("GitHub release fixture should parse");
-        let items = project_batches(&[batch]).expect("GitHub batch should enter the feed boundary");
+        let items = project_batches_to_feed(
+            &[batch],
+            OBSERVED_AT_MILLIS,
+            "offline-crawler-fixture",
+            "crawler fixture",
+        )
+        .expect("GitHub batch should enter the feed boundary");
 
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].id, "101");
@@ -323,11 +309,16 @@ mod tests {
         let mut batch = parse_rust_blog(&RustBlogFeed::Main, RSS_FIXTURE, CrawlLimits::default())
             .expect("RSS fixture should parse");
         batch.items[0].item.url = "javascript:alert(1)".to_owned();
-        let error = project_batches(&[
-            batch,
-            parse_hackernews("hackernews", HACKERNEWS_FIXTURE, CrawlLimits::default())
-                .expect("Hacker News fixture should parse"),
-        ])
+        let error = project_batches_to_feed(
+            &[
+                batch,
+                parse_hackernews("hackernews", HACKERNEWS_FIXTURE, CrawlLimits::default())
+                    .expect("Hacker News fixture should parse"),
+            ],
+            OBSERVED_AT_MILLIS,
+            "offline-crawler-fixture",
+            "crawler fixture",
+        )
         .expect_err("unsafe URL must fail contract validation");
         assert!(error.contains("crawler source contract validation failed"));
     }
