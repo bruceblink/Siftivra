@@ -71,6 +71,39 @@ fn parses_metadata_and_discards_summary_content() {
 }
 
 #[test]
+fn parses_tag_feed_through_contract_boundary() {
+    let tag = RustBlogFeed::tag("async").expect("tag slug is valid");
+    let feed = br#"<rss version="2.0"><channel>
+      <item>
+        <guid>rust-blog-tag-async-1</guid>
+        <title>Async Rust patterns</title>
+        <link>https://blog.rust-lang.org/2026/12/20/async-patterns.html?utm_source=fixture</link>
+        <pubDate>2026-12-20T01:00:00Z</pubDate>
+        <description>Source content is removed at the Rust Blog boundary.</description>
+        <author>author@example.com</author>
+      </item>
+    </channel></rss>"#;
+
+    let batch =
+        parse_rust_blog(&tag, feed, CrawlLimits::default()).expect("Rust Blog tag fixture parses");
+    assert_eq!(batch.source_id, "rust-blog-tag-async");
+    assert_eq!(batch.items.len(), 1);
+    assert_eq!(batch.items[0].item.title, "Async Rust patterns");
+    assert_eq!(
+        batch.items[0].item.url,
+        "https://blog.rust-lang.org/2026/12/20/async-patterns.html"
+    );
+    assert_eq!(batch.items[0].summary, None);
+    assert_eq!(batch.items[0].author, None);
+    assert_eq!(batch.items[0].descendants, None);
+
+    let response = crate::project_source_response(&batch, 1_797_735_600_000)
+        .expect("tag batch projects into the contract response");
+    assert_eq!(response.id, "rust-blog-tag-async");
+    response.validate().expect("tag response validates");
+}
+
+#[test]
 fn foreign_article_url_fails_closed() {
     let input = br#"<rss><channel><item>
       <guid>foreign</guid><title>Foreign</title>
