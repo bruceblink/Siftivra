@@ -2,6 +2,10 @@
 
 所有数值是初始候选预算，待相同条件实测校准后固化；不以目标值当结果。
 
+## UI 重构专项门禁（2026-12-23）
+
+U0–U6 UI 重构采用 [开发与测试验收规范 V1.0](ui/development-and-acceptance-v1.md) 和 [机器可读验收用例矩阵](ui/acceptance-matrix-v1.json)。所有新增用例以 `NOT_RUN` 初始化；必须绑定候选 Commit SHA、Rune revision、lock、环境、输入及原始证据。视觉基线不得自动更新；Headless 结构/像素证据和实际原生窗口证据单独验收。既有 S2 软件层标准保持不变，目标平台发布须独立通过适用 U5/U6 门禁。文档批准不代表程序、原生渲染或性能验收通过。
+
 ## 正确性和 CI
 
 - S0 core：cargo fmt、clippy -D warnings、cargo test --locked；包括 latest-wins、取消、重复完成、游标倒退/超前、重复去重、身份变化、空可见页、reload 过期结果、计数错误。Rune 独立 macOS 手动/相关 PR workflow；生成 lock 仅 bootstrap，正式验收必须固定 lock。headless PNG/tree/script 可提供结构和交互证据，不能证明可见原生窗口。
