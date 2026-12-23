@@ -4,6 +4,7 @@ use siftivra_api::{
     SourceBatchRequest, SourceItemsRequest, build_source_batch_request, build_source_items_request,
     decode_batch_for_request, decode_source_items_for_request,
 };
+use siftivra_contract::SourceStatus;
 
 fn latest_batch_body() -> Vec<u8> {
     serde_json::to_vec(&json!({
@@ -227,6 +228,56 @@ fn latest_source_items_round_trip_preserves_get_query_echo_and_error_diagnostic(
         decoded.errors[0].code.as_deref(),
         Some("FUTURE_SOURCE_ERROR")
     );
+}
+
+#[test]
+fn source_items_degraded_cache_round_trip_preserves_error_and_rejects_bad_echo() {
+    let request_context = SourceItemsRequest {
+        expected_source_id: "rss".into(),
+        since: Some(json!(1_780_000_000_000_u64)),
+        limit: Some(20),
+        latest: false,
+    };
+    let built = build_source_items_request(RequestId::new(57), FIXTURE_BASE_URL, &request_context)
+        .expect("degraded source-items request builder accepts fixture request");
+    let mut body: Value =
+        serde_json::from_slice(&source_items_body(true)).expect("source-items fixture JSON");
+    body["data"]["status"] = json!("degraded-cache");
+    body["meta"]["status"] = json!("degraded-cache");
+    body["errors"] = json!([{
+        "code": "UPSTREAM_PARTIAL",
+        "sourceId": "rss",
+        "message": "one upstream page was unavailable"
+    }]);
+    let mut transport = FixtureTransport::new().route(
+        HttpMethod::Get,
+        built.url.clone(),
+        FixtureResponse::ok(serde_json::to_vec(&body).expect("degraded fixture JSON")),
+    );
+    let response = transport.send(built).expect("fixture route responds");
+    let decoded = decode_source_items_for_request(response, &request_context)
+        .expect("degraded source-items response decodes");
+    assert_eq!(decoded.data.status, SourceStatus::DegradedCache);
+    assert_eq!(decoded.meta.status, SourceStatus::DegradedCache);
+    assert_eq!(decoded.errors[0].code.as_deref(), Some("UPSTREAM_PARTIAL"));
+    assert_eq!(decoded.errors[0].source_id.as_deref(), Some("rss"));
+
+    let mut mismatched_body = body;
+    mismatched_body["meta"]["limit"] = json!(30);
+    let mismatched_built =
+        build_source_items_request(RequestId::new(58), FIXTURE_BASE_URL, &request_context)
+            .expect("mismatched source-items request builder accepts fixture request");
+    let mut mismatched_transport = FixtureTransport::new().route(
+        HttpMethod::Get,
+        mismatched_built.url.clone(),
+        FixtureResponse::ok(
+            serde_json::to_vec(&mismatched_body).expect("mismatched degraded fixture JSON"),
+        ),
+    );
+    let mismatched_response = mismatched_transport
+        .send(mismatched_built)
+        .expect("mismatched fixture route responds");
+    assert!(decode_source_items_for_request(mismatched_response, &request_context).is_err());
 }
 
 #[test]
