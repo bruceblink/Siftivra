@@ -35,6 +35,8 @@ fn reading_action_button(
         focusable: true,
         disabled: false,
         selected: active,
+        pressed: false,
+        loading: false,
     };
     let button = icon_button(
         format!("reading-{action}-{item_id}"),

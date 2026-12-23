@@ -24,6 +24,8 @@ pub(crate) struct ControlSemantics {
     pub(crate) focusable: bool,
     pub(crate) disabled: bool,
     pub(crate) selected: bool,
+    pub(crate) pressed: bool,
+    pub(crate) loading: bool,
 }
 
 impl ControlSemantics {
@@ -32,7 +34,13 @@ impl ControlSemantics {
             focusable: true,
             disabled: false,
             selected: false,
+            pressed: false,
+            loading: false,
         }
+    }
+
+    pub(crate) const fn accepts_activation(self) -> bool {
+        !self.disabled && !self.loading
     }
 }
 
@@ -46,19 +54,25 @@ pub(crate) fn button(
 ) -> El {
     let key = key.into();
     let label = label.into();
-    let fill = if semantics.disabled {
+    let inert = !semantics.accepts_activation();
+    let fill = if inert {
         theme.bg
-    } else if semantics.selected {
+    } else if semantics.selected || semantics.pressed {
         theme.accent
     } else {
         theme.surface
     };
+    let accessible_label = if semantics.loading {
+        format!("{label} · Loading")
+    } else {
+        label.clone()
+    };
     el().key(key)
         .role("button")
-        .label(label.clone())
-        .focusable(semantics.focusable)
+        .label(accessible_label)
+        .focusable(semantics.focusable && !inert)
         .focus_selected(semantics.selected)
-        .disabled(semantics.disabled)
+        .disabled(inert)
         .size(180.0, 44.0)
         .radius(theme.radius.control)
         .center()
@@ -77,18 +91,26 @@ pub(crate) fn icon_button(
     let key = key.into();
     let icon = icon.into();
     let label = label.into();
-    let fill = if semantics.selected {
+    let inert = !semantics.accepts_activation();
+    let fill = if inert {
+        theme.bg
+    } else if semantics.selected || semantics.pressed {
         theme.accent
     } else {
         theme.bg
     };
+    let accessible_label = if semantics.loading {
+        format!("{label} · Loading")
+    } else {
+        label
+    };
     row()
         .key(key)
         .role("button")
-        .label(label)
-        .focusable(semantics.focusable)
+        .label(accessible_label)
+        .focusable(semantics.focusable && !inert)
         .focus_selected(semantics.selected)
-        .disabled(semantics.disabled)
+        .disabled(inert)
         .size(36.0, 36.0)
         .radius(theme.radius.control)
         .center()
@@ -165,10 +187,13 @@ mod tests {
             focusable: false,
             disabled: true,
             selected: false,
+            pressed: false,
+            loading: false,
         };
         assert!(!semantics.focusable);
         assert!(semantics.disabled);
         assert!(!semantics.selected);
+        assert!(!semantics.accepts_activation());
     }
 
     #[test]
@@ -176,6 +201,23 @@ mod tests {
         let semantics = ControlSemantics::interactive();
         assert!(semantics.focusable);
         assert!(!semantics.disabled);
+        assert!(semantics.accepts_activation());
+    }
+
+    #[test]
+    fn pressed_and_loading_states_are_distinct_and_loading_fails_closed() {
+        let pressed = ControlSemantics {
+            pressed: true,
+            ..ControlSemantics::interactive()
+        };
+        let loading = ControlSemantics {
+            loading: true,
+            ..ControlSemantics::interactive()
+        };
+        assert!(pressed.pressed);
+        assert!(pressed.accepts_activation());
+        assert!(loading.loading);
+        assert!(!loading.accepts_activation());
     }
 
     #[test]

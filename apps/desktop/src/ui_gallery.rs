@@ -16,7 +16,9 @@ pub(crate) const GALLERY_KEYS: &[&str] = &[
     "ui-gallery",
     "gallery-button-default",
     "gallery-button-selected",
+    "gallery-button-pressed",
     "gallery-button-disabled",
+    "gallery-button-loading",
     "gallery-icon-save",
     "gallery-icon-read",
     "gallery-icon-hidden",
@@ -52,6 +54,8 @@ pub(crate) fn view(_state: &State, _cx: &mut Cx<State>) -> El {
             focusable: true,
             disabled: false,
             selected: true,
+            pressed: false,
+            loading: false,
         },
     );
     let disabled_button = button(
@@ -62,6 +66,26 @@ pub(crate) fn view(_state: &State, _cx: &mut Cx<State>) -> El {
             focusable: false,
             disabled: true,
             selected: false,
+            pressed: false,
+            loading: false,
+        },
+    );
+    let pressed_button = button(
+        "gallery-button-pressed",
+        "Pressed button",
+        theme,
+        ControlSemantics {
+            pressed: true,
+            ..ControlSemantics::interactive()
+        },
+    );
+    let loading_button = button(
+        "gallery-button-loading",
+        "Refresh articles",
+        theme,
+        ControlSemantics {
+            loading: true,
+            ..ControlSemantics::interactive()
         },
     );
 
@@ -81,6 +105,8 @@ pub(crate) fn view(_state: &State, _cx: &mut Cx<State>) -> El {
             focusable: true,
             disabled: false,
             selected: true,
+            pressed: false,
+            loading: false,
         },
     );
     let icon_hidden = icon_button(
@@ -92,6 +118,8 @@ pub(crate) fn view(_state: &State, _cx: &mut Cx<State>) -> El {
             focusable: false,
             disabled: true,
             selected: false,
+            pressed: false,
+            loading: false,
         },
     );
 
@@ -172,7 +200,9 @@ pub(crate) fn view(_state: &State, _cx: &mut Cx<State>) -> El {
         .child(row().key("gallery-buttons").gap(12.0).children([
             default_button,
             selected_button,
+            pressed_button,
             disabled_button,
+            loading_button,
         ]))
         .child(row().key("gallery-icon-buttons").gap(12.0).children([
             icon_save,
