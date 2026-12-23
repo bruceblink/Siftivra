@@ -374,15 +374,9 @@ fn window_chrome(theme: ThemeTokens) -> El {
         .h(64.0)
         .px(12.0)
         .center_y()
-        .justify_between()
+        .justify_center()
         .fill(theme.chrome)
-        .child(row().key("window-chrome-controls").gap(6.0).children([
-            text("●").color(theme.danger),
-            text("●").color(theme.warning),
-            text("●").color(theme.success),
-        ]))
         .child(text("Siftivra").color(theme.text_secondary))
-        .child(el().size(42.0, 1.0).fill(theme.chrome))
 }
 
 pub(crate) fn view(state: &State, cx: &mut Cx<State>) -> El {
