@@ -8,6 +8,7 @@
 mod crawler_all_sources;
 mod crawler_catalog;
 mod crawler_fixture;
+mod crawler_opt_in;
 mod crawler_outcome;
 mod crawler_projection;
 mod design_system;
@@ -51,6 +52,7 @@ mod theme_tests;
 mod window_tests;
 
 use crawler_all_sources::all_sources_scene;
+use crawler_opt_in::crawler_opt_in_fixture_scene;
 use history_state::history_fixture_scene;
 use rune::AppSpec;
 use state::{
@@ -85,6 +87,7 @@ fn main() {
             ("mixed-language", State::mixed_language_scene),
             ("stale-fixture", State::stale_fixture_scene),
             ("crawler-all-sources", all_sources_scene),
+            ("crawler-opt-in-fixture", crawler_opt_in_fixture_scene),
             ("ui-gallery", gallery_scene),
         ],
         setup: Some(setup),

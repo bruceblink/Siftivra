@@ -42,11 +42,37 @@ const REVIEWED_SOURCES: [CrawlerSourceSummary; 3] = [
     },
 ];
 
+const SYNTHETIC_APPROVED_OPTED_IN_SOURCES: [CrawlerSourceSummary; 1] =
+    [CrawlerSourceSummary {
+        source_id: "synthetic-github",
+        label: "Synthetic GitHub",
+        endpoint_id: "release-fixture",
+        host: "fixture.example",
+        status: "Approved",
+        scope: "synthetic-test-fixture",
+    }];
+
 pub(crate) fn reviewed_sources() -> &'static [CrawlerSourceSummary] {
     &REVIEWED_SOURCES
 }
 
+pub(crate) fn synthetic_approved_opted_in_sources() -> &'static [CrawlerSourceSummary] {
+    &SYNTHETIC_APPROVED_OPTED_IN_SOURCES
+}
+
 pub(crate) fn status_label(sources: &[CrawlerSourceSummary]) -> String {
+    if sources
+        .first()
+        .is_some()
+        && sources
+        .iter()
+        .all(|source| source.status == "Approved" && source.scope == "synthetic-test-fixture")
+    {
+        return format!(
+            "Synthetic fixture · approved · explicit opt-in · {} source(s)",
+            sources.len()
+        );
+    }
     format!(
         "Reviewed · approval required · {} source(s) · metadata-only",
         sources.len()
@@ -65,5 +91,14 @@ mod tests {
         assert!(sources.iter().all(|source| source.scope == "metadata-only"));
         assert!(sources.iter().all(|source| !source.host.is_empty()));
         assert!(status_label(sources).contains("approval required"));
+    }
+
+    #[test]
+    fn synthetic_catalog_is_explicitly_marked_as_a_fixture() {
+        let sources = synthetic_approved_opted_in_sources();
+        assert_eq!(sources.len(), 1);
+        assert_eq!(sources[0].status, "Approved");
+        assert_eq!(sources[0].scope, "synthetic-test-fixture");
+        assert!(status_label(sources).contains("explicit opt-in"));
     }
 }
