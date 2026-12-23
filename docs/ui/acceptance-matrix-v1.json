@@ -48,8 +48,8 @@
       "fixture": "固定 SHA",
       "steps": "检查 git HEAD、两份 Cargo.lock、rustc -Vv、cargo metadata --locked",
       "expected": "版本与记录完全一致；任一锁缺失立即失败",
-      "evidence": "version manifest, lock SHA256, log",
-      "status": "NOT_RUN"
+      "evidence": "docs/ui/00-baseline.md; /tmp/siftivra-u01-evidence-v3/manifest.json; provenance app SHA abeecc759c4b6dd2bfebdb622ea419f229cbc5f2; Rust/Cargo 1.100.1; root and desktop Cargo.lock SHA-256",
+      "status": "PASS"
     },
     {
       "id": "UI-002",
@@ -61,8 +61,8 @@
       "fixture": "locked dependencies",
       "steps": "分别执行 fmt、check（desktop）、clippy -D warnings、test",
       "expected": "所有适用命令退出 0；现有测试不被删除或跳过",
-      "evidence": "command logs, test counts",
-      "status": "NOT_RUN"
+      "evidence": "docs/ui/00-baseline.md; cargo fmt --all -- --check; desktop cargo check/clippy/test; workspace clippy/test; desktop tests 118/118",
+      "status": "PASS"
     },
     {
       "id": "UI-003",
@@ -74,8 +74,8 @@
       "fixture": "refreshed、冻结时钟、固定字体",
       "steps": "同平台同配置重复 ≥5 次，解析 PNG 与 tree",
       "expected": "记录几何一致性与像素噪声分布，无空白错场景",
-      "evidence": "PNG/tree/raw measurements",
-      "status": "NOT_RUN"
+      "evidence": "docs/ui/00-baseline.md; /tmp/siftivra-u01-evidence-v3/manifest.json SHA-256 b8dfcd3ce9d0540e1ddb2e301b48bbe5d8dc56bdecf22f97404c898a0974449; 16 PNG/tree captures; 1280x820 five-run changed_pixels=0 and geometry_equal=true",
+      "status": "PASS"
     },
     {
       "id": "UI-004",
@@ -87,8 +87,8 @@
       "fixture": "故意损坏 PNG、纯色 PNG、缺 key、错尺寸",
       "steps": "分别运行检查器",
       "expected": "每个坏样本被拒绝；有效样本通过",
-      "evidence": "negative test logs",
-      "status": "NOT_RUN"
+      "evidence": "docs/ui/00-baseline.md; python3 -m unittest discover -s apps/desktop/tests/visual -v; 17 negative/positive evidence tests passed",
+      "status": "PASS"
     },
     {
       "id": "UI-005",
