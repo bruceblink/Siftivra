@@ -154,11 +154,22 @@ pub(super) fn hero_panel(
             .child(refresh_action(state, theme))
     };
     let status_label = bounded_status_label(state);
-    let status_pills = row().w_full().gap(6.0).children([
-        pill("● Read-only mode", true, theme),
-        pill(format!("{visible_count} visible"), false, theme),
-        pill(status_label, false, theme),
-    ]);
+    let status_pills = if compact_width {
+        col()
+            .w_full()
+            .gap(6.0)
+            .children([
+                pill("● Read-only mode", true, theme),
+                pill(format!("{visible_count} visible"), false, theme),
+                pill(status_label, false, theme),
+            ])
+    } else {
+        row().w_full().gap(6.0).children([
+            pill("● Read-only mode", true, theme),
+            pill(format!("{visible_count} visible"), false, theme),
+            pill(status_label, false, theme),
+        ])
+    };
     col()
         .key("workspace-hero")
         .w_full()
