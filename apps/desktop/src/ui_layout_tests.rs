@@ -1,7 +1,9 @@
 use rune::{Key, KeyEvent, Tx};
 
 use super::status_notice_label;
-use super::ui_geometry::{MIN_FEED_WIDTH, ResponsiveLayout, responsive_geometry, responsive_layout};
+use super::ui_geometry::{
+    MIN_FEED_WIDTH, ResponsiveLayout, responsive_geometry, responsive_layout,
+};
 use crate::design_system::Appearance;
 use crate::feed::FeedStatus;
 use crate::remote_feed_result::{RemoteDegradedState, RemoteErrorDetail, RemoteFeedResult};
