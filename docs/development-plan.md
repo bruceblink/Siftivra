@@ -34,6 +34,7 @@
 - 既有 UI 第一阶段软件验收记录仍有效；本序列升级的是产品视觉、交互和发行质量。保留 S2 当前未完成状态及现有 crawler 授权/联调顺序；不追溯阻塞已有软件层 S2 门槛，不修改 LatestNews 契约、存储或上游。U0.1 的状态只覆盖已记录的离线证据；其余未执行用例按矩阵记录，不能将 U0.1 视为 U0 或 UI 发布完成。
 - U6 发布准备的软件边界见 [UI-039 发布、回滚与许可软件边界](ui/37-u6-release-license-boundary.md)。当前仓库只有质量、Rune 探针和离线 UI 证据工作流，没有已追踪的发行包、签名或安装回滚脚本；因此 UI-039 继续保持 `NOT_RUN`，不能用 Cargo metadata、编译结果或 headless 截图替代发行验收。
 - UI-038 的软件复核工具见 [U6 UI-038 视觉 manifest 软件复核工具](ui/38-u6-visual-manifest-validator.md)。工具回归和临时 manifest 结构检查已通过；它只验证候选 SHA、PNG/tree 文件、哈希、尺寸、tree warning 和 key 计数，不执行像素差分、人工视觉复核或原生窗口检查，因此 UI-038 继续保持 `NOT_RUN`。
+- UI-037 的软件稳定性边界见 [U6 UI-037 稳定性与退出回收软件边界](ui/39-u6-stability-software-boundary.md)。远程取消/fencing、History/Reading worker 停止、代际切换和重开回归已通过；30 分钟/2 小时 release 长测、进程残留观察、睡眠恢复和原生生命周期仍未执行，因此 UI-037 继续保持 `NOT_RUN`。
 
 ## 当前主线顺序（2026-12-22）
 
