@@ -1,6 +1,6 @@
 # Crawler 到 Rune UI 本地联调
 
-状态：已完成本地合成 fixture 联调，未执行真实来源请求。
+状态：已完成本地合成 fixture 联调和 SourceRegistry 到 Rune UI 的合成 opt-in 边界，未执行真实来源请求。
 
 ## 数据流
 
@@ -21,6 +21,12 @@
 测试中创建，默认 UI 仍使用离线 fixture，不启动网络任务。
 
 桌面侧栏还显示只读的 `crawler-status` 区域。它列出 Hacker News、GitHub 和 Rust Blog 的 `reviewed` metadata-only 状态，并明确显示 `approval required`。该区域不接受任意 URL，不创建 worker，也不改变默认离线行为。只有完成人工批准后，后续切片才可以把对应 endpoint 交给 `CrawlerRuntime`。
+
+## 合成 opt-in UI 场景
+
+`crawler-opt-in-fixture` 是独立的软件验收场景。它在内存中构造 `SourcePolicy` 和 `SourceEndpointPolicy`，按 `Candidate → Reviewed → Approved → opt_in → endpoint_for_schedule` 顺序验证 SourceRegistry 边界。验证成功后，场景加载 `crawler-all-sources` 的合成 parser→contract→core→Feed 数据，并把 UI 状态摘要标记为 `Synthetic fixture · approved · explicit opt-in · 1 source(s)`。
+
+场景不启动 transport，不打开 socket，不读取凭据，也不改变默认 `refreshed` 场景的来源目录。直接 headless 检查使用 `1280×820`，结果为 viewport `1280×820`、tree `warnings=[]`、`remote-status` key 存在，标签和侧栏卡片正文均包含 `Synthetic fixture`、`approved` 和 `explicit opt-in`。`707f31b` 修复了该状态只存在于可访问标签的问题。该证据只验证本地软件桥接。真实 rights approval、真实来源请求、TLS/DNS、生产配额和原生窗口验收仍未执行。
 
 ## 全来源离线联调场景
 
@@ -71,7 +77,7 @@ cargo test --manifest-path apps/desktop/Cargo.toml --locked -- --test-threads=1
 cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -D warnings
 ```
 
-当前桌面测试为 164/164。真实 HTTPS/TLS、DNS/IP rebinding、真实来源显式 opt-in、原生窗口手工操作和真实服务 UI 联调仍未执行。
+当前桌面测试为 169/169。真实 HTTPS/TLS、DNS/IP rebinding、真实来源显式 opt-in、原生窗口手工操作和真实服务 UI 联调仍未执行。
 
 ## 当前提交的 Rune headless 验收
 

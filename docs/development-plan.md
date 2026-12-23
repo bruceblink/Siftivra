@@ -2,7 +2,7 @@
 
 当前 S2。S1 阶段验收已通过，进入 S2 开发；原项目继续运行。S2 尚未完成，不得提前标记完成。工期为工程量级粗估，不是承诺。
 
-当前验收基线为 `9b9f935`（当前运行时代码基线，远端 `origin/main` 已同步）。最新软件计数为 API `77/77`、contract `61/61`、core `45/45`、storage `61/61`、crawler `81/81`、crawler-transport `12/12`、desktop `166/166`。`b040577` 已完成 SourceBatch builder→FixtureTransport→request-aware decoder 本地闭环；`25a5fad` 已完成 SourceItems `latest=true` GET 本地闭环；`a898223` 已完成 SourceBatch/SourceItems raw `limit=101` clamp round-trip；`c54754e` 已完成 SourceItems degraded/error round-trip，保留结构化诊断并拒绝错误的 limit echo；`650ecb5` 将 Article detail 及 reading action 从 `ui_components.rs` 拆到 `ui_detail_components.rs`；`98f819a` 将响应式几何类型、阈值和计算移到 `ui_geometry.rs`；`c84e220` 将侧栏、来源列表、工作区导航、全局搜索和远程 opt-in 控件移到 `ui_sidebar.rs`；`c5c76d0` 和 `9b9f935` 让窄 Feed 宽度下的 toolbar 与 hero 内容自动堆叠，保持 UI 入口、稳定 key 和行为不变。这些结果只使用本地合成 fixture、headless 软件检查或本地质量门禁，不代表真实服务、release/native 验收或 S2 整体完成。当前 UI-015 软件基线为三栏参考布局代码 `2ecd9bc`，旧 `b37b056` 与 manifest SHA `f481d4ffbe2dac8234de8dccf3626e48c98b5842449a6f6fcd52efd94118e36e` 保留为历史 golden 证据；新基线不包含真实窗口、字体回退、IME、VoiceOver、Retina、GPU 或发布签核。UI-038 当前候选仍保持 `NOT_RUN`，因为缺少 release SHA、仓库 baseline 和原生检查。
+当前验收基线为 `707f31b`（当前运行时代码基线，远端 `origin/main` 已同步）。最新软件计数为 API `77/77`、contract `61/61`、core `45/45`、storage `61/61`、crawler `81/81`、crawler-transport `12/12`、desktop `169/169`。`b040577` 已完成 SourceBatch builder→FixtureTransport→request-aware decoder 本地闭环；`25a5fad` 已完成 SourceItems `latest=true` GET 本地闭环；`a898223` 已完成 SourceBatch/SourceItems raw `limit=101` clamp round-trip；`c54754e` 已完成 SourceItems degraded/error round-trip，保留结构化诊断并拒绝错误的 limit echo；`650ecb5` 将 Article detail 及 reading action 从 `ui_components.rs` 拆到 `ui_detail_components.rs`；`98f819a` 将响应式几何类型、阈值和计算移到 `ui_geometry.rs`；`c84e220` 将侧栏、来源列表、工作区导航、全局搜索和远程 opt-in 控件移到 `ui_sidebar.rs`；`c5c76d0` 和 `9b9f935` 让窄 Feed 宽度下的 toolbar 与 hero 内容自动堆叠；`8b2c156` 新增 `crawler-opt-in-fixture`，把合成 SourceRegistry approved+explicit opt-in 边界接入 Rune Feed；`707f31b` 让 synthetic fixture 的 approved/explicit opt-in 状态在侧栏正文可见。默认来源目录仍保持 Reviewed/approval required。这些结果只使用本地合成 fixture、headless 软件检查或本地质量门禁，不代表真实服务、release/native 验收或 S2 整体完成。当前 UI-015 软件基线为三栏参考布局代码 `2ecd9bc`，旧 `b37b056` 与 manifest SHA `f481d4ffbe2dac8234de8dccf3626e48c98b5842449a6f6fcd52efd94118e36e` 保留为历史 golden 证据；新基线不包含真实窗口、字体回退、IME、VoiceOver、Retina、GPU 或发布签核。UI-038 当前候选仍保持 `NOT_RUN`，因为缺少 release SHA、仓库 baseline 和原生检查。
 
 最新真实服务复核指针已追加到 [`docs/remote-multi-source-selector-since-limit1-audit-2026-12-22.md`](remote-multi-source-selector-since-limit1-audit-2026-12-22.md)。该报告覆盖两个显式来源与 selector、since、latest=false、limit=1 的低负载请求。
 
@@ -12,7 +12,13 @@
 
 ## 当前质量门禁恢复（2026-12-23）
 
-同步 `efebfc3` 后，格式、workspace、desktop 和 Python 软件门禁已在当前响应式候选 `9b9f935` 上通过。证据见 [U2 桌面质量门禁恢复候选](ui/48-u2-desktop-gate-recovery.md)、[U2 侧栏职责拆分记录](ui/49-u2-sidebar-component-split.md) 和 [U2 响应式 UI 打磨记录](ui/50-u2-responsive-ui-polish.md)。本地结果包括 desktop `166/166`、visual `31/31`、workspace tests、strict Clippy、Rust fmt、token audit 和 16 个 headless captures。GitHub macOS capability probe、完整 UI baseline workflow、真实窗口和原生检查仍需独立执行，不能据此提升 S2 或 U2 状态。
+同步 `efebfc3` 后，格式、workspace、desktop 和 Python 软件门禁已在当前响应式候选 `9b9f935` 上通过。合成 crawler opt-in UI fixture 已在 `8b2c156` 接入，可见状态文案在 `707f31b` 完成。证据见 [U2 桌面质量门禁恢复候选](ui/48-u2-desktop-gate-recovery.md)、[U2 侧栏职责拆分记录](ui/49-u2-sidebar-component-split.md)、[U2 响应式 UI 打磨记录](ui/50-u2-responsive-ui-polish.md) 和 [U2 合成 crawler opt-in UI fixture](ui/51-u2-crawler-optin-fixture.md)。本地结果包括 desktop `169/169`、visual `31/31`、workspace tests、strict Clippy、Rust fmt、token audit、16 个 headless captures 和 `crawler-opt-in-fixture` 直接 headless 检查。GitHub macOS capability probe、完整 UI baseline workflow、真实窗口和原生检查仍需独立执行，不能据此提升 S2 或 U2 状态。
+
+## SourceRegistry 到 Rune UI 的合成 opt-in 边界（2026-12-23）
+
+提交 `8b2c156` 新增 `crawler-opt-in-fixture` 场景，`707f31b` 让 synthetic approved/explicit opt-in 文案显示在侧栏卡片正文。场景在内存中依次执行 `Candidate → Reviewed → Approved → opt_in → endpoint_for_schedule`，然后加载已有的全来源合成 fixture 进入 Feed。场景不创建 transport、不打开网络，也不改变默认 `refreshed` 场景的 `Reviewed · approval required · metadata-only` 状态。
+
+本地桌面回归为 `169/169`。直接 headless 检查使用 `1280×820`，viewport 正确、`warnings=[]`、`remote-status` 存在，标签包含 `Synthetic fixture`、`approved` 和 `explicit opt-in`。该场景验证 SourceRegistry 到 Rune UI 的软件桥接，真实 rights approval、真实来源请求和生产配额仍待独立验收。详细记录见 [U2 合成 crawler opt-in UI fixture](ui/51-u2-crawler-optin-fixture.md)。
 
 ## UI 产品级重构序列（2026-12-23）
 
@@ -56,8 +62,8 @@
 
 ### 2026-12-23 代码与计划复审后的优化顺序
 
-1. **开发计划与设计文档收口**：当前基线绑定 `9b9f935`。桌面组件拆分、UI-015 三栏视觉基线、UI-025 stale 语义、响应式堆叠规则和 `166/166` 软件证据必须在计划与设计文档中使用同一提交和计数。
-2. **已授权来源低频 opt-in**：只有逐端点 rights 状态为 `approved`、策略未过期且用户显式 opt-in 后，才执行低频 transport 复核。默认启动继续使用离线 fixture。每个来源先完成权限记录、请求边界、错误回归和数据映射，再进入 UI 联调。
+1. **开发计划与设计文档收口**：当前基线绑定 `707f31b`。桌面组件拆分、UI-015 三栏视觉基线、UI-025 stale 语义、响应式堆叠规则、合成 opt-in UI 边界和 `169/169` 软件证据必须在计划与设计文档中使用同一提交和计数。
+2. **已授权来源低频 opt-in**：合成 `crawler-opt-in-fixture` 已完成软件桥接。真实来源仍只有在逐端点 rights 状态为 `approved`、策略未过期且用户显式 opt-in 后，才执行低频 transport 复核。默认启动继续使用离线 fixture。每个来源先完成权限记录、请求边界、错误回归和数据映射，再进入 UI 联调。
 3. **真实服务软件矩阵**：继续补齐 `latest`、selector、`since`、`limit`、partial/error、request echo 和连续失败恢复的低频只读向量。记录请求、响应摘要、解码结果和未覆盖组合，不保存响应正文、Cookie 或 token。
 4. **UI 细节补齐**：在已批准三栏基线内继续完善空状态、加载/错误/部分/stale 提示、长文本、来源筛选和阅读操作。每个切片先绑定软件回归和 headless 结构证据，再接入数据源。
 5. **桌面职责继续拆分**：`650ecb5` 已将 Article detail 拆到 `ui_detail_components.rs`，`98f819a` 已将响应式几何拆到 `ui_geometry.rs`，`c84e220` 已将侧栏职责拆到 `ui_sidebar.rs`。`c5c76d0` 和 `9b9f935` 增加了窄 Feed 的 toolbar 与 hero 堆叠规则。当前 `ui_components.rs` 为 `433` 行、`ui_detail_components.rs` 为 `230` 行、`ui_layout.rs` 为 `375` 行、`ui_geometry.rs` 为 `73` 行、`ui_sidebar.rs` 为 `186` 行。边界和证据见 [U2 桌面组件职责拆分记录](ui/46-u2-desktop-component-split.md)、[U2 响应式几何拆分记录](ui/47-u2-responsive-geometry-split.md)、[U2 侧栏职责拆分记录](ui/49-u2-sidebar-component-split.md) 与 [U2 响应式 UI 打磨记录](ui/50-u2-responsive-ui-polish.md)。
