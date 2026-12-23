@@ -77,7 +77,7 @@ pub(crate) fn button(
         .radius(theme.radius.control)
         .center()
         .fill(fill)
-        .child(text(label).color(theme.text))
+        .child(text(label).color(theme.accent_text))
 }
 
 /// Build a compact icon-only control with an explicit accessible label.
@@ -115,7 +115,7 @@ pub(crate) fn icon_button(
         .radius(theme.radius.control)
         .center()
         .fill(fill)
-        .child(text(icon).color(theme.text))
+        .child(text(icon).color(theme.accent_text))
 }
 
 /// Build a labelled single-line text input. Editing callbacks remain with the

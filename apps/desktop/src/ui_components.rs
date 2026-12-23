@@ -13,6 +13,11 @@ use super::super::source_summary;
 pub(super) fn source_button(source: &SourceOption, state: &State, theme: ThemeTokens) -> El {
     let selected = state.selected_source == source.id;
     let source_id = source.id.clone();
+    let text_color = if selected {
+        theme.accent_text
+    } else {
+        theme.text
+    };
     row()
         .key(format!("source-{}", source.id))
         .role("button")
@@ -26,7 +31,7 @@ pub(super) fn source_button(source: &SourceOption, state: &State, theme: ThemeTo
         .radius(12.0)
         .fill(if selected { theme.accent } else { theme.bg })
         .on_press(move |state: &mut State| state.selected_source = source_id.clone())
-        .child(text(source.name.clone()).color(theme.text))
+        .child(text(source.name.clone()).color(text_color))
 }
 
 pub(super) fn workspace_nav_button(
@@ -35,6 +40,11 @@ pub(super) fn workspace_nav_button(
     active: bool,
     theme: ThemeTokens,
 ) -> El {
+    let text_color = if active {
+        theme.accent_text
+    } else {
+        theme.text
+    };
     row()
         .role("button")
         .label(format!("Open {label} workspace"))
@@ -46,17 +56,22 @@ pub(super) fn workspace_nav_button(
         .center_y()
         .radius(12.0)
         .fill(if active { theme.accent } else { theme.card })
-        .child(text(format!("{icon}  {label}")).color(theme.text))
+        .child(text(format!("{icon}  {label}")).color(text_color))
 }
 
 pub(super) fn pill(label: impl Into<String>, active: bool, theme: ThemeTokens) -> El {
+    let text_color = if active {
+        theme.accent_text
+    } else {
+        theme.text
+    };
     row()
         .h(28.0)
         .px(10.0)
         .center_y()
         .radius(999.0)
         .fill(if active { theme.accent } else { theme.bg })
-        .child(text(label.into()).color(theme.text))
+        .child(text(label.into()).color(text_color))
 }
 
 pub(super) fn workspace_copy(workspace: Workspace) -> (&'static str, &'static str, &'static str) {
@@ -253,7 +268,7 @@ pub(super) fn detail_panel(
                     .on_press(move |state: &mut State| {
                         state.begin_history_event_refresh(&article_id)
                     })
-                    .child(text("Load event detail").color(theme.text)),
+                    .child(text("Load event detail").color(theme.accent_text)),
             );
         } else {
             panel = panel.child(
@@ -279,7 +294,7 @@ pub(super) fn detail_panel(
                 .radius(12.0)
                 .fill(theme.accent)
                 .href(url.to_owned())
-                .child(text("↗ Open article").color(theme.text)),
+                .child(text("↗ Open article").color(theme.accent_text)),
         );
     }
     panel
@@ -419,7 +434,7 @@ pub(super) fn brand(theme: ThemeTokens) -> El {
                 .radius(11.0)
                 .center()
                 .fill(theme.accent)
-                .child(text("S").font(type_::TITLE).color(theme.text)),
+                .child(text("S").font(type_::TITLE).color(theme.accent_text)),
         )
         .child(
             col()

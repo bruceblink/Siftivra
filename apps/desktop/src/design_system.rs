@@ -117,6 +117,7 @@ pub(crate) struct ThemeTokens {
     pub(crate) surface: Color,
     pub(crate) sidebar: Color,
     pub(crate) accent: Color,
+    pub(crate) accent_text: Color,
     pub(crate) selected: Color,
     pub(crate) focus: Color,
     pub(crate) danger: Color,
@@ -129,11 +130,14 @@ pub(crate) struct ThemeTokens {
 }
 
 impl ThemeTokens {
-    /// Resolve the semantic tokens for an appearance. The current product
-    /// shell passes `true` (dark) until a persisted theme control is added.
+    /// Resolve the semantic tokens for an appearance. Accent text stays white
+    /// on the approved blue surface so both appearances meet the text ratio.
     pub(crate) fn for_appearance(dark: bool) -> Self {
         let base = tok::theme(dark);
-        let accent = tok::accent(0, dark);
+        // Keep the product accent within the approved blue direction while
+        // meeting the WCAG text ratio with the white accent label.
+        let accent = oklcha(0.540766, 0.140126, 255.185, 1.0);
+        let accent_text = oklcha(1.0, 0.0, 0.0, 1.0);
         let selected = if dark {
             oklcha(0.34, 0.09, 256.0, 1.0)
         } else {
@@ -152,7 +156,7 @@ impl ThemeTokens {
         let success = if dark {
             oklcha(0.77, 0.13, 150.0, 1.0)
         } else {
-            oklcha(0.54, 0.15, 150.0, 1.0)
+            oklcha(0.480492, 0.108821, 153.877, 1.0)
         };
         let warning = if dark {
             oklcha(0.82, 0.13, 75.0, 1.0)
@@ -183,6 +187,7 @@ impl ThemeTokens {
             surface: base.card,
             sidebar: base.card,
             accent,
+            accent_text,
             selected,
             focus,
             danger,

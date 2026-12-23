@@ -149,7 +149,13 @@ fn sidebar(state: &State, theme: ThemeTokens, compact_height: bool) -> El {
                 theme.bg
             })
             .on_press(|state: &mut State| state.selected_source = ALL_SOURCES.to_owned())
-            .child(text("All sources").color(theme.text)),
+            .child(
+                text("All sources").color(if state.selected_source == ALL_SOURCES {
+                    theme.accent_text
+                } else {
+                    theme.text
+                }),
+            ),
     )
     .chain(
         state
