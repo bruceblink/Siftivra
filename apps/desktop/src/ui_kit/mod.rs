@@ -42,6 +42,21 @@ impl ControlSemantics {
     pub(crate) const fn accepts_activation(self) -> bool {
         !self.disabled && !self.loading
     }
+
+    /// Returns whether the control can remain in the keyboard focus order.
+    /// Disabled and loading controls are inert even when their source semantic
+    /// state was marked focusable.
+    pub(crate) const fn is_focusable(self) -> bool {
+        self.focusable && self.accepts_activation()
+    }
+}
+
+fn accessible_control_label(label: String, semantics: ControlSemantics) -> String {
+    if semantics.loading {
+        format!("{label} · Loading")
+    } else {
+        label
+    }
 }
 
 /// Build a semantic button surface. The caller owns `on_press` so this module
@@ -62,15 +77,11 @@ pub(crate) fn button(
     } else {
         theme.surface
     };
-    let accessible_label = if semantics.loading {
-        format!("{label} · Loading")
-    } else {
-        label.clone()
-    };
+    let accessible_label = accessible_control_label(label.clone(), semantics);
     el().key(key)
         .role("button")
         .label(accessible_label)
-        .focusable(semantics.focusable && !inert)
+        .focusable(semantics.is_focusable())
         .focus_selected(semantics.selected)
         .disabled(inert)
         .size(180.0, 44.0)
@@ -99,16 +110,12 @@ pub(crate) fn icon_button(
     } else {
         theme.bg
     };
-    let accessible_label = if semantics.loading {
-        format!("{label} · Loading")
-    } else {
-        label
-    };
+    let accessible_label = accessible_control_label(label, semantics);
     row()
         .key(key)
         .role("button")
         .label(accessible_label)
-        .focusable(semantics.focusable && !inert)
+        .focusable(semantics.is_focusable())
         .focus_selected(semantics.selected)
         .disabled(inert)
         .size(36.0, 36.0)
@@ -178,7 +185,7 @@ fn tone_colors(tone: NoticeTone, theme: ThemeTokens) -> (rune::Color, rune::Colo
 
 #[cfg(test)]
 mod tests {
-    use super::{ControlSemantics, NoticeTone, tone_colors};
+    use super::{ControlSemantics, NoticeTone, accessible_control_label, tone_colors};
     use crate::design_system::ThemeTokens;
 
     #[test]
@@ -218,6 +225,44 @@ mod tests {
         assert!(pressed.accepts_activation());
         assert!(loading.loading);
         assert!(!loading.accepts_activation());
+    }
+
+    #[test]
+    fn disabled_and_loading_controls_leave_keyboard_focus_and_announce_loading() {
+        let disabled = ControlSemantics {
+            disabled: true,
+            ..ControlSemantics::interactive()
+        };
+        let loading = ControlSemantics {
+            loading: true,
+            ..ControlSemantics::interactive()
+        };
+
+        assert!(!disabled.is_focusable());
+        assert!(!disabled.accepts_activation());
+        assert!(!loading.is_focusable());
+        assert!(!loading.accepts_activation());
+        assert_eq!(
+            accessible_control_label("Refresh articles".to_owned(), loading),
+            "Refresh articles · Loading"
+        );
+    }
+
+    #[test]
+    fn selected_and_pressed_controls_remain_focusable_and_activatable() {
+        for semantics in [
+            ControlSemantics {
+                selected: true,
+                ..ControlSemantics::interactive()
+            },
+            ControlSemantics {
+                pressed: true,
+                ..ControlSemantics::interactive()
+            },
+        ] {
+            assert!(semantics.is_focusable());
+            assert!(semantics.accepts_activation());
+        }
     }
 
     #[test]
