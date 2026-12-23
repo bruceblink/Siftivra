@@ -152,7 +152,7 @@
       "fixture": "浅深主题全语义色",
       "steps": "计算实际允许的前景背景对及焦点边界",
       "expected": "普通文字≥4.5:1，关键图形/控件边界≥3:1；不靠颜色单独传状态",
-      "evidence": "contrast results",
+      "evidence": "docs/ui/09-u2-adapter-evidence.md; ThemeTokens defines dark/light semantic colors and focus/status tokens, but actual contrast pairs and Rune output remain NOT_RUN.",
       "status": "NOT_RUN"
     },
     {
@@ -165,7 +165,7 @@
       "fixture": "已有选中/已读/保存状态和在途 mock 请求",
       "steps": "System/Light/Dark 切换；模拟系统变化（若支持）",
       "expected": "不丢状态/焦点，依赖能力及降级有证据",
-      "evidence": "state snapshot, gallery shots",
+      "evidence": "docs/ui/09-u2-adapter-evidence.md; ThemeTokens::for_appearance(false) is unit-tested, but the desktop UI still uses dark by default and no runtime theme switch has been validated.",
       "status": "NOT_RUN"
     },
     {
@@ -178,7 +178,7 @@
       "fixture": "UI 源码",
       "steps": "检查非白名单模块中直接色值及样式常量",
       "expected": "不得新增未注册颜色；例外说明并经过审阅",
-      "evidence": "lint log, whitelist",
+      "evidence": "docs/ui/09-u2-adapter-evidence.md; current UI calls use ThemeTokens in the migrated modules, but a repository-wide token lint/whitelist and final style audit remain NOT_RUN.",
       "status": "NOT_RUN"
     },
     {
@@ -191,7 +191,7 @@
       "fixture": "Button/IconButton",
       "steps": "依次 hover、focus、press、disable、loading；键盘激活",
       "expected": "可见状态明确，disabled/loading 防重复命令，语义名称正确",
-      "evidence": "state snapshots, action counts, screenshots",
+      "evidence": "docs/ui/09-u2-adapter-evidence.md; adapter unit tests 3/3 cover semantics and tone mapping, and Button/IconButton calls are migrated. Hover/pressed/disabled/loading screenshots and action-count checks remain NOT_RUN.",
       "status": "NOT_RUN"
     },
     {
@@ -204,7 +204,7 @@
       "fixture": "中文/日文/英文/组合字符",
       "steps": "Tab 聚焦、编辑、IME 候选、回车提交与取消",
       "expected": "文本/选择正确，不触发全局外链或列表移动",
-      "evidence": "interaction log, screenshots",
+      "evidence": "docs/ui/09-u2-adapter-evidence.md; TextInput adapter is used for the three desktop fields. IME, native focus, CJK/combining input and submit/cancel interaction remain NOT_RUN.",
       "status": "NOT_RUN"
     },
     {
