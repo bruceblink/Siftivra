@@ -386,8 +386,8 @@
       "fixture": "临时 SQLite，SessionOnly",
       "steps": "保存后重启、故障注入、重试、scope 切换",
       "expected": "现有契约保持，未提交成功不假显示，用户数据不丢失，不读真实 profile",
-      "evidence": "temp DB test, state snapshot",
-      "status": "NOT_RUN"
+      "evidence": "docs/ui/25-u4-persistence-matrix.md; app SHA a377881d34108219d86beb27827c3ecaf85e31fa; desktop tests 146/146; reading_persistence_worker_tests.rs and history_persistence_worker_tests.rs use real State with temporary SQLite and cover SessionOnly default/no worker, close/reopen hydration, scope/query/base URL isolation, worker open failure, explicit retry after path repair, generation rollover fencing/quiesce, stop drain/reject, invalid payload no write, hydration user update precedence and bounded override; command: cargo test --manifest-path apps/desktop/Cargo.toml --locked -- --test-threads=1; software PASS only; real profile, power loss, kernel panic, cross-device recovery, native window and accessibility checks remain unverified",
+      "status": "PASS"
     },
     {
       "id": "UI-028",
