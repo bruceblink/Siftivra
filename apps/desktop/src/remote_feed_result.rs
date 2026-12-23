@@ -87,17 +87,22 @@ impl RemoteDegradedState {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum RemoteFeedResult {
     Complete(Vec<FeedItem>),
+    Stale(Vec<FeedItem>),
     Degraded(RemoteDegradedState),
 }
 
 impl RemoteFeedResult {
     pub(crate) fn from_parts(
         partial: bool,
+        stale: bool,
         omitted_source_ids: Vec<String>,
         items: Vec<FeedItem>,
         errors: Vec<ApiError>,
     ) -> Self {
         if !partial && errors.is_empty() {
+            if stale && !items.is_empty() {
+                return Self::Stale(items);
+            }
             return Self::Complete(items);
         }
         Self::Degraded(RemoteDegradedState {

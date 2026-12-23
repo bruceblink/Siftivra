@@ -10,6 +10,9 @@ use siftivra_core::feed::FeedItem;
 use crate::feed::{FIXTURE_REMOTE_BATCH_JSON, FeedStatus};
 use crate::state::State;
 
+#[path = "remote_feed_tests/cache_status.rs"]
+mod cache_status;
+
 static REMOTE_FEED_FIXTURE_LOCK: Mutex<()> = Mutex::new(());
 
 fn recover_lock<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {

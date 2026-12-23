@@ -4,7 +4,6 @@ use std::thread;
 
 use rune::{TextEdit, Waker};
 use siftivra_api::UreqTransport;
-#[cfg(test)]
 use siftivra_core::feed::FeedItem;
 
 use crate::feed::{
@@ -142,34 +141,10 @@ impl State {
     pub(crate) fn apply_remote_result(&mut self, result: Result<RemoteFeedResult, String>) {
         match result {
             Ok(RemoteFeedResult::Complete(items)) => {
-                self.clear_history_results();
-                self.feed_items = items;
-                let previous_selection = self.selected_source.clone();
-                let previous_sources = self.source_options.clone();
-                let mut source_options = source_options_for_items(&self.feed_items);
-                for source in &mut source_options {
-                    if let Some(previous) = previous_sources
-                        .iter()
-                        .find(|previous| previous.id == source.id)
-                    {
-                        source.name = previous.name.clone();
-                    }
-                }
-                self.source_options = source_options;
-                self.selected_source = if previous_selection == ALL_SOURCES
-                    || self
-                        .source_options
-                        .iter()
-                        .any(|source| source.id == previous_selection)
-                {
-                    previous_selection
-                } else {
-                    ALL_SOURCES.to_owned()
-                };
-                self.refreshed = false;
-                self.status = FeedStatus::RemoteRefreshed;
-                self.restore_feed_scroll_after_items_change();
-                self.retain_selected_item();
+                self.apply_complete_remote_feed(items, FeedStatus::RemoteRefreshed);
+            }
+            Ok(RemoteFeedResult::Stale(items)) => {
+                self.apply_complete_remote_feed(items, FeedStatus::Stale);
             }
             Ok(RemoteFeedResult::Degraded(degraded)) => {
                 self.status = FeedStatus::RemoteDegraded(degraded);
@@ -178,6 +153,37 @@ impl State {
                 self.status = FeedStatus::RemoteError(error);
             }
         }
+    }
+
+    fn apply_complete_remote_feed(&mut self, items: Vec<FeedItem>, status: FeedStatus) {
+        self.clear_history_results();
+        self.feed_items = items;
+        let previous_selection = self.selected_source.clone();
+        let previous_sources = self.source_options.clone();
+        let mut source_options = source_options_for_items(&self.feed_items);
+        for source in &mut source_options {
+            if let Some(previous) = previous_sources
+                .iter()
+                .find(|previous| previous.id == source.id)
+            {
+                source.name = previous.name.clone();
+            }
+        }
+        self.source_options = source_options;
+        self.selected_source = if previous_selection == ALL_SOURCES
+            || self
+                .source_options
+                .iter()
+                .any(|source| source.id == previous_selection)
+        {
+            previous_selection
+        } else {
+            ALL_SOURCES.to_owned()
+        };
+        self.refreshed = false;
+        self.status = status;
+        self.restore_feed_scroll_after_items_change();
+        self.retain_selected_item();
     }
 
     pub(crate) fn apply_remote_sources(&mut self, result: Result<Vec<SourceOption>, String>) {
