@@ -258,10 +258,20 @@ impl SourceBatchResponse {
         self.validate()?;
         let expected_source_ids = normalize_source_ids(&request.source_ids)?;
         let returned_source_ids = normalize_source_ids(&self.meta.filters.source_ids)?;
+        let diagnosed_source_ids: std::collections::BTreeSet<&str> = self
+            .errors
+            .iter()
+            .filter_map(|error| error.source_id.as_deref())
+            .collect();
         let expected_columns = normalize_selector_echo(&request.columns);
         let returned_columns = normalize_selector_echo(&self.meta.filters.columns);
         let expected_types = normalize_selector_echo(&request.types);
         let returned_types = normalize_selector_echo(&self.meta.filters.types);
+        let missing_explicit_source_count =
+            expected_source_ids.difference(&returned_source_ids).count();
+        let has_undocumented_missing_source = expected_source_ids
+            .difference(&returned_source_ids)
+            .any(|source_id| !diagnosed_source_ids.contains(source_id.as_str()));
         let has_unrelated_source_error = self.errors.iter().any(|error| {
             error.source_id.as_deref().is_some_and(|source_id| {
                 !expected_source_ids.contains(source_id) && !returned_source_ids.contains(source_id)
@@ -274,10 +284,11 @@ impl SourceBatchResponse {
         let explicit_source_scope = !expected_source_ids.is_empty()
             && expected_columns.is_empty()
             && expected_types.is_empty();
-        let missing_explicit_sources =
-            !expected_source_ids.is_empty() && !expected_source_ids.is_subset(&returned_source_ids);
-        if missing_explicit_sources
-            || (explicit_source_scope && expected_source_ids != returned_source_ids)
+        let minimum_requested_source_count =
+            returned_source_ids.len() + missing_explicit_source_count;
+        if (explicit_source_scope && !returned_source_ids.is_subset(&expected_source_ids))
+            || has_undocumented_missing_source
+            || self.meta.requested_source_count < minimum_requested_source_count
             || expected_columns != returned_columns
             || expected_types != returned_types
             || normalized_filter_since(request.since.as_ref()) != self.meta.filters.since

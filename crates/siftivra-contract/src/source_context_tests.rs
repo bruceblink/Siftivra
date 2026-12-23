@@ -314,4 +314,71 @@ fn selector_expansion_rejects_missing_explicit_source() {
     };
 
     assert!(response.validate_for_request(&request).is_err());
+
+    let mut diagnosed_response = response.clone();
+    diagnosed_response.meta.requested_source_count = 2;
+    diagnosed_response.meta.partial = true;
+    diagnosed_response.errors = vec![ApiError {
+        code: Some("SOURCE_UNAVAILABLE".into()),
+        source_id: Some("source-missing".into()),
+        message: "source unavailable".into(),
+    }];
+    assert!(diagnosed_response.validate_for_request(&request).is_ok());
+
+    diagnosed_response.meta.requested_source_count = 1;
+    assert!(diagnosed_response.validate_for_request(&request).is_err());
+
+    diagnosed_response.meta.requested_source_count = 2;
+    diagnosed_response.errors[0].source_id = Some("unrelated-source".into());
+    assert!(diagnosed_response.validate_for_request(&request).is_err());
+}
+
+#[test]
+fn explicit_source_omission_needs_a_matching_source_diagnostic() {
+    let mut response = batch_response(false);
+    response.meta.filters.columns.clear();
+    response.meta.filters.types.clear();
+    response.meta.requested_source_count = 2;
+    response.meta.partial = true;
+
+    let request = SourceBatchRequest {
+        source_ids: vec!["rss".into(), "missing-source".into()],
+        columns: Vec::new(),
+        types: Vec::new(),
+        since: Some(serde_json::json!(1_780_000_000_000_u64)),
+        limit: Some(20),
+        latest: false,
+    };
+
+    assert!(response.validate().is_ok());
+    assert!(response.validate_for_request(&request).is_err());
+
+    response.errors = vec![ApiError {
+        code: None,
+        source_id: None,
+        message: "one source is unavailable".into(),
+    }];
+    response.meta.partial = true;
+    assert!(response.validate_for_request(&request).is_err());
+
+    response.errors[0].source_id = Some("another-source".into());
+    assert!(response.validate_for_request(&request).is_err());
+
+    response.errors[0].source_id = Some("missing-source".into());
+    assert!(response.validate_for_request(&request).is_ok());
+
+    response.meta.filters.source_ids = vec!["rss".into(), "unexpected-source".into()];
+    response.meta.requested_source_count = 3;
+    response.meta.resolved_source_count = 2;
+    response.data.push(
+        serde_json::from_value(serde_json::json!({
+            "id": "unexpected-source",
+            "status": "empty",
+            "updatedTime": 1_780_000_000_000_u64,
+            "items": []
+        }))
+        .unwrap(),
+    );
+    assert!(response.validate().is_ok());
+    assert!(response.validate_for_request(&request).is_err());
 }
