@@ -1,0 +1,267 @@
+"""Run a bounded U3 workbench headless matrix.
+
+This collector is separate from the U0.1 baseline collector.  It exercises the
+four registered desktop workspace scenes at the approved window sizes and
+captures both application themes by toggling the real theme control through a
+Rune input script.  The output is intentionally temporary evidence; it is not
+a golden and it is not native-window evidence.
+"""
+
+import argparse
+import json
+import platform
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+from validate import decode_png, require, sha
+
+RUNE = "32ca207562f0f043d00773373f914f389ac7dc34"
+TOOLCHAIN = "1.100.1"
+SIZES = ((1920, 1080), (1200, 820), (960, 640))
+SCENES = {
+    "feed": "refreshed",
+    "history": "history-fixture",
+    "reading-list": "reading-list",
+    "hidden": "hidden",
+}
+REQUIRED_COMMON = {
+    "workspace-sidebar",
+    "workspace-hero",
+    "feed-toolbar",
+    "feed-items",
+    "feed-rows",
+    "detail-inspector",
+    "article-detail",
+    "reading-summary",
+    "source-summary",
+}
+REQUIRED_BY_WORKSPACE = {
+    "feed": REQUIRED_COMMON | {"remote-base-url", "remote-discover", "remote-refresh", "detail-empty"},
+    "history": REQUIRED_COMMON | {"history-query", "history-event-detail", "detail-open"},
+    "reading-list": REQUIRED_COMMON | {"detail-empty"},
+    "hidden": REQUIRED_COMMON | {"detail-empty"},
+}
+SANDBOX = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network*)"]
+
+
+def write_json(path, value):
+    path.write_text(json.dumps(value, indent=2, sort_keys=True, allow_nan=False) + "\n",
+                    encoding="utf-8")
+
+
+def git(root, *args):
+    return subprocess.check_output(["git", *args], cwd=root, text=True).strip()
+
+
+def environment(home):
+    """Keep credentials, proxies and application storage out of the run."""
+    return {
+        "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
+        "HOME": str(home),
+        "CFFIXED_USER_HOME": str(home),
+        "TMPDIR": str(home / "tmp"),
+        "TZ": "UTC",
+        "LANG": "en_US.UTF-8",
+        "LC_ALL": "en_US.UTF-8",
+        "XDG_CONFIG_HOME": str(home / "config"),
+        "XDG_DATA_HOME": str(home / "data"),
+        "XDG_CACHE_HOME": str(home / "cache"),
+    }
+
+
+def profile(home):
+    home.mkdir(parents=True)
+    for name in ("tmp", "config", "data", "cache"):
+        (home / name).mkdir()
+    return environment(home)
+
+
+def run_logged(args, directory, *, cwd, env):
+    stdout = directory / "stdout.log"
+    stderr = directory / "stderr.log"
+    try:
+        result = subprocess.run(args, cwd=cwd, env=env, stdout=stdout.open("wb"),
+                                stderr=stderr.open("wb"), timeout=180, check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        write_json(directory / "command.json", {
+            "argv": list(map(str, args)), "exit_code": None, "error": str(exc),
+        })
+        raise
+    write_json(directory / "command.json", {
+        "argv": list(map(str, args)), "exit_code": result.returncode,
+    })
+    require(result.returncode == 0,
+            f"capture failed with exit {result.returncode}; see {stderr}")
+
+
+def tree_elements(path, size, workspace):
+    tree = json.loads(path.read_text(encoding="utf-8"))
+    require(tree.get("viewport") == [float(size[0]), float(size[1])],
+            f"wrong viewport for {workspace}: {tree.get('viewport')}")
+    require(tree.get("scale") == 1, f"wrong scale for {workspace}")
+    require(tree.get("warnings") == [], f"Rune warnings for {workspace}: {tree.get('warnings')}")
+    elements = tree.get("elements")
+    require(isinstance(elements, list) and all(isinstance(e, dict) for e in elements),
+            f"missing elements for {workspace}")
+    by_key = {}
+    for element in elements:
+        key = element.get("key")
+        if isinstance(key, str):
+            require(key not in by_key, f"duplicate key {key} in {workspace}")
+            by_key[key] = element
+    required = REQUIRED_BY_WORKSPACE[workspace]
+    missing = sorted(required - by_key.keys())
+    require(not missing, f"missing keys for {workspace}: {missing}")
+    require(any(key.startswith("item-") for key in by_key),
+            f"missing ArticleRow key for {workspace}")
+    return tree, by_key
+
+
+def rect(element, key):
+    value = element.get("rect")
+    require(isinstance(value, list) and len(value) == 4 and
+            all(isinstance(number, (int, float)) for number in value),
+            f"invalid geometry for {key}")
+    require(value[2] > 0 and value[3] > 0, f"zero geometry for {key}")
+    return value
+
+
+def validate_geometry(tree, by_key, size, workspace):
+    viewport_width = float(size[0])
+    sidebar = rect(by_key["workspace-sidebar"], "workspace-sidebar")
+    feed = rect(by_key["feed-items"], "feed-items")
+    detail = rect(by_key["detail-inspector"], "detail-inspector")
+    require(sidebar[0] >= 0 and sidebar[1] >= 0 and sidebar[2] > 0,
+            f"invalid sidebar origin for {workspace}")
+    for key in REQUIRED_BY_WORKSPACE[workspace]:
+        bounds = rect(by_key[key], key)
+        require(bounds[0] + bounds[2] <= viewport_width + 0.01,
+                f"horizontal overflow for {workspace}/{key}: {bounds}")
+    if size[0] < 1200:
+        require(feed[1] + feed[3] <= detail[1] + 0.01,
+                f"compact Feed/detail overlap for {workspace}")
+    else:
+        require(feed[0] + feed[2] <= detail[0] + 0.01,
+                f"wide Feed/detail overlap for {workspace}")
+    return {
+        "feed": feed,
+        "detail": detail,
+        "sidebar": sidebar,
+        "layout": "compact" if size[0] < 1200 else "wide",
+        "tree_warnings": tree.get("warnings"),
+    }
+
+
+def provenance(root, binary, metadata):
+    require(platform.system() == "Darwin" and Path(SANDBOX[0]).is_file(),
+            "macOS sandbox-exec unavailable; refusing unsandboxed U3 capture")
+    require(not git(root, "status", "--porcelain", "--untracked-files=no"),
+            "tracked worktree is dirty; bind evidence to a clean commit")
+    rustc = subprocess.check_output(["rustup", "run", "stable", "rustc", "-Vv"],
+                                    cwd=root, text=True).strip()
+    require(TOOLCHAIN in rustc, f"unexpected Rust toolchain: {rustc.splitlines()[0]}")
+    metadata_value = json.loads(metadata.read_text(encoding="utf-8"))
+    packages = metadata_value.get("packages", [])
+    rune = [package for package in packages if package.get("name") == "rune"]
+    require(len(rune) == 1 and rune[0].get("source", "").endswith("#" + RUNE),
+            "resolved Rune identity mismatch")
+    for relative in ("Cargo.lock", "apps/desktop/Cargo.lock", "rust-toolchain.toml",
+                     "apps/desktop/rust-toolchain.toml", "LICENSE", "docs/licensing.md"):
+        file = root / relative
+        require(file.is_file() and file.stat().st_size > 0, f"missing {relative}")
+    return {
+        "app_commit": git(root, "rev-parse", "HEAD"),
+        "binary_sha256": sha(binary.read_bytes()),
+        "metadata_sha256": sha(metadata.read_bytes()),
+        "rune_commit": RUNE,
+        "rustc": rustc,
+        "platform": platform.platform(),
+        "architecture": platform.machine(),
+        "renderer": "Rune headless (backend not asserted)",
+        "scale": 1,
+        "storage": "SessionOnly; isolated empty HOME",
+        "network": "sandbox-exec deny network",
+        "native": "NOT_RUN",
+    }
+
+
+def capture(root, binary, out, scratch, workspace, scene, size, theme):
+    label = f"{workspace}-{theme}-{size[0]}x{size[1]}"
+    directory = out / label
+    directory.mkdir()
+    home = scratch / label
+    env = profile(home)
+    args = [str(binary), "--scene", scene, "--size", f"{size[0]}x{size[1]}",
+            "--scale", "1", "--at", "0.5", "--snap", str(directory / "actual.png"),
+            "--tree", str(directory / "tree.json")]
+    if theme == "light":
+        script = directory / "theme.json"
+        write_json(script, [{"t": 0.1, "type": "tap", "key": "theme-toggle"}])
+        args += ["--script", str(script)]
+    run_logged(SANDBOX + args, directory, cwd=home, env=env)
+    _, image = decode_png((directory / "actual.png").read_bytes(), size)
+    tree, by_key = tree_elements(directory / "tree.json", size, workspace)
+    geometry = validate_geometry(tree, by_key, size, workspace)
+    entry = {
+        "id": label,
+        "workspace": workspace,
+        "scene": scene,
+        "theme": theme,
+        "logical_size": list(size),
+        "image": image,
+        "geometry": geometry,
+        "status": "PASS",
+    }
+    write_json(directory / "metadata.json", entry)
+    return entry
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--binary", required=True, type=Path)
+    parser.add_argument("--metadata", required=True, type=Path)
+    parser.add_argument("--out", required=True, type=Path)
+    args = parser.parse_args()
+    root = Path(__file__).resolve().parents[4]
+    binary = args.binary.resolve()
+    metadata = args.metadata.resolve()
+    out = args.out.resolve()
+    require(binary.is_file(), f"missing binary: {binary}")
+    require(metadata.is_file(), f"missing metadata: {metadata}")
+    out.mkdir(parents=True, exist_ok=False)
+    record = {"schema_version": 1, "status": "FAIL", "captures": [],
+              "scope": "U3 software headless matrix; not native acceptance"}
+    try:
+        record["provenance"] = provenance(root, binary, metadata)
+        with tempfile.TemporaryDirectory(prefix="siftivra-u3-") as temporary:
+            scratch = Path(temporary)
+            for workspace, scene in SCENES.items():
+                for theme in ("dark", "light"):
+                    for size in SIZES:
+                        record["captures"].append(
+                            capture(root, binary, out, scratch, workspace, scene, size, theme)
+                        )
+        require(len(record["captures"]) == len(SCENES) * 2 * len(SIZES),
+                "incomplete U3 matrix")
+        record["status"] = "PASS"
+    except Exception as exc:
+        record["reason"] = str(exc)
+        print(f"U3 headless matrix FAIL: {exc}", file=sys.stderr)
+    record["artifact_sha256"] = {
+        str(path.relative_to(out)): sha(path.read_bytes())
+        for path in sorted(out.rglob("*"))
+        if path.is_file() and path.name not in ("manifest.json", "run-status.json")
+    }
+    write_json(out / "manifest.json", record)
+    write_json(out / "run-status.json", {
+        "status": record["status"], "manifest_sha256": sha((out / "manifest.json").read_bytes()),
+    })
+    print(json.dumps({"status": record["status"], "captures": len(record["captures"]),
+                      "manifest_sha256": sha((out / "manifest.json").read_bytes())}))
+    return 0 if record["status"] == "PASS" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
