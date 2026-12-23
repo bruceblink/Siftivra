@@ -98,6 +98,7 @@ U0.1 固定基线与重现工具（已完成；证据见 [U0.1 UI 离线基线�
 U0.2 独立 Rune 能力实验（软件子范围已完成，原生项延期）：
 - 固定版本 `32ca207` 与直接父提交候选 `974f808` 在独立临时目录构建成功。同一 `refreshed/960x640` headless 场景的 PNG 与 tree 相同；生产 `Cargo.toml` 和 `Cargo.lock` 未改变。证据见 [Rune A/B 记录](04-rune-ab-capability.md)。
 - `VirtualFeedWindow` 对 3000/10000 行、边界偏移、锚点往返、追加、过滤和删除的有界几何模型通过 2 个测试；Rune UI 的真实回收、动态行高、性能和原生滚动仍未执行。证据见 [虚拟列表能力实验](02-virtual-list-capability.md)。
+- UI-006 在 app SHA `c0d1825` 获得软件 PASS：core `virtual_feed_u02` 为 `2/2`，desktop `feed_` 回归为 `25/25`，10k 有界渲染回归为 `1/1`。Rune 原生挂载、动态行高、真实 `scroll_into_view`、性能、字体、IME、Retina、VoiceOver 和 golden 均未执行；UI-005/UI-007 仍未通过，U0.2 与 U0 整体未完成。
 - 固定 Rune 依赖身份、默认 feature、源码 API 和一次 headless 结构 probe 已记录在 [Rune 能力核对](01-rune-capability.md)。
 - 原生字体、CJK/emoji fallback、IME、native focus、Retina 和生命周期检查已完成受控启动尝试，但因当前未打包二进制无法绑定原生窗口，全部保持 `NOT_RUN/DEFERRED`；证据见 [原生窗口、文字与缩放能力记录](03-native-text-capability.md)。这些硬件证据按当前软件优先范围不阻塞下一软件切片。
 - U0.2 整体仍未完成。下一步执行 U0.3 软件 CI/结构门禁；不得将本轮软件证据写成 U0 或 U1 阶段通过，也不得跳过 U1 原型批准。

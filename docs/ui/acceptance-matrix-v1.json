@@ -113,8 +113,8 @@
       "fixture": "3000/10000 长短标题",
       "steps": "比较固定高度和候选可变高度，滚动、过滤、插入、删除",
       "expected": "查明可变高度是否支持，固定高度保底方案保留虚拟化及完整详情",
-      "evidence": "docs/ui/02-virtual-list-capability.md; core VirtualFeedWindow tests passed for 3000/10000 rows, anchor round-trips, append, filter and delete. Rune UI rendering, dynamic height, real scroll_into_view and performance remain NOT_RUN, so this case remains NOT_RUN overall.",
-      "status": "NOT_RUN"
+      "evidence": "docs/ui/30-u0-software-capability.md; app SHA c0d1825; siftivra-core virtual_feed_u02 2/2 on 3000/10000 rows; desktop feed_ filtered/anchor regression 25/25 and ten_thousand_filtered_rows_keep_virtual_render_range_bounded 1/1; stable item-{article_id} keys, ID-first restore and deterministic deletion fallback; software PASS only; Rune virtual_rows native rendering, dynamic heights, real scroll_into_view, performance, native window, font, IME, Retina, VoiceOver and golden remain unverified",
+      "status": "PASS"
     },
     {
       "id": "UI-007",
