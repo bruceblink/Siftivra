@@ -77,6 +77,11 @@ pub(crate) fn button(
     } else {
         theme.surface
     };
+    let text_color = if semantics.selected || semantics.pressed {
+        theme.accent_text
+    } else {
+        theme.text
+    };
     let accessible_label = accessible_control_label(label.clone(), semantics);
     el().key(key)
         .role("button")
@@ -88,7 +93,7 @@ pub(crate) fn button(
         .radius(theme.radius.control)
         .center()
         .fill(fill)
-        .child(text(label).color(theme.accent_text))
+        .child(text(label).color(text_color))
 }
 
 /// Build a compact icon-only control with an explicit accessible label.
@@ -110,6 +115,11 @@ pub(crate) fn icon_button(
     } else {
         theme.bg
     };
+    let text_color = if semantics.selected || semantics.pressed {
+        theme.accent_text
+    } else {
+        theme.text
+    };
     let accessible_label = accessible_control_label(label, semantics);
     row()
         .key(key)
@@ -122,7 +132,7 @@ pub(crate) fn icon_button(
         .radius(theme.radius.control)
         .center()
         .fill(fill)
-        .child(text(icon).color(theme.accent_text))
+        .child(text(icon).color(text_color))
 }
 
 /// Build a labelled single-line text input. Editing callbacks remain with the

@@ -59,6 +59,15 @@ fn initial_window_uses_the_full_workbench_layout() {
 }
 
 #[test]
+fn reference_width_uses_the_svg_sidebar_baseline_and_wide_windows_cap_it() {
+    let reference = responsive_geometry(720.0, 475.0);
+    assert_eq!(reference.sidebar_width, 149.0);
+
+    let wide = responsive_geometry(WINDOW_INITIAL_SIZE.0, WINDOW_INITIAL_SIZE.1);
+    assert_eq!(wide.sidebar_width, super::ui_geometry::SIDEBAR_WIDTH);
+}
+
+#[test]
 fn narrow_wide_feed_stacks_toolbar_rows_before_the_status_can_overflow() {
     let narrow = responsive_geometry(1280.0, 820.0);
     assert!(!narrow.layout.compact_width);

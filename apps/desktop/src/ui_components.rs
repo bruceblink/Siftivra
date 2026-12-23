@@ -93,23 +93,19 @@ fn workspace_nav_label(label: &str, active: bool) -> String {
 }
 
 pub(super) fn pill(label: impl Into<String>, active: bool, theme: ThemeTokens) -> El {
-    let text_color = if active {
-        theme.accent_text
-    } else {
-        theme.text
-    };
+    let text_color = theme.text;
     row()
         .h(28.0)
         .px(10.0)
         .center_y()
         .radius(999.0)
-        .fill(if active { theme.accent } else { theme.bg })
+        .fill(if active { theme.selected } else { theme.bg })
         .child(text(label.into()).color(text_color))
 }
 
 pub(super) fn workspace_copy(workspace: Workspace) -> (&'static str, &'static str, &'static str) {
     match workspace {
-        Workspace::Feed => ("Today", "TODAY", "Your daily intelligence feed"),
+        Workspace::Feed => ("Today", "", "Your daily intelligence feed"),
         Workspace::History => (
             "History archive",
             "WORKSPACE / ARCHIVE",
@@ -178,9 +174,11 @@ pub(super) fn hero_panel(
     stack_rows: bool,
 ) -> El {
     let (title, eyebrow, description) = workspace_copy(state.workspace);
-    let title_block = col()
-        .gap(2.0)
-        .child(text(eyebrow).color(theme.text_secondary))
+    let mut title_block = col().gap(2.0);
+    if !eyebrow.is_empty() {
+        title_block = title_block.child(text(eyebrow).color(theme.text_secondary));
+    }
+    let title_block = title_block
         .child(text(title).font(type_::TITLE).color(theme.text))
         .child(text(description).color(theme.text_secondary));
     let heading = if stack_rows {
@@ -197,28 +195,26 @@ pub(super) fn hero_panel(
             .child(refresh_action(state, theme))
     };
     let status_label = bounded_status_label(state);
+    let tabs = row()
+        .gap(5.0)
+        .children([
+            pill("All", true, theme),
+            pill("Unread", false, theme),
+            pill("Latest", false, theme),
+        ]);
+    let status = pill(
+        format!("{visible_count} visible · {status_label}"),
+        false,
+        theme,
+    );
     let status_pills = if stack_rows {
-        col().w_full().gap(5.0).children([
-            pill("All", true, theme),
-            pill("Unread", false, theme),
-            pill("Latest", false, theme),
-            pill(
-                format!("{visible_count} visible · {status_label}"),
-                false,
-                theme,
-            ),
-        ])
+        col()
+            .w_full()
+            .gap(5.0)
+            .child(tabs.w_full())
+            .child(status)
     } else {
-        row().w_full().gap(5.0).children([
-            pill("All", true, theme),
-            pill("Unread", false, theme),
-            pill("Latest", false, theme),
-            pill(
-                format!("{visible_count} visible · {status_label}"),
-                false,
-                theme,
-            ),
-        ])
+        row().w_full().gap(5.0).children([tabs, status])
     };
     col()
         .key("workspace-hero")
@@ -370,23 +366,10 @@ pub(super) fn reading_summary(items: &[FeedItem], state: &State, theme: ThemeTok
 }
 
 pub(super) fn brand(theme: ThemeTokens) -> El {
-    row()
+    col()
         .w_full()
-        .gap(10.0)
-        .center_y()
-        .child(
-            el().size(38.0, 38.0)
-                .radius(11.0)
-                .center()
-                .fill(theme.accent)
-                .child(text("S").font(type_::TITLE).color(theme.accent_text)),
-        )
-        .child(
-            col()
-                .gap(1.0)
-                .child(text("Siftivra").font(type_::TITLE).color(theme.text))
-                .child(text("Discover what matters").color(theme.text_secondary)),
-        )
+        .gap(2.0)
+        .child(text("Siftivra").font(type_::TITLE).color(theme.text))
 }
 
 #[cfg(test)]
@@ -401,6 +384,15 @@ mod tests {
         assert!(refresh_control_semantics(Workspace::Feed).accepts_activation());
         assert!(!refresh_control_semantics(Workspace::ReadingList).accepts_activation());
         assert!(!refresh_control_semantics(Workspace::Hidden).accepts_activation());
+    }
+
+    #[test]
+    fn feed_workspace_copy_has_one_title_line_before_the_description() {
+        let (title, eyebrow, description) = super::workspace_copy(Workspace::Feed);
+
+        assert_eq!(title, "Today");
+        assert!(eyebrow.is_empty());
+        assert_eq!(description, "Your daily intelligence feed");
     }
 
     #[test]

@@ -122,6 +122,15 @@ fn toolbar(state: &State, filter_status: String, theme: ThemeTokens, stack_rows:
     if let Some(retry_persistence_button) = retry_persistence_button {
         action_buttons.push(retry_persistence_button);
     }
+    if state.workspace == Workspace::Feed {
+        return col()
+            .key("feed-toolbar")
+            .w_full()
+            .gap(4.0)
+            .radius(0.0)
+            .fill(theme.bg)
+            .child(row().gap(8.0).children(action_buttons));
+    }
     let scope_row = {
         let label = text("Scope").color(theme.text_secondary);
         let workspace = pill(workspace_copy(state.workspace).0, true, theme);
@@ -311,7 +320,10 @@ fn topbar(state: &State, theme: ThemeTokens, compact_width: bool) -> El {
         ControlSemantics::interactive(),
     )
     .on_press(|state: &mut State| state.toggle_appearance());
-    let mut bar = row().w_full().gap(10.0).center_y().child(title_block);
+    let mut bar = row().w_full().gap(10.0).center_y();
+    if state.workspace != Workspace::Feed {
+        bar = bar.child(title_block);
+    }
     if !compact_width {
         bar = bar.child(
             col()
@@ -358,6 +370,30 @@ fn workspace_layout(
     }
 }
 
+fn window_chrome(theme: ThemeTokens) -> El {
+    row()
+        .key("window-chrome")
+        .role("banner")
+        .w_full()
+        .h(33.0)
+        .px(12.0)
+        .center_y()
+        .justify_between()
+        .fill(theme.chrome)
+        .child(
+            row()
+                .key("window-chrome-controls")
+                .gap(6.0)
+                .children([
+                    text("●").color(theme.danger),
+                    text("●").color(theme.warning),
+                    text("●").color(theme.success),
+                ]),
+        )
+        .child(text("Siftivra").color(theme.text_secondary))
+        .child(el().size(42.0, 1.0).fill(theme.chrome))
+}
+
 pub(crate) fn view(state: &State, cx: &mut Cx<State>) -> El {
     let theme = ThemeTokens::for_mode(state.appearance);
     let geometry = responsive_geometry(cx.window_width(), cx.window_height());
@@ -371,12 +407,24 @@ pub(crate) fn view(state: &State, cx: &mut Cx<State>) -> El {
         .fill(theme.bg)
         .child(topbar(state, theme, geometry.layout.compact_width))
         .child(workspace_layout(state, &visible_items, theme, geometry));
-    row()
+    let body = row()
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        // Compact heights scroll the sidebar; compact widths stack the rail.
+        .child(sidebar(
+            state,
+            theme,
+            geometry.layout.compact_height,
+            geometry.sidebar_width,
+        ))
+        .child(main);
+    col()
         .w_full()
         .h_full()
-        // Compact heights scroll the sidebar; compact widths stack the rail.
-        .child(sidebar(state, theme, geometry.layout.compact_height))
-        .child(main)
+        .min_h(0.0)
+        .child(window_chrome(theme))
+        .child(body)
 }
 #[cfg(test)]
 #[path = "ui_layout_tests.rs"]

@@ -1,4 +1,4 @@
-use rune::tok::type_;
+use rune::tok::{TextStyle, type_};
 use rune::{El, col, el, row, text};
 use siftivra_core::feed::FeedItem;
 use siftivra_core::reading::ReadingStatus;
@@ -7,6 +7,9 @@ use crate::design_system::ThemeTokens;
 use crate::feed::safe_external_url;
 use crate::state::{State, Workspace};
 use crate::ui_kit::{ControlSemantics, icon_button};
+
+const ARTICLE_TITLE: TextStyle = TextStyle::new(25.0, 600.0);
+const ARTICLE_SECTION: TextStyle = TextStyle::new(16.0, 600.0);
 
 fn detail_reading_action_state(
     action: &str,
@@ -57,6 +60,59 @@ fn detail_reading_action(
     })
 }
 
+fn detail_bookmark_action(item_id: &str, current: ReadingStatus, theme: ThemeTokens) -> El {
+    let (next_status, label, display, selected) = detail_reading_action_state("save", current);
+    let item_id = item_id.to_owned();
+    icon_button(
+        "detail-bookmark",
+        display,
+        label,
+        theme,
+        ControlSemantics {
+            selected,
+            ..ControlSemantics::interactive()
+        },
+    )
+    .on_press(move |state: &mut State| {
+        state.set_reading_status(&item_id, next_status);
+    })
+}
+
+fn detail_open_url(item: &FeedItem) -> Option<&str> {
+    safe_external_url(&item.url)
+}
+
+fn detail_header(
+    selected_item: Option<&FeedItem>,
+    state: &State,
+    theme: ThemeTokens,
+) -> El {
+    let mut actions = row().gap(6.0);
+    if let Some(item) = selected_item {
+        let status = state.reading_status(&item.id);
+        actions = actions.child(detail_bookmark_action(&item.id, status, theme));
+        if let Some(url) = detail_open_url(item) {
+            actions = actions.child(
+                icon_button(
+                    "detail-open-article",
+                    "↗",
+                    "Open selected article",
+                    theme,
+                    ControlSemantics::interactive(),
+                )
+                .href(url.to_owned()),
+            );
+        }
+    }
+    row()
+        .key("article-detail-header")
+        .w_full()
+        .center_y()
+        .justify_between()
+        .child(text("Article").font(type_::BODY).color(theme.text))
+        .child(actions)
+}
+
 pub(super) fn detail_panel(
     selected_item: Option<&FeedItem>,
     state: &State,
@@ -73,10 +129,7 @@ pub(super) fn detail_panel(
         .radius(0.0)
         .border(0.0, theme.separator)
         .fill(theme.bg)
-        .child(row().w_full().children([
-            text("Article").font(type_::BODY).color(theme.text),
-            text(" ").color(theme.text_secondary),
-        ]));
+        .child(detail_header(selected_item, state, theme));
     let Some(item) = selected_item else {
         return panel.child(
             col()
@@ -116,7 +169,7 @@ pub(super) fn detail_panel(
         )
         .child(
             text(item.title.clone())
-                .font(type_::BODY)
+                .font(ARTICLE_TITLE)
                 .color(theme.text)
                 .wrap_anywhere(),
         )
@@ -140,6 +193,26 @@ pub(super) fn detail_panel(
                 .color(theme.text_secondary)
                 .wrap_anywhere(),
         );
+    panel = panel.child(
+        col()
+            .key("article-preview")
+            .w_full()
+            .gap(10.0)
+            .padding(8.0)
+            .child(
+                text("Open the selected article to read the full source content.")
+                    .color(theme.text_secondary)
+                    .wrap_anywhere(),
+            )
+            .child(
+                text("Design principles")
+                    .font(ARTICLE_SECTION)
+                    .color(theme.text),
+            )
+            .child(el().w_full().h(2.0).fill(theme.separator))
+            .child(el().w_full().h(2.0).fill(theme.separator))
+            .child(el().w(220.0).h(2.0).fill(theme.separator)),
+    );
     let item_id = item.id.clone();
     panel = panel.child(
         row()
@@ -205,7 +278,8 @@ pub(super) fn detail_panel(
 
 #[cfg(test)]
 mod tests {
-    use super::detail_reading_action_state;
+    use super::{detail_open_url, detail_reading_action_state};
+    use siftivra_core::feed::FeedItem;
     use siftivra_core::reading::ReadingStatus;
 
     #[test]
@@ -226,5 +300,26 @@ mod tests {
             detail_reading_action_state("hide", ReadingStatus::Hidden),
             (ReadingStatus::Unread, "Unhide article", "×", true)
         );
+    }
+
+    #[test]
+    fn detail_open_action_keeps_only_safe_external_urls() {
+        let valid = FeedItem::new(
+            "article-safe",
+            "Safe article",
+            "https://example.test/article",
+            "2026-12-23T10:00:00Z",
+            "engineering",
+        );
+        let invalid = FeedItem::new(
+            "article-unsafe",
+            "Unsafe article",
+            "javascript:alert(1)",
+            "2026-12-23T10:00:00Z",
+            "engineering",
+        );
+
+        assert_eq!(detail_open_url(&valid), Some("https://example.test/article"));
+        assert_eq!(detail_open_url(&invalid), None);
     }
 }

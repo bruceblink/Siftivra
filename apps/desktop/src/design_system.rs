@@ -114,6 +114,7 @@ pub(crate) struct ThemeTokens {
     pub(crate) edge: Color,
     pub(crate) knob_shadow: Color,
     pub(crate) canvas: Color,
+    pub(crate) chrome: Color,
     pub(crate) surface: Color,
     pub(crate) sidebar: Color,
     pub(crate) accent: Color,
@@ -134,17 +135,48 @@ impl ThemeTokens {
     /// on the approved blue surface so both appearances meet the text ratio.
     pub(crate) fn for_appearance(dark: bool) -> Self {
         let base = tok::theme(dark);
-        // Keep the product accent within the approved blue direction while
-        // meeting the WCAG text ratio with the white accent label.
-        let accent = oklcha(0.540766, 0.140126, 255.185, 1.0);
-        let accent_text = oklcha(1.0, 0.0, 0.0, 1.0);
+        let (bg, card, card_border, text, text_secondary, separator, chrome, surface, sidebar) = if dark {
+            (
+                oklcha(0.204236, 0.008553, 264.367, 1.0),
+                oklcha(0.251994, 0.009884, 268.285, 1.0),
+                oklcha(0.317953, 0.012747, 272.986, 1.0),
+                oklcha(0.949971, 0.003999, 286.323, 1.0),
+                oklcha(0.773779, 0.014545, 272.641, 1.0),
+                oklcha(0.317953, 0.012747, 272.986, 1.0),
+                oklcha(0.170000, 0.010000, 268.000, 1.0),
+                oklcha(0.251994, 0.009884, 268.285, 1.0),
+                oklcha(0.230805, 0.010112, 268.242, 1.0),
+            )
+        } else {
+            (
+                base.bg,
+                base.card,
+                base.card_border,
+                base.text,
+                base.text_secondary,
+                base.separator,
+                base.bg,
+                base.card,
+                base.card,
+            )
+        };
+        let accent = if dark {
+            oklcha(0.692303, 0.068296, 260.677, 1.0)
+        } else {
+            oklcha(0.540766, 0.140126, 255.185, 1.0)
+        };
+        let accent_text = if dark {
+            bg
+        } else {
+            oklcha(1.0, 0.0, 0.0, 1.0)
+        };
         let selected = if dark {
-            oklcha(0.34, 0.09, 256.0, 1.0)
+            oklcha(0.339271, 0.023180, 274.901, 1.0)
         } else {
             oklcha(0.93, 0.035, 256.0, 1.0)
         };
         let focus = if dark {
-            oklcha(0.78, 0.12, 256.0, 1.0)
+            oklcha(0.752054, 0.094462, 272.510, 1.0)
         } else {
             oklcha(0.52, 0.15, 256.0, 1.0)
         };
@@ -167,12 +199,12 @@ impl ThemeTokens {
 
         Self {
             dark,
-            bg: base.bg,
-            card: base.card,
-            card_border: base.card_border,
-            text: base.text,
-            text_secondary: base.text_secondary,
-            separator: base.separator,
+            bg,
+            card,
+            card_border,
+            text,
+            text_secondary,
+            separator,
             control_track: base.control_track,
             control_off: base.control_off,
             indicator: base.indicator,
@@ -183,9 +215,10 @@ impl ThemeTokens {
             shadow_soft: base.shadow_soft,
             edge: base.edge,
             knob_shadow: base.knob_shadow,
-            canvas: base.bg,
-            surface: base.card,
-            sidebar: base.card,
+            canvas: bg,
+            chrome,
+            surface,
+            sidebar,
             accent,
             accent_text,
             selected,
@@ -208,6 +241,7 @@ impl ThemeTokens {
 #[cfg(test)]
 mod tests {
     use super::{Appearance, ThemeTokens};
+    use rune::oklcha;
 
     #[test]
     fn appearance_toggle_is_deterministic_and_labels_next_mode() {
@@ -255,5 +289,15 @@ mod tests {
         assert_eq!(tokens.warning.a, 1.0);
         assert_eq!(tokens.offline.a, tokens.text_secondary.a);
         assert_ne!(tokens.focus, tokens.separator);
+    }
+
+    #[test]
+    fn dark_tokens_follow_the_reference_surface_and_selection_palette() {
+        let tokens = ThemeTokens::for_mode(Appearance::Dark);
+
+        assert_eq!(tokens.bg, oklcha(0.204236, 0.008553, 264.367, 1.0));
+        assert_eq!(tokens.sidebar, oklcha(0.230805, 0.010112, 268.242, 1.0));
+        assert_eq!(tokens.selected, oklcha(0.339271, 0.023180, 274.901, 1.0));
+        assert_eq!(tokens.focus, oklcha(0.752054, 0.094462, 272.510, 1.0));
     }
 }

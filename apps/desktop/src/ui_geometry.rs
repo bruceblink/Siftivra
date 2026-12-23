@@ -4,6 +4,7 @@ const DETAIL_RAIL_MIN_WIDTH: f32 = 520.0;
 pub(crate) const MIN_FEED_WIDTH: f32 = 320.0;
 pub(crate) const MAIN_PADDING: f32 = 0.0;
 pub(crate) const SIDEBAR_WIDTH: f32 = 236.0;
+const SIDEBAR_MIN_WIDTH: f32 = 149.0;
 pub(crate) const WORKSPACE_GAP: f32 = 0.0;
 const WIDE_FEED_RATIO: f32 = 0.42;
 const WIDE_FEED_MAX_WIDTH: f32 = 720.0;
@@ -28,6 +29,7 @@ pub(crate) fn responsive_layout(width: f32, height: f32) -> ResponsiveLayout {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct ResponsiveGeometry {
     pub(crate) layout: ResponsiveLayout,
+    pub(crate) sidebar_width: f32,
     pub(crate) feed_width: f32,
     pub(crate) detail_width: f32,
     pub(crate) feed_min_height: f32,
@@ -37,7 +39,8 @@ pub(crate) struct ResponsiveGeometry {
 
 pub(crate) fn responsive_geometry(width: f32, height: f32) -> ResponsiveGeometry {
     let layout = responsive_layout(width, height);
-    let inner_width = (width - SIDEBAR_WIDTH - 2.0 * MAIN_PADDING).max(0.0);
+    let sidebar_width = (width * SIDEBAR_MIN_WIDTH / 720.0).clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_WIDTH);
+    let inner_width = (width - sidebar_width - 2.0 * MAIN_PADDING).max(0.0);
     let (feed_width, detail_width) = if layout.compact_width {
         (inner_width.max(MIN_FEED_WIDTH), DETAIL_RAIL_MIN_WIDTH)
     } else {
@@ -49,6 +52,7 @@ pub(crate) fn responsive_geometry(width: f32, height: f32) -> ResponsiveGeometry
     };
     ResponsiveGeometry {
         layout,
+        sidebar_width,
         feed_width,
         detail_width,
         feed_min_height: if layout.compact_width {

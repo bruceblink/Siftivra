@@ -1,4 +1,4 @@
-use rune::{El, col, row, text};
+use rune::{El, col, el, row, text};
 use siftivra_core::feed::FeedItem;
 use siftivra_core::reading::ReadingStatus;
 
@@ -95,7 +95,7 @@ pub(crate) fn feed_item_row(
     let selected = selected_id == Some(item.id.as_str());
     let reading_status = state.reading_status(&item.id);
     let item_id = item.id.clone();
-    let item_row = col()
+    let item_row = row()
         .key(format!("item-{}", item.id))
         .role("article")
         .label(article_row_label(item, reading_status, selected))
@@ -103,10 +103,8 @@ pub(crate) fn feed_item_row(
         .focus_selected(selected)
         .w_full()
         .h(FEED_ROW_HEIGHT as f32)
-        .gap(3.0)
-        .padding(10.0)
-        .radius(6.0)
-        .border(1.0, theme.separator)
+        .gap(0.0)
+        .radius(0.0)
         .fill(if selected { theme.selected } else { theme.bg })
         // Selecting a row is local. Opening an external URL remains explicit in
         // the detail rail or keyboard Enter path, so reading actions cannot
@@ -122,82 +120,56 @@ pub(crate) fn feed_item_row(
     } else {
         ReadingStatus::Saved
     };
-    let read_label = if reading_status == ReadingStatus::Read {
-        "Unread"
-    } else {
-        "Read"
-    };
-    let read_status = if reading_status == ReadingStatus::Read {
-        ReadingStatus::Unread
-    } else {
-        ReadingStatus::Read
-    };
-    let hide_label = if reading_status == ReadingStatus::Hidden {
-        "Unhide"
-    } else {
-        "Hide"
-    };
-    let hide_status = if reading_status == ReadingStatus::Hidden {
-        ReadingStatus::Unread
-    } else {
-        ReadingStatus::Hidden
-    };
     let status_label = reading_status_label(reading_status);
-    item_row
-        .child(text(item.title.clone()).color(theme.text).wrap_anywhere())
+    let content = col()
+        .w_full()
+        .grow(1.0)
+        .gap(3.0)
+        .padding(10.0);
+    let mut metadata_row = row()
+        .w_full()
+        .gap(6.0)
+        .center_y()
         .child(
             text(format!(
                 "Source: {} · Time: {} · Status: {status_label}",
                 source_names(item),
                 item.published_at,
             ))
+            .grow(1.0)
             .color(theme.text_secondary)
             .wrap_anywhere(),
-        )
-        .child(
-            row()
-                .gap(6.0)
-                .children([
-                    reading_action_button(
-                        &item.id,
-                        "save",
-                        save_label,
-                        if reading_status == ReadingStatus::Saved {
-                            "★"
-                        } else {
-                            "☆"
-                        },
-                        save_status,
-                        ReadingActionContext {
-                            current_status: reading_status,
-                            theme,
-                        },
-                    ),
-                    reading_action_button(
-                        &item.id,
-                        "read",
-                        read_label,
-                        "✓",
-                        read_status,
-                        ReadingActionContext {
-                            current_status: reading_status,
-                            theme,
-                        },
-                    ),
-                    reading_action_button(
-                        &item.id,
-                        "hide",
-                        hide_label,
-                        "×",
-                        hide_status,
-                        ReadingActionContext {
-                            current_status: reading_status,
-                            theme,
-                        },
-                    ),
-                ])
-                .h(30.0),
-        )
+        );
+    if selected {
+        metadata_row = metadata_row.child(reading_action_button(
+            &item.id,
+            "save",
+            save_label,
+            if reading_status == ReadingStatus::Saved {
+                "★"
+            } else {
+                "☆"
+            },
+            save_status,
+            ReadingActionContext {
+                current_status: reading_status,
+                theme,
+            },
+        ));
+    }
+    let content = content
+        .child(metadata_row)
+        .child(text(item.title.clone()).color(theme.text).wrap_anywhere());
+    let item_row = if selected {
+        item_row.child(el().w(3.0).h_full().fill(theme.focus)).child(content)
+    } else {
+        item_row.child(content)
+    };
+    col()
+        .w_full()
+        .h(FEED_ROW_HEIGHT as f32)
+        .child(item_row)
+        .child(el().w_full().h(1.0).fill(theme.separator))
 }
 
 #[cfg(test)]

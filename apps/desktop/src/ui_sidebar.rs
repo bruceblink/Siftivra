@@ -1,5 +1,4 @@
 use super::ui_components::{brand, source_button, workspace_nav_button};
-use super::ui_geometry::SIDEBAR_WIDTH;
 use crate::crawler_catalog::status_label;
 use crate::design_system::ThemeTokens;
 use crate::feed::{ALL_SOURCES, DEFAULT_REMOTE_BASE_URL};
@@ -82,7 +81,12 @@ fn remote_opt_in_controls(state: &State, theme: ThemeTokens) -> El {
         .child(remote_connect_button)
 }
 
-pub(super) fn sidebar(state: &State, theme: ThemeTokens, compact_height: bool) -> El {
+pub(super) fn sidebar(
+    state: &State,
+    theme: ThemeTokens,
+    compact_height: bool,
+    sidebar_width: f32,
+) -> El {
     let source_buttons = std::iter::once(
         row()
             .key("source-all")
@@ -144,23 +148,14 @@ pub(super) fn sidebar(state: &State, theme: ThemeTokens, compact_height: bool) -
     }
     let mut sidebar = col()
         .key("workspace-sidebar")
-        .w(SIDEBAR_WIDTH)
+        .w(sidebar_width)
         .shrink()
-        .min_w(SIDEBAR_WIDTH)
+        .min_w(sidebar_width)
         .h_full()
         .padding(14.0)
         .gap(8.0)
         .border(1.0, theme.separator)
         .fill(theme.card)
-        // The headless `--chrome` overlay occupies the native title-bar band.
-        // Keep the product sidebar below that band so traffic lights never
-        // cover the brand or the first navigation control.
-        .child(
-            el().key("window-chrome-inset")
-                .w_full()
-                .h(46.0)
-                .fill(theme.card),
-        )
         .child(brand(theme))
         .child(
             text_field(
