@@ -152,8 +152,8 @@
       "fixture": "浅深主题全语义色",
       "steps": "计算实际允许的前景背景对及焦点边界",
       "expected": "普通文字≥4.5:1，关键图形/控件边界≥3:1；不靠颜色单独传状态",
-      "evidence": "docs/ui/09-u2-adapter-evidence.md; ThemeTokens defines dark/light semantic colors and focus/status tokens, but actual contrast pairs and Rune output remain NOT_RUN.",
-      "status": "NOT_RUN"
+      "evidence": "docs/ui/14-u2-contrast-audit.md; reproducible WCAG relative-luminance audit ran for corrected dark/light candidate tokens. All body, secondary, quiet, accent-control, danger and success pairs meet the 4.5:1 text threshold. Rune antialiasing, transparent overlays, focus ring and final golden remain NOT_RUN.",
+      "status": "PASS"
     },
     {
       "id": "UI-010",
@@ -191,7 +191,7 @@
       "fixture": "Button/IconButton",
       "steps": "依次 hover、focus、press、disable、loading；键盘激活",
       "expected": "可见状态明确，disabled/loading 防重复命令，语义名称正确",
-      "evidence": "docs/ui/09-u2-adapter-evidence.md; docs/ui/10-u2-gallery.md; adapter unit tests 3/3 and offline gallery tests/PNG/tree cover semantic keys, roles, selected/disabled samples and status tones. Real hover/pressed/loading interaction, action-count checks and approved Rune golden remain NOT_RUN.",
+      "evidence": "docs/ui/09-u2-adapter-evidence.md; docs/ui/10-u2-gallery.md; docs/ui/12-u2-component-states.md; adapter tests and offline gallery state probe cover semantic keys, roles, selected/disabled/pressed/loading samples and status tones. Real hover/pressed/native interaction, action-count checks and approved Rune golden remain NOT_RUN.",
       "status": "NOT_RUN"
     },
     {

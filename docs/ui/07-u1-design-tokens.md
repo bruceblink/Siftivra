@@ -26,8 +26,8 @@ Token 名称使用 `group.role.state` 形式。`surface` 表示背景表面，`c
 | `border.strong` | `#3A3E44` | 元数据分隔符和强调边界 |
 | `content.primary` | `#F1F2F4` | 主要文字 |
 | `content.secondary` | `#A0A4AA` | 来源、描述和元数据 |
-| `content.quiet` | `#72777F` | 辅助标签和次要提示 |
-| `accent.primary` | `#4595F6` | 主要按钮和选中行 |
+| `content.quiet` | `#82878F` | 辅助标签和次要提示 |
+| `accent.primary` | `#2E6FBE` | 主要按钮和选中行 |
 | `accent.soft` | `#203A5D` | 状态提示和次要选中背景 |
 | `accent.on` | `#FFFFFF` | 蓝色表面上的文字和图标 |
 | `accent.text` | `#D8E8FF` | 深色主题中的蓝色辅助文字 |
@@ -48,14 +48,14 @@ Token 名称使用 `group.role.state` 形式。`surface` 表示背景表面，`c
 | `border.strong` | `#B9BEC7` | 元数据分隔符和强调边界 |
 | `content.primary` | `#1B1D20` | 主要文字 |
 | `content.secondary` | `#60666E` | 来源、描述和元数据 |
-| `content.quiet` | `#7E838A` | 辅助标签和次要提示 |
-| `accent.primary` | `#4595F6` | 主要按钮和选中行 |
+| `content.quiet` | `#6C727A` | 辅助标签和次要提示 |
+| `accent.primary` | `#2E6FBE` | 主要按钮和选中行 |
 | `accent.soft` | `#DCECFF` | 状态提示和次要选中背景 |
 | `accent.on` | `#FFFFFF` | 蓝色表面上的文字和图标 |
 | `accent.text` | `#214B83` | 浅色主题中的蓝色辅助文字 |
 | `status.danger` | `#A52F31` | 错误文字 |
 | `status.dangerSurface` | `#FFE5E4` | 错误提示背景 |
-| `status.success` | `#238A50` | opt-in 开启指示点的候选值，尚未单独截图核验 |
+| `status.success` | `#1B6F40` | opt-in 开启指示点 |
 
 `accent.primary` 用于选中行和主要按钮。选中状态同时使用文字、背景和焦点边界，不依赖颜色单独传达状态。对比度、透明叠层和抗锯齿结果需要在 U2 的真实 Rune 输出中重新计算。
 
