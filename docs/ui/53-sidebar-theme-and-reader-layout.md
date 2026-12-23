@@ -66,3 +66,37 @@ PYTHONDONTWRITEBYTECODE=1 python3 apps/desktop/tests/visual/capture_u4_detail.py
 `git revert b232c38b31de2dcee2b1e965bb011c90a666044d` 可以单独回退本布局提交，保留父提交 `48766798837d17f20720e261ed4aff7e3bd59e73` 中的来源修复。
 
 headless 矩阵、构建和本次真实窗口检查不能替代完整原生验收。VoiceOver、IME、GPU、设备性能、CI、签名和发布检查均为未执行或未评估。它们不属于本次已验证范围，U5/U6 阶段状态保持不变。
+
+## 2026-12-24 三栏上下边缘对齐
+
+桌面布局提交 `2a7716164fd3c400f3371d7de3cb9e0c37139903` 移除了工作区顶部和底部额外的 `16pt` 留白。宽窗下，侧栏、Feed、分栏线和 Article 详情的顶部对齐到原生标题栏下缘 `y=36pt`，底部对齐到视口下缘。Article 详情主面板不再带独立悬浮卡片外框，内部阅读状态、来源和事件仍按内容分组。窄窗继续纵向排列，工作区滚动视口延伸到窗口底部。
+
+环境为 macOS `27.2.1` ARM64、Rust `1.100.1`、Rune revision `32ca207562f0f043d00773373f914f389ac7dc34`。候选程序 `apps/desktop/target/debug/siftivra-desktop` 的 SHA-256 为 `552f94d0dfe6327a44503f25321b51923092d1eced005cbe47fe75e5993c8ad1`。本次通过以下检查：
+
+```text
+cargo fmt --manifest-path apps/desktop/Cargo.toml -- --check                     PASS
+cargo check --manifest-path apps/desktop/Cargo.toml --locked --all-targets      PASS
+cargo clippy --manifest-path apps/desktop/Cargo.toml --locked --all-targets -- -D warnings  PASS
+cargo test --manifest-path apps/desktop/Cargo.toml --locked --quiet -- --test-threads=1  185/185 PASS
+cargo build --manifest-path apps/desktop/Cargo.toml --locked --target-dir apps/desktop/target  PASS
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s apps/desktop/tests/visual -q  48/48 PASS
+PYTHONDONTWRITEBYTECODE=1 python3 apps/desktop/tests/visual/audit_ui_tokens.py  PASS（扫描 45 个非注册表 Rust 文件）
+git diff --check  PASS
+```
+
+U3 离线矩阵覆盖五个工作区、两种主题和五个窗口尺寸，共 `50/50` 张采集。原始 manifest 位于 `/var/folders/w4/9yt8jwwd0_55l5fcs1j14hc80000gn/T/siftivra-aligned-ui-s8d99u12/u3/manifest.json`，SHA-256 为 `441d376d2381344aa1738fbd8579f7529238b91ff95e5b5ade6955695d00864e`。manifest 将 `app_commit` 绑定到本节提交，将 `binary_sha256` 绑定到上述候选程序，并记录离线网络沙箱和 `native=NOT_RUN`。矩阵命令如下：
+
+```sh
+OUT=$(mktemp -d)
+META="$OUT/metadata.json"
+BIN=apps/desktop/target/debug/siftivra-desktop
+cargo metadata --manifest-path apps/desktop/Cargo.toml --locked --format-version 1 > "$META"
+PYTHONDONTWRITEBYTECODE=1 python3 apps/desktop/tests/visual/capture_u3.py \
+  --binary "$BIN" --metadata "$META" --out "$OUT/u3"
+```
+
+采集尺寸为 `1920×1080`、`1200×820`、`1199×820`、`1200×819` 和 `960×640`。宽窗校验侧栏、Feed、Article 和分隔线的顶底坐标。窄窗校验 Feed、分隔线和 Article 的堆叠次序及底边滚动视口。
+
+另在隔离应用目录和临时 profile 中启动真实 macOS 窗口，通过回环本地 HTTP mock 显示历史搜索结果和注册事件首屏。屏幕检查确认可见的工作区上下边缘与侧栏对齐。mock 服务、文章、事件数据均为本地合成数据。没有连接真实服务。未执行 IME、VoiceOver、Retina 对照、其他系统、性能和发布检查。该单项窗口结果不提升 S2、U5 或 U6 的整体状态。
+
+需要回退这项布局提交时可运行 `git revert 2a7716164fd3c400f3371d7de3cb9e0c37139903`。
