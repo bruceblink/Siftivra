@@ -12,7 +12,6 @@ use crate::ui_kit::{
     ControlSemantics, NoticeTone, icon_button, status_notice as kit_status_notice, text_field,
 };
 use super::filtered_items_for_state;
-
 #[path = "ui_components.rs"]
 mod ui_components;
 use ui_components::{
@@ -393,6 +392,7 @@ fn feed_panel(
     let selected_id = state.selected_item.clone();
     let item_keys = Arc::clone(&visible_items);
     let item_rows = Arc::clone(&visible_items);
+    let scroll_items = Arc::clone(&visible_items);
     let feed_scope = format!(
         "{:?}|{}|{}",
         state.workspace, state.selected_source, state.filter_text.text
@@ -444,8 +444,8 @@ fn feed_panel(
                 .gap(5.0)
                 .scroll(ScrollSpec::default())
                 .on_scroll_offset_state::<State>(move |state, pos, _tx| {
-                    state.record_feed_scroll(
-                        visible_count,
+                    state.record_feed_scroll_for_items(
+                        scroll_items.as_slice(),
                         f64::from(pos.offset[1]),
                         f64::from(pos.viewport[1]),
                         &feed_scope,

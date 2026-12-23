@@ -143,6 +143,8 @@ U3.4 当前状态：提交 `95c7c7ee3e07c661d81d41a29665002008d06036` 已补齐 
 
 U3.6 当前状态：UI-018 的软件候选证据已补齐。`State::saved_count` 只统计当前 `ReadingScope`，新增桌面回归覆盖 `Saved/Read/Hidden/Unread` 互斥状态、ReadingList/Hidden/Feed 过滤以及同一文章 ID 的多作用域隔离；定向 `reading_tests` 为 `4/4`。证据见 [U3 阅读状态和作用域软件证据](26-u3-reading-state-scope.md)。机器矩阵在整合提交 SHA 绑定前保持 `NOT_RUN`，不把工作树证据写成最终通过。
 
+U3.7 当前状态：UI-019 的软件候选证据已补齐。`feed_scroll_anchor_id` 在筛选、来源作用域变化、刷新、插入、删除和重排后优先保持存活文章；找不到文章时按旧行索引确定性回退，`VirtualFeedWindow` 对 `10,000` 行保持有界渲染。定向测试为 `3/3`，证据见 [U3 过滤与滚动锚点软件证据](27-u3-filter-scroll-anchor.md)。机器矩阵待整合提交绑定最终 app SHA；真实原生滚动和发布矩阵仍未执行。
+
 U3.5 当前状态：提交 2eb7692 已补齐 UI-021 的软件混合语言场景。Dark/Light、1920×1080/960×640 共 4/4 headless captures 通过，ArticleRow/detail labels 保留英文、中文、日文、emoji、长标题和长来源；源侧栏与摘要显示使用有界文本，完整内容仍保留在 accessible label。证据见 [U3 混合语言与长文本 headless 软件证据](20-u3-mixed-language-headless.md)，UI-021 已在机器矩阵中标记为 PASS。
 
 U3 当前边界：UI-016、UI-017、UI-020 和 UI-021 已通过软件验收；字体 fallback、字形存在、中文 IME、真实原生窗口交互、真实窗口截图、VoiceOver/IME/Retina 和真实远程请求仍未执行。以上软件切片不改变原生发布门禁，U3 整体不能标记为通过。
