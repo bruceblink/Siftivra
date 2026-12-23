@@ -220,7 +220,12 @@ fn feed_panel(
         .shrink()
         .min_w(0.0)
         .gap(6.0)
-        .child(hero_panel(state, visible_count, theme, compact_width))
+        .child(hero_panel(
+            state,
+            visible_count,
+            theme,
+            stack_toolbar_rows,
+        ))
         .children(status_notice(state, theme))
         .child(toolbar(state, status, theme, stack_toolbar_rows))
         .child(

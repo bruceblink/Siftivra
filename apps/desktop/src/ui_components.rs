@@ -175,7 +175,7 @@ pub(super) fn hero_panel(
     state: &State,
     visible_count: usize,
     theme: ThemeTokens,
-    compact_width: bool,
+    stack_rows: bool,
 ) -> El {
     let (title, eyebrow, description) = workspace_copy(state.workspace);
     let title_block = col()
@@ -183,7 +183,7 @@ pub(super) fn hero_panel(
         .child(text(eyebrow).color(theme.text_secondary))
         .child(text(title).font(type_::TITLE).color(theme.text))
         .child(text(description).color(theme.text_secondary));
-    let heading = if compact_width {
+    let heading = if stack_rows {
         col()
             .w_full()
             .gap(10.0)
@@ -197,7 +197,7 @@ pub(super) fn hero_panel(
             .child(refresh_action(state, theme))
     };
     let status_label = bounded_status_label(state);
-    let status_pills = if compact_width {
+    let status_pills = if stack_rows {
         col().w_full().gap(5.0).children([
             pill("All", true, theme),
             pill("Unread", false, theme),
