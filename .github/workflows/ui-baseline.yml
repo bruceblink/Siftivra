@@ -1,5 +1,15 @@
 name: UI baseline evidence
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/desktop/**'
+      - 'crates/**'
+      - 'Cargo.*'
+      - 'rust-toolchain.toml'
+      - 'apps/desktop/rust-toolchain.toml'
+      - 'docs/ui/**'
+      - '.github/workflows/ui-baseline.yml'
   workflow_dispatch:
   pull_request:
     paths:
@@ -62,5 +72,5 @@ jobs:
         with:
           name: ui-baseline-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/ui-baseline/
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 30

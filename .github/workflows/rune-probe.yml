@@ -1,8 +1,23 @@
 name: Rune macOS capability probe
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/desktop/**'
+      - 'crates/**'
+      - 'Cargo.*'
+      - 'rust-toolchain.toml'
+      - 'apps/desktop/rust-toolchain.toml'
+      - '.github/workflows/rune-probe.yml'
   workflow_dispatch:
   pull_request:
-    paths: ["apps/desktop/**", "crates/**", ".github/workflows/rune-probe.yml"]
+    paths:
+      - 'apps/desktop/**'
+      - 'crates/**'
+      - 'Cargo.*'
+      - 'rust-toolchain.toml'
+      - 'apps/desktop/rust-toolchain.toml'
+      - '.github/workflows/rune-probe.yml'
 permissions:
   contents: read
 concurrency:
@@ -18,22 +33,52 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup show
-      - name: Resolve initial probe lock (not release acceptance)
+      - name: Require tracked locks and locked metadata
         run: |
-          if test -f Cargo.lock; then
-            cargo metadata --locked --format-version 1 > /dev/null
-          else
-            cargo generate-lockfile
-          fi
+          git -C "$GITHUB_WORKSPACE" ls-files --error-unmatch \
+            Cargo.lock apps/desktop/Cargo.lock
+          test -s "$GITHUB_WORKSPACE/Cargo.lock"
+          test -s "$GITHUB_WORKSPACE/apps/desktop/Cargo.lock"
+          cargo metadata --manifest-path "$GITHUB_WORKSPACE/Cargo.toml" \
+            --locked --format-version 1 > "$RUNNER_TEMP/root-metadata.json"
+          cargo metadata --locked --format-version 1 > "$RUNNER_TEMP/desktop-metadata.json"
       - run: cargo fmt -- --check
       - run: cargo check --locked --all-targets
       - run: cargo test --locked
-      - run: cargo run --locked -- --snap "$RUNNER_TEMP/siftivra.png" --scene refreshed
-      - run: test -s "$RUNNER_TEMP/siftivra.png"
+      - name: Run refreshed probe and require a valid tree
+        run: |
+          cargo run --locked -- --snap "$RUNNER_TEMP/siftivra.png" \
+            --tree "$RUNNER_TEMP/siftivra.json" --scene refreshed
+          test -s "$RUNNER_TEMP/siftivra.png"
+          test -s "$RUNNER_TEMP/siftivra.json"
+          python3 - "$RUNNER_TEMP/siftivra.json" <<'PY'
+          import json
+          import sys
+
+          tree = json.loads(open(sys.argv[1], encoding="utf-8").read())
+          if not isinstance(tree, dict) or tree.get("warnings") != []:
+              raise SystemExit("Rune tree is missing or contains warnings")
+          viewport = tree.get("viewport")
+          if (not isinstance(viewport, list) or len(viewport) != 2 or
+                  not all(isinstance(value, (int, float)) and value > 0
+                          for value in viewport)):
+              raise SystemExit("Rune tree has no positive viewport")
+          elements = tree.get("elements")
+          keys = {element.get("key") for element in elements
+                  if isinstance(element, dict)} if isinstance(elements, list) else set()
+          required = {"feed-items", "detail-inspector"}
+          missing = sorted(required - keys)
+          if missing:
+              raise SystemExit(f"Rune tree is missing keys: {missing}")
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: rune-probe-evidence
           path: |
+            Cargo.lock
             apps/desktop/Cargo.lock
             ${{ runner.temp }}/siftivra.png
+            ${{ runner.temp }}/siftivra.json
+            ${{ runner.temp }}/root-metadata.json
+            ${{ runner.temp }}/desktop-metadata.json
           if-no-files-found: error
