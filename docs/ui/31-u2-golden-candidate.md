@@ -44,6 +44,18 @@
 - 批准范围：14 个产品场景 PNG/tree、布局层级、颜色方向和当前软件视觉基线。
 - 不包含：`ui-gallery` 独立组件场景的人工 golden 签核、真实窗口、字体回退、IME、VoiceOver、Retina、GPU 绘制和发布签核。
 
+## 三栏参考布局批准
+
+用户在 `2026-12-23 09:11:35 UTC` 批准了提交 `2ecd9bc` 的三栏参考布局作为新的 UI-015 软件视觉基线。
+该候选使用 `refreshed` 本地合成 fixture，包含以下软件证据：
+
+- `1920×1080` PNG SHA-256 `6ebd9cad310856b894399f070fb7ec3306bf525b46098f46637593a5751ea43`
+- `960×640` PNG SHA-256 `02b90c41cddbe894655bf9c22ce0964a97955b15110f4f22bf5fc30e5d74d019`
+- 两个结构树 `warnings=[]`，viewport 与命令尺寸一致，Rune `--chrome` 输出为 `0 overlapping elements`
+- desktop `164/164`、workspace tests、workspace strict Clippy 和格式检查通过
+
+该批准更新产品使用的参考布局方向。原 `b37b056` 的 14 个产品 captures 和 manifest SHA 保留为历史 golden 证据，未被覆盖。
+
 ## 验收边界
 
 这些文件证明当前软件 headless 输出可重复生成，并已获得用户对软件视觉基线的批准。它们不证明真实窗口、
