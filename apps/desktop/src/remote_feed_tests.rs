@@ -1,5 +1,5 @@
-use std::io::{Read, Write};
-use std::net::TcpListener;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -65,28 +65,60 @@ fn omitted_body() -> Vec<u8> {
     serde_json::to_vec(&body).expect("remote batch fixture serialization")
 }
 
+/// Read one complete bounded HTTP request before the fixture replies.
+fn read_http_request(stream: &mut TcpStream) -> (Vec<u8>, Vec<u8>) {
+    const MAX_REQUEST_BYTES: usize = 8 * 1024;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .expect("set HTTP fixture read timeout");
+    let mut reader = BufReader::new(&mut *stream).take(MAX_REQUEST_BYTES as u64);
+    let mut headers = Vec::new();
+    loop {
+        let previous_len = headers.len();
+        let count = reader
+            .read_until(b'\n', &mut headers)
+            .expect("read HTTP fixture header");
+        assert!(
+            count > 0,
+            "fixture request ended before the header terminator"
+        );
+        assert!(
+            headers[previous_len..].ends_with(b"\r\n"),
+            "fixture request header line is truncated or over the 8 KiB limit"
+        );
+        if headers[previous_len..] == *b"\r\n" {
+            break;
+        }
+    }
+    let header_text = std::str::from_utf8(&headers).expect("fixture headers are valid UTF-8");
+    let content_lengths = header_text
+        .split("\r\n")
+        .filter_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            name.eq_ignore_ascii_case("content-length")
+                .then(|| value.trim().parse::<usize>().expect("valid Content-Length"))
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(content_lengths.len(), 1, "one Content-Length is required");
+    let body_length = content_lengths[0];
+    assert!(
+        body_length <= MAX_REQUEST_BYTES - headers.len(),
+        "fixture request body exceeds the 8 KiB request limit"
+    );
+    let mut body = vec![0; body_length];
+    reader
+        .read_exact(&mut body)
+        .expect("fixture request body is truncated");
+    (headers, body)
+}
+
 fn start_batch_fixture(body: Vec<u8>) -> (String, JoinHandle<()>) {
     let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind local batch fixture");
     let address = listener.local_addr().expect("batch fixture address");
     let worker = thread::spawn(move || {
         let (mut stream, _) = listener.accept().expect("accept batch request");
-        let mut request = [0_u8; 8 * 1024];
-        let mut received = 0;
-        while received < request.len() {
-            let count = stream
-                .read(&mut request[received..])
-                .expect("read batch request");
-            if count == 0 {
-                break;
-            }
-            received += count;
-            if request[..received]
-                .windows(4)
-                .any(|window| window == b"\r\n\r\n")
-            {
-                break;
-            }
-        }
+        let (headers, _body) = read_http_request(&mut stream);
+        assert!(headers.starts_with(b"POST /api/v1/sources/batch HTTP/1.1\r\n"));
         let response_headers = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
             body.len()
@@ -100,34 +132,19 @@ fn start_batch_fixture(body: Vec<u8>) -> (String, JoinHandle<()>) {
 }
 
 fn start_sequential_batch_fixture(
-    first_status: u16,
-    first_body: Vec<u8>,
-    second_body: Vec<u8>,
-) -> (String, JoinHandle<()>) {
+    responses: Vec<(u16, Vec<u8>)>,
+) -> (String, JoinHandle<Vec<Vec<u8>>>) {
     let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind sequential batch fixture");
     let address = listener
         .local_addr()
         .expect("sequential batch fixture address");
     let worker = thread::spawn(move || {
-        for (status, body) in [(first_status, first_body), (200, second_body)] {
+        let mut request_bodies = Vec::with_capacity(responses.len());
+        for (status, body) in responses {
             let (mut stream, _) = listener.accept().expect("accept sequential batch request");
-            let mut request = [0_u8; 8 * 1024];
-            let mut received = 0;
-            while received < request.len() {
-                let count = stream
-                    .read(&mut request[received..])
-                    .expect("read sequential batch request");
-                if count == 0 {
-                    break;
-                }
-                received += count;
-                if request[..received]
-                    .windows(4)
-                    .any(|window| window == b"\r\n\r\n")
-                {
-                    break;
-                }
-            }
+            let (headers, request_body) = read_http_request(&mut stream);
+            assert!(headers.starts_with(b"POST /api/v1/sources/batch HTTP/1.1\r\n"));
+            request_bodies.push(request_body);
             let reason = if status == 200 {
                 "OK"
             } else {
@@ -144,6 +161,7 @@ fn start_sequential_batch_fixture(
                 .write_all(&body)
                 .expect("write sequential batch response body");
         }
+        request_bodies
     });
     (format!("http://{address}"), worker)
 }
@@ -351,13 +369,13 @@ fn non_partial_error_remains_remote_error_and_keeps_old_feed() {
 }
 
 #[test]
-fn explicit_remote_retry_after_http_error_replaces_old_feed() {
+fn explicit_remote_retry_after_repeated_http_errors_replaces_old_feed() {
     let _fixture_lock = fixture_lock();
-    let (base_url, worker) = start_sequential_batch_fixture(
-        503,
-        b"temporary service failure".to_vec(),
-        FIXTURE_REMOTE_BATCH_JSON.to_vec(),
-    );
+    let (base_url, worker) = start_sequential_batch_fixture(vec![
+        (503, b"temporary service failure".to_vec()),
+        (503, b"service is still unavailable".to_vec()),
+        (200, FIXTURE_REMOTE_BATCH_JSON.to_vec()),
+    ]);
     let previous_item = old_item();
     let mut state = State {
         remote_base_url: TextEdit::new(base_url),
@@ -395,8 +413,43 @@ fn explicit_remote_retry_after_http_error_replaces_old_feed() {
         }
         thread::sleep(Duration::from_millis(10));
     }
-    assert!(changed, "retry remote refresh did not publish success");
-    worker.join().expect("sequential batch fixture worker");
+    assert!(changed, "second remote refresh did not publish HTTP error");
+    assert!(state.remote_result.is_none());
+    let FeedStatus::RemoteError(error) = &state.status else {
+        panic!(
+            "expected RemoteError after repeated HTTP 503, got {:?}",
+            state.status
+        );
+    };
+    assert!(error.contains("HTTP 503"), "unexpected HTTP error: {error}");
+    assert_eq!(state.feed_items, vec![previous_item.clone()]);
+
+    state.begin_remote_refresh();
+    assert!(state.remote_result.is_some());
+    changed = false;
+    for _ in 0..100 {
+        if state.poll_remote() {
+            changed = true;
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(changed, "explicit retry did not publish success");
+    let request_bodies = worker.join().expect("sequential batch fixture worker");
+    assert_eq!(
+        request_bodies.len(),
+        3,
+        "the fixture must receive two failed requests and one explicit retry"
+    );
+    assert_eq!(request_bodies[0], request_bodies[1]);
+    assert_eq!(request_bodies[1], request_bodies[2]);
+    let wire_request: serde_json::Value =
+        serde_json::from_slice(&request_bodies[2]).expect("remote batch request JSON");
+    assert_eq!(wire_request["sources"], serde_json::json!(["hackernews"]));
+    assert!(wire_request.get("column").is_none());
+    assert!(wire_request.get("type").is_none());
+    assert_eq!(wire_request["limit"], 20);
+    assert!(wire_request.get("latest").is_none());
 
     assert_eq!(state.status, FeedStatus::RemoteRefreshed);
     assert!(state.remote_result.is_none());

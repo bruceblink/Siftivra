@@ -4,7 +4,7 @@ use siftivra_api::{
     SourceBatchRequest, SourceItemsRequest, build_source_batch_request, build_source_items_request,
     decode_batch_for_request, decode_source_items_for_request,
 };
-use siftivra_contract::SourceStatus;
+use siftivra_contract::{SourceStatus, ValidationError};
 
 fn latest_batch_body() -> Vec<u8> {
     serde_json::to_vec(&json!({
@@ -65,6 +65,74 @@ fn selector_only_partial_body() -> Vec<u8> {
         }]
     }))
     .expect("selector-only partial fixture JSON")
+}
+
+fn multi_source_selector_partial_body() -> Vec<u8> {
+    serde_json::to_vec(&json!({
+        "data": [
+            {
+                "id": "4hou",
+                "status": "success",
+                "updatedTime": 1_797_735_600_000_u64,
+                "items": [{
+                    "id": "4hou-story-1",
+                    "title": "A systems engineering update",
+                    "url": "https://example.test/4hou/story-1",
+                    "pubDate": "2026-12-23T10:00:00Z"
+                }]
+            },
+            {
+                "id": "anquanke",
+                "status": "success",
+                "updatedTime": 1_797_735_500_000_u64,
+                "items": [{
+                    "id": "anquanke-story-1",
+                    "title": "A security engineering update",
+                    "url": "https://example.test/anquanke/story-1",
+                    "pubDate": "2026-12-23T09:00:00Z"
+                }]
+            },
+            {
+                "id": "selector-extra",
+                "status": "success",
+                "updatedTime": 1_797_735_400_000_u64,
+                "items": [{
+                    "id": "selector-extra-story-1",
+                    "title": "A selector-expanded update",
+                    "url": "https://example.test/selector-extra/story-1",
+                    "pubDate": "2026-12-23T08:00:00Z"
+                }]
+            }
+        ],
+        "meta": {
+            "generatedAt": 1_797_735_600_000_u64,
+            // Two explicit sources, one selector-added source, and one omission.
+            "requestedSourceCount": 4,
+            "resolvedSourceCount": 3,
+            "partial": true,
+            "omittedSourceIds": ["selector-unavailable"],
+            "itemCount": 3,
+            "unfilteredItemCount": 72,
+            "filters": {
+                "sourceIds": [
+                    "4hou",
+                    "anquanke",
+                    "selector-extra",
+                    "selector-unavailable"
+                ],
+                "columns": ["china"],
+                "types": ["hottest"],
+                "since": 1_699_891_200_000_u64,
+                "limit": 20
+            }
+        },
+        "errors": [{
+            "code": "SOURCE_UNAVAILABLE",
+            "sourceId": "selector-unavailable",
+            "message": "source unavailable"
+        }]
+    }))
+    .expect("multi-source selector partial fixture JSON")
 }
 
 fn source_items_body(include_optional_echo: bool) -> Vec<u8> {
@@ -179,6 +247,71 @@ fn selector_only_latest_partial_round_trip_keeps_omitted_source_and_unknown_erro
         decoded.errors[0].source_id.as_deref(),
         Some("missing-source")
     );
+}
+
+#[test]
+fn latest_false_multi_source_selector_since_round_trip_checks_counts_and_echo() {
+    let request_context = SourceBatchRequest {
+        source_ids: vec!["4hou".into(), "anquanke".into()],
+        columns: vec!["china".into()],
+        types: vec!["hottest".into()],
+        since: Some(json!("2023-11-14T00:00:00+08:00")),
+        limit: Some(20),
+        latest: false,
+    };
+    let built = build_source_batch_request(RequestId::new(44), FIXTURE_BASE_URL, &request_context)
+        .expect("multi-source selector request builds");
+    assert_eq!(built.method, HttpMethod::Post);
+    assert_eq!(
+        built.url,
+        format!("{FIXTURE_BASE_URL}/api/v1/sources/batch")
+    );
+    let wire: Value = serde_json::from_slice(&built.body).expect("builder body JSON");
+    assert_eq!(wire["sources"], json!(["4hou", "anquanke"]));
+    assert_eq!(wire["column"], json!(["china"]));
+    assert_eq!(wire["type"], json!(["hottest"]));
+    assert_eq!(wire["since"], json!(1_699_891_200_000_u64));
+    assert_eq!(wire["limit"], json!(20));
+    assert!(wire.get("latest").is_none());
+
+    let mut transport = FixtureTransport::new().batch(multi_source_selector_partial_body());
+    let response = transport.send(built).expect("batch fixture route responds");
+    assert_eq!(response.request_id, RequestId::new(44));
+    let decoded = decode_batch_for_request(response.clone(), &request_context)
+        .expect("normalized since and selector expansion decode");
+    assert_eq!(decoded.meta.requested_source_count, 4);
+    assert_eq!(decoded.meta.resolved_source_count, 3);
+    assert_eq!(decoded.meta.item_count, 3);
+    assert_eq!(decoded.meta.unfiltered_item_count, 72);
+    assert!(decoded.meta.partial);
+    assert_eq!(decoded.meta.omitted_source_ids, ["selector-unavailable"]);
+    assert_eq!(
+        decoded.meta.filters.source_ids,
+        ["4hou", "anquanke", "selector-extra", "selector-unavailable"]
+    );
+    assert_eq!(decoded.meta.filters.columns, ["china"]);
+    assert_eq!(decoded.meta.filters.types, ["hottest"]);
+    assert_eq!(
+        decoded.meta.filters.since,
+        Some(json!(1_699_891_200_000_u64))
+    );
+    assert_eq!(decoded.meta.filters.limit, Some(20));
+    assert_eq!(
+        decoded.errors[0].source_id.as_deref(),
+        Some("selector-unavailable")
+    );
+
+    let wrong_since = SourceBatchRequest {
+        since: Some(json!("2023-11-15T00:00:00+08:00")),
+        ..request_context
+    };
+    assert!(matches!(
+        decode_batch_for_request(response, &wrong_since),
+        Err(siftivra_api::DecodeError::ContractViolation {
+            request_id,
+            error: ValidationError::InvalidBatchMeta,
+        }) if request_id == RequestId::new(44)
+    ));
 }
 
 #[test]
