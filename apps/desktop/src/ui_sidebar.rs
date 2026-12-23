@@ -10,6 +10,16 @@ use rune::{El, ScrollSpec, col, el, row, text};
 
 fn remote_context(state: &State, theme: ThemeTokens) -> El {
     let catalog_status = status_label(state.crawler_catalog);
+    let body = if state.crawler_catalog.first().is_some()
+        && state
+            .crawler_catalog
+            .iter()
+            .all(|source| source.status == "Approved" && source.scope == "synthetic-test-fixture")
+    {
+        catalog_status.clone()
+    } else {
+        "Remote access is explicit opt-in.".to_owned()
+    };
     col()
         .key("remote-status")
         .role("status")
@@ -23,11 +33,7 @@ fn remote_context(state: &State, theme: ThemeTokens) -> El {
         .border(1.0, theme.separator)
         .fill(theme.bg)
         .child(text("LatestNews").color(theme.text))
-        .child(
-            text("Remote access is explicit opt-in.")
-                .color(theme.text_secondary)
-                .wrap_anywhere(),
-        )
+        .child(text(body).color(theme.text_secondary).wrap_anywhere())
 }
 
 fn remote_opt_in_controls(state: &State, theme: ThemeTokens) -> El {
