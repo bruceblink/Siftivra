@@ -7,6 +7,7 @@ pub(crate) const SIDEBAR_WIDTH: f32 = 236.0;
 pub(crate) const WORKSPACE_GAP: f32 = 0.0;
 const WIDE_FEED_RATIO: f32 = 0.42;
 const WIDE_FEED_MAX_WIDTH: f32 = 720.0;
+pub(crate) const TOOLBAR_STACK_WIDTH: f32 = 560.0;
 const COMPACT_FEED_MIN_HEIGHT: f32 = 760.0;
 const COMPACT_RAIL_MIN_HEIGHT: f32 = 520.0;
 const COMPACT_HISTORY_RAIL_MIN_HEIGHT: f32 = 660.0;
@@ -66,4 +67,8 @@ pub(crate) fn responsive_geometry(width: f32, height: f32) -> ResponsiveGeometry
             0.0
         },
     }
+}
+
+pub(crate) fn toolbar_stacks(layout: ResponsiveLayout, feed_width: f32) -> bool {
+    layout.compact_width || feed_width < TOOLBAR_STACK_WIDTH
 }

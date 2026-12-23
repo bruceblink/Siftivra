@@ -22,7 +22,9 @@ use ui_components::{
     hero_panel, history_event_panel, pill, reading_summary, summary_panel, workspace_copy,
 };
 use ui_detail_components::detail_panel;
-use ui_geometry::{MAIN_PADDING, ResponsiveGeometry, WORKSPACE_GAP, responsive_geometry};
+use ui_geometry::{
+    MAIN_PADDING, ResponsiveGeometry, WORKSPACE_GAP, responsive_geometry, toolbar_stacks,
+};
 use ui_sidebar::sidebar;
 fn visible_items_for_view(state: &State) -> Arc<Vec<FeedItem>> {
     Arc::new(
@@ -84,7 +86,7 @@ fn status_notice(state: &State, theme: ThemeTokens) -> Option<El> {
     Some(kit_status_notice("status-notice", label, tone, theme))
 }
 
-fn toolbar(state: &State, filter_status: String, theme: ThemeTokens, compact_width: bool) -> El {
+fn toolbar(state: &State, filter_status: String, theme: ThemeTokens, stack_rows: bool) -> El {
     let retry_persistence_button = (state.persistence_state == PersistenceState::Unavailable
         && state.persistence_path.is_some())
     .then(|| {
@@ -129,7 +131,7 @@ fn toolbar(state: &State, filter_status: String, theme: ThemeTokens, compact_wid
             theme,
         );
         let status = text(filter_status).color(theme.text_secondary);
-        if compact_width {
+        if stack_rows {
             col()
                 .w_full()
                 .gap(5.0)
@@ -146,7 +148,7 @@ fn toolbar(state: &State, filter_status: String, theme: ThemeTokens, compact_wid
         let label = text("Filters").color(theme.text_secondary);
         let hint = text("Use the search field above to filter titles or sources")
             .color(theme.text_secondary);
-        if compact_width {
+        if stack_rows {
             col().w_full().gap(4.0).children([label, hint])
         } else {
             row().w_full().gap(7.0).children([label, hint])
@@ -174,6 +176,7 @@ fn feed_panel(
     geometry: ResponsiveGeometry,
 ) -> El {
     let compact_width = geometry.layout.compact_width;
+    let stack_toolbar_rows = toolbar_stacks(geometry.layout, geometry.feed_width);
     let visible_count = visible_items.len();
     let selected_id = state.selected_item.clone();
     let item_keys = Arc::clone(&visible_items);
@@ -219,7 +222,7 @@ fn feed_panel(
         .gap(6.0)
         .child(hero_panel(state, visible_count, theme, compact_width))
         .children(status_notice(state, theme))
-        .child(toolbar(state, status, theme, compact_width))
+        .child(toolbar(state, status, theme, stack_toolbar_rows))
         .child(
             col()
                 .key("feed-items")

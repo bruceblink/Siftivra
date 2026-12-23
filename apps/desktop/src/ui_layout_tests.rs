@@ -2,7 +2,7 @@ use rune::{Key, KeyEvent, Tx};
 
 use super::status_notice_label;
 use super::ui_geometry::{
-    MIN_FEED_WIDTH, ResponsiveLayout, responsive_geometry, responsive_layout,
+    MIN_FEED_WIDTH, ResponsiveLayout, responsive_geometry, responsive_layout, toolbar_stacks,
 };
 use crate::design_system::Appearance;
 use crate::feed::FeedStatus;
@@ -56,6 +56,17 @@ fn initial_window_uses_the_full_workbench_layout() {
             compact_height: false,
         }
     );
+}
+
+#[test]
+fn narrow_wide_feed_stacks_toolbar_rows_before_the_status_can_overflow() {
+    let narrow = responsive_geometry(1280.0, 820.0);
+    assert!(!narrow.layout.compact_width);
+    assert!(narrow.feed_width < super::ui_geometry::TOOLBAR_STACK_WIDTH);
+    assert!(toolbar_stacks(narrow.layout, narrow.feed_width));
+
+    let reference = responsive_geometry(WINDOW_INITIAL_SIZE.0, WINDOW_INITIAL_SIZE.1);
+    assert!(!toolbar_stacks(reference.layout, reference.feed_width));
 }
 
 #[test]
