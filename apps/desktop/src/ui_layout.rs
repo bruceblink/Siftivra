@@ -10,7 +10,9 @@ use crate::design_system::ThemeTokens;
 use crate::feed::{ALL_SOURCES, DEFAULT_REMOTE_BASE_URL, FeedStatus};
 use crate::reading_ui::feed_item_row;
 use crate::state::{FEED_ROW_HEIGHT, PersistenceState, State, Workspace};
-use crate::ui_kit::{NoticeTone, status_notice as kit_status_notice, text_field};
+use crate::ui_kit::{
+    ControlSemantics, NoticeTone, icon_button, status_notice as kit_status_notice, text_field,
+};
 
 use super::filtered_items_for_state;
 
@@ -475,7 +477,24 @@ fn topbar(state: &State, theme: ThemeTokens, compact_width: bool) -> El {
     .w(if compact_width { 320.0 } else { 420.0 })
     .h(40.0)
     .on_edit(|state: &mut State| &mut state.filter_text);
-    let mut bar = row().w_full().gap(10.0).center_y().child(search);
+    let theme_toggle = icon_button(
+        "theme-toggle",
+        if state.appearance.is_dark() {
+            "☀"
+        } else {
+            "☾"
+        },
+        state.appearance.toggle_label(),
+        theme,
+        ControlSemantics::interactive(),
+    )
+    .on_press(|state: &mut State| state.toggle_appearance());
+    let mut bar = row()
+        .w_full()
+        .gap(10.0)
+        .center_y()
+        .child(search)
+        .child(theme_toggle);
     if !compact_width {
         bar = bar.child(
             col()
@@ -517,7 +536,7 @@ fn workspace_layout(
 }
 
 pub(crate) fn view(state: &State, cx: &mut Cx<State>) -> El {
-    let theme = ThemeTokens::for_appearance(true);
+    let theme = ThemeTokens::for_mode(state.appearance);
     let layout = responsive_layout(cx.window_width(), cx.window_height());
     let visible_items = visible_items_for_view(state);
     let main = col()

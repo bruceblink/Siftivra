@@ -7,6 +7,32 @@
 
 use rune::{Color, oklcha, tok};
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Appearance {
+    Dark,
+    Light,
+}
+
+impl Appearance {
+    pub(crate) const fn is_dark(self) -> bool {
+        matches!(self, Self::Dark)
+    }
+
+    pub(crate) const fn toggled(self) -> Self {
+        match self {
+            Self::Dark => Self::Light,
+            Self::Light => Self::Dark,
+        }
+    }
+
+    pub(crate) const fn toggle_label(self) -> &'static str {
+        match self {
+            Self::Dark => "Switch to light theme",
+            Self::Light => "Switch to dark theme",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Spacing {
     pub(crate) xs: f32,
@@ -168,16 +194,28 @@ impl ThemeTokens {
             typography: Typography::PRODUCT,
         }
     }
+
+    pub(crate) fn for_mode(appearance: Appearance) -> Self {
+        Self::for_appearance(appearance.is_dark())
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::ThemeTokens;
+    use super::{Appearance, ThemeTokens};
+
+    #[test]
+    fn appearance_toggle_is_deterministic_and_labels_next_mode() {
+        assert_eq!(Appearance::Dark.toggled(), Appearance::Light);
+        assert_eq!(Appearance::Light.toggled(), Appearance::Dark);
+        assert_eq!(Appearance::Dark.toggle_label(), "Switch to light theme");
+        assert_eq!(Appearance::Light.toggle_label(), "Switch to dark theme");
+    }
 
     #[test]
     fn appearance_switch_changes_canvas_and_keeps_semantic_tokens_distinct() {
-        let dark = ThemeTokens::for_appearance(true);
-        let light = ThemeTokens::for_appearance(false);
+        let dark = ThemeTokens::for_mode(Appearance::Dark);
+        let light = ThemeTokens::for_mode(Appearance::Light);
 
         assert!(dark.dark);
         assert!(!light.dark);

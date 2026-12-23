@@ -8,6 +8,7 @@ use siftivra_contract::SourceResponse;
 use siftivra_core::feed::{ApplyOutcome, FeedItem, Reducer, Scope, SourceResult};
 
 use crate::crawler_catalog::{reviewed_sources, status_label};
+use crate::design_system::Appearance;
 use crate::feed::{
     ALL_SOURCES, FIXTURE_REMOTE_BATCH_JSON, FIXTURE_SOURCES_JSON, FeedStatus, SourceOption,
     apply_fixture_result, load_fixture_items, load_remote_sources, safe_external_url,
@@ -107,6 +108,25 @@ fn fixture_refresh_changes_state() {
     assert!(!state.refreshed);
     state.refresh_fixture();
     assert!(state.refreshed);
+}
+
+#[test]
+fn appearance_toggle_preserves_feed_and_remote_state() {
+    let mut state = State::default();
+    state.refresh_fixture();
+    state.selected_item = Some("fixture-rust-offline".to_owned());
+    state.selected_source = "hackernews".to_owned();
+    let remote_base_url = state.remote_base_url.text.clone();
+
+    assert_eq!(state.appearance, Appearance::Dark);
+    state.toggle_appearance();
+    assert_eq!(state.appearance, Appearance::Light);
+    assert_eq!(state.selected_item.as_deref(), Some("fixture-rust-offline"));
+    assert_eq!(state.selected_source, "hackernews");
+    assert_eq!(state.remote_base_url.text, remote_base_url);
+
+    state.toggle_appearance();
+    assert_eq!(state.appearance, Appearance::Dark);
 }
 
 #[test]

@@ -74,6 +74,7 @@ fn main() {
             ("discover", discover_remote_sources_scene),
             ("history", history_scene),
             ("history-fixture", history_fixture_scene),
+            ("light", State::light_scene),
             ("ui-gallery", gallery_scene),
         ],
         setup: Some(setup),

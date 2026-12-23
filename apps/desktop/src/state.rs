@@ -15,6 +15,7 @@ use siftivra_core::refresh::{RefreshGate, Ticket};
 use siftivra_core::virtual_feed::{ScrollAnchor, VirtualFeedWindow};
 
 use crate::crawler_catalog::{CrawlerSourceSummary, reviewed_sources};
+use crate::design_system::Appearance;
 use crate::feed::{
     ALL_SOURCES, DEFAULT_HISTORY_QUERY, DEFAULT_REMOTE_SOURCE_ID, FeedStatus, HistorySearchResult,
     REMOTE_BASE_URL_ENV, REMOTE_FEED_REQUEST_ID, REMOTE_SOURCES_REQUEST_ID, SourceOption,
@@ -81,6 +82,9 @@ pub(crate) struct State {
     /// this false, so gallery rendering never starts business IO or changes
     /// feed/history state.
     pub(crate) gallery_mode: bool,
+    /// UI-only appearance state. It is not persisted and does not affect data
+    /// scope, reading state, workers, or remote request authorization.
+    pub(crate) appearance: Appearance,
     pub(crate) refresh: RefreshGate,
     pub(crate) refreshed: bool,
     pub(crate) feed_items: Vec<FeedItem>,
@@ -137,6 +141,7 @@ impl Default for State {
             .expect("desktop reading scope is valid");
         Self {
             gallery_mode: false,
+            appearance: Appearance::Dark,
             refresh: RefreshGate::default(),
             refreshed: false,
             feed_items: Vec::new(),
@@ -183,6 +188,15 @@ impl Default for State {
 }
 
 impl State {
+    pub(crate) fn toggle_appearance(&mut self) {
+        self.appearance = self.appearance.toggled();
+    }
+
+    pub(crate) fn light_scene(state: &mut Self) {
+        state.appearance = Appearance::Light;
+        state.refresh_fixture();
+    }
+
     pub(crate) fn refresh_fixture(&mut self) {
         self.cancel_remote_refresh();
         if let Some(ticket) = self.refresh.start() {
