@@ -1,0 +1,128 @@
+import struct
+import unittest
+import zlib
+
+from validate import COMMON, REMOTE, PNG_SIGNATURE, decode_png, pixel_diff, tree_geometry
+
+
+def png(rows, width=2, color=6):
+    def chunk(kind, body):
+        return (struct.pack(">I", len(body)) + kind + body
+                + struct.pack(">I", zlib.crc32(kind + body)))
+    return (PNG_SIGNATURE + chunk(b"IHDR", struct.pack(">IIBBBBB", width, len(rows),
+            8, color, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(b"".join(rows)))
+            + chunk(b"IEND", b""))
+
+
+PIXELS = b"\xff\x00\x00\xff\x00\xff\x00\xff"
+
+
+def tree(scene="feed", size=(960, 640)):
+    keys = COMMON | ({"history-query", "history-event-detail", "detail-open"}
+                    if scene == "history" else REMOTE |
+                    {"detail-empty" if scene == "feed" else "detail-open"})
+    rects = {k: [0, 0, 100, 100] for k in keys}
+    rects["detail-inspector"] = [0, 110, 100, 100]
+    return {"viewport": list(size), "scale": 1, "warnings": [], "elements":
+            [{"key": k, "rect": r} for k, r in rects.items()] +
+            [{"key": "item-a", "rect": [0, 0, 20, 20]}]}
+
+
+class EvidenceTests(unittest.TestCase):
+    def test_valid(self):
+        pixels, stats = decode_png(png([b"\0" + PIXELS]), (2, 1))
+        self.assertEqual(pixels, PIXELS)
+        self.assertEqual(stats["visible_rgb_colors"], 2)
+
+    def test_rgb(self):
+        pixels, _ = decode_png(png([b"\0\xff\0\0\0\xff\0"], color=2), (2, 1))
+        self.assertEqual(pixels, PIXELS)
+
+    def test_filters(self):
+        for mode in range(5):
+            # Identical rows: Up/Average/Paeth depend on the preceding row.
+            prev = PIXELS
+            encoded = []
+            for i, value in enumerate(PIXELS):
+                a = PIXELS[i-4] if i >= 4 else 0
+                b = prev[i]
+                c = prev[i-4] if i >= 4 else 0
+                from validate import paeth
+                pred = [0, a, b, (a+b)//2, paeth(a,b,c)][mode]
+                encoded.append((value-pred)%256)
+            result, _ = decode_png(png([b"\0"+PIXELS, bytes([mode])+bytes(encoded)]), (2, 2))
+            self.assertEqual(result, PIXELS*2)
+
+    def test_bad_crc(self):
+        data = bytearray(png([b"\0"+PIXELS]))
+        data[-1] ^= 1
+        with self.assertRaises(ValueError):
+            decode_png(data, (2, 1))
+
+    def test_truncated_and_trailing(self):
+        data = png([b"\0"+PIXELS])
+        for bad in (data[:-1], data+b"x", b"not png"):
+            with self.assertRaises(ValueError):
+                decode_png(bad, (2, 1))
+
+    def test_wrong_dimensions(self):
+        with self.assertRaises(ValueError):
+            decode_png(png([b"\0"+PIXELS]), (1, 2))
+
+    def test_uniform(self):
+        with self.assertRaises(ValueError):
+            decode_png(png([b"\0"+PIXELS[:4]*2]), (2, 1))
+
+    def test_transparent(self):
+        with self.assertRaises(ValueError):
+            decode_png(png([b"\0\xff\0\0\0\0\xff\0\0"]), (2, 1))
+
+    def test_invalid_filter_and_extra_decompressed_data(self):
+        for row in (b"\5"+PIXELS, b"\0"+PIXELS+b"x"):
+            with self.assertRaises(ValueError):
+                decode_png(png([row]), (2, 1))
+
+    def test_valid_trees(self):
+        for scene in ("feed", "selected", "history"):
+            self.assertIn("detail-inspector", tree_geometry(tree(scene), (960, 640), scene))
+
+    def test_missing_duplicate_key(self):
+        for duplicate in (False, True):
+            t = tree()
+            if duplicate:
+                t["elements"].append(t["elements"][0])
+            else:
+                t["elements"].pop(0)
+            with self.assertRaises(ValueError):
+                tree_geometry(t, (960, 640), "feed")
+
+    def test_wrong_scene(self):
+        with self.assertRaises(ValueError):
+            tree_geometry(tree("feed"), (960, 640), "selected")
+        with self.assertRaises(ValueError):
+            tree_geometry(tree("feed"), (960, 640), "history")
+
+    def test_geometry_and_warnings(self):
+        for change in ("overlap", "warnings", "viewport", "scale", "invalid_rect"):
+            t = tree()
+            e = next(e for e in t["elements"] if e["key"] == "detail-inspector")
+            if change == "overlap":
+                e["rect"][1] = 10
+            elif change == "warnings":
+                t["warnings"] = ["unexpected overflow"]
+            elif change == "viewport":
+                t["viewport"] = [720, 480]
+            elif change == "scale":
+                t["scale"] = 2
+            else:
+                e["rect"][3] = float("nan")
+            with self.assertRaises(ValueError):
+                tree_geometry(t, (960, 640), "feed")
+
+    def test_pixel_diff(self):
+        self.assertEqual(pixel_diff(PIXELS, PIXELS)["changed_pixels"], 0)
+        self.assertEqual(pixel_diff(PIXELS, PIXELS[::-1])["changed_pixels"], 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

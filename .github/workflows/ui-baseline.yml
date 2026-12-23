@@ -1,0 +1,66 @@
+name: UI baseline evidence
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'apps/desktop/**'
+      - 'crates/**'
+      - 'Cargo.lock'
+      - 'Cargo.toml'
+      - 'rust-toolchain.toml'
+      - 'docs/ui/**'
+      - '.github/workflows/ui-baseline.yml'
+permissions:
+  contents: read
+jobs:
+  baseline:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Require tracked locks and record versions
+        run: |
+          git rev-parse HEAD
+          git ls-files --error-unmatch Cargo.lock apps/desktop/Cargo.lock
+          test -s Cargo.lock
+          test -s apps/desktop/Cargo.lock
+          rustc -Vv
+          cargo -V
+          cargo metadata --locked --format-version 1 > "$RUNNER_TEMP/root-metadata.json"
+          cargo metadata --manifest-path apps/desktop/Cargo.toml --locked --format-version 1 > "$RUNNER_TEMP/desktop-metadata.json"
+      - name: Evidence checker positive and negative tests
+        run: python3 -m unittest discover -s apps/desktop/tests/visual -v
+      - name: Root quality
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo test --workspace --locked
+      - name: Desktop quality
+        run: |
+          cargo fmt --manifest-path apps/desktop/Cargo.toml -- --check
+          cargo check --manifest-path apps/desktop/Cargo.toml --locked --all-targets
+          cargo clippy --manifest-path apps/desktop/Cargo.toml --locked --all-targets -- -D warnings
+          cargo test --manifest-path apps/desktop/Cargo.toml --locked -- --test-threads=1
+      - name: Build pinned Rune desktop
+        run: cargo build --manifest-path apps/desktop/Cargo.toml --locked --target-dir apps/desktop/target
+      - name: Collect offline headless matrix
+        run: |
+          python3 apps/desktop/tests/visual/capture.py \
+            --binary apps/desktop/target/debug/siftivra-desktop \
+            --metadata "$RUNNER_TEMP/desktop-metadata.json" \
+            --out "$RUNNER_TEMP/ui-baseline"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-baseline-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ui-baseline/
+          if-no-files-found: warn
+          retention-days: 30

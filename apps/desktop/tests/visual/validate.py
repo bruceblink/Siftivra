@@ -1,0 +1,157 @@
+"""Bounded decoder and structural assertions for pinned Rune headless evidence."""
+import hashlib
+import math
+import struct
+import zlib
+from collections import Counter
+
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+COMMON = {
+    "workspace-sidebar", "workspace-hero", "feed-toolbar", "feed-rows",
+    "detail-inspector", "article-detail", "reading-summary", "source-summary",
+}
+REMOTE = {"remote-base-url", "remote-discover", "remote-refresh"}
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def paeth(a, b, c):
+    p = a + b - c
+    pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+    return a if pa <= pb and pa <= pc else b if pb <= pc else c
+
+
+def decode_png(data, size):
+    """Return canonical 8-bit RGBA pixels; reject unsupported formats, not guess."""
+    require(len(data) <= 32 * 1024 * 1024 and data.startswith(PNG_SIGNATURE),
+            "missing PNG signature or file exceeds 32 MiB")
+    offset = 8
+    header = None
+    payload = bytearray()
+    ended = False
+    while offset < len(data):
+        require(offset + 12 <= len(data), "truncated PNG chunk")
+        length, kind = struct.unpack_from(">I4s", data, offset)
+        end = offset + 12 + length
+        require(end <= len(data), "truncated PNG payload")
+        body = data[offset + 8:end - 4]
+        crc, = struct.unpack_from(">I", data, end - 4)
+        require(zlib.crc32(kind + body) == crc, "PNG CRC mismatch")
+        require(header is not None or kind == b"IHDR", "IHDR must be first")
+        if kind == b"IHDR":
+            require(header is None and length == 13, "invalid IHDR")
+            header = struct.unpack(">IIBBBBB", body)
+            w, h, depth, color, compression, filtering, interlace = header
+            require((w, h) == tuple(size), f"wrong PNG size: {w}x{h}")
+            require(0 < w * h <= 8_000_000, "pixel limit exceeded")
+            require(depth == 8 and color in (2, 6) and
+                    (compression, filtering, interlace) == (0, 0, 0),
+                    "unsupported PNG encoding (expected RGB/RGBA8 non-interlaced)")
+        elif kind == b"IDAT":
+            payload.extend(body)
+        elif kind == b"IEND":
+            require(length == 0 and end == len(data), "invalid IEND / trailing bytes")
+            ended = True
+            break
+        else:
+            require(kind[0] & 32 and kind != b"tRNS", f"unsupported PNG chunk {kind!r}")
+        offset = end
+    require(ended and payload and header, "incomplete PNG")
+    channels = 4 if color == 6 else 3
+    stride = w * channels
+    expected = h * (stride + 1)
+    decoder = zlib.decompressobj()
+    raw = decoder.decompress(payload, expected + 1)
+    require(len(raw) == expected and decoder.eof and not decoder.unused_data
+            and not decoder.unconsumed_tail, "invalid or oversized PNG deflate stream")
+    previous = bytearray(stride)
+    output = bytearray()
+    for y in range(h):
+        base = y * (stride + 1)
+        mode = raw[base]
+        row = bytearray(raw[base + 1:base + 1 + stride])
+        require(mode <= 4, "unknown PNG filter")
+        if mode:
+            for x in range(stride):
+                a = row[x - channels] if x >= channels else 0
+                b = previous[x]
+                c = previous[x - channels] if x >= channels else 0
+                predictor = (a if mode == 1 else b if mode == 2 else
+                             (a + b) // 2 if mode == 3 else paeth(a, b, c))
+                row[x] = (row[x] + predictor) & 255
+        previous = row
+        if channels == 4:
+            output.extend(row)
+        else:
+            rgba = bytearray(w * 4)
+            for k in range(3):
+                rgba[k::4] = row[k::3]
+            rgba[3::4] = b"\xff" * w
+            output.extend(rgba)
+    # Count visible RGB values; transparent variation cannot pass as content.
+    colors = Counter(bytes(output[i:i + 3]) for i in range(0, len(output), 4)
+                     if output[i + 3] != 0)
+    require(len(colors) > 1, "blank, uniform or fully transparent image")
+    return bytes(output), {
+        "width": w, "height": h, "visible_rgb_colors": len(colors),
+        "most_common_visible_rgb": [
+            [rgb.hex(), count] for rgb, count in colors.most_common(5)
+        ],
+        "pixel_sha256": sha(output),
+    }
+
+
+def tree_geometry(tree, size, scene):
+    require(isinstance(tree, dict) and tree.get("viewport") == list(size)
+            and tree.get("scale") == 1, "wrong tree viewport/scale")
+    require(tree.get("warnings") == [], "missing or nonempty Rune warnings")
+    elements = tree.get("elements")
+    require(isinstance(elements, list) and all(isinstance(e, dict) for e in elements),
+            "missing Rune elements")
+    required = set(COMMON)
+    forbidden = set()
+    if scene == "history":
+        required |= {"history-query", "history-event-detail", "detail-open"}
+        forbidden |= REMOTE | {"detail-empty"}
+    elif scene in ("feed", "selected"):
+        required |= REMOTE | {"detail-empty" if scene == "feed" else "detail-open"}
+        forbidden |= {"history-query", "history-event-detail",
+                      "detail-open" if scene == "feed" else "detail-empty"}
+    else:
+        raise ValueError("unknown baseline scene")
+    counts = Counter(e.get("key") for e in elements if isinstance(e.get("key"), str))
+    require(all(counts[k] == 1 for k in required), "missing/duplicate key: " +
+            ", ".join(sorted(k for k in required if counts[k] != 1)))
+    require(not forbidden.intersection(counts), "wrong scene / selection")
+    require(any(k.startswith("item-") for k in counts), "missing fixture article row")
+    geometry = {}
+    for e in elements:
+        key = e.get("key")
+        if key not in required:
+            continue
+        rect = e.get("rect")
+        require(isinstance(rect, list) and len(rect) == 4 and
+                all(type(x) in (int, float) and math.isfinite(x) for x in rect)
+                and rect[2] > 0 and rect[3] > 0, f"invalid geometry: {key}")
+        geometry[key] = rect
+    # On compact screens the detail is below the scrolling Feed, not required
+    # to be visible in the initial viewport. Validate layout, not visibility.
+    a, b = geometry["feed-rows"], geometry["detail-inspector"]
+    if size[0] < 1200 or size[1] < 820:
+        require(a[1] + a[3] <= b[1] + 0.01, "compact Feed/detail overlap")
+    else:
+        require(a[0] + a[2] <= b[0] + 0.01, "wide Feed/detail overlap")
+    return geometry
+
+
+def pixel_diff(a, b):
+    require(len(a) == len(b) and len(a) % 4 == 0, "incompatible pixel arrays")
+    changed = 0 if a == b else sum(a[i:i+4] != b[i:i+4] for i in range(0, len(a), 4))
+    return {"changed_pixels": changed, "total_pixels": len(a) // 4}
