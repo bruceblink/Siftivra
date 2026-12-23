@@ -4,8 +4,6 @@
 //! It is separate from the product `refreshed` scene so the approved UI-015
 //! fixture and its visual baseline stay stable while crawler coverage expands.
 
-use std::collections::BTreeSet;
-
 use siftivra_core::feed::FeedItem;
 use siftivra_crawler::{
     CrawlLimits, HACKERNEWS_SOURCE_ID, HackerNewsRequestPlan, RustBlogFeed,
@@ -147,6 +145,7 @@ pub(crate) fn all_sources_scene(state: &mut State) {
 mod tests {
     use super::*;
     use crate::state::State;
+    use std::collections::BTreeSet;
 
     #[test]
     fn all_source_fixture_uses_every_rust_adapter_and_unique_ids() {
