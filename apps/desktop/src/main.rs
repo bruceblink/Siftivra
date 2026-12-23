@@ -8,6 +8,7 @@
 mod crawler_catalog;
 mod crawler_fixture;
 mod crawler_outcome;
+mod design_system;
 mod feed;
 mod history_event;
 mod history_event_state;

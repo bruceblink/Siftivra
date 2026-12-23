@@ -1,15 +1,15 @@
-use rune::tok;
 use rune::{El, col, el, row, text};
 use siftivra_core::feed::FeedItem;
 use siftivra_core::reading::ReadingStatus;
 
+use crate::design_system::ThemeTokens;
 use crate::state::{FEED_ROW_HEIGHT, State};
 
 #[derive(Clone, Copy)]
 struct ReadingActionContext {
     current_status: ReadingStatus,
     selected: bool,
-    theme: tok::Theme,
+    theme: ThemeTokens,
 }
 
 fn reading_action_button(
@@ -35,7 +35,7 @@ fn reading_action_button(
     let button_fill = if selected {
         theme.bg
     } else if action == "save" || active {
-        tok::accent(0, true)
+        theme.accent
     } else {
         theme.bg
     };
@@ -63,7 +63,7 @@ pub(crate) fn feed_item_row(
     item: &FeedItem,
     selected_id: Option<&str>,
     state: &State,
-    theme: tok::Theme,
+    theme: ThemeTokens,
 ) -> El {
     let selected = selected_id == Some(item.id.as_str());
     let reading_status = state.reading_status(&item.id);
@@ -85,11 +85,7 @@ pub(crate) fn feed_item_row(
         .padding(12.0)
         .radius(10.0)
         .border(1.0, theme.separator)
-        .fill(if selected {
-            tok::accent(0, true)
-        } else {
-            theme.card
-        })
+        .fill(if selected { theme.accent } else { theme.card })
         // Selecting a row is local. Opening an external URL remains explicit in
         // the detail rail or keyboard Enter path, so reading actions cannot
         // accidentally navigate away from the workspace.

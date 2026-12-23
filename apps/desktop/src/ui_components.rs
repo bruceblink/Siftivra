@@ -1,14 +1,15 @@
-use rune::tok::{self, type_};
+use rune::tok::type_;
 use rune::{El, col, el, row, text};
 use siftivra_core::feed::FeedItem;
 use siftivra_core::reading::ReadingStatus;
 
+use crate::design_system::ThemeTokens;
 use crate::feed::{SourceOption, load_remote_history_snapshot, safe_external_url};
 use crate::state::{State, Workspace};
 
 use super::super::source_summary;
 
-pub(super) fn source_button(source: &SourceOption, state: &State, theme: tok::Theme) -> El {
+pub(super) fn source_button(source: &SourceOption, state: &State, theme: ThemeTokens) -> El {
     let selected = state.selected_source == source.id;
     let source_id = source.id.clone();
     row()
@@ -22,16 +23,17 @@ pub(super) fn source_button(source: &SourceOption, state: &State, theme: tok::Th
         .px(14.0)
         .center_y()
         .radius(12.0)
-        .fill(if selected {
-            tok::accent(0, true)
-        } else {
-            theme.bg
-        })
+        .fill(if selected { theme.accent } else { theme.bg })
         .on_press(move |state: &mut State| state.selected_source = source_id.clone())
         .child(text(source.name.clone()).color(theme.text))
 }
 
-pub(super) fn workspace_nav_button(icon: &str, label: &str, active: bool, theme: tok::Theme) -> El {
+pub(super) fn workspace_nav_button(
+    icon: &str,
+    label: &str,
+    active: bool,
+    theme: ThemeTokens,
+) -> El {
     row()
         .role("button")
         .label(format!("Open {label} workspace"))
@@ -42,25 +44,17 @@ pub(super) fn workspace_nav_button(icon: &str, label: &str, active: bool, theme:
         .px(14.0)
         .center_y()
         .radius(12.0)
-        .fill(if active {
-            tok::accent(0, true)
-        } else {
-            theme.card
-        })
+        .fill(if active { theme.accent } else { theme.card })
         .child(text(format!("{icon}  {label}")).color(theme.text))
 }
 
-pub(super) fn pill(label: impl Into<String>, active: bool, theme: tok::Theme) -> El {
+pub(super) fn pill(label: impl Into<String>, active: bool, theme: ThemeTokens) -> El {
     row()
         .h(28.0)
         .px(10.0)
         .center_y()
         .radius(999.0)
-        .fill(if active {
-            tok::accent(0, true)
-        } else {
-            theme.bg
-        })
+        .fill(if active { theme.accent } else { theme.bg })
         .child(text(label.into()).color(theme.text))
 }
 
@@ -89,7 +83,7 @@ pub(super) fn workspace_copy(workspace: Workspace) -> (&'static str, &'static st
     }
 }
 
-pub(super) fn refresh_action(state: &State, theme: tok::Theme) -> El {
+pub(super) fn refresh_action(state: &State, theme: ThemeTokens) -> El {
     if state.workspace == Workspace::History {
         return el()
             .key("history-search")
@@ -99,7 +93,7 @@ pub(super) fn refresh_action(state: &State, theme: tok::Theme) -> El {
             .size(180.0, 44.0)
             .radius(12.0)
             .center()
-            .fill(tok::accent(0, true))
+            .fill(theme.accent)
             .on_press(|state: &mut State| {
                 let query = state.history_query.text.clone();
                 state.begin_history_refresh_with_snapshot(query, load_remote_history_snapshot);
@@ -119,7 +113,7 @@ pub(super) fn refresh_action(state: &State, theme: tok::Theme) -> El {
         .size(180.0, 44.0)
         .radius(12.0)
         .center()
-        .fill(tok::accent(0, true))
+        .fill(theme.accent)
         .child(text("↻ Refresh").color(theme.text));
     if state.workspace == Workspace::Feed {
         refresh_button.on_press(|state: &mut State| state.refresh_fixture())
@@ -131,13 +125,13 @@ pub(super) fn refresh_action(state: &State, theme: tok::Theme) -> El {
 pub(super) fn hero_panel(
     state: &State,
     visible_count: usize,
-    theme: tok::Theme,
+    theme: ThemeTokens,
     compact_width: bool,
 ) -> El {
     let (title, eyebrow, description) = workspace_copy(state.workspace);
     let title_block = col()
         .gap(2.0)
-        .child(text(eyebrow).color(tok::accent(0, true)))
+        .child(text(eyebrow).color(theme.accent))
         .child(text(title).font(type_::TITLE).color(theme.text))
         .child(text(description).color(theme.text_secondary));
     let heading = if compact_width {
@@ -155,14 +149,11 @@ pub(super) fn hero_panel(
     };
     let status_label = bounded_status_label(state);
     let status_pills = if compact_width {
-        col()
-            .w_full()
-            .gap(6.0)
-            .children([
-                pill("● Read-only mode", true, theme),
-                pill(format!("{visible_count} visible"), false, theme),
-                pill(status_label, false, theme),
-            ])
+        col().w_full().gap(6.0).children([
+            pill("● Read-only mode", true, theme),
+            pill(format!("{visible_count} visible"), false, theme),
+            pill(status_label, false, theme),
+        ])
     } else {
         row().w_full().gap(6.0).children([
             pill("● Read-only mode", true, theme),
@@ -197,7 +188,7 @@ fn bounded_status_label(state: &State) -> String {
 pub(super) fn detail_panel(
     selected_item: Option<&FeedItem>,
     state: &State,
-    theme: tok::Theme,
+    theme: ThemeTokens,
 ) -> El {
     let mut panel = col()
         .key("article-detail")
@@ -245,7 +236,7 @@ pub(super) fn detail_panel(
         ReadingStatus::Hidden => "Hidden",
     };
     panel = panel
-        .child(text(format!("Source · {source_names}")).color(tok::accent(0, true)))
+        .child(text(format!("Source · {source_names}")).color(theme.accent))
         .child(text(item.title.clone()).font(type_::BODY).color(theme.text))
         .child(text("Selected · ready to open").color(theme.text_secondary))
         .child(text(format!("Published · {}", item.published_at)).color(theme.text_secondary))
@@ -263,7 +254,7 @@ pub(super) fn detail_panel(
                     .w_full()
                     .center()
                     .radius(12.0)
-                    .fill(tok::accent(0, true))
+                    .fill(theme.accent)
                     .on_press(move |state: &mut State| {
                         state.begin_history_event_refresh(&article_id)
                     })
@@ -291,7 +282,7 @@ pub(super) fn detail_panel(
                 .w_full()
                 .center()
                 .radius(12.0)
-                .fill(tok::accent(0, true))
+                .fill(theme.accent)
                 .href(url.to_owned())
                 .child(text("↗ Open article").color(theme.text)),
         );
@@ -299,7 +290,7 @@ pub(super) fn detail_panel(
     panel
 }
 
-pub(super) fn history_event_panel(state: &State, theme: tok::Theme) -> El {
+pub(super) fn history_event_panel(state: &State, theme: ThemeTokens) -> El {
     let mut panel = col()
         .key("history-event-detail")
         .w(286.0)
@@ -314,7 +305,7 @@ pub(super) fn history_event_panel(state: &State, theme: tok::Theme) -> El {
     let Some(event_id) = state.history_event_id() else {
         return panel.child(text("Select a result to load its event.").color(theme.text_secondary));
     };
-    panel = panel.child(text(format!("Event · {event_id}")).color(tok::accent(0, true)));
+    panel = panel.child(text(format!("Event · {event_id}")).color(theme.accent));
     if let Some(error) = &state.history_event_error {
         panel = panel.child(text(format!("Error · {error}")).color(theme.text_secondary));
     }
@@ -355,7 +346,7 @@ pub(super) fn history_event_panel(state: &State, theme: tok::Theme) -> El {
     panel
 }
 
-fn summary_row(label: String, count: usize, theme: tok::Theme) -> El {
+fn summary_row(label: String, count: usize, theme: ThemeTokens) -> El {
     row()
         .w_full()
         .h(40.0)
@@ -366,7 +357,7 @@ fn summary_row(label: String, count: usize, theme: tok::Theme) -> El {
         .child(text(format!("{label} · {count}")).color(theme.text))
 }
 
-pub(super) fn summary_panel(items: &[FeedItem], theme: tok::Theme) -> El {
+pub(super) fn summary_panel(items: &[FeedItem], theme: ThemeTokens) -> El {
     let summaries = source_summary(items);
     let mut panel = col()
         .key("source-summary")
@@ -395,7 +386,7 @@ pub(super) fn summary_panel(items: &[FeedItem], theme: tok::Theme) -> El {
     panel
 }
 
-pub(super) fn reading_summary(items: &[FeedItem], state: &State, theme: tok::Theme) -> El {
+pub(super) fn reading_summary(items: &[FeedItem], state: &State, theme: ThemeTokens) -> El {
     let mut counts = [("Saved", 0_usize), ("Read", 0_usize), ("Hidden", 0_usize)];
     for item in items {
         match state.reading_status(&item.id) {
@@ -423,7 +414,7 @@ pub(super) fn reading_summary(items: &[FeedItem], state: &State, theme: tok::The
         )
 }
 
-pub(super) fn brand(theme: tok::Theme) -> El {
+pub(super) fn brand(theme: ThemeTokens) -> El {
     row()
         .w_full()
         .gap(10.0)
@@ -432,7 +423,7 @@ pub(super) fn brand(theme: tok::Theme) -> El {
             el().size(38.0, 38.0)
                 .radius(11.0)
                 .center()
-                .fill(tok::accent(0, true))
+                .fill(theme.accent)
                 .child(text("S").font(type_::TITLE).color(theme.text)),
         )
         .child(

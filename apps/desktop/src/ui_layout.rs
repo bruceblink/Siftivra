@@ -6,6 +6,7 @@ use siftivra_core::feed::FeedItem;
 
 use crate::COMPACT_BREAKPOINT;
 use crate::crawler_catalog::status_label;
+use crate::design_system::ThemeTokens;
 use crate::feed::{ALL_SOURCES, DEFAULT_REMOTE_BASE_URL, FeedStatus};
 use crate::reading_ui::feed_item_row;
 use crate::state::{FEED_ROW_HEIGHT, PersistenceState, State, Workspace};
@@ -73,7 +74,7 @@ fn bounded_error_suffix(error: Option<&str>) -> String {
     format!(" · {suffix}")
 }
 
-fn remote_context(state: &State, theme: tok::Theme) -> El {
+fn remote_context(state: &State, theme: ThemeTokens) -> El {
     let catalog_status = status_label(state.crawler_catalog);
     col()
         .key("remote-status")
@@ -111,7 +112,7 @@ fn status_notice_label(status: &FeedStatus) -> Option<(&'static str, String)> {
     Some((category, status.label()))
 }
 
-fn status_notice(state: &State, theme: tok::Theme) -> Option<El> {
+fn status_notice(state: &State, theme: ThemeTokens) -> Option<El> {
     let (category, message) = status_notice_label(&state.status)?;
     let label = format!("{category} · {message}");
     Some(
@@ -128,7 +129,7 @@ fn status_notice(state: &State, theme: tok::Theme) -> Option<El> {
     )
 }
 
-fn sidebar(state: &State, theme: tok::Theme, compact_height: bool) -> El {
+fn sidebar(state: &State, theme: ThemeTokens, compact_height: bool) -> El {
     let source_buttons = std::iter::once(
         row()
             .key("source-all")
@@ -146,7 +147,7 @@ fn sidebar(state: &State, theme: tok::Theme, compact_height: bool) -> El {
             .center_y()
             .radius(12.0)
             .fill(if state.selected_source == ALL_SOURCES {
-                tok::accent(0, true)
+                theme.accent
             } else {
                 theme.bg
             })
@@ -213,7 +214,7 @@ fn sidebar(state: &State, theme: tok::Theme, compact_height: bool) -> El {
     sidebar
 }
 
-fn toolbar(state: &State, filter_status: String, theme: tok::Theme, compact_width: bool) -> El {
+fn toolbar(state: &State, filter_status: String, theme: ThemeTokens, compact_width: bool) -> El {
     let retry_persistence_button = (state.persistence_state == PersistenceState::Unavailable
         && state.persistence_path.is_some())
     .then(|| {
@@ -344,7 +345,7 @@ fn toolbar(state: &State, filter_status: String, theme: tok::Theme, compact_widt
 fn feed_panel(
     state: &State,
     visible_items: Arc<Vec<FeedItem>>,
-    theme: tok::Theme,
+    theme: ThemeTokens,
     compact_width: bool,
 ) -> El {
     let visible_count = visible_items.len();
@@ -425,7 +426,7 @@ fn feed_panel(
 fn right_rail(
     state: &State,
     visible_items: &Arc<Vec<FeedItem>>,
-    theme: tok::Theme,
+    theme: ThemeTokens,
     compact_width: bool,
 ) -> El {
     let selected_item = state
@@ -461,7 +462,7 @@ fn right_rail(
     rail
 }
 
-fn topbar(state: &State, theme: tok::Theme, compact_width: bool) -> El {
+fn topbar(state: &State, theme: ThemeTokens, compact_width: bool) -> El {
     let search = text_input(&state.filter_text, tok::type_::BODY)
         .key("global-search")
         .label("Search title or source")
@@ -485,7 +486,7 @@ fn topbar(state: &State, theme: tok::Theme, compact_width: bool) -> El {
 fn workspace_layout(
     state: &State,
     visible_items: &Arc<Vec<FeedItem>>,
-    theme: tok::Theme,
+    theme: ThemeTokens,
     compact_width: bool,
 ) -> El {
     let feed = feed_panel(state, Arc::clone(visible_items), theme, compact_width);
@@ -512,7 +513,7 @@ fn workspace_layout(
 }
 
 pub(crate) fn view(state: &State, cx: &mut Cx<State>) -> El {
-    let theme = tok::theme(true);
+    let theme = ThemeTokens::for_appearance(true);
     let layout = responsive_layout(cx.window_width(), cx.window_height());
     let visible_items = visible_items_for_view(state);
     let main = col()
