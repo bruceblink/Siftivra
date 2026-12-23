@@ -1,4 +1,5 @@
 import os
+import json
 import struct
 import tempfile
 from pathlib import Path
@@ -7,6 +8,7 @@ import unittest
 import zlib
 
 from capture import profile, prove_offline
+from capture_u3 import REQUIRED_BY_WORKSPACE, tree_elements
 from validate import COMMON, SIDEBAR_CONTROLS, PNG_SIGNATURE, decode_png, pixel_diff, tree_geometry
 
 
@@ -35,6 +37,28 @@ def tree(scene="feed", size=(960, 640)):
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_u3_virtual_row_keeps_article_for_group_article_key_pair(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "tree.json"
+            elements = [
+                {"key": key, "role": "group"}
+                for key in REQUIRED_BY_WORKSPACE["discover"]
+            ]
+            elements.extend([
+                {"key": "item-fixture", "role": "group"},
+                {"key": "item-fixture", "role": "article"},
+            ])
+            path.write_text(json.dumps({
+                "viewport": [960.0, 640.0],
+                "scale": 1,
+                "warnings": [],
+                "elements": elements,
+            }), encoding="utf-8")
+
+            _, by_key = tree_elements(path, (960, 640), "discover")
+
+        self.assertEqual(by_key["item-fixture"]["role"], "article")
+
     def test_valid(self):
         pixels, stats = decode_png(png([b"\0" + PIXELS]), (2, 1))
         self.assertEqual(pixels, PIXELS)
