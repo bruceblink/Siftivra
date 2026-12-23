@@ -1,6 +1,6 @@
 # U3 四工作区导航 headless 软件证据
 
-状态：**导航结构语义已加入 headless 检查；最终矩阵结果待当前脚本提交后重新绑定**。
+状态：**导航结构语义的 headless 软件检查通过；原生焦点验收未执行**。
 
 ## 检查范围
 
@@ -15,5 +15,4 @@
 
 ## 结果边界
 
-最终 40 个场景的通过结果、应用提交、manifest SHA-256 和证据目录以
-`docs/ui/17-u3-headless-matrix.md` 为准。该记录不改变原生平台门禁，也不单独宣称 UI-016 的完整手工验收已经完成。
+最终 40 个场景通过。应用提交为 `3f9e04c40d471110e477e8612f4fb05aecac08ae`，manifest SHA-256 为 `60c73198eb6e1b06ad0989dcf031f6ffaae364fdcbb48763a3b88948d32b25ca`，证据目录为 `/tmp/siftivra-u3-headless-navigation`。该记录不改变原生平台门禁，也不替代真实窗口焦点、VoiceOver、IME 或鼠标验收。

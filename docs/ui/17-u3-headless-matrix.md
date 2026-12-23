@@ -14,7 +14,7 @@
 
 | 项目 | 值 |
 | --- | --- |
-| 应用提交 | `7e715b2118631c6cb80ca46cd7245d7eb0dac956` |
+| 应用提交 | `3f9e04c40d471110e477e8612f4fb05aecac08ae` |
 | Rune revision | `32ca207562f0f043d00773373f914f389ac7dc34` |
 | Rust | `1.100.1`，`aarch64-apple-darwin` |
 | 平台 | macOS Apple Silicon |
@@ -24,20 +24,20 @@
 | renderer | Rune headless，backend 未断言 |
 | binary SHA-256 | `24c8bb5c4282ab7ed0bfe77027197340375fdf9526b88176839380610f8f9916` |
 | metadata SHA-256 | `c11dc38542d8633269d28f1ce6a6bee650ce1985f3c62dc637516907ac44e736` |
-| manifest SHA-256 | `9d6067f5cf3ad15b7166359ad9ab1be4f67a449336e0cff8b6fe555d74311234` |
+| manifest SHA-256 | `60c73198eb6e1b06ad0989dcf031f6ffaae364fdcbb48763a3b88948d32b25ca` |
 
-证据目录为 `/tmp/siftivra-u3-headless-final`。该目录不属于仓库，系统清理后可能消失。
+证据目录为 `/tmp/siftivra-u3-headless-navigation`。该目录不属于仓库，系统清理后可能消失。
 
 ## 3. 实际命令
 
 ```sh
 cargo build --manifest-path apps/desktop/Cargo.toml --locked --target-dir apps/desktop/target
 cargo metadata --manifest-path apps/desktop/Cargo.toml --locked --format-version 1 \
-  > /tmp/siftivra-u3-metadata-final.json
+  > /tmp/siftivra-u3-metadata-navigation.json
 PYTHONDONTWRITEBYTECODE=1 python3 apps/desktop/tests/visual/capture_u3.py \
   --binary apps/desktop/target/debug/siftivra-desktop \
-  --metadata /tmp/siftivra-u3-metadata-final.json \
-  --out /tmp/siftivra-u3-headless-final
+  --metadata /tmp/siftivra-u3-metadata-navigation.json \
+  --out /tmp/siftivra-u3-headless-navigation
 ```
 
 `capture_u3.py` 要求 tracked worktree clean，使用隔离 HOME 和 `sandbox-exec`，并拒绝在无法启用网络隔离时运行。Light 场景通过 Rune `tap` 脚本激活真实 `theme-toggle` 控件，不直接修改状态文件。
@@ -60,8 +60,8 @@ PYTHONDONTWRITEBYTECODE=1 python3 apps/desktop/tests/visual/capture_u3.py \
 - Feed 与详情栏在 wide 布局不重叠；compact 布局中详情栏位于 Feed 下方。
 - 检查的关键元素没有超出视口右边界。
 
-`/tmp/siftivra-u3-headless-final/manifest.json` 保存每个 PNG 的 SHA-256、结构树摘要和几何记录。Light 与 Dark 的像素摘要不同，证明主题切换脚本被执行；该结果不等于系统主题监听验收。脚本还验证 theme-toggle、ArticleRow、Save/Read/Hide、刷新/搜索控件的 role、focusable、disabled 和显式 opt-in 标签。
+`/tmp/siftivra-u3-headless-navigation/manifest.json` 保存每个 PNG 的 SHA-256、结构树摘要和几何记录。Light 与 Dark 的像素摘要不同，证明主题切换脚本被执行；该结果不等于系统主题监听验收。脚本还验证四个 workspace 导航 key 的 role、focusable、`itemSelected` 和 selected label，以及 theme-toggle、ArticleRow、Save/Read/Hide、刷新/搜索控件的 role、focusable、disabled 和显式 opt-in 标签。
 
 ## 5. 验收状态
 
-本记录已为 UI-020 提供并绑定当前候选 SHA 的软件 PNG/tree/geometry 与关键动作语义证据，UI-020 已记录为 `PASS`。UI-016、UI-017、UI-021、真实窗口和原生平台用例不由本记录通过；U3 整体仍未完成。
+本记录已为 UI-016 和 UI-020 提供并绑定当前候选 SHA 的软件 PNG/tree/geometry、导航和关键动作语义证据，UI-016 与 UI-020 已记录为 `PASS`。UI-017、UI-021、真实窗口和原生平台用例不由本记录通过；U3 整体仍未完成。

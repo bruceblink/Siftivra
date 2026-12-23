@@ -19,8 +19,8 @@
 - U3.1 Refresh 控件语义已完成软件验收：`68ac4bb` 实现 Feed 的本地刷新，并将 ReadingList/Hidden 的不可用 Refresh 明确标记为 disabled、不可聚焦且不绑定空回调；History 保留显式远程查询。四个 workspace 场景、结构树角色/标签/焦点属性和 desktop `130/130` 测试结果见 [U3.1 Refresh 控件语义](ui/15-u3-refresh-semantics.md)，矩阵 UI-022 已记录为 PASS。该切片未执行真实原生窗口交互或真实远程请求。
 - U3.2 ArticleRow 语义已实现：`40670df` 保留 `item-{article_id}` 稳定 key 和固定行高，并将标题、来源、发布时间、阅读状态和选中状态纳入可访问标签；定向测试为 `2/2`，证据见 [U3.2 ArticleRow 语义与稳定锚点记录](ui/16-u3-article-row.md)。U3.3 响应式与键盘软件边界已实现：`3a6d78c` 增加响应式几何辅助、四 workspace 及 Dark/Light 边界和选择/清除键盘回归，desktop 测试记录为 `135/135`，证据见 [U3.3 响应式与键盘软件证据](ui/16-u3-responsive-keyboard.md)。workspace clippy 和 workspace 全量测试由主会话在整合后复核。
 - U3.2/U3.3 的后续软件回归已分别记录键盘完整边界和混合语言/长文本边界，证据见 [U3 键盘选择矩阵软件证据](ui/17-u3-keyboard-matrix.md) 与 [U3.3 混合语言与长文本软件回归](ui/17-u3-mixed-language.md)。这些记录只证明状态机和字符串边界，不证明原生焦点、字体回退、IME 或像素结果。
-- U3 headless 软件矩阵最终在 clean HEAD `7e715b2` 执行 `40/40`：Feed、History、ReadingList、Hidden，Dark/Light，`1920×1080`、`1200×820`、`1199×820`、`1200×819`、`960×640`，所有结构树 `warnings=[]`，PNG/tree 几何和关键动作语义检查通过。manifest SHA-256 为 `9d6067f5cf3ad15b7166359ad9ab1be4f67a449336e0cff8b6fe555d74311234`，证据见 [U3 headless 工作区矩阵证据](ui/17-u3-headless-matrix.md)。UI-020 已写入机器矩阵并标记为软件 `PASS`；真实窗口和原生门禁仍未完成。
-- 上述切片只提供软件层证据；UI-016、UI-017、UI-021 的完整验收、真实原生窗口交互和真实窗口截图仍未执行。UI-020 仅表示软件验收通过，U3 整体仍未完成。
+- U3 headless 软件矩阵最终在 clean HEAD `3f9e04c` 执行 `40/40`：Feed、History、ReadingList、Hidden，Dark/Light，`1920×1080`、`1200×820`、`1199×820`、`1200×819`、`960×640`，所有结构树 `warnings=[]`，PNG/tree 几何、四工作区导航和关键动作语义检查通过。manifest SHA-256 为 `60c73198eb6e1b06ad0989dcf031f6ffaae364fdcbb48763a3b88948d32b25ca`，证据见 [U3 headless 工作区矩阵证据](ui/17-u3-headless-matrix.md)。UI-016 和 UI-020 已写入机器矩阵并标记为软件 `PASS`；真实窗口和原生门禁仍未完成。
+- 上述切片只提供软件层证据；UI-017、UI-021 的完整验收、真实原生窗口交互和真实窗口截图仍未执行。UI-016 与 UI-020 仅表示软件验收通过，U3 整体仍未完成。
 - 既有 UI 第一阶段软件验收记录仍有效；本序列升级的是产品视觉、交互和发行质量。保留 S2 当前未完成状态及现有 crawler 授权/联调顺序；不追溯阻塞已有软件层 S2 门槛，不修改 LatestNews 契约、存储或上游。U0.1 的状态只覆盖已记录的离线证据；其余未执行用例按矩阵记录，不能将 U0.1 视为 U0 或 UI 发布完成。
 
 ## 当前主线顺序（2026-12-22）

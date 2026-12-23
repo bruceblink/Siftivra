@@ -243,8 +243,8 @@
       "fixture": "refreshed 与 history-fixture",
       "steps": "Feed→History→ReadingList→Hidden→Feed",
       "expected": "各 workspace 内容与现有状态一致，无串读；状态与焦点反馈明确",
-      "evidence": "state/tree/PNG",
-      "status": "NOT_RUN"
+      "evidence": "docs/ui/17-u3-headless-matrix.md; docs/ui/19-u3-navigation-headless.md; app SHA 3f9e04c40d471110e477e8612f4fb05aecac08ae; 40/40 direct-script captures; Feed/History/ReadingList/Hidden; Dark/Light; 1920x1080, 1200x820, 1199x820, 1200x819, 960x640; workspace-feed/workspace-history/workspace-reading-list/workspace-hidden role=button, focusable=true and exactly one itemSelected=true with selected label per scene; PNG/tree/geometry checks; manifest /tmp/siftivra-u3-headless-navigation/manifest.json SHA-256 60c73198eb6e1b06ad0989dcf031f6ffaae364fdcbb48763a3b88948d32b25ca; command: PYTHONDONTWRITEBYTECODE=1 python3 apps/desktop/tests/visual/capture_u3.py",
+      "status": "PASS"
     },
     {
       "id": "UI-017",
