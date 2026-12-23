@@ -334,8 +334,8 @@
       "fixture": "https 与不允许的 URL fixture",
       "steps": "点击详情链接、Enter、尝试非法链接",
       "expected": "仅安全显式 URL 能经现有 safe_external_url 打开，无自动打开",
-      "evidence": "URL command spy",
-      "status": "NOT_RUN"
+      "evidence": "docs/ui/21-u4-detail-toolbar.md; docs/ui/22-u4-detail-headless.md; app SHA f00e33ceb5e9bfeb4a42c126c1d8cf6de202f47a; 4/4 direct headless captures; ArticleDetail/ReadingToolbar/detail-open link role and label verified; existing safe_external_url and Enter command tests reject unsafe URLs; manifest /tmp/u4-detail-headless-v1/manifest.json SHA-256 d4fa7161bbe07da4dc69878bf98c8214650f275a044a1ab21902388e03881c88; command: PYTHONDONTWRITEBYTECODE=1 python3 apps/desktop/tests/visual/capture_u4_detail.py",
+      "status": "PASS"
     },
     {
       "id": "UI-024",

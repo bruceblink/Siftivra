@@ -147,6 +147,10 @@ U3 当前边界：UI-016、UI-017、UI-020 和 UI-021 已通过软件验收；�
 
 U3 headless 软件候选证据：在 clean HEAD `3f9e04c` 上，四个 workspace、Dark/Light 和 `1920×1080`、`1200×820`、`1199×820`、`1200×819`、`960×640` 共 `40/40` captures 通过；PNG 解码、结构树关键 key、`warnings=[]`、wide/compact Feed 与详情几何、四工作区导航和关键动作语义检查均通过。证据见 [U3 headless 工作区矩阵证据](17-u3-headless-matrix.md)，manifest SHA-256 为 `60c73198eb6e1b06ad0989dcf031f6ffaae364fdcbb48763a3b88948d32b25ca`。UI-016/UI-020 已在机器矩阵中标记为 `PASS`；该结果不能替代真实窗口或原生验收。
 
+U4.1 当前状态：提交 `2aa7cb4` 增加 ArticleDetail ReadingToolbar，提交 `f00e33c` 的 4/4 headless captures 验证 Save/Read/Hide、详情 link 和 selected ArticleRow。UI-023 已在机器矩阵中标记为软件 `PASS`，证据见 [U4.1 ArticleDetail 与 ReadingToolbar headless 软件证据](22-u4-detail-headless.md)。真实外链、真实窗口和原生焦点仍未执行。
+
+U4.2 当前状态：状态区分软件切片已完成，桌面测试为 `146/146`。测试覆盖离线默认、本地刷新、Partial/Error、旧 Feed 保留和合法空结果，证据见 [U4 状态区分软件证据](21-u4-state-visibility.md)。当前 `FeedStatus` 没有 `Stale` 枚举，因此本切片不把 stale 结果标记为 fresh。UI-025 和 U4 整体仍未通过；真实服务、乱序响应、取消、持久化和原生验收仍未完成。
+
 ### U4：详情阅读、搜索与信息发现（U4.1–U4.2，建议 4–7 日）
 - U4.1：ArticleDetail/ReadingToolbar、来源与绝对时间、外链和 Save/Read/Hide；全文无契约则只展示已有内容；Markdown 仅在实际可获得且可信/可安全渲染的数据存在时启用。禁止未经用户动作自动打开链接。
 - U4.2：本地 filter 与 History 远端查询在 UI 中明确区分；加载、错误、合法空、部分失败、取消、重试、陈旧缓存明确呈现；保留事件分页、稳定 scope、拒绝过期结果，远程 Discover/Connect 显式且可取消。

@@ -23,6 +23,9 @@
 - UI-017 键盘选择软件验收已在 `95c7c7ee3e07c661d81d41a29665002008d06036` 完成：桌面测试 `141/141`，覆盖边界、空结果、安全 Enter 和 `feed-items` 滚动锚点，证据见 [U3 键盘选择矩阵软件证据](ui/17-u3-keyboard-matrix.md) 与 [U3 键盘滚动锚点软件证据](ui/18-u3-keyboard-scroll-anchor.md)，机器矩阵已标记为 `PASS`。
 - UI-021 混合语言软件验收已在 2eb7692 完成：mixed-language scene 通过 Dark/Light、1920×1080/960×640 共 4/4 headless captures，ArticleRow/detail labels 保留英文、中文、日文、emoji 和长文本，源侧栏与摘要使用有界显示文本；证据见 [U3 混合语言与长文本 headless 软件证据](ui/20-u3-mixed-language-headless.md)，机器矩阵已标记为 PASS。
 - 上述切片只提供软件层证据；字体 fallback、字形存在、中文 IME、真实原生窗口交互和真实窗口截图仍未执行。UI-016、UI-017、UI-020 与 UI-021 仅表示软件验收通过，U3 整体仍未完成。
+- U4.1 ArticleDetail 与 ReadingToolbar 软件验收已在 `f00e33c` 完成：Save/Read/Hide 状态工具栏、safe detail link 和 4/4 headless captures 已通过，证据见 [U4.1 ArticleDetail 与 ReadingToolbar headless 软件证据](ui/22-u4-detail-headless.md)，UI-023 已标记软件 `PASS`。
+- U4.1 仍不包含真实窗口点击、真实外链打开、VoiceOver、IME 或原生焦点；U4 整体仍未完成。
+- U4.2 状态区分软件切片已补充：桌面测试 `146/146` 覆盖离线默认、本地刷新、Partial/Error、旧 Feed 保留和合法空结果，证据见 [U4 状态区分软件证据](ui/21-u4-state-visibility.md)。当前 `FeedStatus` 没有 `Stale` 枚举，本切片没有把 stale 结果伪装成 fresh。UI-025 和 U4 整体仍未通过；真实服务、乱序响应、取消、持久化和原生状态边界仍未完成。
 - 既有 UI 第一阶段软件验收记录仍有效；本序列升级的是产品视觉、交互和发行质量。保留 S2 当前未完成状态及现有 crawler 授权/联调顺序；不追溯阻塞已有软件层 S2 门槛，不修改 LatestNews 契约、存储或上游。U0.1 的状态只覆盖已记录的离线证据；其余未执行用例按矩阵记录，不能将 U0.1 视为 U0 或 UI 发布完成。
 
 ## 当前主线顺序（2026-12-22）
