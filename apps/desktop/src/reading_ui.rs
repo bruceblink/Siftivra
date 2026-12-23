@@ -33,7 +33,11 @@ fn source_names(item: &FeedItem) -> String {
 /// the row. The selection prefix changes with the state, while the item key
 /// remains `item-{id}` for Rune's scroll anchor and virtual row lookup.
 fn article_row_label(item: &FeedItem, status: ReadingStatus, selected: bool) -> String {
-    let selection = if selected { "Selected article" } else { "Article" };
+    let selection = if selected {
+        "Selected article"
+    } else {
+        "Article"
+    };
     format!(
         "{selection} {} · Source: {} · Time: {} · Status: {}",
         item.title,
@@ -140,11 +144,7 @@ pub(crate) fn feed_item_row(
     };
     let status_label = reading_status_label(reading_status);
     item_row
-        .child(
-            text(item.title.clone())
-                .color(theme.text)
-                .wrap_anywhere(),
-        )
+        .child(text(item.title.clone()).color(theme.text).wrap_anywhere())
         .child(
             text(format!(
                 "Source: {} · Time: {} · Status: {status_label}",

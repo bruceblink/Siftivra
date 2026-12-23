@@ -6,11 +6,13 @@ import zlib
 from collections import Counter
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+REMOTE = {"remote-base-url", "remote-discover", "remote-refresh"}
+# The approved U2 reference layout keeps these controls in the shared sidebar.
+SIDEBAR_CONTROLS = REMOTE | {"global-search", "remote-status", "remote-opt-in-controls"}
 COMMON = {
     "workspace-sidebar", "workspace-hero", "feed-toolbar", "feed-items", "feed-rows",
     "detail-inspector", "article-detail", "reading-summary", "source-summary",
-}
-REMOTE = {"remote-base-url", "remote-discover", "remote-refresh"}
+} | SIDEBAR_CONTROLS
 
 
 def require(condition, message):
@@ -119,9 +121,9 @@ def tree_geometry(tree, size, scene):
     forbidden = set()
     if scene == "history":
         required |= {"history-query", "history-event-detail", "detail-open"}
-        forbidden |= REMOTE | {"detail-empty"}
+        forbidden |= {"detail-empty"}
     elif scene in ("feed", "selected"):
-        required |= REMOTE | {"detail-empty" if scene == "feed" else "detail-open"}
+        required |= {"detail-empty" if scene == "feed" else "detail-open"}
         forbidden |= {"history-query", "history-event-detail",
                       "detail-open" if scene == "feed" else "detail-empty"}
     else:
@@ -143,8 +145,15 @@ def tree_geometry(tree, size, scene):
         geometry[key] = rect
     # On compact screens the detail is below the scrolling Feed, not required
     # to be visible in the initial viewport. Validate layout, not visibility.
+    sidebar = geometry["workspace-sidebar"]
+    for key in SIDEBAR_CONTROLS:
+        bounds = geometry[key]
+        require(bounds[0] >= sidebar[0] - 0.01
+                and bounds[0] + bounds[2] <= sidebar[0] + sidebar[2] + 0.01,
+                f"sidebar control outside sidebar: {key}")
     a, b = geometry["feed-items"], geometry["detail-inspector"]
-    if size[0] < 1200 or size[1] < 820:
+    # Height only affects sidebar scrolling, not Feed/detail orientation.
+    if size[0] < 1200:
         require(a[1] + a[3] <= b[1] + 0.01, "compact Feed/detail overlap")
     else:
         require(a[0] + a[2] <= b[0] + 0.01, "wide Feed/detail overlap")

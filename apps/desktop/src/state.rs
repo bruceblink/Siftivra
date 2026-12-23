@@ -451,7 +451,12 @@ impl State {
             .feed_scroll_anchor_id
             .as_deref()
             .and_then(|id| self.feed_items.iter().position(|item| item.id == id))
-            .unwrap_or_else(|| anchor.row.index().min(self.feed_items.len().saturating_sub(1)));
+            .unwrap_or_else(|| {
+                anchor
+                    .row
+                    .index()
+                    .min(self.feed_items.len().saturating_sub(1))
+            });
         let offset = window.restore_anchor(ScrollAnchor::new(
             RowKey::new(index),
             anchor.intra_row_offset,

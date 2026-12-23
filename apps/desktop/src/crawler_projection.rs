@@ -35,7 +35,9 @@ pub(crate) fn project_batches_to_feed(
     let scope = Scope::from(scope_name);
     let mut reducer = Reducer::default();
     if reducer.apply(scope.clone(), SourceResult::complete(items)) != ApplyOutcome::Applied {
-        return Err(format!("{context} feed reducer rejected the projected sources"));
+        return Err(format!(
+            "{context} feed reducer rejected the projected sources"
+        ));
     }
     reducer
         .snapshot(scope)

@@ -78,9 +78,11 @@ fn reading_actions_are_mutually_exclusive_across_workspaces() {
     assert!(filtered_items_for_state(&state).is_empty());
 
     state.set_workspace(Workspace::Feed);
-    assert!(filtered_items_for_state(&state)
-        .iter()
-        .any(|item| item.id == article_id));
+    assert!(
+        filtered_items_for_state(&state)
+            .iter()
+            .any(|item| item.id == article_id)
+    );
     assert!(state.set_reading_status(article_id, ReadingStatus::Hidden));
     assert_eq!(state.reading_status(article_id), ReadingStatus::Hidden);
     assert_eq!(state.saved_count(), 0);

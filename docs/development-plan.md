@@ -10,6 +10,10 @@
 
 最新完整 TS/Rust 差分套件报告为 [`docs/ts-rust-full-suite-audit-2026-12-22.md`](ts-rust-full-suite-audit-2026-12-22.md)。固定 LatestNews revision 的完整 Vitest 套件已通过 `147` 个文件、`1288` 个测试；此前“完整上游测试未执行”的证据缺口已关闭。
 
+## 当前质量门禁恢复（2026-12-23）
+
+同步 `efebfc3` 后，核查发现运行时代码基线 `98f819a` 对应的 [Rune macOS capability probe](https://github.com/bruceblink/Siftivra/actions/runs/51304127461) 在格式检查失败，后续 check/test/probe 被跳过。历史软件测试计数仅供追溯，不能替代本轮 CI。当前优先恢复门禁、对齐已批准三栏布局的结构验证和独立宽高断点，证据见 [U2 桌面质量门禁恢复候选](ui/48-u2-desktop-gate-recovery.md)。在候选 CI 全绿前暂缓下一次职责拆分，不提升 S2 或 U2 的状态。
+
 ## UI 产品级重构序列（2026-12-23）
 
 用户已同意保留 Rune、建立 Siftivra UI Kit 和 Design Tokens，并新增独立 U0–U6 UI 研发序列。唯一详细规范见 [UI 重构开发与测试验收规范 V1.0](ui/development-and-acceptance-v1.md)，配套 [40 项机器可读验收用例矩阵](ui/acceptance-matrix-v1.json)。
