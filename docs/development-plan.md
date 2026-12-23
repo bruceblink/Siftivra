@@ -2,7 +2,7 @@
 
 当前 S2。S1 阶段验收已通过，进入 S2 开发；原项目继续运行。S2 尚未完成，不得提前标记完成。工期为工程量级粗估，不是承诺。
 
-当前验收基线为 `223b782`（当前代码与文档 HEAD，远端 `origin/main` 已同步）。最新软件计数为 API `77/77`、contract `61/61`、core `45/45`、storage `61/61`、desktop `164/164`。`b040577` 已完成 SourceBatch builder→FixtureTransport→request-aware decoder 本地闭环；`25a5fad` 已完成 SourceItems `latest=true` GET 本地闭环；`a898223` 已完成 SourceBatch/SourceItems raw `limit=101` clamp round-trip。这些结果只使用本地合成 fixture 或 headless 软件证据，不代表真实服务、release/native 验收或 S2 整体完成。UI-015 的 14 个产品 headless captures 已获得用户软件视觉基线批准，批准记录绑定 `b37b056` 和 manifest SHA `f481d4ffbe2dac8234de8dccf3626e48c98b5842449a6f6fcd52efd94118e36e`；该批准不包含真实窗口、字体回退、IME、VoiceOver、Retina、GPU 或发布签核。UI-038 当前候选仍保持 `NOT_RUN`，因为缺少仓库内 baseline、release SHA 和原生检查。
+当前验收基线为 `c05fd60`（当前代码与文档 HEAD，远端 `origin/main` 已同步）。最新软件计数为 API `77/77`、contract `61/61`、core `45/45`、storage `61/61`、desktop `164/164`。`b040577` 已完成 SourceBatch builder→FixtureTransport→request-aware decoder 本地闭环；`25a5fad` 已完成 SourceItems `latest=true` GET 本地闭环；`a898223` 已完成 SourceBatch/SourceItems raw `limit=101` clamp round-trip。这些结果只使用本地合成 fixture 或 headless 软件证据，不代表真实服务、release/native 验收或 S2 整体完成。UI-015 的 14 个产品 headless captures 已获得用户软件视觉基线批准，批准记录绑定 `b37b056` 和 manifest SHA `f481d4ffbe2dac8234de8dccf3626e48c98b5842449a6f6fcd52efd94118e36e`；该批准不包含真实窗口、字体回退、IME、VoiceOver、Retina、GPU 或发布签核。UI-038 当前候选仍保持 `NOT_RUN`，因为缺少仓库内 baseline、release SHA 和原生检查。
 
 最新真实服务复核指针已追加到 [`docs/remote-multi-source-selector-since-limit1-audit-2026-12-22.md`](remote-multi-source-selector-since-limit1-audit-2026-12-22.md)。该报告覆盖两个显式来源与 selector、since、latest=false、limit=1 的低负载请求。
 
