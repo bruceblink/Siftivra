@@ -100,3 +100,21 @@ PYTHONDONTWRITEBYTECODE=1 python3 apps/desktop/tests/visual/capture_u3.py \
 另在隔离应用目录和临时 profile 中启动真实 macOS 窗口，通过回环本地 HTTP mock 显示历史搜索结果和注册事件首屏。屏幕检查确认可见的工作区上下边缘与侧栏对齐。mock 服务、文章、事件数据均为本地合成数据。没有连接真实服务。未执行 IME、VoiceOver、Retina 对照、其他系统、性能和发布检查。该单项窗口结果不提升 S2、U5 或 U6 的整体状态。
 
 需要回退这项布局提交时可运行 `git revert 2a7716164fd3c400f3371d7de3cb9e0c37139903`。
+
+## 2026-12-24 栏头对齐与状态诊断换行
+
+桌面 UI 提交 `5d813bb77f6aedf1104f47c0e939e1d142247937` 统一了侧栏品牌、工作区和文章栏头。栏头在宽窗中从 `y=36pt` 开始，高度均为 `46pt`，标题左对齐，操作靠右。宽窗侧栏采用窗口宽度的 `17%`，并限制在 `216–320pt`。窄窗保留原有侧栏比例和文章纵向排列。三栏顶底边缘继续对齐。
+
+状态提示由横向内容改为可换行布局。提示面板保留完整的 status role 和 label，子消息键根据面板键生成。这个实现也让 UI Gallery 的五条提示各自使用唯一的消息键。
+
+验证环境为 macOS `27.2.1` ARM64、Rust `1.100.1` 和 Rune revision `32ca207562f0f043d00773373f914f389ac7dc34`。候选二进制 SHA-256 为 `4a991d32e486f2cd458201808a77273e642b3c9d6c3a914f0ad6519eb7c658c9`。desktop fmt、all-targets check、严格 Clippy、build 均通过。desktop 串行测试为 `189/189`。视觉 Python 测试为 `53/53`，UI token 审核扫描 `47` 个非注册表 Rust 文件并通过，`git diff --check` 通过。
+
+三份正式 headless manifest 绑定到提交 `5d813bb77f6aedf1104f47c0e939e1d142247937`。U3 工作区、主题和尺寸矩阵为 `50/50`，其中宽窗 `30/30`、紧凑窗 `20/20`，manifest SHA-256 为 `1dc12050b2a5d66fe898a8bcf20ab0caeac067c283ec8f693f504cae579a45e5`。每张宽窗采集均校验三个栏头。每张紧凑窗采集均校验两个当前可见栏头。它们的起点均为 `y=36pt`，高度均为 `46pt`。混合语言和长文本为 `4/4`，manifest SHA-256 为 `b081484668a8b596a0990341a2710e1dff83f48671d7d6e9386384d7033f52ef`。文章详情和阅读操作为 `4/4`，manifest SHA-256 为 `659a20731246cfa1bd174db428be35dfa0386cc683710c4f98f801713c982647`。采集根目录为 `/var/folders/w4/9yt8jwwd0_55l5fcs1j14hc80000gn/T/siftivra-panel-matrix.kfmFC5u4B2/`。
+
+macOS 宽窗实机检查使用 Computer Use 和隔离 profile。检查包括加载四篇本地文章、选择文章、从文章栏头保存、切换主题并确认 `Saved 1` 保留，以及从本地 mock 载入 partial 响应。原生窗口中，完整 status 提示可见，上一批文章和收藏状态仍在。
+
+同一候选程序的 `1920×1080` 和 `960×640` 离屏检查各生成一张截图及结构树。两个尺寸的 status 文本均为两行，完整 label 未截断，提示消息宽度在父面板内，且 `warnings=[]`。该离屏检查不包含上一批 Feed，也不据此判断 Feed 或收藏保留。文件位于 `/var/folders/w4/9yt8jwwd0_55l5fcs1j14hc80000gn/T/siftivra-final-qa-yg3q6dqp/`。独立软件检查还确认 Gallery 的五个状态消息键互不相同。
+
+本次只访问 `127.0.0.1:61004` 上的合成 mock，没有请求真实上游，也没有打开文章外链。验收后已停止 mock 容器并移除其 Compose 网络，测试端口和容器均无残留。
+
+回退本项栏头和诊断布局可以运行 `git revert 5d813bb77f6aedf1104f47c0e939e1d142247937`。该项未执行 VoiceOver、IME、其他操作系统或发布检查。S2、U5 和 U6 阶段仍未完成。

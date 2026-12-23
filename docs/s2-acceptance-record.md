@@ -1099,9 +1099,16 @@ Computer Use 在 macOS 原生窗口依次触发正常刷新、保存文章、sta
 本次 partial 响应仍暴露一项已有的长诊断文字越界。`1920×1080` 视图的 notice 超出父区域
 约 `246.7pt`。相同问题在之前的 `552f94d0...` 布局版本也出现，见
 `/tmp/siftivra-cache-acceptance.il9mjc/baseline-partial.json`。该问题不影响本次状态映射和
-旧 Feed 保留测试，也不能据此标记 partial 长文本布局通过。当前 Docker mock 为后续界面
-修复验收继续运行。停止服务使用
-`docker compose -p siftivra-cache-acceptance -f <mock目录>/compose.yaml down --remove-orphans`。
+旧 Feed 保留测试，也不能据此标记 partial 长文本布局通过。记录完成时，本地 Docker mock
+仍为后续界面验收运行。后续 UI 提交 `5d813bb77f6aedf1104f47c0e939e1d142247937` 修复了
+长诊断宽度越界。macOS 宽窗实机检查显示两行完整的 `role=status` 诊断，旧 Feed 和
+`Saved 1` 状态仍保留。`1920×1080` 和 `960×640` 软件检查的结构场景没有预置旧 Feed。
+这两项检查确认诊断换行为两行，未超出提示面板，且结构树 `warnings=[]`。后续详情见
+[栏头对齐与状态诊断换行验收](ui/53-sidebar-theme-and-reader-layout.md)。
+
+UI 验收结束后，已运行
+`docker compose -p siftivra-cache-acceptance -f <mock目录>/compose.yaml down --remove-orphans -t 2`。
+检查确认该 Compose 项目的容器、网络均已移除，`127.0.0.1:61004` 不再监听。
 
 上述结果只覆盖本地 SourceBatch wire status、界面状态转换和本轮 macOS mock 交互。它不证明
 服务端 freshness header、真实服务时钟、缓存年龄、其他平台或 U5/U6；S2 整体保持未通过。

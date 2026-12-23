@@ -34,6 +34,8 @@ UI 窗口控件修复候选为 `d144cce45f8af971640a43e6a4c3139abeffb3ef`，PR `
 
 本地桌面回归为 `169/169`。直接 headless 检查使用 `1280×820`，viewport 正确、`warnings=[]`、`remote-status` 存在，标签包含 `Synthetic fixture`、`approved` 和 `explicit opt-in`。该场景验证 SourceRegistry 到 Rune UI 的软件桥接，真实 rights approval、真实来源请求和生产配额仍待独立验收。详细记录见 [U2 合成 crawler opt-in UI fixture](ui/51-u2-crawler-optin-fixture.md)。
 
+2026-12-24 栏头和状态诊断切片已在 `5d813bb77f6aedf1104f47c0e939e1d142247937` 完成并推送。三栏栏头高度与顶边一致，宽窗侧栏收窄，长状态诊断在面板内换行。desktop 测试 `189/189`、视觉 Python 测试 `53/53`、U3 `50/50`、混合语言 `4/4` 和 U4 detail `4/4` 均通过。macOS 宽窗实机使用本地 mock 检查 Feed 保留、收藏状态和主题切换。详情见 [栏头对齐与状态诊断换行验收](ui/53-sidebar-theme-and-reader-layout.md)。S2、U5、U6 仍未完成。
+
 ## UI 产品级重构序列（2026-12-23）
 
 用户已同意保留 Rune、建立 Siftivra UI Kit 和 Design Tokens，并新增独立 U0–U6 UI 研发序列。唯一详细规范见 [UI 重构开发与测试验收规范 V1.0](ui/development-and-acceptance-v1.md)，配套 [40 项机器可读验收用例矩阵](ui/acceptance-matrix-v1.json)。
