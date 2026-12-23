@@ -1002,3 +1002,27 @@ builder、`FixtureTransport` 和 request-aware decoder 放入同一条本地回�
 `cargo clippy -p siftivra-api --all-targets --locked -- -D warnings` 通过，且
 `cargo fmt --all -- --check`、`git diff --check` 通过。该切片只使用内存 fixture，
 不访问真实服务、不改变 LatestNews 契约，也不代表生产 HTTPS/TLS、DNS 或完整远端矩阵已通过。
+
+## 2026-12-24 History 搜索与事件分页端点隔离
+
+代码提交 `c72c647809e4764ca78840340649b791b02523ba` 已推送到 `origin/main`。History 搜索响应携带规范服务地址和查询词，应用结果时会核验它们仍匹配当前 workspace、服务地址和查询词。事件首屏和后续分页使用这次成功搜索绑定的服务地址；地址变化时不发送跨端点事件请求，已在途的事件响应也会因地址变化被丢弃，原事件页和游标保持可用。
+
+环境为 macOS `27.2.1`（build `26B131`、ARM64）、Rust `1.100.1`、Rune revision `32ca207562f0f043d00773373f914f389ac7dc34`。与提交匹配的隔离桌面候选 SHA-256 为 `b9c511bae41b70e4b0decd4603eab52d9bb8bcacd05cd8d91296d80534a3c3b0`。隔离候选与主线基线相比只纳入该提交的 11 个文件变更。完整验证结果如下：
+
+```text
+cargo fmt --all -- --check                                                    PASS
+cargo clippy --workspace --all-targets --locked -- -D warnings              PASS
+cargo build --workspace --locked                                             PASS
+cargo test --workspace --locked -- --test-threads=1                         338/338 PASS
+cargo fmt --manifest-path apps/desktop/Cargo.toml -- --check                PASS
+cargo check --manifest-path apps/desktop/Cargo.toml --all-targets --locked  PASS
+cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -D warnings  PASS
+cargo test --manifest-path apps/desktop/Cargo.toml --locked --quiet -- --test-threads=1  185/185 PASS
+cargo test --manifest-path apps/desktop/Cargo.toml --locked history_ -- --test-threads=1  37/37 PASS
+cargo build --manifest-path apps/desktop/Cargo.toml --locked                PASS
+git diff --check                                                             PASS
+```
+
+macOS 原生窗口使用隔离应用 bundle 和本地 mock 服务 `127.0.0.1:60990`。查询 `rust` 返回一条带 `event-1` 的历史文章。应用成功加载事件首屏后，将服务地址改为 `http://127.0.0.1:60990/alternate` 并点击下一页。界面显示 `history event endpoint changed; search again`，并保留原事件文章。访问日志只有两次直接 mock 冒烟 GET、一次 History 搜索 GET 和一次事件首屏 GET。分页没有向 `/alternate` 发出请求。测试命令为 `python3 -u -m http.server 60990 --bind 127.0.0.1 --directory /tmp/siftivra-history-native-fixture-aefs4x6a`。应用和本地服务在检查后均已退出。
+
+本结果只证明当前提交的软件检查和这一项 macOS 原生窗口 History mock 交互。它没有复验真实服务、其他操作系统、VoiceOver、IME、发布包、完整 U5/U6 或整个 S2；这些验收状态继续保持各自记录的值。
