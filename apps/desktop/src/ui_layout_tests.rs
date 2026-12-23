@@ -264,7 +264,27 @@ fn status_notice_is_visible_for_loading_error_and_partial_states() {
         .map(|(category, _)| category),
         Some("Partial")
     );
+    assert_eq!(
+        status_notice_label(&FeedStatus::Stale),
+        Some(("Stale", "Stale cache · refresh recommended".to_owned()))
+    );
     assert!(status_notice_label(&FeedStatus::RemoteRefreshed).is_none());
+}
+
+#[test]
+fn stale_fixture_keeps_cached_feed_and_requests_refresh() {
+    let mut state = State::default();
+    State::stale_fixture_scene(&mut state);
+
+    assert_eq!(state.status, FeedStatus::Stale);
+    assert_eq!(state.status.label(), "Stale cache · refresh recommended");
+    assert!(!state.refreshed);
+    assert_eq!(state.feed_items.len(), 4);
+    assert_eq!(state.selected_source, crate::feed::ALL_SOURCES);
+    assert_eq!(
+        status_notice_label(&state.status).map(|(category, _)| category),
+        Some("Stale")
+    );
 }
 
 #[test]

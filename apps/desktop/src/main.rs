@@ -82,6 +82,7 @@ fn main() {
             ("reading-list", State::reading_list_scene),
             ("hidden", State::hidden_scene),
             ("mixed-language", State::mixed_language_scene),
+            ("stale-fixture", State::stale_fixture_scene),
             ("crawler-all-sources", all_sources_scene),
             ("ui-gallery", gallery_scene),
         ],

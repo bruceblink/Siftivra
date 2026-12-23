@@ -259,6 +259,30 @@ impl State {
         state.workspace = Workspace::Feed;
     }
 
+    /// Loads the deterministic crawler fixture while exposing the cache as
+    /// stale. The scene preserves the existing feed shape and never starts a
+    /// network or persistence worker, so UI-025 can verify stale semantics
+    /// independently from real cache clocks.
+    pub(crate) fn stale_fixture_scene(state: &mut Self) {
+        state.cancel_remote_refresh();
+        match load_fixture_items() {
+            Ok(items) => {
+                state.source_options = fixture_sources();
+                state.feed_items = items;
+                state.selected_source = ALL_SOURCES.to_owned();
+                state.refreshed = false;
+                state.status = FeedStatus::Stale;
+                state.restore_feed_scroll_after_items_change();
+                state.retain_selected_item();
+            }
+            Err(error) => {
+                state.status = FeedStatus::Error(error);
+                state.refreshed = false;
+            }
+        }
+        state.workspace = Workspace::Feed;
+    }
+
     pub(crate) fn refresh_fixture(&mut self) {
         self.cancel_remote_refresh();
         if let Some(ticket) = self.refresh.start() {

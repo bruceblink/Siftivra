@@ -204,6 +204,7 @@ pub(crate) enum FeedStatus {
     #[default]
     Idle,
     Refreshed,
+    Stale,
     Error(String),
     RemoteLoading,
     RemoteRefreshed,
@@ -225,6 +226,7 @@ impl FeedStatus {
         match self {
             Self::Idle => "Offline fixture · no server connected".to_owned(),
             Self::Refreshed => "Local fixture refreshed.".to_owned(),
+            Self::Stale => "Stale cache · refresh recommended".to_owned(),
             Self::Error(error) => format!("Fixture error: {error}"),
             Self::RemoteLoading => "Connecting to selected real service…".to_owned(),
             Self::RemoteRefreshed => "Remote service refreshed.".to_owned(),

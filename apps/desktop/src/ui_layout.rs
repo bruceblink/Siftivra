@@ -146,6 +146,7 @@ fn status_notice_label(status: &FeedStatus) -> Option<(&'static str, String)> {
         | FeedStatus::HistoryError(_)
         | FeedStatus::HistoryEventError(_) => "Error",
         FeedStatus::RemoteDegraded(_) => "Partial",
+        FeedStatus::Stale => "Stale",
         _ => return None,
     };
     Some((category, status.label()))
@@ -155,7 +156,7 @@ fn status_notice(state: &State, theme: ThemeTokens) -> Option<El> {
     let label = format!("{category} · {message}");
     let tone = match category {
         "Error" => NoticeTone::Error,
-        "Partial" => NoticeTone::Warning,
+        "Partial" | "Stale" => NoticeTone::Warning,
         _ => NoticeTone::Info,
     };
     Some(kit_status_notice("status-notice", label, tone, theme))
