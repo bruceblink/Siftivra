@@ -131,6 +131,16 @@ U2 当前状态：U2.1 已提交 `692e2d1`，U2.2 最小 adapter 已提交 `6974
 - U3.3：详情、统计、连接状态、响应式、键盘。默认选中和刷新行为保持；布局尺寸测试修订必须说明为何从 1920×1080 调为 1440×900。清理无意义品牌提示、重复标题和大面积卡片，不删除必要错误/来源/操作信息。
 - U3 门禁：四个工作区、双主题、缩放和过滤正常，所有现有功能回归，窗口尺寸和 breakpoint 边界均通过，当前选中和滚动稳定，用户确认真实 Rune 关键截图。
 
+U3.1 当前状态：软件切片已通过，提交 `68ac4bb`。Feed 使用 `Refresh local fixture` 并保留现有本地刷新语义；History 使用显式 `Search history`；ReadingList 和 Hidden 使用 `Refresh unavailable`，设置 `disabled=true`、`focusable=false`，且不绑定 no-op 回调。`refreshed`、`reading-list` 和 `hidden` 三个离线场景的结构树检查通过，四个 workspace 入口保持可用；desktop 测试为 `130/130`，结构树 `warnings=[]`。详细命令、树和 PNG 摘要见 [U3.1 Refresh 控件语义](15-u3-refresh-semantics.md)，机器可读矩阵中的 UI-022 已为 `PASS`。
+
+该状态只覆盖软件结构和确定性测试。真实 macOS 窗口鼠标/键盘交互和真实远程请求仍未执行。
+
+U3.2 当前状态：提交 `40670df` 已稳定 ArticleRow 的软件语义。行继续使用 `item-{article_id}` 作为虚拟列表 key 和滚动锚点，增加 `article` role，并将标题、来源、发布时间、阅读状态和选中状态纳入 accessible label；固定 `FEED_ROW_HEIGHT`、筛选、阅读状态和安全外链行为保持不变。ArticleRow 定向测试为 `2/2`，证据见 [U3.2 ArticleRow 语义与稳定锚点记录](16-u3-article-row.md)。这不足以将 UI-016、UI-017 或 UI-019 标记为 PASS。
+
+U3.3 当前状态：提交 `3a6d78c` 已增加 `responsive_geometry`，保持 `1920×1080` 初始窗口、`960×640` 原生最小窗口和 `1200×820` 紧凑阈值，并覆盖四个 workspace 的软件几何与键盘选择/清除边界。该切片记录 desktop 测试为 `135/135`，证据见 [U3.3 响应式与键盘软件证据](16-u3-responsive-keyboard.md)；workspace clippy 和 workspace 全量测试待主会话整合后复核。该证据不足以将 UI-020 标记为 PASS，因为真实 PNG/tree 几何检查仍未完成。
+
+U3 当前边界：UI-016、UI-017、UI-020 仍不能直接标记为 `PASS`；UI-021 的英文/CJK/emoji/字体证据、真实原生窗口交互、真实窗口截图、VoiceOver/IME/Retina 和真实远程请求仍未执行。以上软件切片不改变原生发布门禁，U3 整体不能标记为通过。
+
 ### U4：详情阅读、搜索与信息发现（U4.1–U4.2，建议 4–7 日）
 - U4.1：ArticleDetail/ReadingToolbar、来源与绝对时间、外链和 Save/Read/Hide；全文无契约则只展示已有内容；Markdown 仅在实际可获得且可信/可安全渲染的数据存在时启用。禁止未经用户动作自动打开链接。
 - U4.2：本地 filter 与 History 远端查询在 UI 中明确区分；加载、错误、合法空、部分失败、取消、重试、陈旧缓存明确呈现；保留事件分页、稳定 scope、拒绝过期结果，远程 Discover/Connect 显式且可取消。
