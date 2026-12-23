@@ -219,13 +219,20 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
                     .color(theme.text_secondary),
                 ),
         )
-        .child(row().key("gallery-buttons").gap(12.0).children([
-            default_button,
-            selected_button,
-            pressed_button,
-            disabled_button,
-            loading_button,
-        ]))
+        .child(
+            row()
+                .key("gallery-buttons")
+                .w_full()
+                .flex_wrap()
+                .gap(12.0)
+                .children([
+                    default_button,
+                    selected_button,
+                    pressed_button,
+                    disabled_button,
+                    loading_button,
+                ]),
+        )
         .child(row().key("gallery-icon-buttons").gap(12.0).children([
             icon_save,
             icon_read,
