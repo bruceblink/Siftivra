@@ -15,7 +15,7 @@
     "BLOCKED",
     "NOT_APPLICABLE"
   ],
-  "gate_policy": "仅适用且证据对应当前候选 SHA 的必需用例 PASS 方可通过；NOT_APPLICABLE 需有理由；目标平台门禁独立，既有软件层 S2 不追溯阻塞。实际门禁脚本在 U0/U2 逐步实现。",
+  "gate_policy": "gate evaluator 只接受适用且证据绑定当前候选 SHA 的必需用例 PASS；FAIL、NOT_RUN、BLOCKED 或 PASS 证据中的候选 SHA 不一致均拒绝；NOT_APPLICABLE 仅在有明确理由时允许。该软件汇总门禁不代表 U6 整体完成；目标平台原生、性能与发布门禁独立，既有软件层 S2 不追溯阻塞。",
   "record_required": [
     "test_id",
     "app_commit",
@@ -554,9 +554,9 @@
       "scenario": "阶段汇总拒绝失败放行",
       "fixture": "模拟 FAIL/NOT_RUN/BLOCKED/过期 SHA/NOT_APPLICABLE",
       "steps": "执行 ui-gate 汇总规则",
-      "expected": "必需用例非 PASS 或证据不匹配拒绝；不适用项必须有理由",
-      "evidence": "gate negative test log",
-      "status": "NOT_RUN"
+      "expected": "FAIL、NOT_RUN、BLOCKED 或 PASS 证据中的候选 SHA 不一致时拒绝；仅有明确理由的 NOT_APPLICABLE 可接受；结果只表示软件 evaluator PASS，不表示 U6 整体完成",
+      "evidence": "docs/ui/34-u6-gate-negative-test.md; apps/desktop/tests/visual/ui_gate.py and test_ui_gate.py; app candidate SHA d07daa825bebaa2ea83c5e02de649535aaf6e383; python3 apps/desktop/tests/visual/test_ui_gate.py exit 0; direct positive/negative regression PASS; software evaluator only; U6 native/performance/release remain NOT_RUN",
+      "status": "PASS"
     }
   ]
 }
