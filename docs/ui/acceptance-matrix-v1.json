@@ -256,8 +256,8 @@
       "fixture": "未选中 fixture",
       "steps": "Down/Up/Enter/Escape 并测末尾与空列表",
       "expected": "默认无选择、Down 首条、Up 末条、Escape 清除；Enter 只对有效显式选中项",
-      "evidence": "command spy, scroll anchor, state",
-      "status": "NOT_RUN"
+      "evidence": "docs/ui/17-u3-keyboard-matrix.md; docs/ui/18-u3-keyboard-scroll-anchor.md; app SHA 95c7c7ee3e07c661d81d41a29665002008d06036; desktop tests 141/141; keyboard_matrix_covers_default_edges_empty_results_and_safe_enter; keyboard_enter_opens_only_the_selected_safe_url; keyboard_selection_requests_the_scoped_scroll_anchor; State/on_key/Tx scroll scope feed-items and item-1/item-2 verified; empty results produce no reveal and no URL; command: cargo test --manifest-path apps/desktop/Cargo.toml --locked -- --test-threads=1",
+      "status": "PASS"
     },
     {
       "id": "UI-018",

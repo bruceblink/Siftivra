@@ -13,6 +13,7 @@
 - `Escape` 清除选中项；没有选中项时不产生副作用。
 - 过滤结果为空时，`Up`、`Down` 和 `Enter` 不选择文章，也不打开外链。
 - `Enter` 只为当前选中的安全 HTTP(S) URL 产生 `Tx` 外链命令；不安全 URL 被拒绝。
+- 选择文章时，`Tx` 产生 scope 为 `feed-items` 的 `item-{id}` 滚动目标；空结果不产生滚动目标。
 
 测试使用本地合成 Feed fixture。它不启动 HTTP、爬虫、远程服务或真实浏览器窗口。
 
@@ -31,8 +32,9 @@ git diff --check
 
 - `keyboard_matrix_covers_default_edges_empty_results_and_safe_enter`
 - `keyboard_enter_opens_only_the_selected_safe_url`
+- `keyboard_selection_requests_the_scoped_scroll_anchor`
 
-当前桌面测试结果为 `139/139`，格式检查、严格 Clippy 和差异检查通过。
+提交 `95c7c7ee3e07c661d81d41a29665002008d06036` 的桌面测试结果为 `141/141`，格式检查、严格 Clippy 和差异检查通过。滚动目标的详细证据见 [U3 键盘滚动锚点软件证据](18-u3-keyboard-scroll-anchor.md)。
 
 ## 3. 结果边界
 

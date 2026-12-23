@@ -139,7 +139,9 @@ U3.2 当前状态：提交 `40670df` 已稳定 ArticleRow 的软件语义。行�
 
 U3.3 当前状态：提交 `3a6d78c` 已增加 `responsive_geometry`，保持 `1920×1080` 初始窗口、`960×640` 原生最小窗口和 `1200×820` 紧凑阈值，并覆盖四个 workspace 的软件几何与键盘选择/清除边界。该切片记录 desktop 测试为 `135/135`，证据见 [U3.3 响应式与键盘软件证据](16-u3-responsive-keyboard.md)。随后在提交 `3f9e04c` 上完成五尺寸、双主题、四 workspace 的 headless PNG/tree 几何矩阵 `40/40`，并验证四工作区导航 key、selected 语义及关键动作的 role、focusable、disabled 和显式 opt-in 标签；UI-016/UI-020 软件验收已通过，证据 manifest SHA-256 为 `60c73198eb6e1b06ad0989dcf031f6ffaae364fdcbb48763a3b88948d32b25ca`，该结果仍不等价于真实窗口或原生验收。
 
-U3 当前边界：UI-016 和 UI-020 已通过软件验收；UI-017、UI-021 仍未完整通过。UI-021 的字体证据、真实原生窗口交互、真实窗口截图、VoiceOver/IME/Retina 和真实远程请求仍未执行。以上软件切片不改变原生发布门禁，U3 整体不能标记为通过。
+U3.4 当前状态：提交 `95c7c7ee3e07c661d81d41a29665002008d06036` 已补齐 UI-017 键盘选择的软件边界。桌面测试为 `141/141`，覆盖默认/Up/Down 边界、Escape、空结果、安全/不安全 Enter，以及 `feed-items` scope 下的 `item-1`/`item-2` 滚动目标；证据见 [U3 键盘选择矩阵软件证据](17-u3-keyboard-matrix.md) 与 [U3 键盘滚动锚点软件证据](18-u3-keyboard-scroll-anchor.md)。UI-017 已在机器矩阵中标记为 `PASS`。
+
+U3 当前边界：UI-016、UI-017 和 UI-020 已通过软件验收；UI-021 的字体证据、真实原生窗口交互、真实窗口截图、VoiceOver/IME/Retina 和真实远程请求仍未执行。以上软件切片不改变原生发布门禁，U3 整体不能标记为通过。
 
 U3 headless 软件候选证据：在 clean HEAD `3f9e04c` 上，四个 workspace、Dark/Light 和 `1920×1080`、`1200×820`、`1199×820`、`1200×819`、`960×640` 共 `40/40` captures 通过；PNG 解码、结构树关键 key、`warnings=[]`、wide/compact Feed 与详情几何、四工作区导航和关键动作语义检查均通过。证据见 [U3 headless 工作区矩阵证据](17-u3-headless-matrix.md)，manifest SHA-256 为 `60c73198eb6e1b06ad0989dcf031f6ffaae364fdcbb48763a3b88948d32b25ca`。UI-016/UI-020 已在机器矩阵中标记为 `PASS`；该结果不能替代真实窗口或原生验收。
 
