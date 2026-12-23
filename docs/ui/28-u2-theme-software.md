@@ -1,6 +1,6 @@
 # U2 主题切换软件证据
 
-状态：**软件候选证据通过；最终 app SHA 待主会话整合绑定**。
+状态：**软件 PASS（app SHA `6c5f95c`）；真实系统主题监听和原生发布验收未执行**。
 
 ## 范围
 
@@ -28,7 +28,8 @@ git diff --check
 ```
 
 结果：定向测试 `1/1` 通过，桌面严格 Clippy 通过。
+整合后的桌面全量测试为 `161/161`，软件证据绑定 app SHA `6c5f95c`。
 
 ## 边界
 
-该证据只覆盖软件状态和显式主题切换。macOS System appearance 监听、真实窗口焦点、字体回退、IME、VoiceOver、Retina 和发布 golden 仍未执行。UI-010 只有在主会话将证据绑定最终 app SHA 后，才可在机器矩阵记录为软件 `PASS`；U2 整体仍未完成。
+该证据只覆盖软件状态和显式主题切换。macOS System appearance 监听、真实窗口焦点、字体回退、IME、VoiceOver、Retina 和发布 golden 仍未执行。UI-010 已在机器矩阵记录为软件 `PASS`；该状态不代表 U2 整体完成。

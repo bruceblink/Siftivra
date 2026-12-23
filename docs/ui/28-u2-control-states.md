@@ -1,6 +1,6 @@
 # U2 Button 与 IconButton 状态软件证据
 
-状态：**软件候选证据通过；最终提交 SHA 待主会话整合绑定。真实 hover、原生焦点和批准 golden 未执行**。
+状态：**软件 PASS（app SHA `9ba80ed`）；真实 hover、原生焦点和批准 golden 未执行**。
 
 ## 范围
 
@@ -42,7 +42,8 @@ PYTHONDONTWRITEBYTECODE=1 python3 \
 结果：`UI-012 control-state tree: PASS`，tree `warnings=[]`，viewport `1280×800`。当前 tree SHA-256 为
 `b81957dd878a1ef0a286ce8a7c26c034bc5445796f1a4d096355245f3be0b498`；PNG SHA-256 为
 `1c8e4438d2a84a71546c1dc0993226317a1c9d7ee95f925becd30999717b497e`。
+整合后的桌面全量测试为 `161/161`，软件证据绑定 app SHA `9ba80ed`。
 
 ## 验收边界
 
-这些结果证明 adapter、语义状态、可访问标签和离线 tree 的软件行为。它们不证明真实鼠标 hover、原生键盘焦点、VoiceOver、IME、GPU 绘制、批准 golden 或发布平台验收。最终 acceptance matrix 需要绑定整合提交 SHA；UI-012 软件 PASS 不代表 U2 整体完成。
+这些结果证明 adapter、语义状态、可访问标签和离线 tree 的软件行为。它们不证明真实鼠标 hover、原生键盘焦点、VoiceOver、IME、GPU 绘制、批准 golden 或发布平台验收。UI-012 已在 acceptance matrix 记录为软件 `PASS`；该状态不代表 U2 整体完成。

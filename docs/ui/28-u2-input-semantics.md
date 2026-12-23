@@ -1,6 +1,6 @@
 # U2 输入框编辑语义软件证据
 
-状态：**软件候选证据已通过；最终 app SHA 待整合提交绑定。原生 IME 和焦点验收未执行**。
+状态：**软件 PASS（app SHA `863c640`）；原生 IME 和焦点验收未执行**。
 
 ## 范围
 
@@ -26,7 +26,7 @@ cargo fmt --all -- --check
 cargo test --manifest-path apps/desktop/Cargo.toml --locked -- --test-threads=1
 ```
 
-当前整合工作树结果：`161/161` 通过。新增回归包括：
+当前整合工作树结果：`161/161` 通过。软件证据绑定 app SHA `863c640`。新增回归包括：
 
 - `focused_text_input_does_not_route_keys_to_feed_selection_or_external_links`
 - `text_input_unicode_selection_is_preserved_at_character_boundaries`
@@ -34,4 +34,4 @@ cargo test --manifest-path apps/desktop/Cargo.toml --locked -- --test-threads=1
 
 ## 验收边界
 
-该证据只覆盖软件状态和应用级键盘路由。真实 macOS IME 候选窗口、native focus、VoiceOver、字体回退、Retina 和真实窗口操作仍未执行。UI-013 只有在整合提交后绑定 app SHA，才能在机器矩阵中记录软件 `PASS`。
+该证据只覆盖软件状态和应用级键盘路由。真实 macOS IME 候选窗口、native focus、VoiceOver、字体回退、Retina 和真实窗口操作仍未执行。UI-013 已在机器矩阵记录为软件 `PASS`；该状态不代表 U2 整体完成。

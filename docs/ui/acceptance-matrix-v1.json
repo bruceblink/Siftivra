@@ -165,8 +165,8 @@
       "fixture": "已有选中/已读/保存状态和在途 mock 请求",
       "steps": "System/Light/Dark 切换；模拟系统变化（若支持）",
       "expected": "不丢状态/焦点，依赖能力及降级有证据",
-      "evidence": "docs/ui/09-u2-adapter-evidence.md; docs/ui/11-u2-theme-evidence.md; docs/ui/28-u2-theme-software.md; explicit Dark/Light toggle and offline light scene are verified with theme_tests::appearance_toggle_preserves_feed_reading_and_pending_remote_state; the main commit must rebind the integrated desktop test count and app SHA. Feed, selection, ReadingStatus, remote loading/pending receiver, endpoint, theme-toggle/feed-items/detail-inspector keys and warnings=[] remain stable. System/native theme listening, native focus and hardware evidence remain NOT_RUN; final app SHA is pending integration.",
-      "status": "NOT_RUN"
+      "evidence": "docs/ui/28-u2-theme-software.md; app SHA 6c5f95c; desktop tests 161/161; theme_tests::appearance_toggle_preserves_feed_reading_and_pending_remote_state 1/1; explicit Dark/Light switching preserves Feed, selection, ReadingStatus, remote loading/pending receiver, endpoint and stable theme-toggle/feed-items/detail-inspector keys; software PASS only; system theme listener, native focus, IME, VoiceOver, Retina, approved golden and real window evidence remain unverified",
+      "status": "PASS"
     },
     {
       "id": "UI-011",
@@ -191,8 +191,8 @@
       "fixture": "Button/IconButton",
       "steps": "依次 hover、focus、press、disable、loading；键盘激活",
       "expected": "可见状态明确，disabled/loading 防重复命令，语义名称正确",
-      "evidence": "docs/ui/09-u2-adapter-evidence.md; docs/ui/10-u2-gallery.md; docs/ui/12-u2-component-states.md; adapter tests and offline gallery state probe cover semantic keys, roles, selected/disabled/pressed/loading samples and status tones. Commit bac24a5 verifies the synthetic default callback updates only gallery state and leaves disabled/loading controls without callbacks. Real hover/pressed/native interaction and approved Rune golden remain NOT_RUN.",
-      "status": "NOT_RUN"
+      "evidence": "docs/ui/28-u2-control-states.md; app SHA 9ba80ed; desktop tests 161/161; ui_kit tests 6/6; offline UI-012 tree validator PASS; tree SHA b81957dd878a1ef0a286ce8a7c26c034bc5445796f1a4d096355245f3be0b498; PNG SHA 1c8e4438d2a84a71546c1dc0993226317a1c9d7ee95f925becd30999717b497e; Button/IconButton role, label, focusable, disabled, selected, pressed and loading semantics are software-verified; software PASS only; real hover, native focus, IME, VoiceOver, Retina, approved golden and real window evidence remain unverified",
+      "status": "PASS"
     },
     {
       "id": "UI-013",
@@ -204,8 +204,8 @@
       "fixture": "中文/日文/英文/组合字符",
       "steps": "Tab 聚焦、编辑、IME 候选、回车提交与取消",
       "expected": "文本/选择正确，不触发全局外链或列表移动",
-      "evidence": "docs/ui/28-u2-input-semantics.md; apps/desktop/src/ui.rs; apps/desktop/src/tests.rs; focused TextEdit fields return before application-level Up/Down/Enter/Escape/Tab routing; focused_text_input_does_not_route_keys_to_feed_selection_or_external_links, text_input_unicode_selection_is_preserved_at_character_boundaries and blurring_text_input_restores_global_keyboard_navigation; current desktop candidate 161/161; final app SHA must be bound by the integrating commit before changing status; native IME, focus, VoiceOver and real window evidence remain unverified.",
-      "status": "NOT_RUN"
+      "evidence": "docs/ui/28-u2-input-semantics.md; app SHA 863c640; desktop tests 161/161; focused_text_input_does_not_route_keys_to_feed_selection_or_external_links, text_input_unicode_selection_is_preserved_at_character_boundaries and blurring_text_input_restores_global_keyboard_navigation; focused TextEdit fields preserve application routing boundaries for Up/Down/Enter/Escape/Tab and CJK/combining text; software PASS only; native IME, native focus, VoiceOver, Retina, approved golden and real window evidence remain unverified",
+      "status": "PASS"
     },
     {
       "id": "UI-014",

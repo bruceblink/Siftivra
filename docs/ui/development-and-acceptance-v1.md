@@ -123,7 +123,7 @@ U1.1 批准记录：原型提交 `18b3aba`；浏览器基线证据见 [U1.1 Sift
 - U2.3：新增组件 gallery/离线视觉 scene，组件截图、语义树、键盘测试；以批准原型和实测 Rune 输出批准首批 golden，记录字体 SHA、renderer、DPI、工具链、fixture。校准 diff 阈值与负样本。
 - U2 门禁：组件必需状态全部通过，色值规则全覆盖，原生关键组件截图人工确认。业务逻辑未改，root 和 desktop 现有测试通过。
 
-U2 当前状态：U2.1 已提交 `692e2d1`，U2.2 最小 adapter 已提交 `6974ccf`，U2.3 离线 gallery 已提交 `125e310`，Dark/Light 软件切换已提交 `c7a7443`，pressed/loading 状态已提交 `366950b`，synthetic gallery callback boundary 已提交 `bac24a5`。gallery 证据见 [U2.3 离线组件 Gallery 记录](10-u2-gallery.md)，主题证据见 [U2.1 桌面主题切换证据](11-u2-theme-evidence.md)，组件状态证据见 [U2.2 组件状态增强记录](12-u2-component-states.md)，desktop tests 为 `129/129`，结构树 `warnings=[]`。本轮未引入 `rune-kit`，adapter 决策见 [U2 Rune UI adapter 决策](13-u2-adapter-decision.md)。候选 token 对比度审计已通过，未完成真实 Kit 组件运行、System/native theme、hover/pressed/native focus 交互、approved golden 和原生状态验收；详细证据见 [U2 语义 token 对比度审计](14-u2-contrast-audit.md)。U2 整体仍未完成。
+U2 当前状态：U2.1 已提交 `692e2d1`，U2.2 最小 adapter 已提交 `6974ccf`，U2.3 离线 gallery 已提交 `125e310`，Dark/Light 软件切换已提交 `c7a7443`，pressed/loading 状态已提交 `366950b`，synthetic gallery callback boundary 已提交 `bac24a5`。当前软件切片已继续完成：UI-010 在 `6c5f95c` 通过主题切换回归（`theme_tests` `1/1`，desktop `161/161`）；UI-012 在 `9ba80ed` 通过控件状态回归（`ui_kit` `6/6`、离线 tree validator PASS、desktop `161/161`）；UI-013 在 `863c640` 通过输入框键盘和 Unicode 边界回归（3 个定向测试、desktop `161/161`）。UI-011 语义 token 规则、UI-014 菜单与对话框、UI-015 人工批准 golden 仍为 `NOT_RUN`。System/native theme 监听、真实 hover/native focus、IME、VoiceOver、Retina、批准 golden 和真实窗口验收仍未执行；这些软件 PASS 不代表 U2 整体完成。
 
 ### U3：资讯工作台（U3.1–U3.3，建议 6–10 日）
 - U3.1：Workbench、Sidebar、Toolbar 及可用空间布局；保留 Feed、History、ReadingList、Hidden、source key；整改 no-op Refresh；不修改真实来源授权语义。
