@@ -294,3 +294,58 @@ fn source_items_missing_optional_echo_is_compatible_only_when_request_omits_it()
         .expect("fixture route responds");
     assert!(decode_source_items_for_request(strict_response, &strict_request).is_err());
 }
+
+#[test]
+fn effective_limit_clamp_round_trip_keeps_raw_limit_and_wire_echo_at_one_hundred() {
+    let source_request = SourceItemsRequest {
+        expected_source_id: "rss".into(),
+        since: Some(json!(1_780_000_000_000_u64)),
+        limit: Some(101),
+        latest: false,
+    };
+    let source_built =
+        build_source_items_request(RequestId::new(55), FIXTURE_BASE_URL, &source_request)
+            .expect("source-items limit clamp request builds");
+    assert_eq!(source_request.limit, Some(101));
+    assert_eq!(
+        source_built.url,
+        format!("{FIXTURE_BASE_URL}/api/v1/sources/rss/items?limit=100&since=1780000000000")
+    );
+    let mut source_body: Value =
+        serde_json::from_slice(&source_items_body(true)).expect("source-items fixture JSON");
+    source_body["meta"]["limit"] = json!(100);
+    let mut source_transport = FixtureTransport::new().route(
+        HttpMethod::Get,
+        source_built.url.clone(),
+        FixtureResponse::ok(serde_json::to_vec(&source_body).expect("clamped source fixture")),
+    );
+    let source_response = source_transport
+        .send(source_built)
+        .expect("clamped source fixture responds");
+    let source_decoded = decode_source_items_for_request(source_response, &source_request)
+        .expect("clamped source echo decodes");
+    assert_eq!(source_decoded.meta.limit, Some(100));
+
+    let mut batch_request = latest_explicit_request();
+    batch_request.limit = Some(101);
+    let batch_built =
+        build_source_batch_request(RequestId::new(56), FIXTURE_BASE_URL, &batch_request)
+            .expect("batch limit clamp request builds");
+    let mut batch_body: Value =
+        serde_json::from_slice(&latest_batch_body()).expect("batch fixture JSON");
+    batch_body["meta"]["filters"]["limit"] = json!(100);
+    let mut batch_transport = FixtureTransport::new().route(
+        HttpMethod::Post,
+        batch_built.url.clone(),
+        FixtureResponse::ok(serde_json::to_vec(&batch_body).expect("clamped batch fixture")),
+    );
+    let batch_response = batch_transport
+        .send(batch_built.clone())
+        .expect("clamped batch fixture responds");
+    let batch_wire: Value = serde_json::from_slice(&batch_built.body).expect("batch body JSON");
+    assert_eq!(batch_request.limit, Some(101));
+    assert_eq!(batch_wire["limit"], json!(100));
+    let batch_decoded = decode_batch_for_request(batch_response, &batch_request)
+        .expect("clamped batch echo decodes");
+    assert_eq!(batch_decoded.meta.filters.limit, Some(100));
+}

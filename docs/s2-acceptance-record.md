@@ -974,8 +974,10 @@ builder、`FixtureTransport` 和 request-aware decoder 放入同一条本地回�
 - SourceItems 的 `latest=true` GET query、source/since/limit echo 和 stale-cache error
   diagnostic 通过；source echo 不一致时 fail-closed；缺失 since/limit 只在调用方没有
   发送对应参数时兼容，调用方发送参数而响应缺失时拒绝。
+- SourceItems 和 SourceBatch 的 raw `limit=101` round-trip 均验证 builder 将 wire
+  limit 和 response echo 规范化为 `100`，request-aware decoder 成功。
 
-本地验证：`cargo test -p siftivra-api --locked -- --test-threads=1` 为 `75` 个测试通过，
+本地验证：`cargo test -p siftivra-api --locked -- --test-threads=1` 为 `77` 个测试通过，
 `cargo clippy -p siftivra-api --all-targets --locked -- -D warnings` 通过，且
 `cargo fmt --all -- --check`、`git diff --check` 通过。该切片只使用内存 fixture，
 不访问真实服务、不改变 LatestNews 契约，也不代表生产 HTTPS/TLS、DNS 或完整远端矩阵已通过。
