@@ -10,6 +10,8 @@ use rune::{El, TextEdit, el, row, text, text_input};
 
 use crate::design_system::ThemeTokens;
 
+pub(crate) mod icons;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum NoticeTone {
     Info,

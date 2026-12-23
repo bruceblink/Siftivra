@@ -8,7 +8,18 @@ import unittest
 import zlib
 
 from capture import profile, prove_offline
-from capture_u3 import REQUIRED_BY_WORKSPACE, tree_elements
+from capture_u3 import (
+    REQUIRED_BY_WORKSPACE,
+    tree_elements,
+    validate_sidebar_theme_layout,
+    validate_workspace_top_alignment,
+)
+from capture_u3_mixed import (
+    ROW_KEY as MIXED_ROW_KEY,
+    TITLE_FRAGMENT,
+    validate_detail_summary_geometry,
+    validate_row_text_geometry,
+)
 from validate import COMMON, SIDEBAR_CONTROLS, PNG_SIGNATURE, decode_png, pixel_diff, tree_geometry
 
 
@@ -37,6 +48,228 @@ def tree(scene="feed", size=(960, 640)):
 
 
 class EvidenceTests(unittest.TestCase):
+    def mixed_layout_tree(self, *, size=(1200, 640), row_title_bounds=None,
+                          detail_title_bounds=None, action_bounds=None,
+                          summary_bounds=None, compact_rail_height=700.0):
+        if size[0] < 1200:
+            workspace = {
+                "key": "workspace-content",
+                "path": "#0/#1/#1/workspace-content",
+                "rect": [100.0, 0.0, size[0] - 100.0, float(size[1])],
+                "clips": True,
+            }
+            rail = {
+                "key": "detail-inspector",
+                "path": workspace["path"] + "/detail-inspector",
+                "rect": [100.0, 700.0, size[0] - 100.0, compact_rail_height],
+            }
+            article_bounds = [rail["rect"][0], rail["rect"][1], rail["rect"][2], 500.0]
+            default_action = [rail["rect"][0] + 16.0, rail["rect"][1] + 300.0,
+                              rail["rect"][2] - 32.0, 36.0]
+            default_summary = [rail["rect"][0], rail["rect"][1] + 520.0,
+                               rail["rect"][2], 120.0]
+        else:
+            workspace = {
+                "key": "workspace-content",
+                "path": "#0/#1/#1/workspace-content",
+                "rect": [100.0, 0.0, size[0] - 100.0, float(size[1])],
+            }
+            rail = {
+                "key": "detail-inspector",
+                "path": workspace["path"] + "/detail-inspector",
+                "rect": [size[0] - 500.0, 40.0, 400.0, 400.0],
+                "clips": True,
+            }
+            article_bounds = [rail["rect"][0], rail["rect"][1], rail["rect"][2], 500.0]
+            default_action = [rail["rect"][0] + 16.0, rail["rect"][1] + 300.0,
+                              rail["rect"][2] - 32.0, 36.0]
+            default_summary = [rail["rect"][0], rail["rect"][1] + 560.0,
+                               rail["rect"][2], 120.0]
+
+        article = {
+            "key": "article-detail",
+            "path": rail["path"] + "/article-detail",
+            "rect": article_bounds,
+        }
+        actions = {
+            "key": "article-reading-toolbar",
+            "path": article["path"] + "/article-reading-toolbar",
+            "rect": action_bounds or default_action,
+        }
+        summaries = {
+            "key": "inspector-summaries",
+            "path": rail["path"] + "/inspector-summaries",
+            "rect": summary_bounds or default_summary,
+        }
+        row_path = "#0/#1/#1/workspace-content/feed-rows/" + MIXED_ROW_KEY
+        row_bounds = [110.0, 120.0, 360.0, 104.0]
+        row = {
+            "key": MIXED_ROW_KEY,
+            "path": row_path,
+            "role": "article",
+            "rect": row_bounds,
+        }
+        metadata = {
+            "role": "text",
+            "path": row_path + "/metadata",
+            "text": "Source: engineering · Time: 2026-12-23",
+            "rect": [120.0, 128.0, 240.0, 16.0],
+            "inkBounds": [120.0, 128.0, 220.0, 16.0],
+        }
+        row_title = {
+            "role": "text",
+            "path": row_path + "/title",
+            "text": TITLE_FRAGMENT + " — " + "A" * 180,
+            "rect": row_title_bounds or [120.0, 150.0, 330.0, 40.0],
+            "inkBounds": row_title_bounds or [120.0, 150.0, 325.0, 40.0],
+        }
+        detail_title = {
+            "role": "text",
+            "path": article["path"] + "/title",
+            "text": TITLE_FRAGMENT + " — " + "A" * 180,
+            "rect": detail_title_bounds or [article_bounds[0] + 16.0,
+                                             article_bounds[1] + 40.0, 340.0, 80.0],
+            "inkBounds": detail_title_bounds or [article_bounds[0] + 16.0,
+                                                  article_bounds[1] + 40.0, 335.0, 80.0],
+        }
+        elements = [workspace, rail, article, actions, summaries,
+                    row, metadata, row_title, detail_title]
+        tree_value = {"viewport": list(size), "elements": elements}
+        by_key = {element["key"]: element for element in elements if "key" in element}
+        return tree_value, by_key, row
+
+    def sidebar_theme_tree(self, *, theme_toggle_rect, hero_y=78.0, theme="dark",
+                           toggle_label=None):
+        sidebar = {"key": "workspace-sidebar", "rect": [0, 64, 399.36, 1016]}
+        brand_row = {"key": "sidebar-brand-row", "rect": [14, 78, 371.36, 40]}
+        brand = {
+            "path": "#0/#1/workspace-sidebar/sidebar-brand-row/#0",
+            "rect": [14, 78, 109.66, 40],
+            "text": "Siftivra",
+        }
+        toggle = {
+            "key": "theme-toggle",
+            "role": "button",
+            "label": toggle_label or (
+                "Switch to dark theme" if theme == "light" else "Switch to light theme"
+            ),
+            "focusable": True,
+            "rect": theme_toggle_rect,
+        }
+        search = {"key": "global-search", "rect": [14, 126, 371.36, 34]}
+        hero = {"key": "workspace-hero", "rect": [413.36, hero_y, 638, 127]}
+        elements = [sidebar, brand_row, brand, toggle, search, hero]
+        return {"viewport": [960.0, 640.0], "elements": elements}, {
+            element.get("key"): element for element in elements
+                                        if element.get("key")}
+
+    def test_theme_toggle_is_aligned_with_sidebar_brand_in_both_themes(self):
+        for theme in ("dark", "light"):
+            with self.subTest(theme=theme):
+                current_tree, elements = self.sidebar_theme_tree(
+                    theme_toggle_rect=[333.0, 80.0, 36.0, 36.0],
+                    theme=theme,
+                )
+                geometry = validate_sidebar_theme_layout(
+                    current_tree, elements, theme, "feed"
+                )
+                self.assertEqual(geometry["theme_toggle"], [333.0, 80.0, 36.0, 36.0])
+                self.assertEqual(validate_workspace_top_alignment(elements, "feed")["top_offset"], 14.0)
+
+    def test_old_topbar_theme_toggle_is_rejected_outside_sidebar(self):
+        baseline_tree, elements = self.sidebar_theme_tree(
+            theme_toggle_rect=[399.36, 64.0, 36.0, 36.0]
+        )
+        with self.assertRaisesRegex(ValueError, "theme toggle outside sidebar"):
+            validate_sidebar_theme_layout(baseline_tree, elements, "dark", "feed")
+
+    def test_old_theme_toggle_spacer_is_rejected_below_sidebar_top(self):
+        current_tree, elements = self.sidebar_theme_tree(
+            theme_toggle_rect=[333.0, 80.0, 36.0, 36.0],
+            hero_y=114.0,
+        )
+        validate_sidebar_theme_layout(current_tree, elements, "dark", "feed")
+        with self.assertRaisesRegex(ValueError, "too far below sidebar top"):
+            validate_workspace_top_alignment(elements, "feed")
+
+    def test_theme_toggle_target_label_must_be_exact(self):
+        baseline_tree, elements = self.sidebar_theme_tree(
+            theme_toggle_rect=[333.0, 80.0, 36.0, 36.0],
+            toggle_label="Theme toggle · Switch to light theme",
+        )
+        with self.assertRaisesRegex(ValueError, "names the wrong target"):
+            validate_sidebar_theme_layout(baseline_tree, elements, "dark", "feed")
+
+    def test_theme_toggle_must_be_visible_and_meet_hit_target(self):
+        cases = (
+            ([333.0, 80.0, 31.0, 36.0], "32px hit target"),
+            ([333.0, 80.0, 36.0, 31.0], "32px hit target"),
+            ([333.0, 60.0, 36.0, 36.0], "outside sidebar"),
+            ([333.0, 620.0, 36.0, 36.0], "outside visible window"),
+        )
+        for rect, message in cases:
+            with self.subTest(rect=rect):
+                current_tree, elements = self.sidebar_theme_tree(theme_toggle_rect=rect)
+                with self.assertRaisesRegex(ValueError, message):
+                    validate_sidebar_theme_layout(current_tree, elements, "dark", "feed")
+
+    def test_sidebar_brand_and_search_must_fit_complete_rows(self):
+        current_tree, elements = self.sidebar_theme_tree(
+            theme_toggle_rect=[333.0, 80.0, 36.0, 36.0]
+        )
+        del elements["global-search"]
+        with self.assertRaisesRegex(ValueError, "missing global-search"):
+            validate_sidebar_theme_layout(current_tree, elements, "dark", "feed")
+
+        current_tree, elements = self.sidebar_theme_tree(
+            theme_toggle_rect=[333.0, 80.0, 36.0, 36.0]
+        )
+        elements["global-search"]["rect"] = [14, 126, 371.36, 800]
+        with self.assertRaisesRegex(ValueError, "global search outside visible window"):
+            validate_sidebar_theme_layout(current_tree, elements, "dark", "feed")
+
+    def test_mixed_article_row_text_must_fit_its_fixed_height(self):
+        current_tree, _, row = self.mixed_layout_tree(
+            row_title_bounds=[120.0, 175.0, 330.0, 70.0]
+        )
+        with self.assertRaisesRegex(ValueError, "visible ArticleRow text exceeds fixed row"):
+            validate_row_text_geometry(current_tree["elements"], row)
+
+        current_tree, _, row = self.mixed_layout_tree()
+        geometry = validate_row_text_geometry(current_tree["elements"], row)
+        self.assertEqual(geometry["visible_text_count"], 2)
+
+    def test_mixed_detail_title_and_actions_do_not_overlap_summary(self):
+        current_tree, elements, row = self.mixed_layout_tree(
+            size=(1200, 640),
+            detail_title_bounds=[716.0, 560.0, 335.0, 80.0],
+        )
+        validate_row_text_geometry(current_tree["elements"], row)
+        with self.assertRaisesRegex(ValueError, "article title overlaps inspector summaries"):
+            validate_detail_summary_geometry(current_tree, elements, (1200, 640))
+
+        current_tree, elements, _ = self.mixed_layout_tree(
+            size=(1200, 640), action_bounds=[720.0, 600.0, 360.0, 36.0]
+        )
+        with self.assertRaisesRegex(ValueError, "reading actions overlap inspector summaries"):
+            validate_detail_summary_geometry(current_tree, elements, (1200, 640))
+
+    def test_mixed_detail_overflow_remains_scrollable_without_viewport_height_limit(self):
+        for size in ((1200, 640), (960, 640)):
+            with self.subTest(size=size):
+                current_tree, elements, row = self.mixed_layout_tree(size=size)
+                validate_row_text_geometry(current_tree["elements"], row)
+                geometry = validate_detail_summary_geometry(current_tree, elements, size)
+                expected_scroll = "workspace-content" if size[0] < 1200 else "detail-inspector"
+                self.assertEqual(geometry["scroll_container"], expected_scroll)
+
+    def test_compact_detail_summary_fits_complete_inspector_rail(self):
+        current_tree, elements, _ = self.mixed_layout_tree(
+            size=(960, 640), compact_rail_height=520.0
+        )
+        with self.assertRaisesRegex(ValueError, "compact inspector summaries exceed detail rail"):
+            validate_detail_summary_geometry(current_tree, elements, (960, 640))
+
     def test_u3_virtual_row_keeps_article_for_group_article_key_pair(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "tree.json"

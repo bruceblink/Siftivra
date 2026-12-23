@@ -1,43 +1,79 @@
 use rune::tok::TextStyle;
-use rune::{El, col, el, row, text};
+use rune::{El, col, icon, row, text};
 use siftivra_core::feed::FeedItem;
 use siftivra_core::reading::ReadingStatus;
 
 use crate::design_system::ThemeTokens;
 use crate::feed::safe_external_url;
 use crate::state::{State, Workspace};
-use crate::ui_kit::{ControlSemantics, icon_button};
+use crate::ui_kit::icons;
 
-const DETAIL_HEADER: TextStyle = TextStyle::new(20.0, 500.0);
-const ARTICLE_EYEBROW: TextStyle = TextStyle::new(16.0, 500.0);
-const ARTICLE_TITLE: TextStyle = TextStyle::new(42.0, 600.0);
-const ARTICLE_META: TextStyle = TextStyle::new(16.0, 400.0);
-const ARTICLE_BODY: TextStyle = TextStyle::new(18.0, 400.0);
-const ARTICLE_SECTION: TextStyle = TextStyle::new(22.0, 600.0);
+const DETAIL_HEADER: TextStyle = TextStyle::new(20.0, 550.0);
+const ARTICLE_SOURCE: TextStyle = TextStyle::new(13.0, 500.0);
+const ARTICLE_TITLE: TextStyle = TextStyle::new(32.0, 600.0).lh(40.0);
+const ARTICLE_META: TextStyle = TextStyle::new(13.0, 400.0);
+const ACTION_TEXT: TextStyle = TextStyle::new(13.0, 500.0);
 
-fn detail_reading_action_state(
-    action: &str,
-    current: ReadingStatus,
-) -> (ReadingStatus, &'static str, &'static str, bool) {
+#[derive(Clone, Copy)]
+struct ReadingActionState {
+    next_status: ReadingStatus,
+    label: &'static str,
+    visible_label: &'static str,
+    glyph: &'static rune::Icon,
+    selected: bool,
+}
+
+fn detail_reading_action_state(action: &str, current: ReadingStatus) -> ReadingActionState {
     match action {
-        "save" if current == ReadingStatus::Saved => {
-            (ReadingStatus::Unread, "Unsave article", "★", true)
-        }
-        "save" => (ReadingStatus::Saved, "Save article", "☆", false),
-        "read" if current == ReadingStatus::Read => {
-            (ReadingStatus::Unread, "Mark unread", "✓", true)
-        }
-        "read" => (ReadingStatus::Read, "Mark read", "✓", false),
-        "hide" if current == ReadingStatus::Hidden => {
-            (ReadingStatus::Unread, "Unhide article", "×", true)
-        }
-        "hide" => (ReadingStatus::Hidden, "Hide article", "×", false),
-        _ => (
-            ReadingStatus::Unread,
-            "Reading action unavailable",
-            "·",
-            false,
-        ),
+        "save" if current == ReadingStatus::Saved => ReadingActionState {
+            next_status: ReadingStatus::Unread,
+            label: "Unsave article",
+            visible_label: "Saved",
+            glyph: &icons::BOOKMARK,
+            selected: true,
+        },
+        "save" => ReadingActionState {
+            next_status: ReadingStatus::Saved,
+            label: "Save article",
+            visible_label: "Save",
+            glyph: &icons::BOOKMARK,
+            selected: false,
+        },
+        "read" if current == ReadingStatus::Read => ReadingActionState {
+            next_status: ReadingStatus::Unread,
+            label: "Mark unread",
+            visible_label: "Read",
+            glyph: &icons::BOOK_OPEN,
+            selected: true,
+        },
+        "read" => ReadingActionState {
+            next_status: ReadingStatus::Read,
+            label: "Mark read",
+            visible_label: "Read",
+            glyph: &icons::BOOK_OPEN,
+            selected: false,
+        },
+        "hide" if current == ReadingStatus::Hidden => ReadingActionState {
+            next_status: ReadingStatus::Unread,
+            label: "Unhide article",
+            visible_label: "Hidden",
+            glyph: &icons::EYE_OFF,
+            selected: true,
+        },
+        "hide" => ReadingActionState {
+            next_status: ReadingStatus::Hidden,
+            label: "Hide article",
+            visible_label: "Hide",
+            glyph: &icons::EYE_OFF,
+            selected: false,
+        },
+        _ => ReadingActionState {
+            next_status: ReadingStatus::Unread,
+            label: "Reading action unavailable",
+            visible_label: "Unavailable",
+            glyph: &icons::BOOK_OPEN,
+            selected: false,
+        },
     }
 }
 
@@ -47,58 +83,114 @@ fn detail_reading_action(
     current: ReadingStatus,
     theme: ThemeTokens,
 ) -> El {
-    let (next_status, label, display, selected) = detail_reading_action_state(action, current);
-    let item_id = item_id.to_owned();
-    icon_button(
-        format!("detail-reading-{action}"),
-        display,
+    let ReadingActionState {
+        next_status,
         label,
-        theme,
-        ControlSemantics {
-            selected,
-            ..ControlSemantics::interactive()
-        },
-    )
-    .on_press(move |state: &mut State| {
-        state.set_reading_status(&item_id, next_status);
-    })
+        visible_label,
+        glyph,
+        selected,
+    } = detail_reading_action_state(action, current);
+    let item_id = item_id.to_owned();
+    row()
+        .key(format!("detail-reading-{action}"))
+        .role("button")
+        .label(label)
+        .focusable(true)
+        .focus_selected(selected)
+        .a11y_selected(selected)
+        .h(36.0)
+        .px(10.0)
+        .gap(6.0)
+        .center_y()
+        .radius(theme.radius.control)
+        .border(1.0, theme.separator)
+        .fill(if selected {
+            theme.selected
+        } else {
+            theme.surface
+        })
+        .hover_fill(theme.hover)
+        .hover_border(theme.focus)
+        .press_fill(theme.press)
+        .focus_ring(2.0, 2.0, theme.focus)
+        .on_press(move |state: &mut State| {
+            state.set_reading_status(&item_id, next_status);
+        })
+        .child(
+            icon(glyph, 14.0)
+                .color(if selected {
+                    theme.accent
+                } else {
+                    theme.text_secondary
+                })
+                .a11y_hidden(),
+        )
+        .child(text(visible_label).font(ACTION_TEXT).color(theme.text))
+}
+
+fn header_icon_action(
+    key: &'static str,
+    label: &'static str,
+    glyph: &'static rune::Icon,
+    selected: bool,
+    theme: ThemeTokens,
+) -> El {
+    row()
+        .key(key)
+        .role("button")
+        .label(label)
+        .focusable(true)
+        .focus_selected(selected)
+        .a11y_selected(selected)
+        .size(36.0, 36.0)
+        .center()
+        .radius(theme.radius.control)
+        .border(1.0, theme.separator)
+        .fill(if selected {
+            theme.selected
+        } else {
+            theme.surface
+        })
+        .hover_fill(theme.hover)
+        .hover_border(theme.focus)
+        .press_fill(theme.press)
+        .focus_ring(2.0, 2.0, theme.focus)
+        .help(label)
+        .child(icon(glyph, 15.0).color(theme.text).a11y_hidden())
 }
 
 fn detail_bookmark_action(item_id: &str, current: ReadingStatus, theme: ThemeTokens) -> El {
-    let (next_status, label, display, selected) = detail_reading_action_state("save", current);
-    let item_id = item_id.to_owned();
-    icon_button(
-        "detail-bookmark",
-        display,
+    let ReadingActionState {
+        next_status,
         label,
-        theme,
-        ControlSemantics {
-            selected,
-            ..ControlSemantics::interactive()
+        glyph,
+        selected,
+        ..
+    } = detail_reading_action_state("save", current);
+    let item_id = item_id.to_owned();
+    header_icon_action("detail-bookmark", label, glyph, selected, theme).on_press(
+        move |state: &mut State| {
+            state.set_reading_status(&item_id, next_status);
         },
     )
-    .on_press(move |state: &mut State| {
-        state.set_reading_status(&item_id, next_status);
-    })
 }
 
 fn detail_open_url(item: &FeedItem) -> Option<&str> {
     safe_external_url(&item.url)
 }
 
-fn detail_header(selected_item: Option<&FeedItem>, state: &State, theme: ThemeTokens) -> El {
+fn detail_header(selected: Option<(&FeedItem, ReadingStatus)>, theme: ThemeTokens) -> El {
     let mut actions = row().gap(6.0);
-    if let Some(item) = selected_item {
-        let status = state.reading_status(&item.id);
+    if let Some((item, status)) = selected {
         actions = actions.child(detail_bookmark_action(&item.id, status, theme));
         if let Some(url) = detail_open_url(item) {
             actions = actions.child(
-                icon_button(
+                header_icon_action(
                     "detail-open-article",
-                    "↗",
                     "Open selected article",
+                    &icons::EXTERNAL_LINK,
+                    false,
                     theme,
-                    ControlSemantics::interactive(),
                 )
                 .href(url.to_owned()),
             );
@@ -113,58 +205,223 @@ fn detail_header(selected_item: Option<&FeedItem>, state: &State, theme: ThemeTo
         .child(actions)
 }
 
-pub(super) fn detail_panel(
-    selected_item: Option<&FeedItem>,
-    state: &State,
-    theme: ThemeTokens,
-) -> El {
-    let mut panel = col()
-        .key("article-detail")
+fn detail_empty_state(theme: ThemeTokens) -> El {
+    col()
+        .key("detail-empty")
         .w_full()
         .grow(1.0)
         .shrink()
-        .min_w(0.0)
-        .padding(28.0)
-        .gap(12.0)
-        .radius(0.0)
-        .border(0.0, theme.separator)
-        .fill(theme.bg)
-        .child(detail_header(selected_item, state, theme));
-    let Some(item) = selected_item else {
-        return panel.child(
-            col()
-                .key("detail-empty")
-                .w_full()
-                .padding(12.0)
-                .gap(4.0)
-                .radius(10.0)
-                .border(1.0, theme.separator)
-                .fill(theme.card)
-                .child(text("Select an article").color(theme.text))
-                .child(
-                    text("Use Up or Down to inspect source, time and reading actions.")
-                        .color(theme.text_secondary)
-                        .wrap_anywhere(),
-                ),
-        );
-    };
-    let source_names = item
-        .source_ids
-        .iter()
-        .map(String::as_str)
-        .collect::<Vec<_>>()
-        .join(", ");
-    let status = state.reading_status(&item.id);
-    let status_label = match status {
+        .min_h(180.0)
+        .gap(13.0)
+        .center()
+        .child(
+            icon(&icons::BOOK_OPEN, 32.0)
+                .color(theme.text_secondary)
+                .a11y_hidden(),
+        )
+        .child(
+            text("Select an article")
+                .font(DETAIL_HEADER)
+                .color(theme.text),
+        )
+        .child(
+            text("Choose a story from the list, or use ↑ / ↓ to browse.")
+                .font(ARTICLE_META)
+                .color(theme.text_secondary)
+                .wrap_anywhere(),
+        )
+}
+
+fn article_status(status: ReadingStatus, theme: ThemeTokens) -> El {
+    let label = match status {
         ReadingStatus::Unread => "Unread",
         ReadingStatus::Read => "Read",
         ReadingStatus::Saved => "Saved",
         ReadingStatus::Hidden => "Hidden",
     };
+    row()
+        .key("article-reading-status")
+        .h(28.0)
+        .w(76.0)
+        .px(9.0)
+        .gap(6.0)
+        .center()
+        .radius(theme.radius.control)
+        .fill(theme.selected)
+        .child(text(label).font(ARTICLE_META).color(theme.text))
+}
+
+fn article_metadata(item: &FeedItem, status: ReadingStatus, theme: ThemeTokens) -> El {
+    col()
+        .key("article-preview")
+        .w_full()
+        .gap(10.0)
+        .padding(14.0)
+        .radius(theme.radius.surface)
+        .border(1.0, theme.separator)
+        .fill(theme.surface)
+        .child(article_status(status, theme))
+        .child(
+            col()
+                .key("article-published-row")
+                .w_full()
+                .gap(2.0)
+                .child(
+                    text("Published")
+                        .font(ARTICLE_META)
+                        .color(theme.text_secondary),
+                )
+                .child(
+                    text(&item.published_at)
+                        .font(ARTICLE_META)
+                        .color(theme.text)
+                        .wrap_anywhere(),
+                ),
+        )
+        .child(
+            text(format!("Article ID · {}", item.id))
+                .font(TextStyle::new(12.0, 400.0))
+                .color(theme.text_secondary)
+                .wrap_anywhere(),
+        )
+}
+
+fn history_event_action(item: &FeedItem, state: &State, theme: ThemeTokens) -> Option<El> {
+    if state.workspace != Workspace::History {
+        return None;
+    }
+    if state.history_event_id_for_article(&item.id).is_some() {
+        let article_id = item.id.clone();
+        Some(
+            row()
+                .key("history-event-load")
+                .role("button")
+                .label("Load registered event detail")
+                .focusable(true)
+                .h(36.0)
+                .px(10.0)
+                .gap(7.0)
+                .center_y()
+                .radius(theme.radius.control)
+                .border(1.0, theme.separator)
+                .fill(theme.surface)
+                .hover_fill(theme.hover)
+                .hover_border(theme.focus)
+                .press_fill(theme.press)
+                .focus_ring(2.0, 2.0, theme.focus)
+                .on_press(move |state: &mut State| {
+                    state.begin_history_event_refresh(&article_id);
+                })
+                .child(
+                    icon(&icons::HISTORY, 14.0)
+                        .color(theme.text_secondary)
+                        .a11y_hidden(),
+                )
+                .child(
+                    text("Load registered event detail")
+                        .font(ACTION_TEXT)
+                        .color(theme.text),
+                ),
+        )
+    } else {
+        Some(
+            row()
+                .key("history-event-unavailable")
+                .w_full()
+                .gap(8.0)
+                .padding(10.0)
+                .radius(theme.radius.control)
+                .fill(theme.card)
+                .child(
+                    icon(&icons::HISTORY, 14.0)
+                        .color(theme.text_secondary)
+                        .a11y_hidden(),
+                )
+                .child(
+                    text("No registered event detail")
+                        .font(ARTICLE_META)
+                        .color(theme.text_secondary),
+                ),
+        )
+    }
+}
+
+fn detail_open_action(item: &FeedItem, theme: ThemeTokens) -> Option<El> {
+    let url = detail_open_url(item)?;
+    Some(
+        row()
+            .key("detail-open")
+            .role("button")
+            .label("Open selected article")
+            .focusable(true)
+            .w_full()
+            .h(38.0)
+            .px(12.0)
+            .gap(8.0)
+            .center_y()
+            .radius(theme.radius.control)
+            .border(1.0, theme.separator)
+            .fill(theme.surface)
+            .hover_fill(theme.hover)
+            .hover_border(theme.focus)
+            .press_fill(theme.press)
+            .focus_ring(2.0, 2.0, theme.focus)
+            .href(url.to_owned())
+            .child(
+                icon(&icons::EXTERNAL_LINK, 14.0)
+                    .color(theme.accent)
+                    .a11y_hidden(),
+            )
+            .child(text("Open article").font(ACTION_TEXT).color(theme.accent)),
+    )
+}
+
+fn reading_actions(item_id: &str, status: ReadingStatus, theme: ThemeTokens) -> El {
+    let controls = [
+        detail_reading_action(item_id, "save", status, theme),
+        detail_reading_action(item_id, "read", status, theme),
+        detail_reading_action(item_id, "hide", status, theme),
+    ];
+    row()
+        .key("article-reading-toolbar")
+        .role("toolbar")
+        .label("Reading actions")
+        .focusable(false)
+        .w_full()
+        .gap(6.0)
+        .children(controls)
+}
+
+pub(super) fn detail_panel(
+    selected_item: Option<&FeedItem>,
+    state: &State,
+    theme: ThemeTokens,
+) -> El {
+    let selected = selected_item.map(|item| (item, state.reading_status(&item.id)));
+    let mut panel = col()
+        .key("article-detail")
+        .w_full()
+        .grow(1.0)
+        .min_w(0.0)
+        .padding(18.0)
+        .gap(15.0)
+        .radius(theme.radius.panel)
+        .border(1.0, theme.separator)
+        .fill(theme.card)
+        .child(detail_header(selected, theme));
+    let Some((item, status)) = selected else {
+        return panel.child(detail_empty_state(theme));
+    };
+    let sources = item
+        .source_ids
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join(", ");
     panel = panel
         .child(
-            text(format!("Source · {source_names}"))
-                .font(ARTICLE_EYEBROW)
+            text(sources)
+                .font(ARTICLE_SOURCE)
                 .color(theme.accent)
                 .wrap_anywhere(),
         )
@@ -173,144 +430,80 @@ pub(super) fn detail_panel(
                 .font(ARTICLE_TITLE)
                 .color(theme.text)
                 .wrap_anywhere(),
-        )
-        .child(
-            text("Selected · ready to open")
-                .font(ARTICLE_META)
-                .color(theme.text_secondary)
-                .wrap_anywhere(),
-        )
-        .child(
-            text(format!("Published · {}", item.published_at))
-                .font(ARTICLE_META)
-                .color(theme.text_secondary)
-                .wrap_anywhere(),
-        )
-        .child(
-            text(format!("Article ID · {}", item.id))
-                .font(ARTICLE_META)
-                .color(theme.text_secondary)
-                .wrap_anywhere(),
-        )
-        .child(
-            text(format!("Status · {status_label}"))
-                .font(ARTICLE_META)
-                .color(theme.text_secondary)
-                .wrap_anywhere(),
         );
-    panel = panel.child(
-        col()
-            .key("article-preview")
-            .w_full()
-            .gap(10.0)
-            .padding(8.0)
-            .child(
-                text("Resilience is a property of the entire system, not simply the reliability of its individual components.")
-                    .font(ARTICLE_BODY)
-                    .color(theme.text_secondary)
-                    .wrap_anywhere(),
-            )
-            .child(
-                text("A resilient architecture anticipates failure and preserves essential functionality when operating conditions change.")
-                    .font(ARTICLE_BODY)
-                    .color(theme.text_secondary)
-                    .wrap_anywhere(),
-            )
-            .child(
-                text("Design principles")
-                    .font(ARTICLE_SECTION)
-                    .color(theme.text),
-            )
-            .child(el().w_full().h(2.0).fill(theme.separator))
-            .child(el().w_full().h(2.0).fill(theme.separator))
-            .child(el().w(220.0).h(2.0).fill(theme.separator)),
-    );
-    let item_id = item.id.clone();
-    panel = panel.child(
-        row()
-            .key("article-reading-toolbar")
-            .role("toolbar")
-            .label("Reading actions")
-            .focusable(false)
-            .w_full()
-            .gap(6.0)
-            .children([
-                detail_reading_action(&item_id, "save", status, theme),
-                detail_reading_action(&item_id, "read", status, theme),
-                detail_reading_action(&item_id, "hide", status, theme),
-            ]),
-    );
-    if state.workspace == Workspace::History {
-        if state.history_event_id_for_article(&item.id).is_some() {
-            let article_id = item.id.clone();
-            panel = panel.child(
-                el().key("history-event-load")
-                    .role("button")
-                    .label("Load registered event detail")
-                    .focusable(true)
-                    .h(44.0)
-                    .w_full()
-                    .center()
-                    .radius(12.0)
-                    .fill(theme.accent)
-                    .on_press(move |state: &mut State| {
-                        state.begin_history_event_refresh(&article_id)
-                    })
-                    .child(text("Load event detail").color(theme.accent_text)),
-            );
-        } else {
-            panel = panel.child(
-                row()
-                    .key("history-event-unavailable")
-                    .w_full()
-                    .padding(8.0)
-                    .radius(8.0)
-                    .fill(theme.bg)
-                    .child(text("No registered event detail").color(theme.text_secondary)),
-            );
-        }
+    if let Some(action) = history_event_action(item, state, theme) {
+        panel = panel.child(action);
     }
-    if let Some(url) = safe_external_url(&item.url) {
-        panel = panel.child(
-            el().key("detail-open")
-                .role("button")
-                .label("Open selected article")
-                .focusable(true)
-                .h(44.0)
-                .w_full()
-                .center()
-                .radius(12.0)
-                .fill(theme.accent)
-                .href(url.to_owned())
-                .child(text("↗ Open article").color(theme.accent_text)),
-        );
+    if let Some(action) = detail_open_action(item, theme) {
+        panel = panel.child(action);
     }
     panel
+        .child(reading_actions(&item.id, status, theme))
+        .child(article_metadata(item, status, theme))
 }
-
 #[cfg(test)]
 mod tests {
-    use super::{detail_open_url, detail_reading_action_state};
+    use super::{ReadingActionState, detail_open_url, detail_reading_action_state};
     use siftivra_core::feed::FeedItem;
     use siftivra_core::reading::ReadingStatus;
 
+    struct ExpectedReadingAction {
+        next_status: ReadingStatus,
+        label: &'static str,
+        visible_label: &'static str,
+        glyph_name: &'static str,
+        selected: bool,
+    }
+
+    fn assert_action_state(actual: ReadingActionState, expected: ExpectedReadingAction) {
+        assert_eq!(actual.next_status, expected.next_status);
+        assert_eq!(actual.label, expected.label);
+        assert_eq!(actual.visible_label, expected.visible_label);
+        assert_eq!(actual.glyph.name, expected.glyph_name);
+        assert_eq!(actual.selected, expected.selected);
+    }
+
     #[test]
     fn detail_reading_actions_toggle_the_existing_mutually_exclusive_status() {
-        assert_eq!(
+        assert_action_state(
             detail_reading_action_state("save", ReadingStatus::Unread),
-            (ReadingStatus::Saved, "Save article", "☆", false)
+            ExpectedReadingAction {
+                next_status: ReadingStatus::Saved,
+                label: "Save article",
+                visible_label: "Save",
+                glyph_name: "lucide-bookmark",
+                selected: false,
+            },
         );
-        assert_eq!(
+        assert_action_state(
             detail_reading_action_state("save", ReadingStatus::Saved),
-            (ReadingStatus::Unread, "Unsave article", "★", true)
+            ExpectedReadingAction {
+                next_status: ReadingStatus::Unread,
+                label: "Unsave article",
+                visible_label: "Saved",
+                glyph_name: "lucide-bookmark",
+                selected: true,
+            },
         );
-        assert_eq!(
+        assert_action_state(
             detail_reading_action_state("read", ReadingStatus::Read),
-            (ReadingStatus::Unread, "Mark unread", "✓", true)
+            ExpectedReadingAction {
+                next_status: ReadingStatus::Unread,
+                label: "Mark unread",
+                visible_label: "Read",
+                glyph_name: "lucide-book-open",
+                selected: true,
+            },
         );
-        assert_eq!(
+        assert_action_state(
             detail_reading_action_state("hide", ReadingStatus::Hidden),
-            (ReadingStatus::Unread, "Unhide article", "×", true)
+            ExpectedReadingAction {
+                next_status: ReadingStatus::Unread,
+                label: "Unhide article",
+                visible_label: "Hidden",
+                glyph_name: "lucide-eye-off",
+                selected: true,
+            },
         );
     }
 

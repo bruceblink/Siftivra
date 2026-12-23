@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import math
 import platform
 import subprocess
 import tempfile
@@ -55,6 +56,107 @@ def run_logged(args, directory, *, cwd, env):
     require(result.returncode == 0, f"capture failed; see {stderr}")
 
 
+def element_bounds(element, name):
+    """Read one finite Rune bounds rectangle for structural assertions."""
+    bounds = element.get("inkBounds") or element.get("rect")
+    require(isinstance(bounds, list) and len(bounds) == 4
+            and all(isinstance(value, (int, float)) and not isinstance(value, bool)
+                    and math.isfinite(float(value)) for value in bounds)
+            and bounds[2] >= 0.0 and bounds[3] >= 0.0,
+            f"invalid visible text bounds for {name}: {bounds}")
+    return [float(value) for value in bounds]
+
+
+def contains(outer, inner):
+    return (inner[0] >= outer[0] - 0.01
+            and inner[0] + inner[2] <= outer[0] + outer[2] + 0.01
+            and inner[1] >= outer[1] - 0.01
+            and inner[1] + inner[3] <= outer[1] + outer[3] + 0.01)
+
+
+def overlaps(first, second):
+    return (first[0] < second[0] + second[2] - 0.01
+            and second[0] < first[0] + first[2] - 0.01
+            and first[1] < second[1] + second[3] - 0.01
+            and second[1] < first[1] + first[3] - 0.01)
+
+
+def validate_row_text_geometry(elements, row):
+    """Require visible text ink to stay within the fixed-height ArticleRow."""
+    row_bounds = element_bounds(row, ROW_KEY)
+    row_path = row.get("path", "") + "/"
+    visible_text = [element for element in elements
+                    if element.get("role") == "text"
+                    and element.get("path", "").startswith(row_path)]
+    require(visible_text, "ArticleRow has no visible text geometry")
+    for element in visible_text:
+        bounds = element_bounds(element, element.get("text", "ArticleRow text"))
+        require(contains(row_bounds, bounds),
+                f"visible ArticleRow text exceeds fixed row {row_bounds}: "
+                f"{element.get('text', '')[:96]!r} bounds={bounds}")
+    return {"visible_text_count": len(visible_text), "row": row_bounds}
+
+
+def validate_detail_summary_geometry(tree, by_key, size):
+    """Keep detail content and actions separate from summaries in the scroll rail."""
+    required = ("workspace-content", "detail-inspector", "article-detail",
+                "article-reading-toolbar", "inspector-summaries")
+    for key in required:
+        require(key in by_key, f"missing detail summary layout key {key}")
+
+    workspace = by_key["workspace-content"]
+    rail = by_key["detail-inspector"]
+    article = by_key["article-detail"]
+    actions = by_key["article-reading-toolbar"]
+    summaries = by_key["inspector-summaries"]
+    workspace_path = workspace.get("path", "") + "/"
+    rail_path = rail.get("path", "") + "/"
+    article_path = article.get("path", "") + "/"
+    require(rail.get("path", "").startswith(workspace_path),
+            "detail inspector is outside workspace content")
+    require(article.get("path", "").startswith(rail_path),
+            "article detail is outside the scroll inspector")
+    require(actions.get("path", "").startswith(article_path),
+            "reading actions are outside article detail")
+    require(summaries.get("path", "").startswith(rail_path),
+            "inspector summaries are outside the detail rail")
+
+    scroll_container = workspace if size[0] < 1200 else rail
+    require(scroll_container.get("clips") is True,
+            "overflowing detail content has no vertically clipped scroll container")
+
+    rail_bounds = element_bounds(rail, "detail inspector")
+    action_bounds = element_bounds(actions, "article reading toolbar")
+    summary_bounds = element_bounds(summaries, "inspector summaries")
+    require(action_bounds[0] >= rail_bounds[0] - 0.01
+            and action_bounds[0] + action_bounds[2] <= rail_bounds[0] + rail_bounds[2] + 0.01,
+            f"reading actions exceed detail rail horizontally: {action_bounds}")
+    require(summary_bounds[0] >= rail_bounds[0] - 0.01
+            and summary_bounds[0] + summary_bounds[2] <= rail_bounds[0] + rail_bounds[2] + 0.01,
+            f"inspector summaries exceed detail rail horizontally: {summary_bounds}")
+    if size[0] < 1200:
+        require(contains(rail_bounds, summary_bounds),
+                f"compact inspector summaries exceed detail rail: "
+                f"{rail_bounds} / {summary_bounds}")
+    require(not overlaps(action_bounds, summary_bounds),
+            f"reading actions overlap inspector summaries: {action_bounds} / {summary_bounds}")
+
+    detail_title = [element for element in tree["elements"]
+                    if element.get("role") == "text"
+                    and element.get("path", "").startswith(article_path)
+                    and TITLE_FRAGMENT in element.get("text", "")]
+    require(len(detail_title) == 1, "expected one mixed-language article detail title")
+    title_bounds = element_bounds(detail_title[0], "article detail title")
+    require(title_bounds[0] >= rail_bounds[0] - 0.01
+            and title_bounds[0] + title_bounds[2] <= rail_bounds[0] + rail_bounds[2] + 0.01,
+            f"article title exceeds detail rail horizontally: {title_bounds}")
+    require(not overlaps(title_bounds, summary_bounds),
+            f"article title overlaps inspector summaries: {title_bounds} / {summary_bounds}")
+    return {"scroll_container": "workspace-content" if size[0] < 1200 else "detail-inspector",
+            "actions": action_bounds, "summaries": summary_bounds,
+            "article_title": title_bounds}
+
+
 def tree_checks(path, size):
     tree = json.loads(path.read_text(encoding="utf-8"))
     require(tree.get("viewport") == [float(size[0]), float(size[1])], "wrong viewport")
@@ -63,7 +165,8 @@ def tree_checks(path, size):
     require(isinstance(elements, list), "missing tree elements")
     by_key = {e.get("key"): e for e in elements if isinstance(e.get("key"), str)}
     for key in ("workspace-feed", "workspace-hero", "feed-items", "feed-rows",
-                "detail-inspector", "article-detail", ROW_KEY, "detail-open"):
+                "detail-inspector", "article-detail", "article-reading-toolbar",
+                "inspector-summaries", ROW_KEY, "detail-open"):
         require(key in by_key, f"missing key {key}")
         rect = by_key[key].get("rect")
         require(isinstance(rect, list) and len(rect) == 4 and rect[2] > 0 and rect[3] > 0,
@@ -73,10 +176,12 @@ def tree_checks(path, size):
     require(TITLE_FRAGMENT in label and SOURCE_FRAGMENT in label, "ArticleRow label lost text")
     require(row.get("role") == "article" and row.get("focusable") is True,
             "ArticleRow semantics missing")
+    row_geometry = validate_row_text_geometry(elements, row)
     all_text = "\n".join(str(e.get("text", "")) + "\n" + str(e.get("label", ""))
                         for e in elements)
     require(TITLE_FRAGMENT in all_text and SOURCE_FRAGMENT in all_text,
             "tree did not retain mixed-language text")
+    detail_geometry = validate_detail_summary_geometry(tree, by_key, size)
     feed = by_key["feed-items"]["rect"]
     detail = by_key["detail-inspector"]["rect"]
     if size[0] < 1200:
@@ -87,7 +192,9 @@ def tree_checks(path, size):
                 ROW_KEY, "detail-open"):
         rect = by_key[key]["rect"]
         require(rect[0] + rect[2] <= size[0] + 0.01, f"horizontal overflow {key}")
-    return {"row": row["rect"], "detail": detail, "warnings": tree.get("warnings")}
+    return {"row": row["rect"], "row_text": row_geometry,
+            "detail": detail, "detail_summary": detail_geometry,
+            "warnings": tree.get("warnings")}
 
 
 def capture(root, binary, out, scratch, size, theme):

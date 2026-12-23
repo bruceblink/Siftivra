@@ -5,11 +5,11 @@ use siftivra_core::reading::ReadingStatus;
 
 use crate::design_system::ThemeTokens;
 use crate::state::{FEED_ROW_HEIGHT, State};
-use crate::ui_kit::{ControlSemantics, focus_ring, icon_button};
+use crate::ui_kit::{ControlSemantics, button, focus_ring};
 
-const ROW_METADATA_STYLE: TextStyle = TextStyle::new(15.0, 400.0);
-const ROW_TITLE_STYLE: TextStyle = TextStyle::new(20.0, 600.0);
-const ROW_SUBTITLE_STYLE: TextStyle = TextStyle::new(15.0, 400.0);
+const ROW_METADATA_STYLE: TextStyle = TextStyle::new(12.0, 400.0);
+const ROW_TITLE_STYLE: TextStyle = TextStyle::new(16.0, 600.0);
+const ROW_SUBTITLE_STYLE: TextStyle = TextStyle::new(11.5, 400.0);
 
 #[derive(Clone, Copy)]
 struct ReadingActionContext {
@@ -80,7 +80,6 @@ fn reading_action_button(
     item_id: &str,
     action: &str,
     label: &str,
-    display: &str,
     status: ReadingStatus,
     context: ReadingActionContext,
 ) -> El {
@@ -102,13 +101,13 @@ fn reading_action_button(
         pressed: false,
         loading: false,
     };
-    let button = icon_button(
+    let button = button(
         format!("reading-{action}-{item_id}"),
-        display,
         label,
         theme,
         semantics,
-    );
+    )
+    .size(88.0, 32.0);
     let button = focus_ring(button, theme, active);
     button.on_press(move |state: &mut State| {
         state.set_reading_status(&item_id, status);
@@ -150,28 +149,25 @@ pub(crate) fn feed_item_row(
         ReadingStatus::Saved
     };
     let status_label = reading_status_label(reading_status);
-    let content = col().w_full().grow(1.0).gap(3.0).padding(10.0);
-    let mut metadata_row = row().w_full().gap(6.0).center_y().child(
+    let content = col().w_full().grow(1.0).shrink().min_w(0.0);
+    let mut metadata_row = row().w_full().h(32.0).gap(6.0).center_y().child(
         text(format!(
-            "Source: {} · Time: {} · Status: {status_label}",
+            "{} · {} · {status_label}",
             source_names(item),
             item.published_at,
         ))
         .grow(1.0)
         .font(ROW_METADATA_STYLE)
         .color(theme.text_secondary)
-        .wrap_anywhere(),
+        .shrink()
+        .min_w(0.0)
+        .truncate(),
     );
     if selected {
         metadata_row = metadata_row.child(reading_action_button(
             &item.id,
             "save",
             save_label,
-            if reading_status == ReadingStatus::Saved {
-                "★"
-            } else {
-                "☆"
-            },
             save_status,
             ReadingActionContext {
                 current_status: reading_status,
@@ -180,12 +176,16 @@ pub(crate) fn feed_item_row(
         ));
     }
     let content = content
+        .gap(2.0)
+        .px(10.0)
+        .py(6.0)
         .child(metadata_row)
         .child(
             text(item.title.clone())
                 .font(ROW_TITLE_STYLE)
                 .color(theme.text)
-                .wrap_anywhere(),
+                .wrap_anywhere()
+                .max_lines(2),
         )
         .child(
             text(row_subtitle(item))

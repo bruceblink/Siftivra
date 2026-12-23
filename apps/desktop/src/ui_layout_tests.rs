@@ -401,7 +401,7 @@ fn empty_feed_states_explain_offline_empty_result_filters_and_failures() {
     let mut state = State::default();
     assert_eq!(
         empty_state_label(&state),
-        Some("No articles yet. Refresh the local fixture or connect to a service.")
+        Some("No articles yet. Refresh to load sample articles or connect to a service.")
     );
 
     state.status = FeedStatus::Refreshed;

@@ -1,25 +1,24 @@
 use rune::tok::{TextStyle, type_};
-use rune::{El, col, el, row, text};
+use rune::{El, col, el, icon, row, text};
 use siftivra_core::feed::FeedItem;
 use siftivra_core::reading::ReadingStatus;
 
 use crate::design_system::ThemeTokens;
 use crate::feed::{SourceOption, load_remote_history_snapshot};
 use crate::state::{State, Workspace};
-use crate::ui_kit::{ControlSemantics, button};
+use crate::ui_kit::{ControlSemantics, button, icons};
 
 use super::super::source_summary;
 use super::status_message;
 
 const SOURCE_BUTTON_DISPLAY_CHARS: usize = 20;
-const SUMMARY_DISPLAY_CHARS: usize = 28;
-const BRAND_STYLE: TextStyle = TextStyle::new(32.0, 700.0);
-const NAV_STYLE: TextStyle = TextStyle::new(17.0, 500.0);
+const SUMMARY_SOURCE_DISPLAY_CHARS: usize = 12;
+const NAV_STYLE: TextStyle = TextStyle::new(13.0, 500.0);
 const SECTION_STYLE: TextStyle = TextStyle::new(13.0, 600.0);
-const SOURCE_STYLE: TextStyle = TextStyle::new(15.0, 400.0);
-const HERO_TITLE_STYLE: TextStyle = TextStyle::new(34.0, 600.0);
-const HERO_BODY_STYLE: TextStyle = TextStyle::new(18.0, 400.0);
-const TAB_STYLE: TextStyle = TextStyle::new(16.0, 500.0);
+const SOURCE_STYLE: TextStyle = TextStyle::new(13.0, 400.0);
+const HERO_TITLE_STYLE: TextStyle = TextStyle::new(27.0, 600.0);
+const HERO_BODY_STYLE: TextStyle = TextStyle::new(14.0, 400.0);
+const STATUS_STYLE: TextStyle = TextStyle::new(12.5, 400.0);
 
 fn bounded_display_label(value: &str, max_chars: usize) -> String {
     let mut chars = value.chars();
@@ -45,11 +44,12 @@ pub(super) fn source_button(source: &SourceOption, state: &State, theme: ThemeTo
         .h(34.0)
         .w_full()
         .px(10.0)
+        .gap(8.0)
         .center_y()
         .radius(7.0)
         .fill(if selected { theme.selected } else { theme.card })
         .on_press(move |state: &mut State| state.selected_source = source_id.clone())
-        .child(text("●").color(theme.accent))
+        .child(icon(&icons::NEWSPAPER, 14.0).color(theme.accent))
         .child(
             text(bounded_display_label(
                 &source.name,
@@ -72,11 +72,16 @@ fn source_button_label(name: &str, selected: bool) -> String {
 }
 
 pub(super) fn workspace_nav_button(
-    icon: &str,
+    icon_asset: &'static rune::Icon,
     label: &str,
     active: bool,
     theme: ThemeTokens,
 ) -> El {
+    let display_label = match label {
+        "History archive" => "History",
+        "Reading list" => "Reading",
+        other => other,
+    };
     let text_color = theme.text;
     row()
         .key(workspace_nav_key(label))
@@ -87,17 +92,18 @@ pub(super) fn workspace_nav_button(
         .a11y_selected(active)
         .h(38.0)
         .w_full()
-        .px(10.0)
+        .px(8.0)
+        .gap(8.0)
         .center_y()
         .radius(7.0)
         .fill(if active { theme.selected } else { theme.card })
+        .child(icon(icon_asset, 16.0).color(theme.text_secondary))
         .child(
-            text(format!("{icon}  {label}"))
+            text(display_label)
                 .font(NAV_STYLE)
                 .color(text_color)
-                .shrink()
                 .min_w(0.0)
-                .truncate(),
+                .wrap_anywhere(),
         )
 }
 
@@ -118,17 +124,6 @@ fn workspace_nav_label(label: &str, active: bool) -> String {
     } else {
         format!("Open {label} workspace")
     }
-}
-
-pub(super) fn pill(label: impl Into<String>, active: bool, theme: ThemeTokens) -> El {
-    let text_color = theme.text;
-    row()
-        .h(28.0)
-        .px(10.0)
-        .center_y()
-        .radius(999.0)
-        .fill(if active { theme.selected } else { theme.bg })
-        .child(text(label.into()).font(TAB_STYLE).color(text_color))
 }
 
 pub(super) fn workspace_copy(workspace: Workspace) -> (&'static str, &'static str, &'static str) {
@@ -166,6 +161,8 @@ pub(super) fn refresh_action(state: &State, theme: ThemeTokens) -> El {
             ControlSemantics::interactive(),
         )
         .label("Search remote history (explicit opt-in)")
+        .w(152.0)
+        .h(34.0)
         .on_press(|state: &mut State| {
             let query = state.history_query.text.clone();
             state.begin_history_refresh_with_snapshot(query, load_remote_history_snapshot);
@@ -180,7 +177,10 @@ pub(super) fn refresh_action(state: &State, theme: ThemeTokens) -> El {
     } else {
         "Refresh unavailable"
     };
-    let refresh_button = button("refresh", "↻ Refresh", theme, semantics).label(label);
+    let refresh_button = button("refresh", "Refresh", theme, semantics)
+        .label(label)
+        .w(108.0)
+        .h(34.0);
     if enabled {
         refresh_button.on_press(|state: &mut State| {
             if state.workspace == Workspace::Discover {
@@ -215,7 +215,7 @@ pub(super) fn hero_panel(
     stack_rows: bool,
 ) -> El {
     let (title, eyebrow, description) = workspace_copy(state.workspace);
-    let mut title_block = col().gap(2.0).shrink().min_w(0.0);
+    let mut title_block = col().grow(1.0).shrink().min_w(0.0).gap(2.0);
     if !eyebrow.is_empty() {
         title_block = title_block.child(
             text(eyebrow)
@@ -224,74 +224,73 @@ pub(super) fn hero_panel(
         );
     }
     let title_block = title_block
-        .child(text(title).font(HERO_TITLE_STYLE).color(theme.text))
+        .child(
+            text(title)
+                .font(HERO_TITLE_STYLE)
+                .color(theme.text)
+                .wrap_anywhere(),
+        )
         .child(
             text(description)
                 .font(HERO_BODY_STYLE)
                 .color(theme.text_secondary)
-                .w_full()
-                .shrink()
                 .min_w(0.0)
                 .wrap_anywhere(),
         );
     let heading = if stack_rows {
-        col()
+        col().w_full().gap(6.0).child(title_block).child(
+            row()
+                .w_full()
+                .justify_end()
+                .child(refresh_action(state, theme)),
+        )
+    } else {
+        row()
             .w_full()
             .gap(10.0)
             .child(title_block)
-            .child(refresh_action(state, theme).w_full())
-    } else {
-        row()
-            .w_full()
-            .gap(10.0)
-            .child(title_block.grow(1.0).shrink().min_w(0.0))
             .child(refresh_action(state, theme))
     };
     let status_label = bounded_status_label(state);
-    let tabs = row().gap(5.0).children([
-        pill("All", true, theme),
-        pill("Unread", false, theme),
-        pill("Latest", false, theme),
-    ]);
-    let status = pill(
-        format!("{visible_count} visible · {status_label}"),
-        false,
-        theme,
-    );
-    let status_pills_key = if matches!(state.workspace, Workspace::Feed | Workspace::Discover) {
-        "feed-toolbar"
-    } else {
-        "feed-status"
-    };
-    let status_pills = if stack_rows {
-        col()
-            .key(status_pills_key)
-            .w_full()
-            .gap(5.0)
-            .child(tabs.w_full())
-            .child(status)
-    } else {
-        row()
-            .key(status_pills_key)
-            .w_full()
-            .gap(5.0)
-            .children([tabs, status])
-    };
+    let status = row()
+        .key(
+            if matches!(state.workspace, Workspace::Feed | Workspace::Discover) {
+                "feed-toolbar"
+            } else {
+                "feed-status"
+            },
+        )
+        .w_full()
+        .min_w(0.0)
+        .child(
+            text(format!("{visible_count} visible · {status_label}"))
+                .font(STATUS_STYLE)
+                .color(theme.text_secondary)
+                .wrap_anywhere(),
+        );
     col()
         .key("workspace-hero")
         .w_full()
-        .padding(12.0)
-        .gap(8.0)
+        .padding(10.0)
+        .gap(6.0)
         .radius(0.0)
         .border(0.0, theme.separator)
         .fill(theme.bg)
         .child(heading)
-        .child(status_pills)
+        .child(status)
 }
 
 fn bounded_status_label(state: &State) -> String {
     const MAX_STATUS_CHARS: usize = 40;
-    let label = status_message(state);
+    let label = match (&state.workspace, &state.status) {
+        (Workspace::Feed, crate::feed::FeedStatus::Idle) => {
+            "Offline · No service connected".to_owned()
+        }
+        (Workspace::Feed, crate::feed::FeedStatus::Refreshed) => {
+            "Sample articles loaded".to_owned()
+        }
+        _ => status_message(state),
+    };
     let mut chars = label.chars();
     let bounded = chars.by_ref().take(MAX_STATUS_CHARS).collect::<String>();
     if chars.next().is_some() {
@@ -357,43 +356,51 @@ pub(super) fn history_event_panel(state: &State, theme: ThemeTokens) -> El {
     panel
 }
 
-fn summary_row(label: String, count: usize, theme: ThemeTokens) -> El {
-    let display = bounded_display_label(&format!("{label} · {count}"), SUMMARY_DISPLAY_CHARS);
-    row()
-        .w_full()
-        .h(40.0)
-        .px(12.0)
-        .center_y()
-        .radius(10.0)
-        .fill(theme.bg)
-        .child(text(display).color(theme.text).wrap_anywhere())
-}
-
 pub(super) fn summary_panel(items: &[FeedItem], theme: ThemeTokens) -> El {
-    let summaries = source_summary(items);
+    let summaries = source_summary(items)
+        .into_iter()
+        .take(6)
+        .collect::<Vec<_>>();
     let mut panel = col()
         .key("source-summary")
-        .w_full()
+        .grow(1.0)
+        .min_w(0.0)
         .shrink()
-        .min_w(200.0)
-        .padding(16.0)
-        .gap(10.0)
-        .radius(16.0)
+        .min_h(68.0)
+        .padding(10.0)
+        .gap(5.0)
+        .radius(10.0)
         .border(1.0, theme.separator)
         .fill(theme.card)
         .child(
-            row().w_full().gap(6.0).children([
-                text("Source distribution")
-                    .font(type_::BODY)
-                    .color(theme.text),
-                text(format!("{} visible", items.len())).color(theme.text_secondary),
+            row().w_full().center_y().justify_between().children([
+                text("Sources").font(type_::LABEL).color(theme.text),
+                text(format!("{} visible", items.len()))
+                    .font(STATUS_STYLE)
+                    .color(theme.text_secondary),
             ]),
         );
     if summaries.is_empty() {
-        return panel.child(text("No sources yet").color(theme.text_secondary));
+        return panel.child(
+            text("No sources yet")
+                .font(STATUS_STYLE)
+                .color(theme.text_secondary),
+        );
     }
-    for (source, count) in summaries.into_iter().take(6) {
-        panel = panel.child(summary_row(source, count, theme));
+    for source_pair in summaries.chunks(2) {
+        let sources = source_pair.iter().map(|(source, count)| {
+            text(format!(
+                "{} · {count}",
+                bounded_display_label(source, SUMMARY_SOURCE_DISPLAY_CHARS)
+            ))
+            .label(format!("{source} · {count}"))
+            .grow(1.0)
+            .min_w(0.0)
+            .font(STATUS_STYLE)
+            .color(theme.text_secondary)
+            .wrap_anywhere()
+        });
+        panel = panel.child(row().w_full().gap(8.0).children(sources));
     }
     panel
 }
@@ -408,29 +415,25 @@ pub(super) fn reading_summary(items: &[FeedItem], state: &State, theme: ThemeTok
             ReadingStatus::Unread => {}
         }
     }
+    let metrics = counts.into_iter().map(|(label, count)| {
+        text(format!("{label} {count}"))
+            .font(STATUS_STYLE)
+            .color(theme.text_secondary)
+            .wrap_anywhere()
+    });
     col()
         .key("reading-summary")
-        .w_full()
+        .grow(1.0)
+        .min_w(0.0)
         .shrink()
-        .min_w(200.0)
-        .padding(16.0)
-        .gap(10.0)
-        .radius(16.0)
+        .min_h(68.0)
+        .padding(10.0)
+        .gap(5.0)
+        .radius(10.0)
         .border(1.0, theme.separator)
         .fill(theme.card)
-        .child(text("Reading state").font(type_::BODY).color(theme.text))
-        .children(
-            counts
-                .into_iter()
-                .map(|(label, count)| summary_row(label.to_owned(), count, theme)),
-        )
-}
-
-pub(super) fn brand(theme: ThemeTokens) -> El {
-    col()
-        .w_full()
-        .gap(2.0)
-        .child(text("Siftivra").font(BRAND_STYLE).color(theme.text))
+        .child(text("Reading").font(type_::LABEL).color(theme.text))
+        .child(row().w_full().gap(8.0).children(metrics))
 }
 
 #[cfg(test)]

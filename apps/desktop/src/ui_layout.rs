@@ -3,9 +3,7 @@ use crate::design_system::ThemeTokens;
 use crate::feed::FeedStatus;
 use crate::reading_ui::feed_item_row;
 use crate::state::{FEED_ROW_HEIGHT, PersistenceState, State, Workspace};
-use crate::ui_kit::{
-    ControlSemantics, NoticeTone, icon_button, status_notice as kit_status_notice, text_field,
-};
+use crate::ui_kit::{NoticeTone, status_notice as kit_status_notice, text_field};
 use rune::tok;
 use rune::{Cx, El, GrowthSpec, ScrollSpec, col, el, row, text};
 use siftivra_core::feed::FeedItem;
@@ -18,14 +16,16 @@ mod ui_detail_components;
 mod ui_geometry;
 #[path = "ui_sidebar.rs"]
 mod ui_sidebar;
-use ui_components::{
-    hero_panel, history_event_panel, pill, reading_summary, summary_panel, workspace_copy,
-};
+use ui_components::{hero_panel, history_event_panel, reading_summary, summary_panel};
 use ui_detail_components::detail_panel;
 use ui_geometry::{
     MAIN_PADDING, ResponsiveGeometry, WORKSPACE_GAP, responsive_geometry, toolbar_stacks,
 };
 use ui_sidebar::sidebar;
+
+const INITIAL_FEED_EMPTY_STATE: &str =
+    "No articles yet. Refresh to load sample articles or connect to a service.";
+
 fn visible_items_for_view(state: &State) -> Arc<Vec<FeedItem>> {
     Arc::new(
         filtered_items_for_state(state)
@@ -125,7 +125,7 @@ fn empty_state_label(state: &State) -> Option<&'static str> {
                 Some("No history results yet. Enter a query and search the selected service.")
             }
             (Workspace::Feed | Workspace::Discover, FeedStatus::Idle) => {
-                Some("No articles yet. Refresh the local fixture or connect to a service.")
+                Some(INITIAL_FEED_EMPTY_STATE)
             }
             (Workspace::Feed | Workspace::Discover, FeedStatus::Refreshed) => {
                 Some("No articles are available in the local feed.")
@@ -177,12 +177,7 @@ fn status_notice(state: &State, theme: ThemeTokens) -> Option<El> {
     Some(kit_status_notice("status-notice", label, tone, theme))
 }
 
-fn toolbar(
-    state: &State,
-    filter_status: String,
-    theme: ThemeTokens,
-    stack_rows: bool,
-) -> Option<El> {
+fn toolbar(state: &State, filter_status: String, theme: ThemeTokens) -> Option<El> {
     let retry_persistence_button = (state.persistence_state == PersistenceState::Unavailable
         && state.persistence_path.is_some())
     .then(|| {
@@ -210,64 +205,101 @@ fn toolbar(
         )
         .w_full()
         .h(36.0)
+        .px(10.0)
+        .py(6.0)
+        .color(theme.text)
+        .radius(8.0)
+        .border(1.0, theme.separator)
+        .fill(theme.card)
         .on_edit(|state: &mut State| &mut state.history_query)
     });
-    let remote_access_label = (state.workspace == Workspace::Feed)
-        .then(|| text("Local feed · remote opt-in in sidebar").color(theme.text_secondary));
     let mut action_buttons = Vec::new();
     if let Some(retry_persistence_button) = retry_persistence_button {
         action_buttons.push(retry_persistence_button);
     }
     if matches!(state.workspace, Workspace::Feed | Workspace::Discover) {
-        return (!action_buttons.is_empty())
-            .then(|| row().w_full().gap(8.0).children(action_buttons));
-    }
-    let scope_row = {
-        let label = text("Scope").color(theme.text_secondary);
-        let workspace = pill(workspace_copy(state.workspace).0, true, theme);
-        let source = pill(
-            format!("Source · {}", state.selected_source_name()),
-            false,
-            theme,
-        );
-        let status = text(filter_status).color(theme.text_secondary);
-        if stack_rows {
-            col()
-                .w_full()
-                .gap(5.0)
-                .child(row().w_full().gap(7.0).children([label, workspace, source]))
-                .child(status)
-        } else {
+        return (!action_buttons.is_empty()).then(|| {
             row()
                 .w_full()
-                .gap(7.0)
-                .children([label, workspace, source, status])
-        }
-    };
-    let filter_row = {
-        let label = text("Filters").color(theme.text_secondary);
-        let hint = text("Use the search field above to filter titles or sources")
-            .color(theme.text_secondary);
-        if stack_rows {
-            col().w_full().gap(4.0).children([label, hint])
-        } else {
-            row().w_full().gap(7.0).children([label, hint])
-        }
-    };
+                .h(40.0)
+                .center_y()
+                .gap(8.0)
+                .children(action_buttons)
+        });
+    }
+    let status = text(filter_status)
+        .w_full()
+        .min_w(0.0)
+        .color(theme.text_secondary)
+        .wrap_anywhere();
     Some(
         col()
             .key("feed-toolbar")
             .w_full()
-            .padding(4.0)
-            .gap(4.0)
+            .padding(6.0)
+            .gap(6.0)
             .radius(0.0)
             .border(0.0, theme.separator)
             .fill(theme.bg)
-            .child(scope_row)
-            .child(filter_row)
-            .children(remote_access_label)
+            .child(status)
             .children(history_query_input)
             .child(row().gap(8.0).children(action_buttons)),
+    )
+}
+
+fn feed_rows(items: Arc<Vec<FeedItem>>, selected_id: Option<String>, theme: ThemeTokens) -> El {
+    let item_keys = Arc::clone(&items);
+    let item_rows = items;
+    col()
+        .key("feed-rows")
+        .w_full()
+        .growth(GrowthSpec::default())
+        .virtual_rows(
+            item_keys.len(),
+            FEED_ROW_HEIGHT as f32,
+            move |_: &State, index| format!("item-{}", item_keys[index].id).into(),
+            move |state: &State, index| {
+                feed_item_row(&item_rows[index], selected_id.as_deref(), state, theme)
+            },
+        )
+}
+
+fn empty_state_panel(state: &State, theme: ThemeTokens) -> Option<El> {
+    let empty_label = empty_state_label(state)?;
+    let (title, hint) = if empty_label == INITIAL_FEED_EMPTY_STATE {
+        let (title, hint) = empty_label.split_once(". ").unwrap_or((empty_label, ""));
+        (title, Some(hint))
+    } else {
+        (empty_label, None)
+    };
+    let mut copy = col()
+        .w_full()
+        .min_w(0.0)
+        .padding(20.0)
+        .gap(5.0)
+        .center()
+        .child(
+            text(title)
+                .font(tok::type_::TITLE)
+                .color(theme.text)
+                .wrap_anywhere(),
+        );
+    if let Some(hint) = hint {
+        copy = copy.child(
+            text(hint)
+                .font(tok::type_::BODY)
+                .color(theme.text_secondary)
+                .wrap_anywhere(),
+        );
+    }
+    Some(
+        row()
+            .key("empty-state")
+            .w_full()
+            .grow(1.0)
+            .min_h(160.0)
+            .center()
+            .child(copy),
     )
 }
 
@@ -280,42 +312,20 @@ fn feed_panel(
     let compact_width = geometry.layout.compact_width;
     let stack_toolbar_rows = toolbar_stacks(geometry.layout, geometry.feed_width);
     let visible_count = visible_items.len();
-    let selected_id = state.selected_item.clone();
-    let item_keys = Arc::clone(&visible_items);
-    let item_rows = Arc::clone(&visible_items);
     let scroll_items = Arc::clone(&visible_items);
     let feed_scope = format!(
         "{:?}|{}|{}",
         state.workspace, state.selected_source, state.filter_text.text
     );
-    let feed_rows = col()
-        .key("feed-rows")
-        .w_full()
-        .growth(GrowthSpec::default())
-        .virtual_rows(
-            visible_count,
-            FEED_ROW_HEIGHT as f32,
-            move |_: &State, index| format!("item-{}", item_keys[index].id).into(),
-            move |state: &State, index| {
-                feed_item_row(&item_rows[index], selected_id.as_deref(), state, theme)
-            },
-        );
-    let empty_state = (visible_items.is_empty())
-        .then(|| empty_state_label(state))
-        .flatten()
-        .map(|empty_label| {
-            col()
-                .key("empty-state")
-                .w_full()
-                .padding(24.0)
-                .center()
-                .child(
-                    text(empty_label)
-                        .w_full()
-                        .color(theme.text_secondary)
-                        .wrap_anywhere(),
-                )
-        });
+    let feed_rows = feed_rows(
+        Arc::clone(&visible_items),
+        state.selected_item.clone(),
+        theme,
+    );
+    let empty_state = visible_items
+        .is_empty()
+        .then(|| empty_state_panel(state, theme))
+        .flatten();
     let status = filter_status(state, visible_count);
     let mut panel = col()
         .grow(1.0)
@@ -324,7 +334,7 @@ fn feed_panel(
         .gap(6.0)
         .child(hero_panel(state, visible_count, theme, stack_toolbar_rows))
         .children(status_notice(state, theme))
-        .children(toolbar(state, status, theme, stack_toolbar_rows))
+        .children(toolbar(state, status, theme))
         .child(
             col()
                 .key("feed-items")
@@ -367,15 +377,22 @@ fn right_rail(
     let mut rail = col()
         .key("detail-inspector")
         .w(geometry.detail_width)
-        .shrink()
         .min_w(200.0)
-        .gap(0.0)
+        .gap(10.0)
         .child(detail_panel(selected_item, state, theme))
         .children(
             (state.workspace == Workspace::History).then(|| history_event_panel(state, theme)),
         )
-        .child(reading_summary(visible_items, state, theme))
-        .child(summary_panel(visible_items, theme));
+        .child(
+            row()
+                .key("inspector-summaries")
+                .w_full()
+                .gap(10.0)
+                .children([
+                    reading_summary(visible_items, state, theme),
+                    summary_panel(visible_items, theme),
+                ]),
+        );
     if compact_width {
         // Give compact inspector cards a measurable outer scroll height.
         let min_height = if state.workspace == Workspace::History {
@@ -385,42 +402,9 @@ fn right_rail(
         };
         rail = rail.w_full().min_w(0.0).min_h(min_height);
     } else {
-        rail = rail.h_full();
+        rail = rail.shrink().h_full().scroll(ScrollSpec::default());
     }
     rail
-}
-
-fn topbar(state: &State, theme: ThemeTokens, compact_width: bool) -> El {
-    let (title, _, description) = workspace_copy(state.workspace);
-    let title_block = col()
-        .gap(2.0)
-        .child(text(title).font(tok::type_::TITLE).color(theme.text))
-        .child(text(description).color(theme.text_secondary));
-    let theme_toggle = icon_button(
-        "theme-toggle",
-        if state.appearance.is_dark() {
-            "☀"
-        } else {
-            "☾"
-        },
-        state.appearance.toggle_label(),
-        theme,
-        ControlSemantics::interactive(),
-    )
-    .on_press(|state: &mut State| state.toggle_appearance());
-    let mut bar = row().w_full().gap(10.0).center_y();
-    if !matches!(state.workspace, Workspace::Feed | Workspace::Discover) {
-        bar = bar.child(title_block);
-    }
-    if !compact_width && !matches!(state.workspace, Workspace::Feed | Workspace::Discover) {
-        bar = bar.child(
-            col()
-                .grow(1.0)
-                .center()
-                .child(text("Siftivra / LatestNews reference").color(theme.text_secondary)),
-        );
-    }
-    bar.child(theme_toggle)
 }
 
 fn workspace_layout(
@@ -461,14 +445,10 @@ fn workspace_layout(
 fn window_chrome(theme: ThemeTokens) -> El {
     row()
         .key("window-chrome")
-        .role("banner")
         .w_full()
-        .h(64.0)
-        .px(12.0)
-        .center_y()
-        .justify_center()
+        .h(36.0)
+        .window_drag()
         .fill(theme.chrome)
-        .child(text("Siftivra").color(theme.text_secondary))
 }
 
 pub(crate) fn view(state: &State, cx: &mut Cx<State>) -> El {
@@ -480,9 +460,7 @@ pub(crate) fn view(state: &State, cx: &mut Cx<State>) -> El {
         .h_full()
         .min_w(0.0)
         .padding(MAIN_PADDING)
-        .gap(14.0)
         .fill(theme.bg)
-        .child(topbar(state, theme, geometry.layout.compact_width))
         .child(workspace_layout(state, &visible_items, theme, geometry));
     let body = row()
         .w_full()

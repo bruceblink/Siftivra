@@ -166,6 +166,19 @@ def require_control(by_key, key, *, role, focusable=True, disabled=False,
                 f"missing label text for {key}: {element.get('label')}")
 
 
+def require_inside(bounds, key, parent, parent_key, workspace):
+    require(bounds[0] >= parent[0] - 0.01
+            and bounds[0] + bounds[2] <= parent[0] + parent[2] + 0.01
+            and bounds[1] >= parent[1] - 0.01
+            and bounds[1] + bounds[3] <= parent[1] + parent[3] + 0.01,
+            f"{key} outside {parent_key} for {workspace}: {bounds}")
+
+
+def require_visible(bounds, key, viewport_height, workspace):
+    require(bounds[1] >= 0.0 and bounds[1] + bounds[3] <= viewport_height + 0.01,
+            f"{key} outside visible window for {workspace}: {bounds}")
+
+
 def validate_workspace_navigation(by_key, workspace):
     """Require stable sidebar keys and exactly one selected workspace."""
     selected_key = WORKSPACE_NAV_KEYS[workspace]
@@ -263,6 +276,73 @@ def validate_action_semantics(by_key, workspace):
                         disabled=True, label_contains="Refresh unavailable")
 
 
+def validate_sidebar_theme_layout(tree, by_key, theme, workspace):
+    """Check sidebar theme-toggle placement, target label, and full visibility."""
+    for key in ("workspace-sidebar", "theme-toggle"):
+        require(key in by_key, f"missing {key} for sidebar theme layout in {workspace}")
+    sidebar = rect(by_key["workspace-sidebar"], "workspace-sidebar")
+    toggle_element = by_key["theme-toggle"]
+    toggle = rect(toggle_element, "theme-toggle")
+    require(toggle[2] >= 32.0 and toggle[3] >= 32.0,
+            f"theme toggle is smaller than its 32px hit target for {workspace}: {toggle}")
+    require_inside(toggle, "theme toggle", sidebar, "sidebar", workspace)
+
+    viewport = tree.get("viewport")
+    require(isinstance(viewport, list) and len(viewport) == 2
+            and isinstance(viewport[1], (int, float)),
+            f"missing viewport height for {workspace}")
+    require_visible(toggle, "theme toggle", viewport[1], workspace)
+
+    next_theme = "dark" if theme == "light" else "light"
+    expected_label = f"Switch to {next_theme} theme"
+    require_control(by_key, "theme-toggle", role="button")
+    require(toggle_element.get("label") == expected_label,
+            f"theme toggle names the wrong target for {workspace}")
+
+    require("sidebar-brand-row" in by_key,
+            f"missing sidebar-brand-row for sidebar theme layout in {workspace}")
+    brand_row = rect(by_key["sidebar-brand-row"], "sidebar-brand-row")
+    require_inside(brand_row, "sidebar brand row", sidebar, "sidebar", workspace)
+    require_visible(brand_row, "sidebar brand row", viewport[1], workspace)
+
+    brand_titles = [
+        element for element in tree["elements"]
+        if element.get("text") == "Siftivra"
+        and "workspace-sidebar/" in element.get("path", "")
+        and "sidebar-brand-row" in element.get("path", "")
+    ]
+    require(len(brand_titles) == 1,
+            f"expected one Siftivra title in brand row for {workspace}")
+    brand_title = rect(brand_titles[0], "sidebar brand title")
+    require_inside(brand_title, "brand title", brand_row, "sidebar brand row", workspace)
+    require_inside(toggle, "theme toggle", brand_row, "sidebar brand row", workspace)
+
+    title_center_y = brand_title[1] + brand_title[3] / 2
+    toggle_center_y = toggle[1] + toggle[3] / 2
+    require(brand_title[0] + brand_title[2] <= toggle[0] + 0.01
+            and abs(title_center_y - toggle_center_y) <= 2.0,
+            f"theme toggle is not aligned to the right of sidebar brand for {workspace}")
+
+    require("global-search" in by_key,
+            f"missing global-search for sidebar theme layout in {workspace}")
+    search = rect(by_key["global-search"], "global-search")
+    require(search[1] >= brand_row[1] + brand_row[3] - 0.01,
+            f"global search overlaps the sidebar brand row for {workspace}")
+    require_inside(search, "global search", sidebar, "sidebar", workspace)
+    require_visible(search, "global search", viewport[1], workspace)
+    return {"sidebar_brand_row": brand_row, "theme_toggle": toggle}
+
+
+def validate_workspace_top_alignment(by_key, workspace):
+    """Keep workspace content near the top of the sidebar and window."""
+    sidebar = rect(by_key["workspace-sidebar"], "workspace-sidebar")
+    hero = rect(by_key["workspace-hero"], "workspace-hero")
+    offset = hero[1] - sidebar[1]
+    require(-0.01 <= offset <= 24.0,
+            f"workspace starts too far below sidebar top for {workspace}: {offset:.2f}px")
+    return {"workspace_hero": hero, "top_offset": round(offset, 2)}
+
+
 def validate_geometry(tree, by_key, size, workspace):
     viewport_width = float(size[0])
     sidebar = rect(by_key["workspace-sidebar"], "workspace-sidebar")
@@ -341,6 +421,8 @@ def capture(root, binary, out, scratch, workspace, scene, size, theme):
     validate_workspace_navigation(by_key, workspace)
     validate_source_controls(tree, by_key, workspace)
     validate_action_semantics(by_key, workspace)
+    sidebar_layout = validate_sidebar_theme_layout(tree, by_key, theme, workspace)
+    workspace_top = validate_workspace_top_alignment(by_key, workspace)
     geometry = validate_geometry(tree, by_key, size, workspace)
     entry = {
         "id": label,
@@ -350,6 +432,8 @@ def capture(root, binary, out, scratch, workspace, scene, size, theme):
         "logical_size": list(size),
         "image": image,
         "geometry": geometry,
+        "sidebar_theme_layout": sidebar_layout,
+        "workspace_top_alignment": workspace_top,
         "status": "PASS",
     }
     write_json(directory / "metadata.json", entry)
