@@ -1139,3 +1139,40 @@ docker compose -p siftivra-scope-check -f /var/folders/w4/9yt8jwwd0_55l5fcs1j14h
 ```
 
 回退该实现可以运行 `git revert 142c32e2c643d42b5209de5ad96eb531add97e33`。
+
+## 2026-12-24 阅读状态按服务端点隔离
+
+代码候选 `0a1e693c459613e172475f33852ed6b89d568bed` 将远端文章的阅读状态按规范化服务地址分开。服务地址以 `desktop-endpoint-v1:` 和 SHA-256 摘要构成范围标识。完整或陈旧的 Feed 响应、成功的 History 搜索，以及已经验证的 History 缓存恢复，会使用对应服务的范围。只编辑服务地址、部分响应或失败响应时，应用保留当前显示内容的阅读范围。来源目录刷新不改变文章的阅读范围。切换服务时，应用清除上一服务的选中行和滚动位置。同一服务的正常刷新保留它们。
+
+本地数据继续使用原有 `desktop/local/default` 范围。原有 SQLite 行没有来源服务字段，因此不能判断它们属于哪个远端服务。本次没有迁移或重写这些行。两个原有行都已在原范围保留。本次没有改变 SQLite schema。已使用这份旧数据库分别写入 A 和 B 服务的同 ID 阅读状态。新服务记录按 `desktop-endpoint-v1:` 范围各自保存。重开后，两项新状态分别恢复。
+
+验证环境为 macOS `27.2.1`（build `26B131`）ARM64、Rust `1.100.1` 和 Rune revision `32ca207562f0f043d00773373f914f389ac7dc34`。代码候选程序 SHA-256 为 `98a905f6ba38ed1a626060f9e10e59d8036ee1bb5f8f76a28b21d32c3663eb81`，前一代码基线 `697c3a3c16ebc6cf504452d8c3399bb520e10910` 的程序 SHA-256 为 `9df8bb574e1ea88ace1d8b081bd267ac9f07023ceb9c743dc4e773016cb8e1a4`。根工作区格式、全 target 检查、严格 Clippy、构建和串行测试通过。根工作区测试为 `343/343`。桌面格式、全 target 检查、严格 Clippy、构建和串行测试通过。桌面测试为 `200/200`。视觉 Python 测试为 `53/53`。UI token 审核扫描 `50` 个非注册表 Rust 文件并通过。
+
+macOS 实机使用本地 A/B mock 和原有隔离 SQLite 数据库验证。先确认本地旧文章仍显示 `Saved`。同一 mock 在基线版本中复现了问题。保存 A 的文章后，B 返回的同 ID 文章继承了 `Saved` 状态和 A 文章的选中状态。候选版本中，A 服务返回一篇未读文章并保存后，修改 B 地址不会改变当前文章状态。显式连接 B 后，B 返回的同 ID 文章显示 `Unread`，且没有继承 A 的选中状态。随后先将 B 文章标为 `Read`，再将它隐藏。退出并重开应用后，B 仍显示在隐藏列表。返回 A 后，A 文章仍为 `Saved`。A 的 History 搜索结果也显示 `Saved`。返回本地 Feed 后，旧文章仍为 `Saved`。上述检查没有请求真实 LatestNews 服务。
+
+同一隔离数据库的检查结果为 `PRAGMA quick_check=ok`，schema version 为 `2`。两条原有 `desktop/local/default` 记录与验收前逐字段相同。后台单个有界 worker 按账户和 profile 最多读取 `100000` 条跨节点阅读状态，并在每条写入命令中携带目标范围。新增记录分别属于 A 和 B 的 SHA-256 范围，状态为 `Saved` 和 `Hidden`。基线记录与最终记录副本分别位于 `/var/folders/w4/9yt8jwwd0_55l5fcs1j14hc80000gn/T/siftivra-reading-scope-bvd8yilv/baseline-reading-records.json` 和 `candidate-reading-records.json`。SHA-256 分别为 `8046e1d112234ef6296074228634e1ad54489777d4518fa4cfebf6fb08be48b9` 和 `e9b42f97b295b0286a6d66c64564c91e35e4d344e1a755f27247a5c30f66ebc1`。
+
+本地 mock 为 ARM64 `nginx:1.31.9-alpine`，镜像 ID 为 `sha256:fb4658584bd9a916ffb6f6e365f97c25cfdb2923801f551ea08356e695f14ff7`，只绑定 `127.0.0.1:61006`。HTTP 访问日志的 SHA-256 为 `b1f0d796b9ffa2f2f23de455f31eea69f1d24ba400c85cfdbb81acbce5afd4c3`。应用关闭后，mock 容器、Compose 网络和本地监听端口均已清理。
+
+U3 宽窄窗口、主题和工作区离屏矩阵为 `50/50`，正式 manifest SHA-256 为 `e92c9de0520183c8bb1e2035c84f8224c9c15fe62579b1354e392fbeb09a7a90`。文章详情与阅读操作离屏矩阵为 `4/4`，manifest SHA-256 为 `68ff69e39523558e9ba6b55548726a21a12fac1045f85df4a227e56b8b1f6f55`。两份 manifest 都绑定候选提交和固定 Rune revision。离屏采集各自保留 `native=NOT_RUN`。原生窗口交互结果按上文单独记录。采集根目录为 `/var/folders/w4/9yt8jwwd0_55l5fcs1j14hc80000gn/T/siftivra-reading-scope-bvd8yilv/`。
+
+主要复跑命令如下。
+
+```sh
+cargo fmt --all -- --check
+cargo check --workspace --all-targets --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo build --workspace --locked
+cargo test --workspace --locked --quiet -- --test-threads=1
+
+cargo fmt --manifest-path apps/desktop/Cargo.toml -- --check
+cargo check --manifest-path apps/desktop/Cargo.toml --all-targets --locked
+cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -D warnings
+cargo test --manifest-path apps/desktop/Cargo.toml --locked --quiet -- --test-threads=1
+cargo build --manifest-path apps/desktop/Cargo.toml --locked --target-dir apps/desktop/target
+
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s apps/desktop/tests/visual -q
+PYTHONDONTWRITEBYTECODE=1 python3 apps/desktop/tests/visual/audit_ui_tokens.py
+```
+
+需要回退该项代码时可以运行 `git revert 0a1e693c459613e172475f33852ed6b89d568bed`。本项没有完成完整 S2、U5 或 U6 验收。其他平台和辅助技术检查仍待执行。

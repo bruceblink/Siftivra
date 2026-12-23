@@ -30,3 +30,5 @@ cargo test --manifest-path apps/desktop/Cargo.toml --locked -- --test-threads=1
 ## 边界
 
 这些测试证明 UI-027 的软件持久化和失败恢复协议。它们不证明真实用户 profile、生产数据、断电、kernel panic、完整主机恢复、跨设备恢复、真实窗口交互或原生辅助技术；这些边界仍保留为未执行项，不影响本地软件 PASS。
+
+2026-12-24 新增阅读状态按服务端点隔离回归，覆盖同 ID 的 A/B 服务、本地旧状态和 worker 重开，验收结果见 [S2 阅读状态按服务端点隔离](../s2-acceptance-record.md#2026-12-24-阅读状态按服务端点隔离)。该项证据不改变 UI-027、U5 或 U6 的整体状态。
