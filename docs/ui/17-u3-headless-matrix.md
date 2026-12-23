@@ -14,7 +14,7 @@
 
 | 项目 | 值 |
 | --- | --- |
-| 应用提交 | `c6e9cd1728ef60fe43ebe6d7625d58af778c9107` |
+| 应用提交 | `534be84c66e0f43694e22a1189e2a37438496024` |
 | Rune revision | `32ca207562f0f043d00773373f914f389ac7dc34` |
 | Rust | `1.100.1`，`aarch64-apple-darwin` |
 | 平台 | macOS Apple Silicon |
@@ -24,20 +24,20 @@
 | renderer | Rune headless，backend 未断言 |
 | binary SHA-256 | `24c8bb5c4282ab7ed0bfe77027197340375fdf9526b88176839380610f8f9916` |
 | metadata SHA-256 | `c11dc38542d8633269d28f1ce6a6bee650ce1985f3c62dc637516907ac44e736` |
-| manifest SHA-256 | `ba09eccf75d7e781ee2587909ae812bed6dbdab429137e52e678fdac5b2b274d` |
+| manifest SHA-256 | `8cde17e0bd2ac1e87376acc5e5dc07cf453ea75cc4ac970ed30686e0ed12f3f2` |
 
-证据目录为 `/tmp/siftivra-u3-headless-threshold-v1`。该目录不属于仓库，系统清理后可能消失。
+证据目录为 `/tmp/siftivra-u3-headless-threshold-v2`。该目录不属于仓库，系统清理后可能消失。
 
 ## 3. 实际命令
 
 ```sh
 cargo build --manifest-path apps/desktop/Cargo.toml --locked --target-dir apps/desktop/target
 cargo metadata --manifest-path apps/desktop/Cargo.toml --locked --format-version 1 \
-  > /tmp/siftivra-u3-metadata.json
-python3 apps/desktop/tests/visual/capture_u3.py \
+  > /tmp/siftivra-u3-metadata-threshold-v2.json
+PYTHONDONTWRITEBYTECODE=1 python3 apps/desktop/tests/visual/capture_u3.py \
   --binary apps/desktop/target/debug/siftivra-desktop \
-  --metadata /tmp/siftivra-u3-metadata.json \
-  --out /tmp/siftivra-u3-headless-threshold-v1
+  --metadata /tmp/siftivra-u3-metadata-threshold-v2.json \
+  --out /tmp/siftivra-u3-headless-threshold-v2
 ```
 
 `capture_u3.py` 要求 tracked worktree clean，使用隔离 HOME 和 `sandbox-exec`，并拒绝在无法启用网络隔离时运行。Light 场景通过 Rune `tap` 脚本激活真实 `theme-toggle` 控件，不直接修改状态文件。
@@ -60,7 +60,7 @@ python3 apps/desktop/tests/visual/capture_u3.py \
 - Feed 与详情栏在 wide 布局不重叠；compact 布局中详情栏位于 Feed 下方。
 - 检查的关键元素没有超出视口右边界。
 
-`/tmp/siftivra-u3-headless-threshold-v1/manifest.json` 保存每个 PNG 的 SHA-256、结构树摘要和几何记录。Light 与 Dark 的像素摘要不同，证明主题切换脚本被执行；该结果不等于系统主题监听验收。
+`/tmp/siftivra-u3-headless-threshold-v2/manifest.json` 保存每个 PNG 的 SHA-256、结构树摘要和几何记录。Light 与 Dark 的像素摘要不同，证明主题切换脚本被执行；该结果不等于系统主题监听验收。
 
 ## 5. 验收状态
 
