@@ -6,7 +6,7 @@ use super::{
 use crate::design_system::Appearance;
 use crate::feed::FeedStatus;
 use crate::state::{State, Workspace};
-use crate::ui::on_key;
+use crate::ui::{filtered_items_for_state, on_key};
 use crate::{COMPACT_BREAKPOINT, WINDOW_INITIAL_SIZE, WINDOW_MIN_SIZE};
 
 #[test]
@@ -144,6 +144,72 @@ fn keyboard_selection_and_detail_clear_are_stable_in_each_workspace() {
         assert!(state.selected_item.is_none());
         assert!(!on_key(&mut state, &KeyEvent::from(Key::Enter), &mut tx));
     }
+}
+
+#[test]
+fn keyboard_matrix_covers_default_edges_empty_results_and_safe_enter() {
+    let mut state = State::default();
+    assert!(state.selected_item.is_none());
+    state.refresh_fixture();
+    let first_id = state
+        .feed_items
+        .first()
+        .map(|item| item.id.clone())
+        .expect("fixture must contain a first article");
+    let last_id = state
+        .feed_items
+        .last()
+        .map(|item| item.id.clone())
+        .expect("fixture must contain a last article");
+    let mut tx = Tx::default();
+
+    assert!(on_key(&mut state, &KeyEvent::from(Key::Up), &mut tx));
+    assert_eq!(state.selected_item.as_deref(), Some(last_id.as_str()));
+    assert!(on_key(&mut state, &KeyEvent::from(Key::Down), &mut tx));
+    assert_eq!(state.selected_item.as_deref(), Some(last_id.as_str()));
+
+    state.selected_item = Some(first_id.clone());
+    assert!(on_key(&mut state, &KeyEvent::from(Key::Up), &mut tx));
+    assert_eq!(state.selected_item.as_deref(), Some(first_id.as_str()));
+    assert!(on_key(&mut state, &KeyEvent::from(Key::Escape), &mut tx));
+    assert!(state.selected_item.is_none());
+    assert!(!on_key(&mut state, &KeyEvent::from(Key::Escape), &mut tx));
+
+    let mut empty = State::default();
+    empty.refresh_fixture();
+    empty.filter_text.text = "no matching article".to_owned();
+    assert!(filtered_items_for_state(&empty).is_empty());
+    assert!(on_key(&mut empty, &KeyEvent::from(Key::Down), &mut tx));
+    assert!(empty.selected_item.is_none());
+    assert!(on_key(&mut empty, &KeyEvent::from(Key::Up), &mut tx));
+    assert!(empty.selected_item.is_none());
+    assert!(!on_key(&mut empty, &KeyEvent::from(Key::Enter), &mut tx));
+
+    let requests = tx.take_cold(|cold| &mut cold.open_urls);
+    assert!(requests.is_empty(), "empty selection must not open a URL");
+}
+
+#[test]
+fn keyboard_enter_opens_only_the_selected_safe_url() {
+    let mut state = State::default();
+    state.refresh_fixture();
+    state.selected_item = Some("1".to_owned());
+    let mut tx = Tx::default();
+
+    assert!(on_key(&mut state, &KeyEvent::from(Key::Enter), &mut tx));
+    let requests = tx.take_cold(|cold| &mut cold.open_urls);
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].url, "https://example.test/articles/rust-offline");
+
+    state.feed_items[0].url = "javascript:alert(1)".to_owned();
+    let mut unsafe_tx = Tx::default();
+    assert!(on_key(
+        &mut state,
+        &KeyEvent::from(Key::Enter),
+        &mut unsafe_tx,
+    ));
+    let unsafe_requests = unsafe_tx.take_cold(|cold| &mut cold.open_urls);
+    assert!(unsafe_requests.is_empty(), "unsafe URL must be rejected");
 }
 
 #[test]
