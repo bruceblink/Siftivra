@@ -29,6 +29,7 @@ Siftivra 是 LatestNews 的下一代独立 Rust + Rune 信息发现、聚合与�
 - Feed 使用来源与工作区侧栏、中央虚拟列表和右侧详情。刷新保留选择与滚动锚点，新项提示由用户决定是否跳转。来源归属、发布时间、加载、合法空、部分失败、陈旧缓存和错误分别显示。默认刷新离线样本。显式连接成功后，刷新只请求同一规范服务地址的当前来源范围。编辑地址后须重新连接。其他服务的目录在连接成功前不替换当前 Feed 来源。
 - Feed 支持全部时间、最近 24 小时、3 天和 7 天。用户选择时间后，界面提示刷新以应用。一次刷新使用同一个 UTC 起始时间，所有来源批次共享该值。失败或部分结果保留原显示范围并提示状态。合法空结果清空旧列表。
 - Discover 区分远端目录与本地来源策略。默认展示离线测试数据，打开页面不启动第三方请求。审核状态和用户启用状态分别显示。
+- 用户可在 Discover 选择 Load local mock sources，预览本地模拟采集结果。选择来源后，Refresh 运行该来源的采集任务。Return to Feed 恢复原 Feed 的来源、连接和阅读范围。
 - History 按 term/source/since/limit 查询，显示实际 searchMode 和错误。已登记事件使用服务端游标继续加载。动态分页不保证固定快照。候选事件不提供已登记事件详情入口。
 - Reading 与 Hidden 展示当前范围的状态。用户操作区分 SessionOnly、Saving、DurablyQueued、Applied、Unknown 和 Rejected。旧操作结果不能覆盖较新的操作。
 - Insights 按能力逐步接入。设置和诊断只启用实际可用的操作，不泄露凭据。旧快照不能显示为实时结果。
@@ -127,6 +128,8 @@ Feed 新文章提示已通过[新增提示验收](s2-feed-new-items-acceptance-r
 合成 Hacker News 动态发现已通过[模拟动态采集验收](s2-mock-crawler-discovery-acceptance-record.md)。专用测试场景从 `topstories` 选择已单独批准的文章端点，核验响应 ID 后更新 Feed。真实来源和动态发现的跨刷新状态仍未验收，完整 S2 尚未通过。
 
 合成单源 RSS 的跨刷新状态已通过[模拟 RSS 刷新验收](s2-mock-rss-refresh-acceptance-record.md)。同一次场景安装中，Worker 保留已启动请求的间隔和已接受的快照。未到刷新时间时保留当前文章并显示提示。到期后的 304 复用已接受的快照。跨进程持久化和多来源场景仍待验收。
+
+Discover 的本地模拟采集入口已通过[入口验收](s2-discover-mock-entry-acceptance-record.md)。用户可在普通启动后加载模拟来源，选择来源并刷新。退出预览时恢复原数据范围。真实来源和其他平台仍待验收，完整 S2 尚未通过。
 
 S6 的 LP-01–09 继承范围见 [产品继承矩阵](latestnews-product-parity.md)。其中 LP-01–04 的契约和恢复缺口在 S2 收口，完整产品等价在 S6 核验。LP-05/06 优先复用现有服务。LP-07/09 的本地采集和同步需要独立决策。LP-08 按平台验收。旧客户端退出和真实数据迁移须另行批准。
 
