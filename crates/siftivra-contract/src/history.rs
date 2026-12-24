@@ -127,6 +127,66 @@ pub struct ArticleEventIdentity {
     pub registered_at: u64,
 }
 
+/// One raw event row and whether the row can enter the projected article list.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ArticleEventPageRow {
+    pub article_key: Option<String>,
+    pub visible: bool,
+}
+
+/// A validated event envelope with valid rows projected independently.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ArticleEventPage {
+    pub event_id: String,
+    pub identity: ArticleEventIdentity,
+    pub limit: usize,
+    pub raw_item_count: usize,
+    pub rows: Vec<ArticleEventPageRow>,
+    pub items: Vec<ArticleSearchItem>,
+    pub next_cursor: Option<String>,
+    pub dropped_item_count: usize,
+}
+
+pub(crate) struct EventIdentityFields<'a> {
+    pub(crate) event_id: &'a str,
+    pub(crate) canonical_event_id: Option<&'a str>,
+    pub(crate) registered_at: u64,
+}
+
+impl ArticleEventPage {
+    /// Converts an already typed response while preserving its raw page shape.
+    /// This path validates every row and is used by callers that already have
+    /// a strict `ArticleEventResponse` value.
+    pub fn from_strict_response(
+        response: ArticleEventResponse,
+        request: &ArticleEventRequest,
+    ) -> Result<Self, HistoryValidationError> {
+        response.validate(request)?;
+        let identity = response
+            .identity()
+            .ok_or(HistoryValidationError::InvalidEventIdentity)?;
+        let rows = response
+            .data
+            .items
+            .iter()
+            .map(|item| ArticleEventPageRow {
+                article_key: Some(item.article_key.clone()),
+                visible: true,
+            })
+            .collect::<Vec<_>>();
+        Ok(Self {
+            event_id: response.data.event_id,
+            identity,
+            limit: response.meta.limit,
+            raw_item_count: response.meta.item_count,
+            rows,
+            items: response.data.items,
+            next_cursor: response.meta.next_cursor,
+            dropped_item_count: 0,
+        })
+    }
+}
+
 impl ArticleEventResponse {
     pub fn identity(&self) -> Option<ArticleEventIdentity> {
         let canonical_event_id = self
@@ -142,55 +202,89 @@ impl ArticleEventResponse {
     }
 
     pub fn validate(&self, request: &ArticleEventRequest) -> Result<(), HistoryValidationError> {
-        if !valid_event_key(&request.event_id)
-            || request.event_id != self.data.event_id
-            || !valid_event_key(&self.data.event_id)
-            || !valid_article_milliseconds(self.data.registered_at)
-            || request
-                .after
-                .as_deref()
-                .is_some_and(|after| !valid_archive_key(after))
-        {
-            return Err(HistoryValidationError::InvalidEventIdentity);
-        }
-        let identity = self
-            .identity()
-            .ok_or(HistoryValidationError::InvalidEventIdentity)?;
-        if let Some(expected) = &request.expected_identity
-            && expected != &identity
-        {
-            return Err(HistoryValidationError::IdentityChanged);
-        }
-        if !valid_generated_at(self.meta.generated_at)
-            || self.meta.limit != ARCHIVE_EVENT_PAGE_LIMIT
-            || self.meta.item_count != self.data.items.len()
-            || self.meta.item_count > self.meta.limit
-        {
-            return Err(HistoryValidationError::InvalidEventMeta);
-        }
-        if !self.errors.is_empty() {
-            return Err(HistoryValidationError::InvalidHistoryErrors);
-        }
-        if let Some(cursor) = &self.meta.next_cursor
-            && (!valid_archive_key(cursor)
-                || request
-                    .after
-                    .as_deref()
-                    .is_some_and(|after| cursor.as_str() <= after)
-                || self
-                    .data
-                    .items
-                    .iter()
-                    .any(|item| valid_archive_key(&item.article_key) && item.article_key > *cursor))
-        {
-            return Err(HistoryValidationError::InvalidCursor);
-        }
+        validate_event_envelope(
+            request,
+            EventIdentityFields {
+                event_id: &self.data.event_id,
+                canonical_event_id: self.data.canonical_event_id.as_deref(),
+                registered_at: self.data.registered_at,
+            },
+            &self.meta,
+            self.errors.is_empty(),
+            self.data
+                .items
+                .iter()
+                .map(|item| Some(item.article_key.as_str()))
+                .collect::<Vec<_>>(),
+        )?;
         for item in &self.data.items {
             item.validate()
                 .map_err(|_| HistoryValidationError::InvalidEventRow)?;
         }
         Ok(())
     }
+}
+
+/// Validates the event envelope and raw cursor keys before any row projection.
+/// Both strict typed responses and independently projected pages use this
+/// boundary so identity, metadata, errors, and pagination remain identical.
+pub(crate) fn validate_event_envelope(
+    request: &ArticleEventRequest,
+    identity_fields: EventIdentityFields<'_>,
+    meta: &ArticleEventMeta,
+    no_errors: bool,
+    row_keys: Vec<Option<&str>>,
+) -> Result<ArticleEventIdentity, HistoryValidationError> {
+    if !valid_event_key(&request.event_id)
+        || request.event_id != identity_fields.event_id
+        || !valid_event_key(identity_fields.event_id)
+        || !valid_article_milliseconds(identity_fields.registered_at)
+        || request
+            .after
+            .as_deref()
+            .is_some_and(|after| !valid_archive_key(after))
+    {
+        return Err(HistoryValidationError::InvalidEventIdentity);
+    }
+    let canonical_event_id = identity_fields
+        .canonical_event_id
+        .unwrap_or(identity_fields.event_id);
+    if !valid_event_key(canonical_event_id) {
+        return Err(HistoryValidationError::InvalidEventIdentity);
+    }
+    let identity = ArticleEventIdentity {
+        canonical_event_id: canonical_event_id.to_owned(),
+        registered_at: identity_fields.registered_at,
+    };
+    if let Some(expected) = &request.expected_identity
+        && expected != &identity
+    {
+        return Err(HistoryValidationError::IdentityChanged);
+    }
+    if !valid_generated_at(meta.generated_at)
+        || meta.limit != ARCHIVE_EVENT_PAGE_LIMIT
+        || meta.item_count != row_keys.len()
+        || meta.item_count > meta.limit
+    {
+        return Err(HistoryValidationError::InvalidEventMeta);
+    }
+    if !no_errors {
+        return Err(HistoryValidationError::InvalidHistoryErrors);
+    }
+    if let Some(cursor) = meta.next_cursor.as_deref()
+        && (!valid_archive_key(cursor)
+            || request
+                .after
+                .as_deref()
+                .is_some_and(|after| cursor <= after)
+            || row_keys
+                .into_iter()
+                .flatten()
+                .any(|key| valid_archive_key(key) && key > cursor))
+    {
+        return Err(HistoryValidationError::InvalidCursor);
+    }
+    Ok(identity)
 }
 
 impl ArticleSearchResponse {

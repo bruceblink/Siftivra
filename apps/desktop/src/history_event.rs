@@ -4,7 +4,7 @@ use std::fmt;
 use siftivra_api::{
     ArticleEventRequest, DecodeError, HistoryClient, HistoryClientError, UreqTransport,
 };
-use siftivra_contract::{ArticleEventResponse, ArticleSearchItem, HistoryValidationError};
+use siftivra_contract::{ArticleEventPage, ArticleSearchItem, HistoryValidationError};
 use siftivra_core::feed::FeedItem;
 
 use crate::feed::REMOTE_HISTORY_EVENT_REQUEST_ID;
@@ -71,12 +71,12 @@ pub(crate) fn load_remote_history_event_with_transport(
     base_url: &str,
     request: &ArticleEventRequest,
     transport: &mut UreqTransport,
-) -> Result<ArticleEventResponse, HistoryEventLoadError> {
+) -> Result<ArticleEventPage, HistoryEventLoadError> {
     let mut client = HistoryClient::new(base_url, transport.clone()).map_err(|error| {
         HistoryEventLoadError::Request(format!("history event client setup failed: {error}"))
     })?;
     client
-        .event(REMOTE_HISTORY_EVENT_REQUEST_ID, request)
+        .event_page(REMOTE_HISTORY_EVENT_REQUEST_ID, request)
         .map_err(map_history_event_error)
 }
 

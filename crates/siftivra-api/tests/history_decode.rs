@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use siftivra_api::{
     ARTICLE_SEARCH_PATH, DecodeError, EVENTS_PATH, HttpResponse, RequestId, decode_article_event,
-    decode_article_search,
+    decode_article_event_page, decode_article_search,
 };
 use siftivra_contract::{
     ARCHIVE_EVENT_PAGE_LIMIT, ArticleEventRequest, ArticleSearchRequest, HistoryValidationError,
@@ -123,6 +123,190 @@ fn article_event_success_is_decoded_with_cursor() {
 
     assert_eq!(decoded.data.event_id, "event");
     assert_eq!(decoded.meta.next_cursor.as_deref(), Some("d"));
+}
+
+#[test]
+fn article_event_page_projects_bad_siblings_and_keeps_raw_cursor_accounting() {
+    let valid = serde_json::json!({
+        "articleKey": "row-01",
+        "canonicalUrl": "https://example.test/row-01",
+        "title": "Registered article 01",
+        "sourceIds": ["history-source"],
+        "item": {
+            "id": "row-01",
+            "title": "Registered article 01",
+            "url": "https://example.test/row-01"
+        }
+    });
+    let invalid_url = serde_json::json!({
+        "articleKey": "row-02",
+        "canonicalUrl": "invalid synthetic URL",
+        "title": "Registered article 02",
+        "sourceIds": ["history-source"],
+        "item": {
+            "id": "row-02",
+            "title": "Registered article 02",
+            "url": "https://example.test/row-02"
+        }
+    });
+    let missing_title = serde_json::json!({
+        "articleKey": "row-03",
+        "canonicalUrl": "https://example.test/row-03",
+        "sourceIds": ["history-source"],
+        "item": {
+            "id": "row-03",
+            "title": "Registered article 03",
+            "url": "https://example.test/row-03"
+        }
+    });
+    let body = serde_json::json!({
+        "data": {
+            "eventId": "event-browse",
+            "canonicalEventId": "canonical-browse",
+            "registeredAt": 1780000000000_u64,
+            "items": [valid, invalid_url, missing_title]
+        },
+        "meta": {
+            "generatedAt": 1780000000000_u64,
+            "itemCount": 3,
+            "limit": ARCHIVE_EVENT_PAGE_LIMIT,
+            "nextCursor": "row-03"
+        },
+        "errors": []
+    });
+    let request = ArticleEventRequest {
+        event_id: "event-browse".into(),
+        after: None,
+        expected_identity: None,
+    };
+
+    let page = decode_article_event_page(response(30, 200, body.to_string()), &request)
+        .expect("a valid envelope projects its valid event row");
+    assert_eq!(page.raw_item_count, 3);
+    assert_eq!(page.dropped_item_count, 2);
+    assert_eq!(page.rows.len(), 3);
+    assert_eq!(
+        page.rows
+            .iter()
+            .map(|row| (row.article_key.as_deref(), row.visible))
+            .collect::<Vec<_>>(),
+        [
+            (Some("row-01"), true),
+            (Some("row-02"), false),
+            (Some("row-03"), false)
+        ]
+    );
+    assert_eq!(
+        page.items
+            .iter()
+            .map(|item| item.article_key.as_str())
+            .collect::<Vec<_>>(),
+        ["row-01"]
+    );
+    assert_eq!(page.next_cursor.as_deref(), Some("row-03"));
+}
+
+#[test]
+fn article_event_page_with_only_invalid_rows_can_still_advance() {
+    let body = serde_json::json!({
+        "data": {
+            "eventId": "event-browse",
+            "canonicalEventId": "canonical-browse",
+            "registeredAt": 1780000000000_u64,
+            "items": [{
+                "articleKey": "row-04",
+                "canonicalUrl": "https://example.test/row-04",
+                "title": "Registered article 04",
+                "sourceIds": ["history-source"],
+                "item": {
+                    "id": "row-04",
+                    "title": "Registered article 04"
+                }
+            }]
+        },
+        "meta": {
+            "generatedAt": 1780000000000_u64,
+            "itemCount": 1,
+            "limit": ARCHIVE_EVENT_PAGE_LIMIT,
+            "nextCursor": "row-04"
+        },
+        "errors": []
+    });
+    let request = ArticleEventRequest {
+        event_id: "event-browse".into(),
+        after: Some("row-03".into()),
+        expected_identity: None,
+    };
+
+    let page = decode_article_event_page(response(31, 200, body.to_string()), &request)
+        .expect("an empty projected page keeps the validated raw cursor");
+    assert_eq!(page.raw_item_count, 1);
+    assert_eq!(page.dropped_item_count, 1);
+    assert!(page.items.is_empty());
+    assert_eq!(page.rows[0].article_key.as_deref(), Some("row-04"));
+    assert!(!page.rows[0].visible);
+    assert_eq!(page.next_cursor.as_deref(), Some("row-04"));
+}
+
+#[test]
+fn article_event_page_rejects_cursor_and_identity_changes_before_projection() {
+    let valid = serde_json::json!({
+        "articleKey": "row-03",
+        "canonicalUrl": "https://example.test/row-03",
+        "title": "Registered article 03",
+        "sourceIds": ["history-source"],
+        "item": {
+            "id": "row-03",
+            "title": "Registered article 03",
+            "url": "https://example.test/row-03"
+        }
+    });
+    let request = ArticleEventRequest {
+        event_id: "event-browse".into(),
+        after: Some("row-02".into()),
+        expected_identity: Some(siftivra_contract::ArticleEventIdentity {
+            canonical_event_id: "canonical-browse".into(),
+            registered_at: 1780000000000,
+        }),
+    };
+    let body = |canonical_event_id: &str, cursor: &str| {
+        serde_json::json!({
+            "data": {
+                "eventId": "event-browse",
+                "canonicalEventId": canonical_event_id,
+                "registeredAt": 1780000000000_u64,
+                "items": [valid]
+            },
+            "meta": {
+                "generatedAt": 1780000000000_u64,
+                "itemCount": 1,
+                "limit": ARCHIVE_EVENT_PAGE_LIMIT,
+                "nextCursor": cursor
+            },
+            "errors": []
+        })
+    };
+
+    assert_eq!(
+        decode_article_event_page(
+            response(32, 200, body("canonical-browse", "row-02").to_string()),
+            &request,
+        ),
+        Err(DecodeError::HistoryContractViolation {
+            request_id: RequestId::new(32),
+            error: HistoryValidationError::InvalidCursor,
+        })
+    );
+    assert_eq!(
+        decode_article_event_page(
+            response(33, 200, body("canonical-other", "row-04").to_string()),
+            &request,
+        ),
+        Err(DecodeError::HistoryContractViolation {
+            request_id: RequestId::new(33),
+            error: HistoryValidationError::IdentityChanged,
+        })
+    );
 }
 
 #[test]

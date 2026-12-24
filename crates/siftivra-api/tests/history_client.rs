@@ -104,6 +104,75 @@ fn client_event_builds_fixed_limit_get() {
 }
 
 #[test]
+fn client_event_page_keeps_valid_rows_and_the_raw_next_cursor() {
+    let body = serde_json::json!({
+        "data": {
+            "eventId": "event",
+            "canonicalEventId": "canonical-event",
+            "registeredAt": 1780000000000_u64,
+            "items": [
+                {
+                    "articleKey": "row-02",
+                    "canonicalUrl": "https://example.test/row-02",
+                    "title": "Valid row",
+                    "sourceIds": ["rss"],
+                    "item": {
+                        "id": "row-02",
+                        "title": "Valid row",
+                        "url": "https://example.test/row-02"
+                    }
+                },
+                {
+                    "articleKey": "row-03",
+                    "canonicalUrl": "not a URL",
+                    "title": "Malformed sibling",
+                    "sourceIds": ["rss"],
+                    "item": {
+                        "id": "row-03",
+                        "title": "Malformed sibling",
+                        "url": "https://example.test/row-03"
+                    }
+                }
+            ]
+        },
+        "meta": {
+            "generatedAt": 1780000000000_u64,
+            "itemCount": 2,
+            "limit": 30,
+            "nextCursor": "row-03"
+        },
+        "errors": []
+    });
+    let transport = RecordingTransport::new(response(18, 200, body.to_string()));
+    let mut client = HistoryClient::new("https://news.example.test", transport).unwrap();
+    let request = ArticleEventRequest {
+        event_id: "event".into(),
+        after: Some("row-01".into()),
+        expected_identity: None,
+    };
+
+    let page = client
+        .event_page(RequestId::new(18), &request)
+        .expect("valid event envelope projects its rows");
+    assert_eq!(page.raw_item_count, 2);
+    assert_eq!(page.dropped_item_count, 1);
+    assert_eq!(
+        page.items
+            .iter()
+            .map(|item| item.article_key.as_str())
+            .collect::<Vec<_>>(),
+        ["row-02"]
+    );
+    assert_eq!(page.next_cursor.as_deref(), Some("row-03"));
+
+    let request = &client.transport_mut().requests[0];
+    assert_eq!(
+        request.url,
+        "https://news.example.test/api/v1/events/event?limit=30&after=row-01"
+    );
+}
+
+#[test]
 fn client_accepts_fixture_transport_for_valid_empty_search() {
     let base_url = "https://news.example.test";
     let url = format!("{base_url}/api/v1/articles/search?q=rust&limit=20&source=rss");

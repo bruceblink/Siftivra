@@ -2,8 +2,10 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, PoisonError, mpsc};
 use std::thread;
 
-use siftivra_api::{ArticleEventRequest, UreqTransport};
+use siftivra_api::UreqTransport;
+#[cfg(test)]
 use siftivra_contract::ArticleEventResponse;
+use siftivra_contract::{ArticleEventPage, ArticleEventRequest};
 use siftivra_core::archive::{Identity, Page, PageError, Request as ArchiveRequest};
 
 use crate::feed::{FeedStatus, REMOTE_HISTORY_EVENT_REQUEST_ID, validate_remote_base_url};
@@ -94,7 +96,16 @@ impl State {
         F: FnOnce(&ArticleEventRequest) -> Result<ArticleEventResponse, String> + Send + 'static,
     {
         self.begin_history_event_refresh_with_load_error(article_id, move |request| {
-            loader(request).map_err(HistoryEventLoadError::Request)
+            let response = loader(request).map_err(HistoryEventLoadError::Request)?;
+            ArticleEventPage::from_strict_response(response, request).map_err(|error| {
+                if error == siftivra_contract::HistoryValidationError::IdentityChanged {
+                    HistoryEventLoadError::IdentityChanged
+                } else {
+                    HistoryEventLoadError::Request(
+                        "history event response failed validation".into(),
+                    )
+                }
+            })
         });
     }
 
@@ -104,7 +115,7 @@ impl State {
         article_id: &str,
         loader: F,
     ) where
-        F: FnOnce(&ArticleEventRequest) -> Result<ArticleEventResponse, HistoryEventLoadError>
+        F: FnOnce(&ArticleEventRequest) -> Result<ArticleEventPage, HistoryEventLoadError>
             + Send
             + 'static,
     {
@@ -147,6 +158,7 @@ impl State {
         self.history_event_error = None;
         if !preserve_rows {
             self.history_event_items.clear();
+            self.history_event_dropped_rows = 0;
             self.history_event_reload_required = false;
             self.history_event_view_start = 0;
         }
@@ -167,14 +179,23 @@ impl State {
         F: FnOnce(&ArticleEventRequest) -> Result<ArticleEventResponse, String> + Send + 'static,
     {
         self.load_next_history_event_with_load_error(move |request| {
-            loader(request).map_err(HistoryEventLoadError::Request)
+            let response = loader(request).map_err(HistoryEventLoadError::Request)?;
+            ArticleEventPage::from_strict_response(response, request).map_err(|error| {
+                if error == siftivra_contract::HistoryValidationError::IdentityChanged {
+                    HistoryEventLoadError::IdentityChanged
+                } else {
+                    HistoryEventLoadError::Request(
+                        "history event response failed validation".into(),
+                    )
+                }
+            })
         });
     }
 
     #[cfg(test)]
     pub(crate) fn load_next_history_event_with_load_error<F>(&mut self, loader: F)
     where
-        F: FnOnce(&ArticleEventRequest) -> Result<ArticleEventResponse, HistoryEventLoadError>
+        F: FnOnce(&ArticleEventRequest) -> Result<ArticleEventPage, HistoryEventLoadError>
             + Send
             + 'static,
     {
@@ -291,10 +312,7 @@ impl State {
         loader: F,
         control: Option<RemoteTransportControl>,
     ) where
-        F: FnOnce(
-                String,
-                ArticleEventRequest,
-            ) -> Result<ArticleEventResponse, HistoryEventLoadError>
+        F: FnOnce(String, ArticleEventRequest) -> Result<ArticleEventPage, HistoryEventLoadError>
             + Send
             + 'static,
     {
@@ -347,7 +365,7 @@ impl State {
         &mut self,
         base_url: String,
         request: ArchiveRequest,
-        result: Result<ArticleEventResponse, HistoryEventLoadError>,
+        result: Result<ArticleEventPage, HistoryEventLoadError>,
     ) {
         if self.workspace != Workspace::History || self.history_event_session.is_none() {
             return;
@@ -365,22 +383,25 @@ impl State {
             return;
         };
         let result = match result {
-            Ok(response) => apply_event_page(session, &request, response),
+            Ok(page) => apply_event_page(session, &request, page),
             Err(error) => {
                 session.fail(&request);
                 Err(error)
             }
         };
         match result {
-            Ok(items) => {
+            Ok((items, dropped_rows)) => {
                 let was_at_tail = !self.history_event_has_next();
                 let previous_item_count = self.history_event_items.len();
                 let replacing_old_identity = self.history_event_reload_required;
                 if replacing_old_identity {
                     self.history_event_items.clear();
                     self.history_event_view_start = 0;
+                    self.history_event_dropped_rows = 0;
                 }
                 self.history_event_items.extend(items);
+                self.history_event_dropped_rows =
+                    self.history_event_dropped_rows.saturating_add(dropped_rows);
                 if replacing_old_identity {
                     self.history_event_reload_required = false;
                 } else if was_at_tail && self.history_event_items.len() > previous_item_count {
@@ -421,42 +442,48 @@ impl State {
 fn apply_event_page(
     session: &mut siftivra_core::archive::Session,
     request: &ArchiveRequest,
-    response: ArticleEventResponse,
-) -> Result<Vec<siftivra_core::feed::FeedItem>, HistoryEventLoadError> {
-    let identity = response.identity().ok_or_else(|| {
-        HistoryEventLoadError::Request("history event response has no valid identity".to_owned())
-    })?;
-    let rows = response
-        .data
-        .items
-        .iter()
-        .map(|item| siftivra_core::archive::Row {
-            key: Some(item.article_key.clone()),
-            visible: true,
+    page: ArticleEventPage,
+) -> Result<(Vec<siftivra_core::feed::FeedItem>, usize), HistoryEventLoadError> {
+    let ArticleEventPage {
+        event_id,
+        identity,
+        limit,
+        raw_item_count,
+        rows,
+        items,
+        next_cursor,
+        dropped_item_count,
+    } = page;
+    let rows = rows
+        .into_iter()
+        .map(|row| siftivra_core::archive::Row {
+            key: row.article_key,
+            visible: row.visible,
         })
         .collect::<Vec<_>>();
     let page = Page {
-        requested_event_id: response.data.event_id.clone(),
+        requested_event_id: event_id,
         identity: Identity {
             canonical_id: identity.canonical_event_id,
             registered_at_ms: identity.registered_at,
         },
-        limit: response.meta.limit,
-        raw_count: response.meta.item_count,
+        limit,
+        raw_count: raw_item_count,
         rows,
-        next: response.meta.next_cursor.clone(),
+        next: next_cursor,
     };
     let previous_len = session.visible_keys().len();
     session.apply(request, page).map_err(event_page_error)?;
     let accepted_keys = session.visible_keys()[previous_len..].to_vec();
-    let items = history_items(response.data.items)
+    let mut items_by_key = BTreeMap::new();
+    for item in history_items(items) {
+        items_by_key.entry(item.id.clone()).or_insert(item);
+    }
+    let items = accepted_keys
         .into_iter()
-        .map(|item| (item.id.clone(), item))
-        .collect::<BTreeMap<_, _>>();
-    Ok(accepted_keys
-        .into_iter()
-        .filter_map(|key| items.get(&key).cloned())
-        .collect())
+        .filter_map(|key| items_by_key.get(&key).cloned())
+        .collect();
+    Ok((items, dropped_item_count))
 }
 
 fn event_page_error(error: PageError) -> HistoryEventLoadError {

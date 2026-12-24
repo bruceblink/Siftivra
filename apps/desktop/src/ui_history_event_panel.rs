@@ -28,6 +28,24 @@ pub(super) fn history_event_panel(state: &State, theme: ThemeTokens) -> El {
             .font(EVENT_META)
             .color(theme.accent),
     );
+    if state.history_event_dropped_rows > 0 {
+        let warning = format!(
+            "Skipped {} invalid event article row(s).",
+            state.history_event_dropped_rows
+        );
+        panel = panel.child(
+            col()
+                .key("history-event-skipped-rows")
+                .role("status")
+                .label(warning.clone())
+                .child(
+                    text(warning)
+                        .font(EVENT_META)
+                        .color(theme.warning)
+                        .wrap_anywhere(),
+                ),
+        );
+    }
     if let Some(error) = &state.history_event_error {
         panel = panel.child(
             text(format!("Error · {error}"))

@@ -6,7 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub(crate) use crate::persistence_session::PersistenceState;
 use rune::{TextEdit, Tx, Waker};
 use siftivra_api::{HttpTransport, RequestId, UreqTransport};
-use siftivra_contract::ArticleEventResponse;
+use siftivra_contract::ArticleEventPage;
 use siftivra_core::archive::Request as ArchiveRequest;
 use siftivra_core::feed::FeedItem;
 use siftivra_core::reading::{ReadingScope, ReadingStatus, ReadingStore};
@@ -55,7 +55,7 @@ pub(crate) enum RemotePayload {
     HistoryEvent {
         base_url: String,
         request: ArchiveRequest,
-        result: Result<ArticleEventResponse, crate::history_event::HistoryEventLoadError>,
+        result: Result<ArticleEventPage, crate::history_event::HistoryEventLoadError>,
     },
 }
 
@@ -194,6 +194,7 @@ pub(crate) struct State {
     pub(crate) history_event_article_id: Option<String>,
     pub(crate) history_event_items: Vec<FeedItem>,
     pub(crate) history_event_error: Option<String>,
+    pub(crate) history_event_dropped_rows: usize,
     pub(crate) history_event_reload_required: bool,
     pub(crate) history_event_view_start: usize,
 }
@@ -256,6 +257,7 @@ impl Default for State {
             history_event_article_id: None,
             history_event_items: Vec::new(),
             history_event_error: None,
+            history_event_dropped_rows: 0,
             history_event_reload_required: false,
             history_event_view_start: 0,
         }
@@ -431,6 +433,7 @@ impl State {
         self.history_event_article_id = None;
         self.history_event_items.clear();
         self.history_event_error = None;
+        self.history_event_dropped_rows = 0;
         self.history_event_reload_required = false;
         self.history_event_view_start = 0;
     }

@@ -8,7 +8,8 @@ use std::error::Error;
 use std::fmt;
 
 use siftivra_contract::{
-    ArticleEventRequest, ArticleEventResponse, ArticleSearchRequest, ArticleSearchResponse,
+    ArticleEventPage, ArticleEventRequest, ArticleEventResponse, ArticleSearchRequest,
+    ArticleSearchResponse,
 };
 
 use crate::errors::{HttpTransport, TransportError};
@@ -16,7 +17,9 @@ use crate::history_request::{
     HistoryRequestError, build_article_event_request, build_article_search_request,
     normalize_base_url,
 };
-use crate::protocol::{DecodeError, RequestId, decode_article_event, decode_article_search};
+use crate::protocol::{
+    DecodeError, RequestId, decode_article_event, decode_article_event_page, decode_article_search,
+};
 
 /// Errors returned by the history orchestration boundary.
 ///
@@ -89,5 +92,20 @@ where
             .send(http_request)
             .map_err(HistoryClientError::Transport)?;
         decode_article_event(response, request).map_err(HistoryClientError::Decode)
+    }
+
+    /// Reads one event page while projecting malformed rows independently.
+    pub fn event_page(
+        &mut self,
+        request_id: RequestId,
+        request: &ArticleEventRequest,
+    ) -> Result<ArticleEventPage, HistoryClientError> {
+        let http_request = build_article_event_request(request_id, &self.base_url, request)
+            .map_err(HistoryClientError::Request)?;
+        let response = self
+            .transport
+            .send(http_request)
+            .map_err(HistoryClientError::Transport)?;
+        decode_article_event_page(response, request).map_err(HistoryClientError::Decode)
     }
 }

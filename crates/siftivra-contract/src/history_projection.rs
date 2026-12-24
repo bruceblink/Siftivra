@@ -5,9 +5,14 @@
 //! for callers that need to retain valid siblings from a degraded page. It
 //! never changes the strict `ArticleSearchResponse::validate` behavior.
 
+use serde::Deserialize;
 use serde_json::Value;
 
-use crate::history::ArticleSearchItem;
+use crate::history::{
+    ARCHIVE_EVENT_PAGE_LIMIT, ArticleEventMeta, ArticleEventPage, ArticleEventPageRow,
+    ArticleEventRequest, ArticleSearchItem, EventIdentityFields, HistoryValidationError,
+    validate_event_envelope,
+};
 use crate::types::NewsItem;
 
 const MAX_ID_LENGTH: usize = 160;
@@ -15,6 +20,84 @@ const MAX_TITLE_LENGTH: usize = 500;
 const MAX_DATE_LENGTH: usize = 128;
 const MAX_SOURCE_IDS: usize = 512;
 const MAX_URL_LENGTH: usize = 4096;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawArticleEventResponse {
+    data: RawArticleEventData,
+    meta: ArticleEventMeta,
+    errors: Value,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawArticleEventData {
+    event_id: String,
+    #[serde(default)]
+    canonical_event_id: Option<String>,
+    registered_at: u64,
+    items: Vec<Value>,
+}
+
+/// Validates event identity, envelope counts and raw cursor keys before it
+/// drops malformed rows individually. The raw page controls pagination while
+/// only projected rows can enter the visible article list.
+pub fn project_article_event_page(
+    value: Value,
+    request: &ArticleEventRequest,
+) -> Result<ArticleEventPage, HistoryValidationError> {
+    let raw: RawArticleEventResponse =
+        serde_json::from_value(value).map_err(|_| HistoryValidationError::InvalidEventMeta)?;
+    let raw_keys = raw
+        .data
+        .items
+        .iter()
+        .map(raw_article_key)
+        .collect::<Vec<_>>();
+    let identity = validate_event_envelope(
+        request,
+        EventIdentityFields {
+            event_id: &raw.data.event_id,
+            canonical_event_id: raw.data.canonical_event_id.as_deref(),
+            registered_at: raw.data.registered_at,
+        },
+        &raw.meta,
+        raw.errors
+            .as_array()
+            .is_some_and(|errors| errors.is_empty()),
+        raw_keys,
+    )?;
+
+    let raw_item_count = raw.data.items.len();
+    let mut rows = Vec::with_capacity(raw_item_count);
+    let mut items = Vec::with_capacity(raw_item_count.min(ARCHIVE_EVENT_PAGE_LIMIT));
+    for value in raw.data.items {
+        let article_key = raw_article_key(&value).map(str::to_owned);
+        let item = project_article_search_item(&value);
+        rows.push(ArticleEventPageRow {
+            article_key,
+            visible: item.is_some(),
+        });
+        if let Some(item) = item {
+            items.push(item);
+        }
+    }
+    let dropped_item_count = raw_item_count - items.len();
+    Ok(ArticleEventPage {
+        event_id: raw.data.event_id,
+        identity,
+        limit: raw.meta.limit,
+        raw_item_count,
+        rows,
+        items,
+        next_cursor: raw.meta.next_cursor,
+        dropped_item_count,
+    })
+}
+
+fn raw_article_key(value: &Value) -> Option<&str> {
+    value.as_object()?.get("articleKey")?.as_str()
+}
 
 /// Projects each independently valid archive row and drops malformed rows.
 /// The returned order is the input order.

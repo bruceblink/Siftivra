@@ -18,6 +18,8 @@ use crate::state::{State, Workspace, history_scene_with_inputs};
 
 #[path = "history_tests/cache_fallback.rs"]
 mod cache_fallback;
+#[path = "history_tests/event_projection.rs"]
+mod event_projection;
 #[path = "history_tests/event_tests.rs"]
 mod event_tests;
 #[path = "history_tests/source_attribution.rs"]
