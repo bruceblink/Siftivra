@@ -244,6 +244,7 @@ pub(crate) enum FeedStatus {
     RemoteDegraded(crate::remote_feed_result::RemoteDegradedState),
     RemoteSourcesLoading,
     RemoteSourcesRefreshed,
+    RemoteSourcesPendingConnection,
     RemoteSourcesError(String),
     HistoryLoading,
     HistoryRefreshed,
@@ -271,6 +272,10 @@ impl FeedStatus {
             Self::RemoteDegraded(degraded) => degraded.label(),
             Self::RemoteSourcesLoading => "Discovering remote sources…".to_owned(),
             Self::RemoteSourcesRefreshed => "Remote source catalog refreshed.".to_owned(),
+            Self::RemoteSourcesPendingConnection => {
+                "Another service's sources are ready. Connect service to display its feed."
+                    .to_owned()
+            }
             Self::RemoteSourcesError(error) => format!("Remote source discovery error: {error}"),
             Self::HistoryLoading => "Searching remote history…".to_owned(),
             Self::HistoryRefreshed => "Remote history search refreshed.".to_owned(),

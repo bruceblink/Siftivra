@@ -13,6 +13,24 @@ use super::remote_worker::{RemoteRequestKind, RemoteWorkerOperation};
 use super::{RemotePayload, RemoteTransportControl, State, Workspace};
 
 impl State {
+    /// Refreshes only a previously connected Feed at the same normalized endpoint.
+    /// An edited endpoint requires a new explicit Connect action.
+    pub(crate) fn refresh_connected_feed(&mut self) -> bool {
+        let Some(endpoint) = self.remote_feed_endpoint.clone() else {
+            return false;
+        };
+        if validate_remote_base_url(&self.remote_base_url.text).as_deref() != Ok(endpoint.as_str())
+        {
+            self.cancel_remote_refresh();
+            self.status = FeedStatus::RemoteError(
+                "Service address changed; connect explicitly before refreshing".to_owned(),
+            );
+            return true;
+        }
+        self.begin_remote_refresh();
+        true
+    }
+
     pub(crate) fn begin_remote_refresh(&mut self) {
         self.activate_feed_workspace_for_remote_action();
         let base_url = validate_remote_base_url(&self.remote_base_url.text);
@@ -29,6 +47,24 @@ impl State {
     }
 
     fn remote_source_ids(&self, base_url: Option<&str>) -> Vec<String> {
+        if self.remote_feed_endpoint.as_deref() == base_url && base_url.is_some() {
+            if self.selected_source != ALL_SOURCES {
+                return vec![self.selected_source.clone()];
+            }
+            return self
+                .source_options
+                .iter()
+                .map(|source| source.id.clone())
+                .collect();
+        }
+        if self.remote_feed_endpoint.is_some() {
+            return self
+                .remote_source_directory
+                .as_ref()
+                .filter(|(endpoint, _)| Some(endpoint.as_str()) == base_url)
+                .map(|(_, sources)| sources.iter().map(|source| source.id.clone()).collect())
+                .unwrap_or_else(|| vec![DEFAULT_REMOTE_SOURCE_ID.to_owned()]);
+        }
         if self
             .remote_source_directory
             .as_ref()
@@ -152,7 +188,7 @@ impl State {
             // A synthetic source selection does not identify a remote source.
             self.selected_source = ALL_SOURCES.to_owned();
         }
-        if self.workspace == Workspace::History {
+        if matches!(self.workspace, Workspace::History | Workspace::Discover) {
             self.set_workspace(Workspace::Feed);
         }
     }
@@ -207,7 +243,11 @@ impl State {
         reading_scope: siftivra_core::reading::ReadingScope,
         base_url: &str,
     ) {
+        let same_feed = self.remote_feed_endpoint.as_deref() == Some(base_url);
+        let switched_feed = self.remote_feed_endpoint.is_some() && !same_feed;
+        let requested_sources = self.remote_source_ids(Some(base_url));
         self.use_reading_scope(reading_scope);
+        self.remote_feed_endpoint = Some(base_url.to_owned());
         self.clear_history_results();
         self.feed_items = items;
         let previous_selection = self.selected_source.clone();
@@ -216,19 +256,40 @@ impl State {
             .as_ref()
             .filter(|(endpoint, _)| endpoint == base_url)
             .map(|(_, sources)| sources.clone())
-            .unwrap_or_default();
+            .unwrap_or_else(|| {
+                if same_feed {
+                    self.source_options.clone()
+                } else {
+                    Vec::new()
+                }
+            });
         for source in source_options_for_items(&self.feed_items) {
             if !source_options.iter().any(|known| known.id == source.id) {
                 source_options.push(source);
             }
         }
+        // An empty response still identifies the requested sources. Preserve
+        // them only when neither the catalog nor returned rows identify any.
+        if source_options.is_empty() && self.feed_items.is_empty() {
+            source_options.extend(requested_sources.into_iter().map(|id| SourceOption {
+                name: id.clone(),
+                id,
+            }));
+        }
         self.source_options = source_options;
-        self.remote_source_directory = Some((base_url.to_owned(), self.source_options.clone()));
-        self.selected_source = if previous_selection == ALL_SOURCES
-            || self
-                .source_options
-                .iter()
-                .any(|source| source.id == previous_selection)
+        if self
+            .remote_source_directory
+            .as_ref()
+            .is_none_or(|(endpoint, _)| endpoint == base_url)
+        {
+            self.remote_source_directory = Some((base_url.to_owned(), self.source_options.clone()));
+        }
+        self.selected_source = if !switched_feed
+            && (previous_selection == ALL_SOURCES
+                || self
+                    .source_options
+                    .iter()
+                    .any(|source| source.id == previous_selection))
         {
             previous_selection
         } else {
@@ -247,12 +308,22 @@ impl State {
     ) {
         match result {
             Ok(source_options) => {
+                if self
+                    .remote_feed_endpoint
+                    .as_deref()
+                    .is_some_and(|endpoint| endpoint != base_url)
+                {
+                    self.remote_source_directory = Some((base_url, source_options));
+                    self.status = FeedStatus::RemoteSourcesPendingConnection;
+                    return;
+                }
                 let previous_selection = self.selected_source.clone();
                 let preserve_all_sources = previous_selection == ALL_SOURCES
-                    && self
-                        .remote_source_directory
-                        .as_ref()
-                        .is_some_and(|(endpoint, _)| endpoint == &base_url);
+                    && (self.remote_feed_endpoint.as_ref() == Some(&base_url)
+                        || self
+                            .remote_source_directory
+                            .as_ref()
+                            .is_some_and(|(endpoint, _)| endpoint == &base_url));
                 self.remote_source_directory = Some((base_url, source_options.clone()));
                 self.source_options = source_options;
                 self.selected_source = if preserve_all_sources {

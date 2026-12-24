@@ -182,6 +182,8 @@ pub(super) fn refresh_action(state: &State, theme: ThemeTokens) -> El {
         "Reload crawler fixture"
     } else if enabled && state.crawler_fixture.is_some() {
         "Refresh synthetic crawler source"
+    } else if enabled && state.remote_feed_endpoint.is_some() {
+        "Refresh connected remote feed"
     } else if enabled {
         "Refresh local fixture"
     } else {
@@ -195,7 +197,7 @@ pub(super) fn refresh_action(state: &State, theme: ThemeTokens) -> El {
         refresh_button.on_press(|state: &mut State| {
             if state.workspace == Workspace::Discover {
                 state.discover_fixture();
-            } else if !state.refresh_crawler_fixture(false) {
+            } else if !state.refresh_crawler_fixture(false) && !state.refresh_connected_feed() {
                 state.refresh_fixture();
             }
         })

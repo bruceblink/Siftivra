@@ -30,6 +30,8 @@ impl State {
         observed_at_millis: u64,
         select_first: bool,
     ) {
+        self.remote_feed_endpoint = None;
+        self.discover_return_view = None;
         let ids = endpoints
             .iter()
             .map(|endpoint| endpoint.source_id.clone())

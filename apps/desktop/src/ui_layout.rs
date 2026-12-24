@@ -93,6 +93,7 @@ fn status_notice_label(state: &State) -> Option<(&'static str, String)> {
         | FeedStatus::HistoryEventError(_) => "Error",
         FeedStatus::RemoteDegraded(_) | FeedStatus::HistoryPartial { .. } => "Partial",
         FeedStatus::Stale => "Stale",
+        FeedStatus::RemoteSourcesPendingConnection => "Info",
         FeedStatus::HistoryRefreshed | FeedStatus::HistoryEventRefreshed
             if state.history_result_notice().is_some() =>
         {

@@ -187,6 +187,9 @@ pub(crate) struct State {
     pub(crate) source_options: Vec<crate::feed::SourceOption>,
     /// The most recently discovered directory and the normalized endpoint that supplied it.
     pub(crate) remote_source_directory: Option<(String, Vec<SourceOption>)>,
+    /// The endpoint of the last successfully connected remote Feed.
+    pub(crate) remote_feed_endpoint: Option<String>,
+    pub(crate) discover_return_view: Option<WorkspaceFeedView>,
     /// Sources with documented metadata review. This catalog is read-only;
     /// reviewed entries still require explicit approval before any crawler
     /// runtime can be created.
@@ -283,6 +286,8 @@ impl Default for State {
             active_remote_workers: Arc::new(AtomicUsize::new(0)),
             source_options: fixture_sources(),
             remote_source_directory: None,
+            remote_feed_endpoint: None,
+            discover_return_view: None,
             crawler_catalog: reviewed_sources(),
             feed_scroll_anchor: None,
             feed_scroll_anchor_id: None,
@@ -454,6 +459,8 @@ impl State {
             self.cancel_crawler_refresh();
         }
         self.crawler_fixture = None;
+        self.remote_feed_endpoint = None;
+        self.discover_return_view = None;
         self.cancel_remote_refresh();
         if let Some(ticket) = self.refresh.start() {
             let result = load_fixture_items();
@@ -480,20 +487,6 @@ impl State {
                 self.restore_feed_scroll_after_items_change();
                 self.retain_selected_item();
             }
-        }
-    }
-
-    pub(crate) fn set_workspace(&mut self, workspace: Workspace) {
-        let leaving_discover =
-            self.workspace == Workspace::Discover && workspace == Workspace::Feed;
-        if self.workspace != workspace {
-            self.cancel_remote_refresh();
-            self.cancel_crawler_refresh();
-            self.prepare_workspace_transition(workspace);
-            self.workspace = workspace;
-        }
-        if leaving_discover && !self.restore_crawler_fixture() {
-            self.refresh_fixture();
         }
     }
 

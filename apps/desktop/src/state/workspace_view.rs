@@ -3,6 +3,28 @@ use crate::feed::{ALL_SOURCES, FeedStatus, fixture_sources};
 use super::{FEED_ROW_HEIGHT, State, Workspace, WorkspaceFeedView};
 
 impl State {
+    pub(crate) fn set_workspace(&mut self, workspace: Workspace) {
+        let leaving_discover =
+            self.workspace == Workspace::Discover && workspace == Workspace::Feed;
+        if self.workspace != workspace {
+            self.cancel_remote_refresh();
+            self.cancel_crawler_refresh();
+            let restored_remote =
+                self.workspace == Workspace::Discover && self.restore_discover_return_view();
+            self.prepare_workspace_transition(workspace);
+            if workspace == Workspace::Discover {
+                self.save_discover_return_view();
+            }
+            self.workspace = workspace;
+            if restored_remote {
+                return;
+            }
+        }
+        if leaving_discover && !self.restore_crawler_fixture() {
+            self.refresh_fixture();
+        }
+    }
+
     /// Keeps the shared article list scoped to the History workspace.
     pub(crate) fn prepare_workspace_transition(&mut self, workspace: Workspace) {
         match (self.workspace, workspace) {
@@ -62,13 +84,35 @@ impl State {
         }
     }
 
-    fn restore_workspace_feed_view(&mut self, view: WorkspaceFeedView) {
+    pub(super) fn restore_workspace_feed_view(&mut self, view: WorkspaceFeedView) {
         self.feed_items = view.items;
         self.source_options = view.source_options;
         self.selected_source = view.selected_source;
         self.status = view.status;
         self.refreshed = view.refreshed;
         self.reading_scope = view.reading_scope;
+    }
+
+    /// Preserve the remote Feed while Discover displays its separate local sample.
+    pub(super) fn save_discover_return_view(&mut self) {
+        if self.remote_feed_endpoint.is_some() && self.discover_return_view.is_none() {
+            self.discover_return_view = Some(WorkspaceFeedView {
+                items: self.feed_items.clone(),
+                source_options: self.source_options.clone(),
+                selected_source: self.selected_source.clone(),
+                status: self.status.clone(),
+                refreshed: self.refreshed,
+                reading_scope: self.reading_scope.clone(),
+            });
+        }
+    }
+
+    pub(super) fn restore_discover_return_view(&mut self) -> bool {
+        let Some(view) = self.discover_return_view.take() else {
+            return false;
+        };
+        self.restore_workspace_feed_view(view);
+        true
     }
 
     fn reset_workspace_feed_view(&mut self) {

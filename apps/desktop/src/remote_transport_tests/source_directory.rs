@@ -13,7 +13,7 @@ use crate::feed::{
 };
 use crate::state::State;
 
-fn catalog() -> Vec<u8> {
+pub(super) fn catalog() -> Vec<u8> {
     let mut body: Value = serde_json::from_slice(FIXTURE_SOURCES_JSON).unwrap();
     let first_source = &mut body["data"]["sources"][0];
     first_source["name"] = json!("Discovered Hacker News");
@@ -28,7 +28,7 @@ fn catalog() -> Vec<u8> {
     serde_json::to_vec(&body).unwrap()
 }
 
-fn updated_catalog() -> Vec<u8> {
+pub(super) fn updated_catalog() -> Vec<u8> {
     let mut body: Value = serde_json::from_slice(&catalog()).unwrap();
     body["data"]["sources"][0]["name"] = json!("Updated Hacker News");
     body["data"]["sources"][0]["title"] = json!("Updated Hacker News");
@@ -76,7 +76,7 @@ fn catalog_with_enabled_sources(source_ids: &[String]) -> Vec<u8> {
     serde_json::to_vec(&body).unwrap()
 }
 
-fn empty_batch_for_sources(source_ids: &[String]) -> Vec<u8> {
+pub(super) fn empty_batch_for_sources(source_ids: &[String]) -> Vec<u8> {
     let data = source_ids
         .iter()
         .map(|source_id| {
@@ -111,7 +111,7 @@ fn empty_batch_for_sources(source_ids: &[String]) -> Vec<u8> {
     .unwrap()
 }
 
-fn batch(source: &str, empty: bool) -> Vec<u8> {
+pub(super) fn batch(source: &str, empty: bool) -> Vec<u8> {
     let mut body: Value = serde_json::from_slice(FIXTURE_REMOTE_BATCH_JSON).unwrap();
     body["data"][0]["id"] = json!(source);
     body["meta"]["filters"]["sourceIds"] = json!([source]);
@@ -138,7 +138,7 @@ fn partial_batch_with_omitted_source(omitted: &str) -> Vec<u8> {
     serde_json::to_vec(&body).unwrap()
 }
 
-fn directory_server(responses: Vec<Vec<u8>>) -> (String, JoinHandle<Vec<Value>>) {
+pub(super) fn directory_server(responses: Vec<Vec<u8>>) -> (String, JoinHandle<Vec<Value>>) {
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let address = listener.local_addr().unwrap();
     let worker = thread::spawn(move || {
