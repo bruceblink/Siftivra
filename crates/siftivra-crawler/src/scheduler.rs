@@ -261,6 +261,39 @@ impl CrawlerScheduler {
             .and_then(|scheduled| scheduled.next_allowed_at_millis)
     }
 
+    /// Retains a completed attempt's reservation without accepting its response.
+    /// Both schedulers must refer to the same endpoint and have no active lease.
+    pub fn retain_attempt_schedule(
+        &mut self,
+        attempted: &Self,
+        source_id: &str,
+        endpoint_id: &str,
+    ) -> Result<(), SchedulerError> {
+        let key = EndpointKey::new(source_id, endpoint_id);
+        let other = attempted
+            .endpoints
+            .get(&key)
+            .ok_or(SchedulerError::StaleLease)?;
+        let current = self
+            .endpoints
+            .get_mut(&key)
+            .ok_or(SchedulerError::StaleLease)?;
+        if current.endpoint != other.endpoint {
+            return Err(SchedulerError::EndpointChanged {
+                source_id: source_id.to_owned(),
+                endpoint_id: endpoint_id.to_owned(),
+            });
+        }
+        if current.in_flight || other.in_flight {
+            return Err(SchedulerError::InFlight);
+        }
+        current.next_allowed_at_millis = current
+            .next_allowed_at_millis
+            .max(other.next_allowed_at_millis);
+        current.generation = current.generation.max(other.generation);
+        Ok(())
+    }
+
     fn current_lease_mut(
         &mut self,
         lease: &CrawlLease,

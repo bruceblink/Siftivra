@@ -298,6 +298,21 @@ fn keyboard_enter_opens_only_the_selected_safe_url() {
 }
 
 #[test]
+fn crawler_not_due_is_an_information_notice() {
+    let state = State {
+        status: FeedStatus::CrawlerNotDue,
+        ..State::default()
+    };
+    assert_eq!(
+        status_notice_label(&state),
+        Some((
+            "Info",
+            "Refresh is not due yet. Keeping the current articles.".to_owned()
+        ))
+    );
+}
+
+#[test]
 fn status_notice_is_visible_for_loading_error_and_partial_states() {
     let status = |status| State {
         status,

@@ -229,8 +229,16 @@ fn synthetic_scene_enters_loading_then_projects_mock_rss_into_feed() {
 fn refresh_button_reuses_the_single_rss_source() {
     let (getter, calls) = MockGet::immediate(response(SYNTHETIC_RSS));
     let mut state = State::default();
-    crawler_opt_in_fixture_scene_with_getter(&mut state, getter);
+    let now = Arc::new(std::sync::atomic::AtomicU64::new(SYNTHETIC_NOW_MILLIS));
+    let clock = Arc::clone(&now);
+    crawler_opt_in_fixture_scene_with_clock(&mut state, getter, move || {
+        clock.load(std::sync::atomic::Ordering::Acquire)
+    });
     assert!(state.wait_and_poll_crawler_worker(WORKER_WAIT).unwrap());
+    now.store(
+        SYNTHETIC_NOW_MILLIS + 120_000,
+        std::sync::atomic::Ordering::Release,
+    );
     state.selected_source = "synthetic-rss".to_owned();
     let previous = state.feed_items.clone();
     let mut runtime = rune::Runtime::new(

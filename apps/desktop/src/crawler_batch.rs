@@ -18,6 +18,24 @@ use crate::remote_feed_result::{RemoteDegradedState, RemoteErrorDetail, RemoteFe
 /// One refresh can collect only this many endpoints on the worker.
 pub(crate) const MAX_ENDPOINTS_PER_REFRESH: usize = 6;
 
+/// Identifies one immutable synthetic RSS installation and supplies its clock.
+/// A replacement installation always receives a distinct scope.
+pub(crate) struct CrawlerRefreshScope {
+    clock: Box<dyn Fn() -> u64 + Send + Sync>,
+}
+
+impl CrawlerRefreshScope {
+    pub(crate) fn new(clock: impl Fn() -> u64 + Send + Sync + 'static) -> Self {
+        Self {
+            clock: Box::new(clock),
+        }
+    }
+
+    pub(crate) fn now(&self) -> u64 {
+        (self.clock)()
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct CrawlerEndpointRequest {
     pub(crate) runtime: CrawlerRuntime,
@@ -33,6 +51,7 @@ pub(crate) struct CrawlerRequestSpec {
     pub(crate) previous_items: Vec<FeedItem>,
     pub(crate) retain_source_items: bool,
     pub(crate) cached_source_ids: BTreeSet<String>,
+    pub(crate) refresh_scope: Option<Arc<CrawlerRefreshScope>>,
 }
 
 pub(crate) struct CrawlRequest {
@@ -44,37 +63,48 @@ pub(crate) struct CrawlRequest {
     pub(crate) spec: CrawlerRequestSpec,
 }
 
-/// Runs endpoints in order and returns one result for the whole refresh.
-pub(crate) fn execute_request(request: CrawlRequest) -> Result<RemoteFeedResult, String> {
-    let CrawlerRequestSpec {
-        endpoints,
-        hackernews_discovery,
-        observed_at_millis,
-        previous_items,
-        retain_source_items,
-        cached_source_ids,
-    } = request.spec;
-    if hackernews_discovery {
-        return crate::crawler_hackernews_discovery::execute_discovery(
-            endpoints,
-            request.endpoint_request_ids,
-            &request.cancelled,
-            previous_items,
-            observed_at_millis,
-        );
+/// A scheduled refresh can be skipped before any source request is sent.
+pub(crate) enum CrawlerBatchError {
+    NotDue,
+    Failed(String),
+}
+
+impl From<String> for CrawlerBatchError {
+    fn from(error: String) -> Self {
+        Self::Failed(error)
     }
+}
+
+/// Runs endpoints in order and returns one result for the whole refresh.
+pub(crate) fn execute_request(
+    request: &mut CrawlRequest,
+) -> Result<RemoteFeedResult, CrawlerBatchError> {
+    let spec = &mut request.spec;
+    if spec.hackernews_discovery {
+        return crate::crawler_hackernews_discovery::execute_discovery(
+            std::mem::take(&mut spec.endpoints),
+            std::mem::take(&mut request.endpoint_request_ids),
+            &request.cancelled,
+            std::mem::take(&mut spec.previous_items),
+            spec.observed_at_millis,
+        )
+        .map_err(CrawlerBatchError::Failed);
+    }
+    let previous_items = std::mem::take(&mut spec.previous_items);
     let mut items = Vec::new();
     let mut source_counts = std::collections::BTreeMap::new();
-    for endpoint in &endpoints {
+    for endpoint in &spec.endpoints {
         *source_counts
             .entry(endpoint.source_id.clone())
             .or_insert(0usize) += 1;
     }
-    for (mut endpoint, endpoint_request_id) in
-        endpoints.into_iter().zip(request.endpoint_request_ids)
+    for (endpoint, endpoint_request_id) in spec
+        .endpoints
+        .iter_mut()
+        .zip(request.endpoint_request_ids.iter().copied())
     {
         if request.cancelled.load(Ordering::Acquire) {
-            return Err("crawler batch cancelled".to_owned());
+            return Err("crawler batch cancelled".to_owned().into());
         }
         let source_id = &endpoint.source_id;
         let outcome = match endpoint.runtime.run_once(
@@ -85,6 +115,9 @@ pub(crate) fn execute_request(request: CrawlRequest) -> Result<RemoteFeedResult,
             None,
         ) {
             Ok(outcome) => outcome,
+            Err(siftivra_crawler_transport::RuntimeError::Scheduler(
+                siftivra_crawler::SchedulerError::NotDue { .. },
+            )) if spec.refresh_scope.is_some() => return Err(CrawlerBatchError::NotDue),
             Err(error) => {
                 return Ok(failed_batch(
                     previous_items,
@@ -109,8 +142,8 @@ pub(crate) fn execute_request(request: CrawlRequest) -> Result<RemoteFeedResult,
         if matches!(
             outcome,
             siftivra_crawler::CrawlerOutcome::NotModified { .. }
-        ) && retain_source_items
-            && !cached_source_ids.contains(source_id)
+        ) && spec.retain_source_items
+            && !spec.cached_source_ids.contains(source_id)
         {
             return Ok(failed_batch(
                 previous_items,
@@ -124,7 +157,7 @@ pub(crate) fn execute_request(request: CrawlRequest) -> Result<RemoteFeedResult,
             .filter(|item| item.source_ids.contains(source_id))
             .cloned()
             .collect::<Vec<_>>();
-        match outcome_to_feed_result(&outcome, &previous_source_items, observed_at_millis) {
+        match outcome_to_feed_result(&outcome, &previous_source_items, spec.observed_at_millis) {
             Ok(
                 RemoteFeedResult::Complete(source_items) | RemoteFeedResult::Stale(source_items),
             ) => {
@@ -149,7 +182,7 @@ pub(crate) fn execute_request(request: CrawlRequest) -> Result<RemoteFeedResult,
         }
     }
     match project_items_to_feed(items.clone(), "crawler-worker-batch", "crawler batch") {
-        Ok(_) if retain_source_items => Ok(RemoteFeedResult::Complete(items)),
+        Ok(_) if spec.retain_source_items => Ok(RemoteFeedResult::Complete(items)),
         Ok(items) => Ok(RemoteFeedResult::Complete(items)),
         Err(error) => Ok(failed_batch(
             previous_items,

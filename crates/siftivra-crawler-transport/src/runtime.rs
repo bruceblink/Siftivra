@@ -213,4 +213,17 @@ impl CrawlerRuntime {
         self.scheduler
             .next_allowed_at_millis(source_id, endpoint_id)
     }
+
+    /// Keeps the request interval from a completed attempt while retaining this
+    /// runtime's accepted response state. The endpoint definitions must match.
+    pub fn retain_attempt_schedule(
+        &mut self,
+        attempted: &Self,
+        source_id: &str,
+        endpoint_id: &str,
+    ) -> Result<(), RuntimeError> {
+        self.scheduler
+            .retain_attempt_schedule(&attempted.scheduler, source_id, endpoint_id)
+            .map_err(RuntimeError::Scheduler)
+    }
 }

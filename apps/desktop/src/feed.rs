@@ -249,6 +249,7 @@ pub(crate) enum FeedStatus {
     Stale,
     Error(String),
     CrawlerLoading,
+    CrawlerNotDue,
     CrawlerError(String),
     RemoteLoading,
     RemoteRefreshed,
@@ -283,6 +284,9 @@ impl FeedStatus {
             Self::Stale => "Stale cache · refresh recommended".to_owned(),
             Self::Error(error) => format!("Fixture error: {error}"),
             Self::CrawlerLoading => "Collecting approved synthetic source…".to_owned(),
+            Self::CrawlerNotDue => {
+                "Refresh is not due yet. Keeping the current articles.".to_owned()
+            }
             Self::CrawlerError(error) => format!("Crawler error: {error}"),
             Self::RemoteLoading => "Connecting to selected real service…".to_owned(),
             Self::RemoteRefreshed => "Remote service refreshed.".to_owned(),

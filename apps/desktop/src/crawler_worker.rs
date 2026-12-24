@@ -15,13 +15,17 @@ use rune::{QuitCleanup, Tx, Waker};
 use siftivra_core::refresh::Ticket;
 use siftivra_crawler_transport::{CrawlerRequestId, CrawlerRuntime};
 
-use crate::crawler_batch::{CrawlRequest, CrawlerRequestSpec, execute_request};
+use crate::crawler_batch::{
+    CrawlRequest, CrawlerBatchError, CrawlerRefreshScope, CrawlerRequestSpec, execute_request,
+};
 use crate::persistence_lifecycle::{JoinWatch, wait_for_joins};
 use crate::remote_feed_result::RemoteFeedResult;
 use crate::state::State;
 
 #[path = "crawler_worker/cleanup.rs"]
 mod cleanup;
+#[path = "crawler_worker/refresh_state.rs"]
+mod refresh_state;
 pub(crate) use cleanup::{on_quit_cleanup, transfer_session_end_worker};
 
 const COMMAND_CAPACITY: usize = 1;
@@ -63,7 +67,8 @@ enum Command {
 pub(crate) struct CrawlerWorkerEvent {
     pub(crate) ticket: Ticket,
     pub(crate) request_id: CrawlerRequestId,
-    pub(crate) result: Result<RemoteFeedResult, String>,
+    pub(crate) result: Result<RemoteFeedResult, CrawlerBatchError>,
+    pub(crate) refresh_state: Option<(Arc<CrawlerRefreshScope>, CrawlerRuntime)>,
 }
 
 /// A caller-owned control for one request. Cancellation is cooperative. The
@@ -312,6 +317,7 @@ fn run_worker(
     pending_results: Arc<AtomicUsize>,
     shared_waker: Arc<Mutex<Option<Waker>>>,
 ) {
+    let mut refresh_state = refresh_state::Reservations::default();
     while !stopping.load(Ordering::Acquire) {
         let command = match commands.recv() {
             Ok(command) => command,
@@ -323,17 +329,24 @@ fn run_worker(
                 drop(request);
                 break;
             }
-            Command::Run(request) => {
+            Command::Run(mut request) => {
                 let ticket = request.ticket;
                 let request_id = request.request_id;
-                let result = catch_unwind(AssertUnwindSafe(|| execute_request(*request)))
-                    .unwrap_or_else(|_| {
-                        Err("crawler worker panicked while handling a request".to_owned())
-                    });
+                let (result, accepted_state) = catch_unwind(AssertUnwindSafe(|| {
+                    refresh_state.prepare(&mut request)?;
+                    let result = execute_request(&mut request);
+                    let accepted_state = refresh_state.finish(&request);
+                    Ok::<_, String>((result, accepted_state))
+                }))
+                .unwrap_or_else(|_| {
+                    Err("crawler worker panicked while handling a request".to_owned())
+                })
+                .unwrap_or_else(|error| (Err(CrawlerBatchError::Failed(error)), None));
                 let event = CrawlerWorkerEvent {
                     ticket,
                     request_id,
                     result,
+                    refresh_state: accepted_state,
                 };
                 pending_results.fetch_add(1, Ordering::AcqRel);
                 if results.send(event).is_err() {

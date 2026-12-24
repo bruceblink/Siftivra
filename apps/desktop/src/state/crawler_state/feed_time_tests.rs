@@ -25,6 +25,7 @@ fn time_filter_preserves_full_source_cache_across_single_source_and_empty_refres
             pending_time_ms: None,
             source_items: Default::default(),
             merged_items: Vec::new(),
+            refresh_scope: None,
         }),
         ..State::default()
     };
@@ -83,6 +84,7 @@ fn discover_and_history_restore_the_displayed_filtered_snapshot() {
                 pending_time_ms: None,
                 source_items: Default::default(),
                 merged_items: Vec::new(),
+                refresh_scope: None,
             }),
             ..State::default()
         };
@@ -142,6 +144,7 @@ fn result_uses_the_captured_request_time_even_when_it_arrives_later() {
             pending_time_ms: Some(1_797_735_600_000),
             source_items: Default::default(),
             merged_items: Vec::new(),
+            refresh_scope: None,
         }),
         ..State::default()
     };

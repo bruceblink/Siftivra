@@ -5,7 +5,10 @@ use std::thread::JoinHandle;
 #[cfg(test)]
 use siftivra_crawler_transport::CrawlerRuntime;
 
-use crate::crawler_batch::{CrawlerEndpointRequest, CrawlerRequestSpec, MAX_ENDPOINTS_PER_REFRESH};
+use crate::crawler_batch::{
+    CrawlerBatchError, CrawlerEndpointRequest, CrawlerRefreshScope, CrawlerRequestSpec,
+    MAX_ENDPOINTS_PER_REFRESH,
+};
 use crate::crawler_worker::{CrawlerWorker, CrawlerWorkerEvent, TaskId, WorkerTerminal};
 use crate::feed::{ALL_SOURCES, FeedStatus, SourceOption, source_options_for_items};
 use crate::remote_feed_result::RemoteFeedResult;
@@ -27,6 +30,7 @@ pub(crate) struct CrawlerFixture {
     pending_time_ms: Option<u64>,
     source_items: std::collections::BTreeMap<String, Vec<siftivra_core::feed::FeedItem>>,
     merged_items: Vec<siftivra_core::feed::FeedItem>,
+    refresh_scope: Option<Arc<CrawlerRefreshScope>>,
 }
 
 impl State {
@@ -50,6 +54,24 @@ impl State {
         observed_at_millis: u64,
         select_first: bool,
         hackernews_discovery: bool,
+    ) {
+        self.install_crawler_fixture_scoped(
+            endpoints,
+            observed_at_millis,
+            select_first,
+            hackernews_discovery,
+            None,
+        );
+    }
+
+    /// Installs a single synthetic RSS endpoint with a clock for repeat requests.
+    pub(crate) fn install_crawler_fixture_scoped(
+        &mut self,
+        endpoints: Vec<CrawlerEndpointRequest>,
+        observed_at_millis: u64,
+        select_first: bool,
+        hackernews_discovery: bool,
+        refresh_scope: Option<Arc<CrawlerRefreshScope>>,
     ) {
         self.clear_feed_new_items();
         self.select_feed_column(crate::state::FeedColumnFilter::All);
@@ -81,6 +103,7 @@ impl State {
             pending_time_ms: None,
             source_items: Default::default(),
             merged_items: Vec::new(),
+            refresh_scope,
         });
         self.begin_crawler_batch_refresh(endpoints, observed_at_millis, select_first);
         if matches!(self.status, FeedStatus::CrawlerLoading) {
@@ -103,6 +126,12 @@ impl State {
             .iter()
             .filter(|endpoint| source == ALL_SOURCES || endpoint.source_id == source)
             .cloned()
+            .map(|mut endpoint| {
+                if let Some(scope) = &fixture.refresh_scope {
+                    endpoint.now_millis = scope.now();
+                }
+                endpoint
+            })
             .collect();
         let observed = fixture.observed_at_millis;
         if all {
@@ -205,6 +234,10 @@ impl State {
                 |fixture| fixture.source_items.values().flatten().cloned().collect(),
             ),
             retain_source_items: self.crawler_fixture.is_some(),
+            refresh_scope: self
+                .crawler_fixture
+                .as_ref()
+                .and_then(|fixture| fixture.refresh_scope.clone()),
             cached_source_ids: self
                 .crawler_fixture
                 .as_ref()
@@ -260,7 +293,32 @@ impl State {
         if !self.crawler_refresh.settle(event.ticket) {
             return false;
         }
-        self.apply_crawler_result(event.result);
+        let complete = matches!(&event.result, Ok(RemoteFeedResult::Complete(_)));
+        match event.result {
+            Err(CrawlerBatchError::NotDue) => {
+                self.crawler_previous_status = None;
+                self.crawler_select_first = false;
+                if let Some(fixture) = &mut self.crawler_fixture {
+                    fixture.pending_source = None;
+                    fixture.pending_time_ms = None;
+                }
+                self.status = FeedStatus::CrawlerNotDue;
+            }
+            Err(CrawlerBatchError::Failed(error)) => self.apply_crawler_result(Err(error)),
+            Ok(result) => self.apply_crawler_result(Ok(result)),
+        }
+        if complete
+            && matches!(self.status, FeedStatus::Refreshed)
+            && let Some((scope, runtime)) = event.refresh_state
+            && let Some(fixture) = &mut self.crawler_fixture
+            && fixture
+                .refresh_scope
+                .as_ref()
+                .is_some_and(|current| Arc::ptr_eq(current, &scope))
+            && let [endpoint] = fixture.endpoints.as_mut_slice()
+        {
+            endpoint.runtime = runtime;
+        }
         true
     }
 

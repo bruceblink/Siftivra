@@ -4,6 +4,7 @@
 //! Its injected read-only GET returns local bytes and never opens a socket.
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use siftivra_crawler::{
     CrawlerHttpResponse, CrawlerSourceKind, ResponseValidators, SourceEndpointPolicy, SourcePolicy,
@@ -93,6 +94,18 @@ pub(crate) fn crawler_opt_in_fixture_scene_with_getter(
     state: &mut State,
     getter: Arc<dyn CrawlerGet>,
 ) {
+    let started = Instant::now();
+    crawler_opt_in_fixture_scene_with_clock(state, getter, move || {
+        SYNTHETIC_NOW_MILLIS
+            .saturating_add(started.elapsed().as_millis().try_into().unwrap_or(u64::MAX))
+    });
+}
+
+fn crawler_opt_in_fixture_scene_with_clock(
+    state: &mut State,
+    getter: Arc<dyn CrawlerGet>,
+    clock: impl Fn() -> u64 + Send + Sync + 'static,
+) {
     state.cancel_remote_refresh();
     state.cancel_crawler_refresh();
     state.clear_history_results();
@@ -106,7 +119,7 @@ pub(crate) fn crawler_opt_in_fixture_scene_with_getter(
             state.selected_source = ALL_SOURCES.to_owned();
             state.selected_item = None;
             state.workspace = Workspace::Feed;
-            state.install_crawler_fixture(
+            state.install_crawler_fixture_scoped(
                 vec![crate::crawler_batch::CrawlerEndpointRequest {
                     runtime,
                     source_id: "synthetic-rss".to_owned(),
@@ -115,6 +128,10 @@ pub(crate) fn crawler_opt_in_fixture_scene_with_getter(
                 }],
                 SYNTHETIC_OBSERVED_AT_MILLIS,
                 false,
+                false,
+                Some(Arc::new(crate::crawler_batch::CrawlerRefreshScope::new(
+                    clock,
+                ))),
             );
         }
         Err(error) => {
@@ -131,3 +148,7 @@ pub(crate) fn crawler_opt_in_fixture_scene_with_getter(
 #[cfg(test)]
 #[path = "crawler_opt_in_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "crawler_refresh_state_tests.rs"]
+mod refresh_state_tests;
