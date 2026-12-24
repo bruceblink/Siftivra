@@ -1,6 +1,6 @@
 # ADR：阅读状态独立 Outbox 与跨进程恢复
 
-状态：提案；S2-P0 初审未通过，已补充建议默认值，待维护者确认。日期：2026-12-24。此文档不改变当前 S2 完成状态，不批准生产迁移或正式发布。
+状态：S2-P0 已于 2026-12-24 获维护者批准，S2-P1 开发中。批准范围仅限本 ADR 中列出的阅读状态本地持久化要求；P1 产品实现和验收尚未通过，S2 尚未完成，也不批准生产迁移或正式发布。
 
 ## 名称与边界
 
@@ -48,7 +48,7 @@
 
 ### S2-P0 初审结论（2026-12-24）
 
-初审时不批准 S2-P0。以下审查项已由后续的建议默认值逐项回应，但这些建议仍未获维护者确认。
+初审时不批准 S2-P0。后续建议默认值回应了以下审查项。维护者于 2026-12-24 确认这些默认值，以下规则从 S2-P1 开始作为实现要求。
 
 1. 明确 SQLite journal、`synchronous` 设置和持久接纳的确认时点。说明事务提交或确认结果不明确时，客户端怎样用 `operation_id` 查询并恢复。
 2. 明确 `origin_id` 和 store/profile pairing epoch 的创建、保存、轮换及恢复规则。定义主库或 Outbox 被复制、替换、导入、清理或单独丢失时的处理。
@@ -61,9 +61,9 @@
 
 现有 `541d584` 只在普通交互退出时等待已启用 SQLite 的待确认阅读操作。它不保证系统会话结束或强制结束时保留操作，也没有证明所有后台任务已经回收。
 
-### 建议默认值（待维护者确认）
+### 已批准的默认值
 
-以下内容是 S2-P0 的建议。维护者确认前，它们不成为已批准的产品要求。
+以下内容由维护者于 2026-12-24 确认，构成 S2-P1 产品实现要求。每项要求仍需由产品代码和对应测试验证。
 
 1. **持久提交**：Outbox 使用独立 SQLite 数据库，并设置 `journal_mode=DELETE`、`synchronous=FULL`。当前写入量较低。该设置减少常驻数据库文件数量，并让回滚日志承担中断事务恢复。
    - **路径和权限**：将 `SIFTIVRA_STORAGE_PATH` 的父路径解析为规范绝对路径，并检查最终 profile 目录。最终目录必须已存在且为真实目录；Outbox 数据库和任何已有回滚日志必须是普通文件。拒绝最终目录、数据库或回滚日志为 symlink；使用已打开的目录句柄相对访问，并通过 `O_NOFOLLOW` 或平台等效选项打开文件，在打开后复核文件身份，避免检查后路径被替换。仅对新建的应用自有 profile 目录设置 `0700`。用户提供的现有目录必须由当前进程的 effective UID 所有，POSIX 模式要求为 `0700`；不自动执行 `chmod`。现有 Outbox 数据库及任何已有回滚日志必须由同一 effective UID 所有，POSIX 模式要求为 `0600`。新数据库和回滚日志按 `0600` 创建并复核。若平台支持 ACL，也不得有授予其他用户或组读取、写入或遍历权限的条目。发现所有者、类型或权限不符时，不自动修改、删除或打开用于恢复；保留文件原样、停止 Outbox 初始化并显示权限错误。用户提供的目录不存在时也 fail-closed，不自动创建或修改该路径。初次创建成功后确认目录项已经持久保存。
@@ -72,13 +72,13 @@
 2. **配对身份**：配对键为 `(origin_id, pairing_epoch)`，主库和 Outbox 均保存这两个字段。新配对生成 UUIDv4 `origin_id` 并从 epoch `1` 开始。完整配对备份与恢复保留两个值；正常重启不改变它们；明确重置在同一 origin 下递增 epoch。两边的配对元数据提交并回读核验成功后，Outbox 才能报告 Ready。缺少一个文件、单文件恢复或键不匹配均停止重放，并显示恢复错误。客户端保留现有 Outbox 文件供恢复核查，不自动覆盖或删除。
 3. **写入者**：每个配对只允许一个活动 Siftivra 写入进程。一个应用级 worker 使用一条 SQLite 连接，并请求 `locking_mode=EXCLUSIVE`。启动时必须实际访问数据库并确认取得锁后，worker 才能报告 Ready；仅设置该参数不算取得锁。第二个进程取得同一路径时会收到可见的 Busy/Unavailable 状态，不接受隐式持久写入。revision 按完整阅读键在 Outbox admission transaction 内递增，不能从墙上时钟或 worker generation 生成。
 4. **容量**：Outbox 最多保存 `256` 个不同的 `(node, account, profile, article)` 组合。单项序列化 envelope（包括完整 scope 与 article 字段）最多 `4 KiB`，全部 envelope payload 最多 `1 MiB`。SQLite 文件使用 `page_size=4096`、`max_page_count=1024`，数据库主文件硬上限为 `4 MiB`；回滚日志和主文件合计不得超过 `8 MiB`。相同组合的新状态可替换尚未应用的旧目标，并增加 revision。超过容量时，应用在改变界面状态前拒绝新组合并显示错误。错误处理不得删除已有 pending 或 Unread tombstone。
-5. **备份、导入和清理**：完整配对备份包含主库和 Outbox 的一致快照。导出前暂停新持久接纳，并等待所有入队与主库应用任务到达事务边界；随后协调冻结两个数据库的所有写入，确认两边均无活动写入后，读取并验证同一冻结时点的两个文件。版本化 manifest 至少记录 `manifest_schema_version`、主库和 Outbox 的 `schema_version`、`origin_id`、`pairing_epoch`、两个文件名及 SHA-256。恢复时先核验 manifest、摘要和两份数据库中的配对键；任一值不匹配则拒绝恢复。无法冻结或核验任一文件时，导出失败。现有 JSON export v2 不含 Outbox；只要存在 pending，或存在 `Volatile`、Saving、Unknown 阅读操作，或 admission 尚未结束，就拒绝导出。单文件恢复和旧 v2 导入均创建新 UUIDv4 `origin_id`、从 epoch `1` 开始的新配对。若目标路径已有旧 sidecar，必须将其无损隔离，保持文件内容不变且不得再接受写入；新主库不得与它配对或自动重放它的操作。恢复界面建议提供“恢复已验证的完整配对备份”“保留旧 sidecar 并启动新配对”和“取消”三个选项。默认选择“取消”：保留原主库与 sidecar，不导入、不覆盖、不重放，并暂停持久写入，直至用户明确选择。以上恢复选项与默认动作仍待维护者确认。`clearCache` 不清理 Outbox。明确清除全部阅读状态时，应用停止接纳，并成对清理主库阅读记录和 Outbox；只有两边都保存同一新 `pairing_epoch` 且通过核验后才能恢复 Ready。任一步骤失败则 fail-closed，保留可恢复副本并显示错误。
+5. **备份、导入和清理**：完整配对备份包含主库和 Outbox 的一致快照。导出前暂停新持久接纳，并等待所有入队与主库应用任务到达事务边界；随后协调冻结两个数据库的所有写入，确认两边均无活动写入后，读取并验证同一冻结时点的两个文件。版本化 manifest 至少记录 `manifest_schema_version`、主库和 Outbox 的 `schema_version`、`origin_id`、`pairing_epoch`、两个文件名及 SHA-256。恢复时先核验 manifest、摘要和两份数据库中的配对键；任一值不匹配则拒绝恢复。无法冻结或核验任一文件时，导出失败。现有 JSON export v2 不含 Outbox；只要存在 pending，或存在 `Volatile`、Saving、Unknown 阅读操作，或 admission 尚未结束，就拒绝导出。单文件恢复和旧 v2 导入均创建新 UUIDv4 `origin_id`、从 epoch `1` 开始的新配对。若目标路径已有旧 sidecar，必须将其无损隔离，保持文件内容不变且不得再接受写入；新主库不得与它配对或自动重放它的操作。恢复界面提供“恢复已验证的完整配对备份”“保留旧 sidecar 并启动新配对”和“取消”三个选项。默认选择“取消”：保留原主库与 sidecar，不导入、不覆盖、不重放，并暂停持久写入，直至用户明确选择。P1 必须测试这些选项和默认动作。`clearCache` 不清理 Outbox。明确清除全部阅读状态时，应用停止接纳，并成对清理主库阅读记录和 Outbox；只有两边都保存同一新 `pairing_epoch` 且通过核验后才能恢复 Ready。任一步骤失败则 fail-closed，保留可恢复副本并显示错误。
 6. **退出与状态提示**：持久接纳完成前，UI 显示 Saving 或 Pending，不显示已保存。普通退出先停止新操作，并按现有 `2` 秒候选预算等待正在进行的接纳操作。该预算还不是实测 SLA。已进入 `DurablyQueued` 的操作可以在退出后由下一次启动继续写主库，退出不等待主库恢复。只有 `Applied` 或 `Acknowledged` 表示主库已经更新。`SessionEnd` 和 Force Quit 不等待。`DurablyQueued` 项只承诺在其 Outbox 文件仍完整可用时可恢复。Volatile 和 Unknown 项没有该保证；若平台提供同步 SessionEnd 钩子，只记录当时可确认的未确认数量，不等待任务且不承诺完整日志。Force Quit 不承诺能写出最后日志。可见界面仍开放时，应用显示未保存提示。worker 的 `Reaped`/`Unreaped` 结果与业务操作状态分开记录。
 
-这些默认值仍需在 S2-P1 产品适配器测试中验证。独立研究使用 WAL/FULL 和单写者。它支持 Outbox 方向，但不验证这里建议的 DELETE/EXCLUSIVE 组合、`0700`/`0600` 权限、`4 MiB` 主文件与 `8 MiB` 总占用预算、文件配对策略或跨文件备份流程。研究结果也不能证明产品已通过数据恢复测试。
+以上默认值已获批准，但仍需在 S2-P1 产品适配器测试中验证。独立研究使用 WAL/FULL 和单写者。它支持 Outbox 方向，但不验证这里批准的 DELETE/EXCLUSIVE 组合、`0700`/`0600` 权限、`4 MiB` 主文件与 `8 MiB` 总占用预算、文件配对策略或跨文件备份流程。研究结果也不能证明产品已通过数据恢复测试。
 
-- S2-P0（等待维护者确认）：以上推荐默认值形成可审查版本。维护者确认后，P0 才能结束。研究代码保留独立 workspace，不接入产品。产品实现保持 NOT_RUN。
-- S2-P1（阻塞：等待 S2-P0 维护者确认）：独立 Rust 存储 adapter 与真实 Siftivra Storage 集成，以合成 profile 验证 admission commit、主库锁/路径错误与 sidecar 自身失败、目录和文件权限、symlink 拒绝、磁盘预算、事务中断、ACK 丢失/删除失败、重复 ID 冲突、迟到版本、Unread tombstone、容量拒绝、迁移重开、恢复配对和范围隔离。真实产品依赖与 lock 固定；不得借研究 crate 通过代替产品测试。NOT_RUN。
+- S2-P0（已批准，2026-12-24）：维护者确认以上默认值。该阶段完成设计批准，不代表产品实现或验收通过。研究代码保留独立 workspace，不接入产品。
+- S2-P1（开发中，尚未验收）：独立 Rust 存储 adapter 与真实 Siftivra Storage 集成，以合成 profile 验证 admission commit、主库锁/路径错误与 sidecar 自身失败、目录和文件权限、symlink 拒绝、磁盘预算、事务中断、ACK 丢失/删除失败、重复 ID 冲突、迟到版本、Unread tombstone、容量拒绝、迁移重开、恢复配对和范围隔离。真实产品依赖与 lock 固定；不得借研究 crate 通过代替产品测试。
 - S2-P2：Rune Worker 接入并复用现有 generation 和 mutation_id。测试启动 hydration+pending overlay、旧 ACK、窗口关闭/取消与 app quit、队列满、两个存储均不可写、退出期间入队未知状态和真实 join/await 终态。关闭/退出不伪报保存或回收；软件层测试与现有 headless 适用用例分开记录。NOT_RUN。
 - S2-P3：绑定真实候选 SHA、Rune revision、lock、合成数据，执行 L0 真实 storage/worker 和 L1 Rune 离屏跨进程正常退出、SIGKILL、路径阻塞、写入失败、确认丢失、幂等重放；重开核对所有已承诺接受的目标状态和 scope，记录 quick_check、raw logs、原始命令和退出/回收证据。主库不可用期间的持久承诺不得静默丢失；已有其它 S2 门禁仍全部适用。NOT_RUN。
 - 平台后续（保持现有非阻塞边界）：L2 macOS 原生优先、Windows/Linux 及移动端实际关闭重开、真实硬件/断电/完整主机恢复、发布与性能预算。认证、加密、跨设备恢复属于另行批准能力；不把它们变成当前软件 S2 硬门槛。NOT_RUN。
