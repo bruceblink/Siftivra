@@ -104,6 +104,39 @@ fn matching_cached_history_remains_visible_when_network_fails_first() {
 }
 
 #[test]
+fn clock_rollback_rejects_future_cache_without_replacing_previous_history() {
+    let previous_item = FeedItem::new(
+        "previous-history",
+        "Previous History result",
+        "https://example.test/previous-history",
+        "2026-12-20T02:00:00Z",
+        "history-source",
+    );
+    let mut state = State {
+        workspace: Workspace::History,
+        feed_items: vec![previous_item.clone()],
+        ..State::default()
+    };
+    fail_remote_history(&mut state, "https://fixture.test", "rust");
+    let ticket = current_cache_ticket(&state);
+
+    assert!(!state.apply_cached_history_snapshot(
+        ticket,
+        "https://fixture.test".to_owned(),
+        crate::feed::history_request("rust"),
+        1_800_000_000_000,
+        cached_result("future-cache-after-clock-rollback"),
+        1_799_913_600_000,
+    ));
+    assert_eq!(state.feed_items, vec![previous_item]);
+    assert_eq!(
+        state.status,
+        FeedStatus::HistoryError("mock request failed".to_owned())
+    );
+    assert_eq!(displayed_freshness(&state), None);
+}
+
+#[test]
 fn same_scope_resubmission_rejects_the_previous_cache_ticket() {
     let mut state = State {
         workspace: Workspace::History,
