@@ -371,7 +371,7 @@ fn is_numeric_timestamp_string(value: &str) -> bool {
 /// The contract accepts a larger range than the four digit year supported by
 /// this compact display formatter. Values outside that display range return
 /// `None` and remain visible in their original representation.
-fn format_unix_millis(milliseconds: u64) -> Option<String> {
+pub(crate) fn format_unix_millis(milliseconds: u64) -> Option<String> {
     const MILLIS_PER_DAY: u64 = 86_400_000;
     const MILLIS_PER_HOUR: u64 = 3_600_000;
     const MILLIS_PER_MINUTE: u64 = 60_000;
