@@ -22,6 +22,7 @@ pub(crate) type Notify = Arc<dyn Fn() + Send + Sync + 'static>;
 
 enum Command {
     Set {
+        mutation_id: u64,
         scope: ReadingScope,
         article_key: String,
         status: ReadingStatus,
@@ -33,7 +34,8 @@ enum Command {
 pub(crate) enum Event {
     Hydrated(Vec<(ReadingScope, String, ReadingStatus)>),
     Ready,
-    WriteApplied,
+    WriteApplied { mutation_id: u64 },
+    WriteFailed { mutation_id: u64, error: String },
     Stopped,
     Error(String),
 }
@@ -65,6 +67,7 @@ impl Handle {
         article_key: String,
         status: ReadingStatus,
         updated_at_ms: i64,
+        mutation_id: u64,
     ) -> Result<(), SendError> {
         let _command_gate = self
             .command_gate
@@ -75,6 +78,7 @@ impl Handle {
         }
         self.sender
             .try_send(Command::Set {
+                mutation_id,
                 scope,
                 article_key,
                 status,
@@ -189,17 +193,25 @@ fn run_worker(
     while let Ok(command) = command_receiver.recv() {
         match command {
             Command::Set {
+                mutation_id,
                 scope,
                 article_key,
                 status,
                 updated_at_ms,
             } => match persistence.set_for_scope(&scope, &article_key, status, updated_at_ms) {
-                Ok(()) => send_event(&event_sender, &notify, Event::WriteApplied),
-                Err(error) => send_event(
-                    &event_sender,
-                    &notify,
-                    Event::Error(format_storage_error(error)),
-                ),
+                Ok(()) => send_event(&event_sender, &notify, Event::WriteApplied { mutation_id }),
+                Err(error) => {
+                    send_event(
+                        &event_sender,
+                        &notify,
+                        Event::WriteFailed {
+                            mutation_id,
+                            error: format_storage_error(error),
+                        },
+                    );
+                    terminated.store(true, Ordering::Release);
+                    return;
+                }
             },
             Command::Stop => {
                 send_event(&event_sender, &notify, Event::Stopped);

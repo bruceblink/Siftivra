@@ -9,7 +9,7 @@ use siftivra_api::{HttpTransport, RequestId, UreqTransport};
 use siftivra_contract::ArticleEventResponse;
 use siftivra_core::archive::Request as ArchiveRequest;
 use siftivra_core::feed::FeedItem;
-use siftivra_core::reading::{ArticleKey, ReadingScope, ReadingStatus, ReadingStore};
+use siftivra_core::reading::{ReadingScope, ReadingStatus, ReadingStore};
 use siftivra_core::refresh::{RefreshGate, Ticket};
 use siftivra_core::virtual_feed::ScrollAnchor;
 
@@ -89,7 +89,7 @@ impl RemoteTransportControl {
 
 pub(crate) const FEED_ROW_HEIGHT: f64 = 104.0;
 pub(crate) const FEED_OVERSCAN_ROWS: usize = 2;
-const MAX_PENDING_READING_OVERRIDES: usize = 256;
+pub(crate) const MAX_PENDING_READING_UPDATES: usize = 256;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Workspace {
@@ -107,6 +107,15 @@ pub(crate) struct WorkspaceFeedView {
     pub(crate) status: FeedStatus,
     pub(crate) refreshed: bool,
     pub(crate) reading_scope: ReadingScope,
+}
+
+/// Keeps the latest accepted reading mutation until its database write is acknowledged.
+#[derive(Clone, Copy)]
+pub(crate) struct PendingReadingUpdate {
+    pub(crate) mutation_id: u64,
+    pub(crate) status: ReadingStatus,
+    pub(crate) updated_at_ms: i64,
+    pub(crate) queued_generation: Option<u64>,
 }
 
 pub(crate) struct State {
@@ -163,7 +172,8 @@ pub(crate) struct State {
     pub(crate) reading_persistence: Option<reading_persistence_worker::Handle>,
     pub(crate) reading_persistence_error: Option<String>,
     pub(crate) reading_hydration_pending: bool,
-    pub(crate) reading_pending_overrides: BTreeMap<(ReadingScope, String), ReadingStatus>,
+    pub(crate) reading_pending_updates: BTreeMap<(ReadingScope, String), PendingReadingUpdate>,
+    pub(crate) next_reading_mutation_id: u64,
     pub(crate) history_persistence: Option<history_persistence_worker::Handle>,
     pub(crate) history_persistence_error: Option<String>,
     pub(crate) history_persistence_enabled: bool,
@@ -224,7 +234,8 @@ impl Default for State {
             reading_persistence: None,
             reading_persistence_error: None,
             reading_hydration_pending: false,
-            reading_pending_overrides: BTreeMap::new(),
+            reading_pending_updates: BTreeMap::new(),
+            next_reading_mutation_id: 1,
             history_persistence: None,
             history_persistence_error: None,
             history_persistence_enabled: false,
@@ -422,73 +433,6 @@ impl State {
         self.history_event_error = None;
         self.history_event_reload_required = false;
         self.history_event_view_start = 0;
-    }
-
-    pub(crate) fn reading_status(&self, article_id: &str) -> ReadingStatus {
-        let Some(article) = ArticleKey::new(article_id.to_owned()) else {
-            return ReadingStatus::Unread;
-        };
-        self.reading_store.status(&self.reading_scope, &article)
-    }
-
-    pub(crate) fn use_local_reading_scope(&mut self) {
-        self.use_reading_scope(reading_scope::local_reading_scope());
-    }
-
-    pub(crate) fn use_endpoint_reading_scope(&mut self, base_url: &str) {
-        self.use_reading_scope(reading_scope::endpoint_reading_scope(base_url));
-    }
-
-    pub(crate) fn use_reading_scope(&mut self, scope: ReadingScope) {
-        if self.reading_scope == scope {
-            return;
-        }
-        self.reading_scope = scope;
-        self.selected_item = None;
-        self.feed_scroll_anchor = None;
-        self.feed_scroll_anchor_id = None;
-        self.feed_scroll_offset = 0.0;
-        self.feed_scroll_scope.clear();
-    }
-
-    pub(crate) fn set_reading_status(&mut self, article_id: &str, status: ReadingStatus) -> bool {
-        let Some(article) = ArticleKey::new(article_id.to_owned()) else {
-            return false;
-        };
-        let reading_scope = self.reading_scope.clone();
-        let pending_override = (reading_scope.clone(), article_id.to_owned());
-        if self.reading_hydration_pending
-            && !self
-                .reading_pending_overrides
-                .contains_key(&pending_override)
-            && self.reading_pending_overrides.len() >= MAX_PENDING_READING_OVERRIDES
-        {
-            self.reading_persistence_error =
-                Some("reading persistence hydration override limit reached".to_owned());
-            return false;
-        }
-        if let Some(worker) = &self.reading_persistence
-            && let Err(error) = worker.try_set(
-                reading_scope.clone(),
-                article_id.to_owned(),
-                status,
-                current_time_ms(),
-            )
-        {
-            self.reading_persistence_error =
-                Some(format!("reading persistence write rejected: {error:?}"));
-            return false;
-        }
-        self.reading_store.set(reading_scope, article, status);
-        if self.reading_hydration_pending {
-            self.reading_pending_overrides
-                .insert(pending_override, status);
-        }
-        true
-    }
-
-    pub(crate) fn saved_count(&self) -> usize {
-        self.reading_store.saved_count(&self.reading_scope)
     }
 
     pub(crate) fn retain_selected_item(&mut self) {
