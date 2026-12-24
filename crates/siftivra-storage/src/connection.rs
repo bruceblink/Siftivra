@@ -111,13 +111,113 @@ fn configure_connection(connection: &Connection, encrypted: bool) -> Result<(), 
 
 fn migrate(connection: &mut Connection) -> Result<(), StorageError> {
     ensure_supported_schema(connection)?;
+    let schema_needs_migration = !has_current_schema(connection)?;
     let transaction = connection.transaction()?;
     transaction.execute_batch(SCHEMA_SQL)?;
+    if schema_needs_migration {
+        migrate_reading_receipts(&transaction)?;
+    }
     transaction.execute(
         "INSERT OR IGNORE INTO schema_version (version, applied_at_ms) VALUES (?1, CAST(strftime('%s','now') AS INTEGER) * 1000)",
         params![SCHEMA_VERSION],
     )?;
     transaction.commit()?;
+    Ok(())
+}
+
+fn has_current_schema(connection: &Connection) -> Result<bool, StorageError> {
+    let has_schema_table: bool = connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_version')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !has_schema_table {
+        return Ok(false);
+    }
+    let version: Option<i64> =
+        connection.query_row("SELECT MAX(version) FROM schema_version", [], |row| {
+            row.get(0)
+        })?;
+    Ok(version == Some(SCHEMA_VERSION))
+}
+
+fn migrate_reading_receipts(transaction: &Transaction<'_>) -> Result<(), StorageError> {
+    let columns = {
+        let mut statement = transaction.prepare("PRAGMA table_info(reading_operation_receipt)")?;
+        statement
+            .query_map([], |row| row.get::<_, String>(1))?
+            .collect::<Result<Vec<_>, _>>()?
+    };
+    for column in ["node_scope", "account_scope", "profile", "article_key"] {
+        if !columns.iter().any(|existing| existing == column) {
+            transaction.execute_batch(&format!(
+                "ALTER TABLE reading_operation_receipt ADD COLUMN {column} TEXT"
+            ))?;
+        }
+    }
+    transaction.execute_batch(
+        "UPDATE reading_operation_receipt
+         SET node_scope = json_extract(CAST(envelope AS TEXT), '$.node_scope'),
+             account_scope = json_extract(CAST(envelope AS TEXT), '$.account_scope'),
+             profile = json_extract(CAST(envelope AS TEXT), '$.profile'),
+             article_key = json_extract(CAST(envelope AS TEXT), '$.article_key');",
+    )?;
+    let missing_scope: bool = transaction.query_row(
+        "SELECT EXISTS(SELECT 1 FROM reading_operation_receipt
+         WHERE node_scope IS NULL OR account_scope IS NULL OR profile IS NULL OR article_key IS NULL)",
+        [],
+        |row| row.get(0),
+    )?;
+    if missing_scope {
+        return Err(StorageError::MigrationVerificationFailed);
+    }
+    let receipt_without_revision: bool = transaction.query_row(
+        "SELECT EXISTS(
+             SELECT 1 FROM reading_operation_receipt AS receipt
+             WHERE NOT EXISTS (
+                 SELECT 1 FROM reading_state_revision AS revision
+                 WHERE revision.node_scope = receipt.node_scope
+                   AND revision.account_scope = receipt.account_scope
+                   AND revision.profile = receipt.profile
+                   AND revision.article_key = receipt.article_key
+             )
+         )",
+        [],
+        |row| row.get(0),
+    )?;
+    let revision_without_receipt: bool = transaction.query_row(
+        "SELECT EXISTS(
+             SELECT 1 FROM reading_state_revision AS revision
+             WHERE NOT EXISTS (
+                 SELECT 1 FROM reading_operation_receipt AS receipt
+                 WHERE receipt.operation_id = revision.operation_id
+                   AND receipt.envelope = revision.envelope
+                   AND receipt.node_scope = revision.node_scope
+                   AND receipt.account_scope = revision.account_scope
+                   AND receipt.profile = revision.profile
+                   AND receipt.article_key = revision.article_key
+             )
+         )",
+        [],
+        |row| row.get(0),
+    )?;
+    if receipt_without_revision || revision_without_receipt {
+        return Err(StorageError::MigrationVerificationFailed);
+    }
+    transaction.execute_batch(
+        "DELETE FROM reading_operation_receipt
+         WHERE NOT EXISTS (
+             SELECT 1 FROM reading_state_revision AS revision
+             WHERE revision.operation_id = reading_operation_receipt.operation_id
+               AND revision.envelope = reading_operation_receipt.envelope
+               AND revision.node_scope = reading_operation_receipt.node_scope
+               AND revision.account_scope = reading_operation_receipt.account_scope
+               AND revision.profile = reading_operation_receipt.profile
+               AND revision.article_key = reading_operation_receipt.article_key
+         );
+         CREATE UNIQUE INDEX IF NOT EXISTS reading_operation_receipt_key_idx
+             ON reading_operation_receipt (node_scope, account_scope, profile, article_key);",
+    )?;
     Ok(())
 }
 

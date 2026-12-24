@@ -37,7 +37,7 @@ fn encrypted_storage_rotates_key_and_preserves_data() {
 }
 
 #[test]
-fn encrypted_schema_v1_migrates_to_v2_and_reopens_with_data() {
+fn encrypted_schema_v1_migrates_to_v4_and_reopens_with_data() {
     let database = TempDatabase::new();
     let key = encryption_key(0x93);
     let legacy_scope = scope("encrypted-v1-node", "encrypted-v1-feed");
@@ -142,13 +142,13 @@ fn encrypted_restore_migrates_schema_v1_and_reopens_with_data() {
 fn encrypted_unsupported_schema_preserves_file_bytes() {
     let database = TempDatabase::new();
     let key = encryption_key(0x94);
-    create_encrypted_schema_version(&database.path, &key, 3);
+    create_encrypted_schema_version(&database.path, &key, 5);
 
     let bytes_before = fs::read(&database.path).unwrap();
     assert!(!bytes_before.starts_with(b"SQLite format 3\0"));
     assert!(matches!(
         Storage::open_encrypted(&database.path, &key),
-        Err(StorageError::UnsupportedSchemaVersion { version: 3 })
+        Err(StorageError::UnsupportedSchemaVersion { version: 5 })
     ));
     assert_eq!(fs::read(&database.path).unwrap(), bytes_before);
 }
@@ -441,14 +441,14 @@ fn encrypted_restore_rejects_unsupported_schema_without_mutation() {
     let destination = TempDatabase::new();
     fs::remove_file(&destination.path).unwrap();
     let key = encryption_key(0x9e);
-    create_encrypted_schema_version(&source.path, &key, 3);
+    create_encrypted_schema_version(&source.path, &key, 5);
     let source_before = fs::read(&source.path).unwrap();
     let parent = destination.path.parent().unwrap();
     let temporary_before = migration_temp_paths(parent);
 
     assert!(matches!(
         Storage::restore_encrypted_from(&source.path, &destination.path, &key),
-        Err(StorageError::UnsupportedSchemaVersion { version: 3 })
+        Err(StorageError::UnsupportedSchemaVersion { version: 5 })
     ));
     assert_eq!(fs::read(&source.path).unwrap(), source_before);
     assert!(!destination.path.exists());
@@ -581,7 +581,7 @@ fn open_rejects_unsupported_schema_without_mutating_database() {
         connection
             .execute_batch(
                 "CREATE TABLE schema_version (version INTEGER PRIMARY KEY, applied_at_ms INTEGER NOT NULL); \
-                 INSERT INTO schema_version (version, applied_at_ms) VALUES (3, 0);",
+                 INSERT INTO schema_version (version, applied_at_ms) VALUES (5, 0);",
             )
             .unwrap();
     }
@@ -589,7 +589,7 @@ fn open_rejects_unsupported_schema_without_mutating_database() {
     let result = Storage::open(&database.path);
     assert!(matches!(
         result,
-        Err(StorageError::UnsupportedSchemaVersion { version: 3 })
+        Err(StorageError::UnsupportedSchemaVersion { version: 5 })
     ));
     assert_eq!(fs::read(&database.path).unwrap(), before);
 }

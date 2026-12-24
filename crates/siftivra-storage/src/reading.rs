@@ -9,6 +9,7 @@ impl Storage {
         status: ReadingStatus,
         updated_at_ms: i64,
     ) -> Result<(), StorageError> {
+        self.ensure_reading_mutation_available()?;
         if !scope.valid() {
             return Err(StorageError::InvalidScope);
         }
@@ -142,6 +143,7 @@ impl Storage {
         scope: &StorageScope,
         article_key: &str,
     ) -> Result<bool, StorageError> {
+        self.ensure_reading_mutation_available()?;
         if !scope.valid() {
             return Err(StorageError::InvalidScope);
         }
@@ -153,6 +155,13 @@ impl Storage {
             params![scope.node_scope, scope.account_scope, scope.profile, article_key],
         )?;
         Ok(changed == 1)
+    }
+
+    fn ensure_reading_mutation_available(&self) -> Result<(), StorageError> {
+        if self.read_pairing()?.is_some() {
+            return Err(StorageError::PairedReadingMutationRequiresOutbox);
+        }
+        Ok(())
     }
 }
 

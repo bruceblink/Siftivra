@@ -18,7 +18,7 @@ use super::{
 pub(crate) const EXPORT_VERSION: u32 = 2;
 const LEGACY_EXPORT_VERSION: u32 = 1;
 const MAX_EXPORT_RECORDS: usize = 100_000;
-const MAX_EXPORT_BYTES: usize = MAX_EXPORT_RECORDS * 1024;
+pub(crate) const MAX_EXPORT_BYTES: usize = MAX_EXPORT_RECORDS * 1024;
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]

@@ -7,7 +7,14 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-rusqlite = { version = "0.44.0", features = ["bundled-sqlcipher-vendored-openssl", "hooks"] }
+rusqlite = { version = "0.44.0", features = ["bundled-sqlcipher-vendored-openssl", "hooks", "serialize"] }
+getrandom = "=0.4.4"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+sha2 = "=0.10.9"
+uuid = { version = "=1.23.3", features = ["serde"] }
 zeroize = { version = "1.9.2", features = ["derive"] }
+
+[target.'cfg(unix)'.dependencies]
+exacl = "=0.13.0"
+rustix = { version = "=1.1.5", features = ["fs", "process"] }

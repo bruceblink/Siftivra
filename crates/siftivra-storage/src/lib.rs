@@ -10,14 +10,27 @@ mod connection;
 mod encrypted_file;
 mod export;
 mod history;
+mod outbox;
+mod pair_backup;
+#[cfg(unix)]
+mod pair_reset;
+#[cfg(unix)]
+mod pair_restore;
 mod reading;
 
 pub use history::{HistorySearchScope, HistorySearchScopeInput, HistorySearchSnapshot};
+pub use outbox::{
+    OutboxAdmission, ReadingAcknowledgeOutcome, ReadingApplyOutcome, ReadingOutbox,
+    ReadingOutboxOperation,
+};
+pub use pair_backup::{ReadingPairBackup, ReadingPairBackupManifest};
+#[cfg(unix)]
+pub use pair_restore::{PairRecoveryChoice, PairRecoveryOutcome};
 
 use rusqlite::Connection;
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 4;
 pub const STORAGE_KEY_BYTES: usize = 32;
 const MIN_SUPPORTED_SCHEMA_VERSION: i64 = 1;
 const MAX_SCOPE_LENGTH: usize = 160;
@@ -58,6 +71,33 @@ CREATE TABLE IF NOT EXISTS reading_state (
 
 CREATE INDEX IF NOT EXISTS reading_state_scope_idx
     ON reading_state (node_scope, account_scope, profile);
+
+CREATE TABLE IF NOT EXISTS reading_pairing (
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+    origin_id TEXT NOT NULL,
+    pairing_epoch INTEGER NOT NULL CHECK (pairing_epoch > 0)
+);
+
+CREATE TABLE IF NOT EXISTS reading_state_revision (
+    node_scope TEXT NOT NULL,
+    account_scope TEXT NOT NULL,
+    profile TEXT NOT NULL,
+    article_key TEXT NOT NULL,
+    revision INTEGER NOT NULL CHECK (revision > 0),
+    operation_id TEXT NOT NULL,
+    envelope BLOB NOT NULL,
+    PRIMARY KEY (node_scope, account_scope, profile, article_key)
+);
+
+CREATE TABLE IF NOT EXISTS reading_operation_receipt (
+    operation_id TEXT PRIMARY KEY,
+    envelope BLOB NOT NULL,
+    applied_at_ms INTEGER NOT NULL CHECK (applied_at_ms >= 0),
+    node_scope TEXT NOT NULL,
+    account_scope TEXT NOT NULL,
+    profile TEXT NOT NULL,
+    article_key TEXT NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS history_search_snapshot (
     node_scope TEXT NOT NULL,
@@ -100,6 +140,28 @@ pub enum StorageError {
     InvalidArticleKey,
     InvalidTimestamp,
     InvalidReadingStatus,
+    OutboxUnsafePath,
+    OutboxAclCheckFailed,
+    OutboxBusy,
+    OutboxPairMismatch,
+    OutboxCapacity,
+    OutboxEnvelopeTooLarge,
+    OutboxPayloadTooLarge,
+    OutboxDiskBudgetExceeded,
+    OutboxOperationConflict,
+    OutboxReceiptMissing,
+    OutboxPendingExport,
+    OutboxStaleRevision,
+    OutboxInvalidOperation,
+    OutboxRandomSource,
+    OutboxPairedExportRequired,
+    OutboxPairedImportRequired,
+    OutboxUnsupportedPlatform,
+    OutboxUnknownResolutionRequired,
+    OutboxUnknownRetryNotCurrentSession,
+    PairedReadingMutationRequiresOutbox,
+    OutboxPairBackupInvalid,
+    OutboxPairResetFailed { backup_path: std::path::PathBuf },
     CachePayloadTooLarge,
     InvalidHistoryQuery,
     InvalidHistoryKey,
@@ -252,6 +314,9 @@ impl Storage {
     /// portable S2 pre-layer. It remains a plaintext compatibility format and
     /// does not claim migration or crash-recovery guarantees.
     pub fn export_snapshot(&self) -> Result<Vec<u8>, StorageError> {
+        if self.read_pairing()?.is_some() {
+            return Err(StorageError::OutboxPairedExportRequired);
+        }
         export::export_snapshot(self)
     }
 
@@ -259,6 +324,9 @@ impl Storage {
     /// versioned JSON snapshot. Invalid input leaves the current database
     /// unchanged.
     pub fn import_snapshot(&mut self, bytes: &[u8]) -> Result<(), StorageError> {
+        if self.read_pairing()?.is_some() {
+            return Err(StorageError::OutboxPairedImportRequired);
+        }
         export::import_snapshot(self, bytes)
     }
 
@@ -301,10 +369,20 @@ mod history_tests;
 mod migration_publish_tests;
 #[cfg(all(test, unix))]
 mod migration_recovery_tests;
+#[cfg(all(test, unix))]
+mod outbox_acceptance_tests;
+#[cfg(all(test, unix))]
+mod outbox_integrity_tests;
+#[cfg(all(test, unix))]
+mod outbox_tests;
+#[cfg(all(test, unix))]
+mod pair_recovery_tests;
 #[cfg(test)]
 mod reading_scope_tests;
 #[cfg(test)]
 mod recovery_tests;
+#[cfg(all(test, unix))]
+mod s2p1_review_tests;
 #[cfg(all(test, unix))]
 mod sigkill_recovery_tests;
 #[cfg(test)]
