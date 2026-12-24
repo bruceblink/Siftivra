@@ -195,3 +195,17 @@ git diff --check
 desktop 格式、全目标检查、严格 Clippy、构建和串行测试均通过，桌面测试为 `243/243`。Python visual 为 `53/53`。UI token audit 扫描 `62` 个非注册表 Rust 文件并通过。该候选在 macOS 锁屏期间通过离屏软件检查，没有执行真实窗口验收。
 
 正式 U3 工作区、主题和尺寸矩阵为 `50/50`，manifest SHA-256 为 `026303d4e15b4d8b6b93f9cd33c400013cd1d339522528519beb2c044a6a5ab6`。U4 detail 为 `4/4`，SHA-256 为 `f88915f0c900ab3a226eaab5cd4edf664708004cb32be984304c49774f0d7567`。U3 mixed 为 `4/4`，SHA-256 为 `1f69359c8862a59f2db28162fd0b16a5467f4f650d858524ce9979f88eaccbd6`。三份 manifest 均记录 `PASS`，绑定 `app_commit=ca44f215056e1119e42464ad9c0d988fc8471312`，`native=NOT_RUN`。采集目录分别为 `/tmp/siftivra-light-polish.wYibzDAm/official-u3/`、`official-u4/` 和 `official-mixed/`。提交 `ca44f215056e1119e42464ad9c0d988fc8471312` 已推送至 `origin/main`，远端分支读回值一致。
+
+## 2026-12-24 浅色工作区对齐与表面整理
+
+UI 候选以 `d498507` 为基线，提交 `27632f7a64d478ffbe35a1a9e31667407837c298` 已推送到 `origin/main`。`git ls-remote --heads origin main` 读回相同 SHA，检查时本地和远端分叉数为 `0 0`。候选程序 SHA-256 为 `738d241a8b636ac5b580e187a7c2ec3a9a7ff25e5ad84918ca6931486ba1d2f1`。
+
+浅色画布、侧栏、未选中导航、摘要和事件内容使用相同填色，与相邻画布对比度为 `1.0000:1`。宽屏 `1280×820` 中，Article 内容和底部摘要都从 `x=696.38` 开始，面板底边为 `y=820`。History 紧凑视图的正文与摘要共用左边缘。文字操作保留链接色、悬停反馈和键盘焦点。文本输入边界对比度为 `3.2534:1`，侧栏导航焦点对比度为 `4.9106:1`。修改前 Rune 默认焦点颜色对浅色底色只有 `1.79:1`。语义令牌测试检查文本至少 `4.5:1`，必要输入和图标控件边界、焦点至少 `3:1`。装饰分隔线继续使用低对比度令牌。
+
+完整候选通过 `cargo fmt --manifest-path apps/desktop/Cargo.toml -- --check`、`cargo check --manifest-path apps/desktop/Cargo.toml --locked --all-targets`、`cargo clippy --manifest-path apps/desktop/Cargo.toml --locked --all-targets -- -D warnings`、`cargo build --manifest-path apps/desktop/Cargo.toml --locked` 和 `cargo test --manifest-path apps/desktop/Cargo.toml --locked -- --test-threads=1`。桌面测试 `247/247`。Python visual 为 `53/53`，UI token audit 扫描 `62` 个 Rust 文件并通过，批准的原型 WCAG 脚本为 `14/14`。机器可读六场景比较结果 SHA-256 为 `7efdaf3aabe7203540577371678a62eef43f93672a382dd047db39c02c3dc6e3`。Feed 和 History 深色 `1280×820` 对照都没有像素变化。
+
+U3 工作区、主题和尺寸为 `50/50`，manifest SHA-256 为 `1227b9679ffa9aa390e6b5782b65b717b8ef80454100194d6f8a5ada5e66c448`。U4 detail 为 `4/4`，SHA-256 为 `495ca5967b3f922a6b7e0ac753900ab15e6c01b3c5658149653228dcafcd8bc1`。U3 mixed 为 `4/4`，SHA-256 为 `0410de7d0c423bf2848935b3bda825f1d25bcad329511975852a062186d30399`。三份 manifest 的 `app_commit` 均为 `27632f7a64d478ffbe35a1a9e31667407837c298`，`native` 均为 `NOT_RUN`。采集目录在 `/tmp/siftivra-s2-remote-bound.d8c7t0Ji/polish-u3/`、`polish-u4/` 和 `polish-mixed/`。
+
+macOS `27.2.1` ARM64 原生窗口检查使用隔离的应用实例。初版候选程序 SHA-256 为 `8af1ee11857ff1c8af34fd6d8303e16e908bdf7fe4bd6a63be05642e7553ea9a`。Feed 首次加载在深色模式检查，切换浅色后检查文章选择和收藏。History mock 视图检查查询、文章行和事件详情，并确认深浅色往返时选中文章和事件仍保留。最终候选程序 SHA-256 为 `738d241a8b636ac5b580e187a7c2ec3a9a7ff25e5ad84918ca6931486ba1d2f1`，又通过 Feed 原生冒烟检查，覆盖加载、选择和主题切换。回环服务使用 ARM64 `nginx:1.31.9-alpine`，端口 `61018`。History 查询和事件读取均返回 HTTP `200`。服务清理后确认端口关闭。脱敏 HTTP 记录 SHA-256 为 `921cc5bc4f7ab0dd1172e017577944c59919982ad46e153ce0a70aff2c4e54d3`。前后对照预览见 [浅色工作区整理](</Users/bruceblink/.codex/visualizations/2026/12/23/01a2a36c-dd57-78b3-b02e-e7e70525dafd/light-workspace-refinement/review.html>)。
+
+完整 VoiceOver、IME、手动窗口拖动、其他系统和发布检查尚未执行。三份离屏 manifest 中的 `native=NOT_RUN` 保持不变。本次记录不改变 S2、U5 或 U6 整体状态。
