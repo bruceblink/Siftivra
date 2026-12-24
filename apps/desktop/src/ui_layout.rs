@@ -84,7 +84,7 @@ fn status_notice_label(state: &State) -> Option<(&'static str, String)> {
         | FeedStatus::RemoteSourcesError(_)
         | FeedStatus::HistoryError(_)
         | FeedStatus::HistoryEventError(_) => "Error",
-        FeedStatus::RemoteDegraded(_) => "Partial",
+        FeedStatus::RemoteDegraded(_) | FeedStatus::HistoryPartial { .. } => "Partial",
         FeedStatus::Stale => "Stale",
         FeedStatus::HistoryRefreshed | FeedStatus::HistoryEventRefreshed
             if state.workspace == Workspace::History && state.history_cache_notice().is_some() =>

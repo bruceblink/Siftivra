@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use siftivra_api::{
     ARTICLE_SEARCH_PATH, DecodeError, EVENTS_PATH, HttpResponse, RequestId, decode_article_event,
-    decode_article_event_page, decode_article_search,
+    decode_article_event_page, decode_article_search, decode_article_search_page,
 };
 use siftivra_contract::{
     ARCHIVE_EVENT_PAGE_LIMIT, ArticleEventRequest, ArticleSearchRequest, HistoryValidationError,
@@ -109,6 +109,47 @@ fn article_search_success_and_unavailable_empty_are_decoded() {
     )
     .expect("valid unavailable search");
     assert!(unavailable.data.items.is_empty());
+}
+
+#[test]
+fn article_search_page_projects_bad_rows_and_keeps_raw_envelope_fail_closed() {
+    let request = search_request();
+    let valid = item_json("valid");
+    let mut malformed: serde_json::Value =
+        serde_json::from_str(&item_json("malformed")).expect("article row parses as JSON");
+    malformed["canonicalUrl"] = serde_json::json!("javascript:alert(1)");
+    let body = search_body("ok", "fts", &format!("{valid}, {malformed}"), 2);
+
+    assert!(matches!(
+        decode_article_search(response(20, 200, &body), &request),
+        Err(DecodeError::HistoryContractViolation {
+            error: HistoryValidationError::InvalidSearchItem,
+            ..
+        })
+    ));
+    let page = decode_article_search_page(response(21, 200, &body), &request)
+        .expect("mixed page projects independently");
+    assert_eq!(page.response.data.items.len(), 1);
+    assert_eq!(page.response.data.items[0].article_key, "valid");
+    assert_eq!(page.dropped_item_count, 1);
+
+    let unavailable = search_body("unavailable", "unavailable", "", 0);
+    assert!(matches!(
+        decode_article_search_page(response(22, 200, unavailable), &request),
+        Err(DecodeError::HistoryContractViolation {
+            error: HistoryValidationError::SearchUnavailable,
+            ..
+        })
+    ));
+
+    let mismatched_count = search_body("ok", "fts", &valid, 0);
+    assert!(matches!(
+        decode_article_search_page(response(23, 200, mismatched_count), &request),
+        Err(DecodeError::HistoryContractViolation {
+            error: HistoryValidationError::InvalidSearchMeta,
+            ..
+        })
+    ));
 }
 
 #[test]

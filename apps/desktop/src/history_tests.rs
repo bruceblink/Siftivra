@@ -56,6 +56,10 @@ const HISTORY_SEARCH_JSON: &[u8] = br#"{
 }"#;
 
 fn start_history_fixture() -> (String, JoinHandle<Vec<u8>>) {
+    start_history_fixture_with_response(HISTORY_SEARCH_JSON.to_vec())
+}
+
+fn start_history_fixture_with_response(body: Vec<u8>) -> (String, JoinHandle<Vec<u8>>) {
     let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind history fixture");
     let address = listener.local_addr().expect("history fixture address");
     let worker = thread::spawn(move || {
@@ -63,13 +67,13 @@ fn start_history_fixture() -> (String, JoinHandle<Vec<u8>>) {
         let request = read_http_request(&mut stream);
         let headers = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-            HISTORY_SEARCH_JSON.len()
+            body.len()
         );
         stream
             .write_all(headers.as_bytes())
             .expect("write history response headers");
         stream
-            .write_all(HISTORY_SEARCH_JSON)
+            .write_all(&body)
             .expect("write history response body");
         request
     });
@@ -285,6 +289,66 @@ fn history_loader_maps_validated_rows_to_feed_items() {
     assert_eq!(items[0].url, "https://example.test/history-1");
     assert_eq!(items[0].published_at, "unknown");
     assert!(items[0].source_ids.contains("history-source"));
+}
+
+#[test]
+fn mixed_history_search_keeps_valid_rows_and_does_not_persist_partial_response() {
+    let mut body: serde_json::Value =
+        serde_json::from_slice(HISTORY_SEARCH_JSON).expect("history fixture JSON parses");
+    let mut invalid = body["data"]["items"][0].clone();
+    invalid["canonicalUrl"] = serde_json::json!("javascript:alert(1)");
+    let valid = body["data"]["items"][0].clone();
+    body["data"]["items"] = serde_json::json!([invalid, valid]);
+    body["meta"]["itemCount"] = serde_json::json!(2);
+    let (base_url, worker) = start_history_fixture_with_response(
+        serde_json::to_vec(&body).expect("mixed fixture serializes"),
+    );
+
+    let result = crate::feed::load_remote_history_snapshot(&base_url, "rust")
+        .expect("valid envelope projects its valid article");
+    let request = String::from_utf8(worker.join().expect("fixture worker finishes"))
+        .expect("History request is valid HTTP text");
+
+    assert!(request.starts_with("GET /api/v1/articles/search?q=rust&limit=20 HTTP/1.1\r\n"));
+    assert_eq!(result.items.len(), 1);
+    assert_eq!(result.items[0].id, "history-1");
+    assert_eq!(result.dropped_rows, 1);
+    assert!(result.snapshot.is_none());
+
+    let mut state = State {
+        workspace: Workspace::History,
+        remote_base_url: TextEdit::new(base_url.clone()),
+        ..State::default()
+    };
+    state.apply_history_result(base_url, "rust".to_owned(), Ok(result));
+    assert_eq!(state.status, FeedStatus::HistoryPartial { dropped_rows: 1 });
+    assert_eq!(state.feed_items.len(), 1);
+}
+
+#[test]
+fn unavailable_history_search_is_an_error_for_remote_and_saved_responses() {
+    let mut body: serde_json::Value =
+        serde_json::from_slice(HISTORY_SEARCH_JSON).expect("history fixture JSON parses");
+    body["data"]["status"] = serde_json::json!("unavailable");
+    body["data"]["searchMode"] = serde_json::json!("unavailable");
+    body["data"]["items"] = serde_json::json!([]);
+    body["meta"]["itemCount"] = serde_json::json!(0);
+    let payload = serde_json::to_vec(&body).expect("unavailable response serializes");
+    let (base_url, worker) = start_history_fixture_with_response(payload.clone());
+
+    assert_eq!(
+        crate::feed::load_remote_history_snapshot(&base_url, "rust")
+            .err()
+            .expect("unavailable is not a successful empty search"),
+        "history index is unavailable"
+    );
+    worker.join().expect("fixture worker finishes");
+    assert_eq!(
+        history_result_from_payload(&history_request("rust"), &payload)
+            .err()
+            .expect("persisted unavailable result is not usable cache"),
+        "persisted history index is unavailable"
+    );
 }
 
 #[test]

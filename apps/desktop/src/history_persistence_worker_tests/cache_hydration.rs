@@ -216,6 +216,7 @@ fn explicit_starting_persistence_keeps_success_until_history_worker_is_ready() {
             items: Vec::new(),
             event_ids: std::collections::BTreeMap::new(),
             snapshot: Some(snapshot),
+            dropped_rows: 0,
         })
     });
     for _ in 0..200 {
@@ -239,6 +240,7 @@ fn explicit_starting_persistence_keeps_success_until_history_worker_is_ready() {
             items: Vec::new(),
             event_ids: std::collections::BTreeMap::new(),
             snapshot: Some(latest_snapshot),
+            dropped_rows: 0,
         })
     });
     for _ in 0..200 {

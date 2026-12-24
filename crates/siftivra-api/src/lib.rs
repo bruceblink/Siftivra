@@ -24,12 +24,12 @@ pub use protocol::{
     ARTICLE_SEARCH_PATH, BATCH_PATH, DEFAULT_REQUEST_TIMEOUT, DEFAULT_RESPONSE_BODY_LIMIT,
     DecodeError, EVENTS_PATH, FIXTURE_BASE_URL, HttpMethod, HttpRequest, HttpResponse, NODE_PATH,
     RequestId, SOURCES_PATH, decode_article_event, decode_article_event_page,
-    decode_article_search, decode_batch, decode_batch_for_request, decode_node,
-    decode_source_items, decode_source_items_for_request, decode_sources,
+    decode_article_search, decode_article_search_page, decode_batch, decode_batch_for_request,
+    decode_node, decode_source_items, decode_source_items_for_request, decode_sources,
 };
 pub use siftivra_contract::{
-    ArticleEventPage, ArticleEventPageRow, ArticleEventRequest, ArticleSearchRequest,
-    SourceBatchRequest, SourceItemsRequest,
+    ArticleEventPage, ArticleEventPageRow, ArticleEventRequest, ArticleSearchPage,
+    ArticleSearchRequest, SourceBatchRequest, SourceItemsRequest,
 };
 pub use source_request::{
     SourceRequestError, build_source_batch_request, build_source_items_request,

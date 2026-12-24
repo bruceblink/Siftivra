@@ -82,6 +82,7 @@ fn history_search_does_not_replace_the_saved_feed_view_or_reading_scope() {
             items: vec![history_item("shared-id")],
             event_ids: [("shared-id".to_owned(), "history-event".to_owned())].into(),
             snapshot: None,
+            dropped_rows: 0,
         })
     });
     wait_for_poll(&mut state);

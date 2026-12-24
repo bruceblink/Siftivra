@@ -416,6 +416,7 @@ fn opted_in_state_writes_successful_history_search_through_worker() {
             items: vec![history_item("history-state")],
             event_ids: std::collections::BTreeMap::new(),
             snapshot: Some(snapshot),
+            dropped_rows: 0,
         })
     });
     for _ in 0..200 {

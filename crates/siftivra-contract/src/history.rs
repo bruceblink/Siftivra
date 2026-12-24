@@ -340,7 +340,11 @@ fn normalized_since(value: Option<&serde_json::Value>) -> Option<serde_json::Val
 impl ArticleSearchItem {
     /// Enforces the same source and publication filters as the indexed search.
     /// A returned article can retain additional source IDs beyond the filter.
-    fn matches_search_scope(&self, source_id: Option<&str>, since_ms: Option<u64>) -> bool {
+    pub(crate) fn matches_search_scope(
+        &self,
+        source_id: Option<&str>,
+        since_ms: Option<u64>,
+    ) -> bool {
         if source_id.is_some_and(|source| !self.source_ids.iter().any(|id| id == source)) {
             return false;
         }
@@ -353,7 +357,7 @@ impl ArticleSearchItem {
             .is_some_and(|published_at_ms| published_at_ms >= since_ms as f64)
     }
 
-    fn validate(&self) -> Result<(), ()> {
+    pub(crate) fn validate(&self) -> Result<(), ()> {
         if !valid_archive_key(&self.article_key)
             || self.title.trim().is_empty()
             || self.title.encode_utf16().count() > MAX_TITLE_LENGTH
@@ -419,6 +423,7 @@ fn published_at_milliseconds(value: &serde_json::Value) -> Option<f64> {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum HistoryValidationError {
+    SearchUnavailable,
     InvalidSearchEcho,
     InvalidSearchMeta,
     InvalidSearchMode,

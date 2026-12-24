@@ -8,8 +8,8 @@ use std::error::Error;
 use std::fmt;
 
 use siftivra_contract::{
-    ArticleEventPage, ArticleEventRequest, ArticleEventResponse, ArticleSearchRequest,
-    ArticleSearchResponse,
+    ArticleEventPage, ArticleEventRequest, ArticleEventResponse, ArticleSearchPage,
+    ArticleSearchRequest, ArticleSearchResponse,
 };
 
 use crate::errors::{HttpTransport, TransportError};
@@ -19,6 +19,7 @@ use crate::history_request::{
 };
 use crate::protocol::{
     DecodeError, RequestId, decode_article_event, decode_article_event_page, decode_article_search,
+    decode_article_search_page,
 };
 
 /// Errors returned by the history orchestration boundary.
@@ -78,6 +79,22 @@ where
             .send(http_request)
             .map_err(HistoryClientError::Transport)?;
         decode_article_search(response, request).map_err(HistoryClientError::Decode)
+    }
+
+    /// Reads a search page and independently projects rows that fail the
+    /// article contract while retaining the validated response envelope.
+    pub fn search_page(
+        &mut self,
+        request_id: RequestId,
+        request: &ArticleSearchRequest,
+    ) -> Result<ArticleSearchPage, HistoryClientError> {
+        let http_request = build_article_search_request(request_id, &self.base_url, request)
+            .map_err(HistoryClientError::Request)?;
+        let response = self
+            .transport
+            .send(http_request)
+            .map_err(HistoryClientError::Transport)?;
+        decode_article_search_page(response, request).map_err(HistoryClientError::Decode)
     }
 
     pub fn event(

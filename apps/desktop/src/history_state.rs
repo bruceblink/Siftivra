@@ -152,8 +152,13 @@ impl State {
             Ok(result) => {
                 self.history_cache_attempt = None;
                 self.history_cache_display = None;
+                let dropped_rows = result.dropped_rows;
                 self.apply_history_rows(base_url, result.items, result.event_ids);
-                self.status = FeedStatus::HistoryRefreshed;
+                self.status = if dropped_rows == 0 {
+                    FeedStatus::HistoryRefreshed
+                } else {
+                    FeedStatus::HistoryPartial { dropped_rows }
+                };
                 if let Some(snapshot) = result.snapshot {
                     self.persist_history_snapshot(snapshot);
                 }

@@ -2,16 +2,19 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 use siftivra_api::{
-    ArticleSearchRequest, HistoryClient, HttpRequest, HttpTransport, RequestId, UreqTransport,
-    decode_sources,
+    ArticleSearchRequest, HttpRequest, HttpTransport, RequestId, UreqTransport, decode_sources,
 };
-use siftivra_contract::{ArticleSearchResponse, SourceResponse, normalize_history_since};
+use siftivra_contract::{SourceResponse, normalize_history_since};
 use siftivra_core::feed::{ApplyOutcome, FeedItem, Reducer, Scope, SourceResult};
 
-use crate::history_event::history_items_with_events;
-
+mod history_search;
 mod remote;
 
+#[cfg(test)]
+pub(crate) use history_search::load_remote_history;
+pub(crate) use history_search::{
+    history_request, history_result_from_payload, load_remote_history_snapshot,
+};
 pub use remote::load_remote_items;
 pub(crate) use remote::load_remote_items_for_source_with_transport;
 
@@ -23,13 +26,13 @@ pub(crate) const DEFAULT_HISTORY_QUERY: &str = "rust";
 pub(crate) const DEFAULT_REMOTE_SOURCE_ID: &str = "hackernews";
 pub(crate) const REMOTE_FEED_REQUEST_ID: RequestId = RequestId::new(1);
 pub(crate) const REMOTE_SOURCES_REQUEST_ID: RequestId = RequestId::new(2);
-pub(crate) const REMOTE_HISTORY_REQUEST_ID: RequestId = RequestId::new(3);
 pub(crate) const REMOTE_HISTORY_EVENT_REQUEST_ID: RequestId = RequestId::new(4);
 
 pub(crate) struct HistorySearchResult {
     pub(crate) items: Vec<FeedItem>,
     pub(crate) event_ids: BTreeMap<String, String>,
     pub(crate) snapshot: Option<HistorySnapshotWrite>,
+    pub(crate) dropped_rows: usize,
 }
 
 pub(crate) struct HistorySnapshotWrite {
@@ -39,6 +42,26 @@ pub(crate) struct HistorySnapshotWrite {
     pub(crate) fetched_at_ms: i64,
 }
 
+pub(crate) fn reduce_items(
+    scope: Scope,
+    items: Vec<FeedItem>,
+    label: &str,
+) -> Result<Vec<FeedItem>, String> {
+    let mut reducer = Reducer::default();
+    if !matches!(
+        reducer.apply(scope.clone(), SourceResult::complete(items)),
+        ApplyOutcome::Applied
+    ) {
+        return Err(format!(
+            "{label} feed reducer rejected the validated response"
+        ));
+    }
+    reducer
+        .snapshot(scope)
+        .map(|snapshot| snapshot.items().to_vec())
+        .ok_or_else(|| format!("{label} feed reducer produced no snapshot"))
+}
+
 impl HistorySearchResult {
     #[cfg(test)]
     pub(crate) fn session_only(items: Vec<FeedItem>) -> Self {
@@ -46,6 +69,7 @@ impl HistorySearchResult {
             items,
             event_ids: BTreeMap::new(),
             snapshot: None,
+            dropped_rows: 0,
         }
     }
 }
@@ -219,6 +243,9 @@ pub(crate) enum FeedStatus {
     RemoteSourcesError(String),
     HistoryLoading,
     HistoryRefreshed,
+    HistoryPartial {
+        dropped_rows: usize,
+    },
     HistoryError(String),
     HistoryEventLoading,
     HistoryEventRefreshed,
@@ -241,6 +268,9 @@ impl FeedStatus {
             Self::RemoteSourcesError(error) => format!("Remote source discovery error: {error}"),
             Self::HistoryLoading => "Searching remote history…".to_owned(),
             Self::HistoryRefreshed => "Remote history search refreshed.".to_owned(),
+            Self::HistoryPartial { dropped_rows } => {
+                format!("Remote history search skipped {dropped_rows} invalid article row(s).")
+            }
             Self::HistoryError(error) => format!("Remote history error: {error}"),
             Self::HistoryEventLoading => "Loading registered event…".to_owned(),
             Self::HistoryEventRefreshed => "Registered event page loaded.".to_owned(),
@@ -386,93 +416,6 @@ fn civil_date_from_days(days: i64) -> Option<(i64, u8, u8)> {
     let month = u8::try_from(month).ok()?;
     let day = u8::try_from(day).ok()?;
     Some((year, month, day))
-}
-
-/// Loads a validated history search only after the caller explicitly selects
-/// the history scene. The request is read-only and uses the same bounded
-/// native transport and contract decode boundary as the other remote paths.
-#[cfg(test)]
-pub(crate) fn load_remote_history(base_url: &str, query: &str) -> Result<Vec<FeedItem>, String> {
-    load_remote_history_snapshot(base_url, query).map(|load| load.items)
-}
-
-pub(crate) fn history_request(query: &str) -> ArticleSearchRequest {
-    ArticleSearchRequest {
-        query: query.trim().to_owned(),
-        source_id: None,
-        since: None,
-        limit: 20,
-    }
-}
-
-pub(crate) fn load_remote_history_snapshot(
-    base_url: &str,
-    query: &str,
-) -> Result<HistorySearchResult, String> {
-    let query = query.trim();
-    if query.is_empty() {
-        return Err("history query must not be empty".into());
-    }
-    let request = history_request(query);
-    let mut client = HistoryClient::new(base_url, UreqTransport::new())
-        .map_err(|error| format!("history client setup failed: {error}"))?;
-    let response = client
-        .search(REMOTE_HISTORY_REQUEST_ID, &request)
-        .map_err(|error| format!("history request failed: {error}"))?;
-    let payload = serde_json::to_vec(&response)
-        .map_err(|_| "history response serialization failed".to_owned())?;
-    let fetched_at_ms = response.meta.generated_at as i64;
-    let (items, event_ids) = history_items_with_events(response.data.items);
-    reduce_items(Scope::from("remote-history"), items, "remote history").map(|items| {
-        HistorySearchResult {
-            event_ids,
-            snapshot: Some(HistorySnapshotWrite {
-                base_url: base_url.trim_end_matches('/').to_owned(),
-                request,
-                payload,
-                fetched_at_ms,
-            }),
-            items,
-        }
-    })
-}
-
-pub(crate) fn history_result_from_payload(
-    request: &ArticleSearchRequest,
-    payload: &[u8],
-) -> Result<HistorySearchResult, String> {
-    let response = serde_json::from_slice::<ArticleSearchResponse>(payload)
-        .map_err(|_| "persisted history payload is invalid JSON".to_owned())?;
-    response
-        .validate(request)
-        .map_err(|_| "persisted history payload failed contract validation".to_owned())?;
-    let (items, event_ids) = history_items_with_events(response.data.items);
-    reduce_items(
-        Scope::from("remote-history"),
-        items,
-        "persisted remote history",
-    )
-    .map(|items| HistorySearchResult {
-        items,
-        event_ids,
-        snapshot: None,
-    })
-}
-
-fn reduce_items(scope: Scope, items: Vec<FeedItem>, label: &str) -> Result<Vec<FeedItem>, String> {
-    let mut reducer = Reducer::default();
-    if !matches!(
-        reducer.apply(scope.clone(), SourceResult::complete(items)),
-        ApplyOutcome::Applied
-    ) {
-        return Err(format!(
-            "{label} feed reducer rejected the validated response"
-        ));
-    }
-    reducer
-        .snapshot(scope)
-        .map(|snapshot| snapshot.items().to_vec())
-        .ok_or_else(|| format!("{label} feed reducer produced no snapshot"))
 }
 
 #[cfg(test)]

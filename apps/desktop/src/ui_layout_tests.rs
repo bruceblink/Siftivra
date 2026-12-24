@@ -380,6 +380,23 @@ fn history_cache_freshness_is_visible_with_the_existing_status_notice() {
 }
 
 #[test]
+fn history_search_row_projection_uses_one_partial_status_notice() {
+    let state = State {
+        workspace: Workspace::History,
+        status: FeedStatus::HistoryPartial { dropped_rows: 2 },
+        ..State::default()
+    };
+
+    assert_eq!(
+        status_notice_label(&state),
+        Some((
+            "Partial",
+            "Remote history search skipped 2 invalid article row(s).".to_owned(),
+        ))
+    );
+}
+
+#[test]
 fn stale_fixture_keeps_cached_feed_and_requests_refresh() {
     let mut state = State::default();
     State::stale_fixture_scene(&mut state);

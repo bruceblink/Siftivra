@@ -7,10 +7,10 @@ use std::fmt;
 use std::time::Duration;
 
 use siftivra_contract::{
-    ArticleEventPage, ArticleEventRequest, ArticleEventResponse, ArticleSearchRequest,
-    ArticleSearchResponse, BatchResponse, HistoryValidationError, NodeResponse, SourceBatchRequest,
-    SourceItemsRequest, SourceItemsResponse, SourcesResponse, ValidationError,
-    project_article_event_page,
+    ArticleEventPage, ArticleEventRequest, ArticleEventResponse, ArticleSearchPage,
+    ArticleSearchRequest, ArticleSearchResponse, BatchResponse, HistoryValidationError,
+    NodeResponse, SourceBatchRequest, SourceItemsRequest, SourceItemsResponse, SourcesResponse,
+    ValidationError, project_article_event_page, project_article_search_page,
 };
 
 /// The response size limit from the S1 LatestNews contract.
@@ -271,6 +271,27 @@ pub fn decode_article_search(
         |value: &ArticleSearchResponse| value.validate(request),
         |request_id, error| DecodeError::HistoryContractViolation { request_id, error },
     )
+}
+
+/// Decodes a search envelope and projects malformed rows without losing valid
+/// siblings. The raw envelope and request echo must pass before projection.
+pub fn decode_article_search_page(
+    response: impl Borrow<HttpResponse>,
+    request: &ArticleSearchRequest,
+) -> Result<ArticleSearchPage, DecodeError> {
+    let response = response.borrow();
+    let value = decode_response_with(
+        response,
+        |body| serde_json::from_slice(body),
+        |_: &serde_json::Value| Ok::<(), HistoryValidationError>(()),
+        |request_id, error| DecodeError::HistoryContractViolation { request_id, error },
+    )?;
+    project_article_search_page(value, request).map_err(|error| {
+        DecodeError::HistoryContractViolation {
+            request_id: response.request_id,
+            error,
+        }
+    })
 }
 
 /// Decodes and validates one registered-event page against the request identity.

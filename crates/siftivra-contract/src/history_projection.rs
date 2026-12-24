@@ -10,9 +10,11 @@ use serde_json::Value;
 
 use crate::history::{
     ARCHIVE_EVENT_PAGE_LIMIT, ArticleEventMeta, ArticleEventPage, ArticleEventPageRow,
-    ArticleEventRequest, ArticleSearchItem, EventIdentityFields, HistoryValidationError,
-    validate_event_envelope,
+    ArticleEventRequest, ArticleSearchData, ArticleSearchItem, ArticleSearchMeta,
+    ArticleSearchMode, ArticleSearchRequest, ArticleSearchResponse, ArticleSearchStatus,
+    EventIdentityFields, HistoryValidationError, validate_event_envelope,
 };
+use crate::history_since::normalize_history_since;
 use crate::types::NewsItem;
 
 const MAX_ID_LENGTH: usize = 160;
@@ -20,6 +22,100 @@ const MAX_TITLE_LENGTH: usize = 500;
 const MAX_DATE_LENGTH: usize = 128;
 const MAX_SOURCE_IDS: usize = 512;
 const MAX_URL_LENGTH: usize = 4096;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ArticleSearchPage {
+    pub response: ArticleSearchResponse,
+    pub dropped_item_count: usize,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawArticleSearchResponse {
+    data: RawArticleSearchData,
+    meta: ArticleSearchMeta,
+    errors: Value,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawArticleSearchData {
+    status: ArticleSearchStatus,
+    search_mode: ArticleSearchMode,
+    query: String,
+    items: Vec<Value>,
+}
+
+/// Checks the search response envelope before projecting independently valid
+/// rows. Raw counts and request echoes remain authoritative for validation.
+pub fn project_article_search_page(
+    value: Value,
+    request: &ArticleSearchRequest,
+) -> Result<ArticleSearchPage, HistoryValidationError> {
+    let raw: RawArticleSearchResponse =
+        serde_json::from_value(value).map_err(|_| HistoryValidationError::InvalidSearchMeta)?;
+    if !raw.errors.as_array().is_some_and(Vec::is_empty) {
+        return Err(HistoryValidationError::InvalidHistoryErrors);
+    }
+    if raw.meta.item_count != raw.data.items.len() || raw.data.items.len() > request.limit {
+        return Err(HistoryValidationError::InvalidSearchMeta);
+    }
+    let raw_item_count = raw.meta.item_count;
+
+    let mut response = ArticleSearchResponse {
+        data: ArticleSearchData {
+            status: raw.data.status,
+            search_mode: raw.data.search_mode,
+            query: raw.data.query,
+            items: Vec::new(),
+        },
+        meta: ArticleSearchMeta {
+            item_count: 0,
+            ..raw.meta
+        },
+        errors: Vec::new(),
+    };
+    response.validate(request)?;
+    if response.data.status == ArticleSearchStatus::Unavailable && raw_item_count > 0 {
+        return Err(HistoryValidationError::InvalidSearchMode);
+    }
+    if response.data.status == ArticleSearchStatus::Unavailable {
+        return Err(HistoryValidationError::SearchUnavailable);
+    }
+
+    let mut dropped_item_count = 0;
+    let mut items = Vec::with_capacity(raw.data.items.len());
+    let source_id = request.source_id.as_deref().map(str::trim);
+    let since_ms = request
+        .since
+        .as_ref()
+        .and_then(normalize_history_since)
+        .and_then(|since| since.as_u64());
+    for value in raw.data.items {
+        let item = serde_json::from_value::<ArticleSearchItem>(value.clone())
+            .ok()
+            .filter(|item| item.validate().is_ok())
+            .or_else(|| project_article_search_item(&value).filter(|item| item.validate().is_ok()));
+        let Some(item) = item else {
+            dropped_item_count += 1;
+            continue;
+        };
+        if !item.matches_search_scope(source_id, since_ms) {
+            return Err(HistoryValidationError::InvalidSearchItem);
+        }
+        items.push(item);
+    }
+    if raw_item_count > 0 && items.is_empty() {
+        return Err(HistoryValidationError::InvalidSearchItem);
+    }
+
+    response.meta.item_count = items.len();
+    response.data.items = items;
+    Ok(ArticleSearchPage {
+        response,
+        dropped_item_count,
+    })
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
