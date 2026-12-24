@@ -7,8 +7,12 @@ use siftivra_contract::ArticleEventResponse;
 use siftivra_core::archive::{Identity, Page, PageError, Request as ArchiveRequest};
 
 use crate::feed::{FeedStatus, REMOTE_HISTORY_EVENT_REQUEST_ID, validate_remote_base_url};
-use crate::history_event::{history_items, load_remote_history_event_with_transport};
+use crate::history_event::{
+    HistoryEventLoadError, history_items, load_remote_history_event_with_transport,
+};
 use crate::state::{RemotePayload, RemoteTransportControl, State, Workspace};
+
+const HISTORY_EVENT_VISIBLE_ROWS: usize = 4;
 
 impl State {
     fn history_event_endpoint(&self) -> Result<String, String> {
@@ -27,36 +31,13 @@ impl State {
 
     /// Starts the first read-only event page for a selected History result.
     pub(crate) fn begin_history_event_refresh(&mut self, article_id: &str) {
-        let base_url = match self.history_event_endpoint() {
-            Ok(base_url) => base_url,
-            Err(error) => {
-                self.set_history_event_error(error);
-                return;
-            }
-        };
-        self.cancel_remote_refresh();
-        let Some(event_id) = self.history_event_ids.get(article_id).cloned() else {
-            self.history_event_error =
-                Some("selected history article has no registered event".into());
-            self.status = FeedStatus::HistoryEventError(
-                "selected history article has no registered event".into(),
-            );
-            return;
-        };
-        let Some(session) = siftivra_core::archive::Session::new(event_id.clone()) else {
-            self.set_history_event_error("history event id is invalid".into());
-            return;
-        };
-        self.history_event_session = Some(session);
-        self.history_event_id = Some(event_id);
-        self.history_event_items.clear();
-        self.history_event_error = None;
-        let Some(request) = self
-            .history_event_session
-            .as_mut()
-            .and_then(siftivra_core::archive::Session::start)
+        self.begin_history_event_refresh_for_article(article_id, false);
+    }
+
+    fn begin_history_event_refresh_for_article(&mut self, article_id: &str, preserve_rows: bool) {
+        let Some((base_url, request)) =
+            self.prepare_history_event_request(article_id, preserve_rows)
         else {
-            self.set_history_event_error("history event request sequence exhausted".into());
             return;
         };
         let mut transport = UreqTransport::new();
@@ -75,6 +56,7 @@ impl State {
     /// Starts the next cursor page after the current event page.
     pub(crate) fn load_next_history_event(&mut self) {
         if self.workspace != Workspace::History
+            || self.history_event_reload_required
             || matches!(self.status, FeedStatus::HistoryEventLoading)
         {
             return;
@@ -111,32 +93,23 @@ impl State {
     where
         F: FnOnce(&ArticleEventRequest) -> Result<ArticleEventResponse, String> + Send + 'static,
     {
-        let base_url = match self.history_event_endpoint() {
-            Ok(base_url) => base_url,
-            Err(error) => {
-                self.set_history_event_error(error);
-                return;
-            }
-        };
-        let Some(event_id) = self.history_event_ids.get(article_id).cloned() else {
-            self.set_history_event_error("selected history article has no registered event".into());
-            return;
-        };
-        self.cancel_remote_refresh();
-        let Some(session) = siftivra_core::archive::Session::new(event_id.clone()) else {
-            self.set_history_event_error("history event id is invalid".into());
-            return;
-        };
-        self.history_event_session = Some(session);
-        self.history_event_id = Some(event_id);
-        self.history_event_items.clear();
-        self.history_event_error = None;
-        let Some(request) = self
-            .history_event_session
-            .as_mut()
-            .and_then(siftivra_core::archive::Session::start)
+        self.begin_history_event_refresh_with_load_error(article_id, move |request| {
+            loader(request).map_err(HistoryEventLoadError::Request)
+        });
+    }
+
+    #[cfg(test)]
+    pub(crate) fn begin_history_event_refresh_with_load_error<F>(
+        &mut self,
+        article_id: &str,
+        loader: F,
+    ) where
+        F: FnOnce(&ArticleEventRequest) -> Result<ArticleEventResponse, HistoryEventLoadError>
+            + Send
+            + 'static,
+    {
+        let Some((base_url, request)) = self.prepare_history_event_request(article_id, false)
         else {
-            self.set_history_event_error("history event request sequence exhausted".into());
             return;
         };
         self.spawn_history_event_request(
@@ -147,11 +120,69 @@ impl State {
         );
     }
 
+    fn prepare_history_event_request(
+        &mut self,
+        article_id: &str,
+        preserve_rows: bool,
+    ) -> Option<(String, ArchiveRequest)> {
+        let base_url = match self.history_event_endpoint() {
+            Ok(base_url) => base_url,
+            Err(error) => {
+                self.set_history_event_error(error);
+                return None;
+            }
+        };
+        self.cancel_remote_refresh();
+        let Some(event_id) = self.history_event_ids.get(article_id).cloned() else {
+            self.set_history_event_error("selected history article has no registered event".into());
+            return None;
+        };
+        let Some(session) = siftivra_core::archive::Session::new(event_id.clone()) else {
+            self.set_history_event_error("history event id is invalid".into());
+            return None;
+        };
+        self.history_event_session = Some(session);
+        self.history_event_id = Some(event_id);
+        self.history_event_article_id = Some(article_id.to_owned());
+        self.history_event_error = None;
+        if !preserve_rows {
+            self.history_event_items.clear();
+            self.history_event_reload_required = false;
+            self.history_event_view_start = 0;
+        }
+        let Some(request) = self
+            .history_event_session
+            .as_mut()
+            .and_then(siftivra_core::archive::Session::start)
+        else {
+            self.set_history_event_error("history event request sequence exhausted".into());
+            return None;
+        };
+        Some((base_url, request))
+    }
+
     #[cfg(test)]
     pub(crate) fn load_next_history_event_with<F>(&mut self, loader: F)
     where
         F: FnOnce(&ArticleEventRequest) -> Result<ArticleEventResponse, String> + Send + 'static,
     {
+        self.load_next_history_event_with_load_error(move |request| {
+            loader(request).map_err(HistoryEventLoadError::Request)
+        });
+    }
+
+    #[cfg(test)]
+    pub(crate) fn load_next_history_event_with_load_error<F>(&mut self, loader: F)
+    where
+        F: FnOnce(&ArticleEventRequest) -> Result<ArticleEventResponse, HistoryEventLoadError>
+            + Send
+            + 'static,
+    {
+        if self.history_event_reload_required
+            || matches!(self.status, FeedStatus::HistoryEventLoading)
+        {
+            return;
+        }
         let base_url = match self.history_event_endpoint() {
             Ok(base_url) => base_url,
             Err(error) => {
@@ -182,6 +213,53 @@ impl State {
         &self.history_event_items
     }
 
+    /// Shows at most one panel-sized slice of already accepted event rows.
+    pub(crate) fn history_event_visible_items(&self) -> &[siftivra_core::feed::FeedItem] {
+        let end = self
+            .history_event_view_start
+            .saturating_add(HISTORY_EVENT_VISIBLE_ROWS)
+            .min(self.history_event_items.len());
+        let start = self.history_event_view_start.min(end);
+        &self.history_event_items[start..end]
+    }
+
+    pub(crate) fn history_event_has_previous(&self) -> bool {
+        self.history_event_view_start > 0
+    }
+
+    pub(crate) fn history_event_has_next(&self) -> bool {
+        self.history_event_view_start + HISTORY_EVENT_VISIBLE_ROWS < self.history_event_items.len()
+    }
+
+    pub(crate) fn history_event_visible_range(&self) -> Option<(usize, usize, usize)> {
+        let visible = self.history_event_visible_items();
+        (!visible.is_empty()).then_some((
+            self.history_event_view_start + 1,
+            self.history_event_view_start + visible.len(),
+            self.history_event_items.len(),
+        ))
+    }
+
+    pub(crate) fn history_event_show_previous(&mut self) {
+        self.history_event_view_start = self
+            .history_event_view_start
+            .saturating_sub(HISTORY_EVENT_VISIBLE_ROWS);
+    }
+
+    pub(crate) fn history_event_show_next(&mut self) {
+        if self.history_event_has_next() {
+            self.history_event_view_start = self
+                .history_event_view_start
+                .saturating_add(HISTORY_EVENT_VISIBLE_ROWS);
+        }
+    }
+
+    pub(crate) fn reload_history_event(&mut self) {
+        if let Some(article_id) = self.history_event_article_id.clone() {
+            self.begin_history_event_refresh_for_article(&article_id, true);
+        }
+    }
+
     pub(crate) fn history_event_id(&self) -> Option<&str> {
         self.history_event_id.as_deref()
     }
@@ -203,6 +281,7 @@ impl State {
         self.history_event_session.is_some()
             && !self.history_event_complete()
             && !self.history_event_busy()
+            && !self.history_event_reload_required
     }
 
     fn spawn_history_event_request<F>(
@@ -212,7 +291,10 @@ impl State {
         loader: F,
         control: Option<RemoteTransportControl>,
     ) where
-        F: FnOnce(String, ArticleEventRequest) -> Result<ArticleEventResponse, String>
+        F: FnOnce(
+                String,
+                ArticleEventRequest,
+            ) -> Result<ArticleEventResponse, HistoryEventLoadError>
             + Send
             + 'static,
     {
@@ -265,7 +347,7 @@ impl State {
         &mut self,
         base_url: String,
         request: ArchiveRequest,
-        result: Result<ArticleEventResponse, String>,
+        result: Result<ArticleEventResponse, HistoryEventLoadError>,
     ) {
         if self.workspace != Workspace::History || self.history_event_session.is_none() {
             return;
@@ -291,12 +373,36 @@ impl State {
         };
         match result {
             Ok(items) => {
+                let was_at_tail = !self.history_event_has_next();
+                let previous_item_count = self.history_event_items.len();
+                let replacing_old_identity = self.history_event_reload_required;
+                if replacing_old_identity {
+                    self.history_event_items.clear();
+                    self.history_event_view_start = 0;
+                }
                 self.history_event_items.extend(items);
+                if replacing_old_identity {
+                    self.history_event_reload_required = false;
+                } else if was_at_tail && self.history_event_items.len() > previous_item_count {
+                    let current_window_end = self
+                        .history_event_view_start
+                        .saturating_add(HISTORY_EVENT_VISIBLE_ROWS);
+                    if previous_item_count == current_window_end {
+                        self.history_event_view_start = current_window_end;
+                    }
+                }
                 self.history_event_error = None;
                 self.status = FeedStatus::HistoryEventRefreshed;
             }
-            Err(error) => self.set_history_event_error(error),
+            Err(error) => self.apply_history_event_error(error),
         }
+    }
+
+    fn apply_history_event_error(&mut self, error: HistoryEventLoadError) {
+        if matches!(error, HistoryEventLoadError::IdentityChanged) {
+            self.history_event_reload_required = true;
+        }
+        self.set_history_event_error(error.to_string());
     }
 
     fn fail_history_event_request(&mut self, request: &ArchiveRequest, error: String) {
@@ -316,10 +422,10 @@ fn apply_event_page(
     session: &mut siftivra_core::archive::Session,
     request: &ArchiveRequest,
     response: ArticleEventResponse,
-) -> Result<Vec<siftivra_core::feed::FeedItem>, String> {
-    let identity = response
-        .identity()
-        .ok_or_else(|| "history event response has no valid identity".to_owned())?;
+) -> Result<Vec<siftivra_core::feed::FeedItem>, HistoryEventLoadError> {
+    let identity = response.identity().ok_or_else(|| {
+        HistoryEventLoadError::Request("history event response has no valid identity".to_owned())
+    })?;
     let rows = response
         .data
         .items
@@ -353,10 +459,14 @@ fn apply_event_page(
         .collect())
 }
 
-fn event_page_error(error: PageError) -> String {
+fn event_page_error(error: PageError) -> HistoryEventLoadError {
     match error {
-        PageError::Stale => "history event response is stale".to_owned(),
-        PageError::Invalid => "history event response failed paging validation".to_owned(),
-        PageError::IdentityChanged => "history event identity changed; reload required".to_owned(),
+        PageError::Stale => {
+            HistoryEventLoadError::Request("history event response is stale".to_owned())
+        }
+        PageError::Invalid => HistoryEventLoadError::Request(
+            "history event response failed paging validation".to_owned(),
+        ),
+        PageError::IdentityChanged => HistoryEventLoadError::IdentityChanged,
     }
 }

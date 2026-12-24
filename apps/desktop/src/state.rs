@@ -54,7 +54,7 @@ pub(crate) enum RemotePayload {
     HistoryEvent {
         base_url: String,
         request: ArchiveRequest,
-        result: Result<ArticleEventResponse, String>,
+        result: Result<ArticleEventResponse, crate::history_event::HistoryEventLoadError>,
     },
 }
 
@@ -169,8 +169,11 @@ pub(crate) struct State {
     pub(crate) history_cache_display: Option<crate::history_state::HistoryCacheDisplay>,
     pub(crate) history_event_session: Option<siftivra_core::archive::Session>,
     pub(crate) history_event_id: Option<String>,
+    pub(crate) history_event_article_id: Option<String>,
     pub(crate) history_event_items: Vec<FeedItem>,
     pub(crate) history_event_error: Option<String>,
+    pub(crate) history_event_reload_required: bool,
+    pub(crate) history_event_view_start: usize,
 }
 
 impl Default for State {
@@ -225,8 +228,11 @@ impl Default for State {
             history_cache_display: None,
             history_event_session: None,
             history_event_id: None,
+            history_event_article_id: None,
             history_event_items: Vec::new(),
             history_event_error: None,
+            history_event_reload_required: false,
+            history_event_view_start: 0,
         }
     }
 }
@@ -405,8 +411,11 @@ impl State {
         self.history_event_ids.clear();
         self.history_event_session = None;
         self.history_event_id = None;
+        self.history_event_article_id = None;
         self.history_event_items.clear();
         self.history_event_error = None;
+        self.history_event_reload_required = false;
+        self.history_event_view_start = 0;
     }
 
     pub(crate) fn reading_status(&self, article_id: &str) -> ReadingStatus {

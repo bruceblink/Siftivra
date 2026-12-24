@@ -308,43 +308,154 @@ pub(super) fn history_event_panel(state: &State, theme: ThemeTokens) -> El {
     };
     panel = panel.child(text(format!("Event · {event_id}")).color(theme.accent));
     if let Some(error) = &state.history_event_error {
-        panel = panel.child(text(format!("Error · {error}")).color(theme.text_secondary));
-    }
-    if state.history_event_items().is_empty() && state.history_event_busy() {
-        return panel.child(text("Loading event page…").color(theme.text_secondary));
-    }
-    for item in state.history_event_items().iter().take(4) {
         panel = panel.child(
-            col()
-                .w_full()
-                .gap(2.0)
-                .padding(7.0)
-                .radius(8.0)
-                .fill(theme.bg)
-                .child(text(item.title.clone()).color(theme.text).wrap_anywhere())
-                .child(
-                    text(format!("{} · {}", item.published_at, item.id))
-                        .color(theme.text_secondary)
-                        .wrap_anywhere(),
-                ),
+            text(format!("Error · {error}"))
+                .key("history-event-error")
+                .color(theme.text_secondary)
+                .wrap_anywhere(),
         );
     }
-    if state.history_event_can_load_next() {
+    if state.history_event_items().is_empty() && state.history_event_busy() {
+        return panel.child(
+            text("Loading event page…")
+                .key("history-event-loading")
+                .color(theme.text_secondary),
+        );
+    }
+    if state.history_event_reload_required && state.history_event_busy() {
         panel = panel.child(
-            el().key("history-event-next")
+            text("Reloading event from the current registration…")
+                .key("history-event-reloading")
+                .color(theme.text_secondary),
+        );
+    }
+    if let Some((first, last, total)) = state.history_event_visible_range()
+        && total > state.history_event_visible_items().len()
+    {
+        panel = panel.child(
+            text(format!("Loaded articles {first}–{last} of {total}"))
+                .key("history-event-range")
+                .font(STATUS_STYLE)
+                .color(theme.text_secondary),
+        );
+    }
+    for item in state.history_event_visible_items() {
+        panel = panel.child(history_event_row(item, theme));
+    }
+    if let Some(navigation) = history_event_navigation(state, theme) {
+        panel = panel.child(navigation);
+    }
+    if state.history_event_reload_required && !state.history_event_busy() {
+        panel = panel.child(history_event_reload_action(theme));
+    } else if state.history_event_can_load_next() && !state.history_event_has_next() {
+        panel = panel.child(history_event_load_next_action(theme));
+    }
+    panel
+}
+
+fn history_event_row(item: &FeedItem, theme: ThemeTokens) -> El {
+    col()
+        .key(format!("history-event-row-{}", item.id))
+        .w_full()
+        .gap(2.0)
+        .padding(7.0)
+        .radius(8.0)
+        .fill(theme.bg)
+        .child(text(item.title.clone()).color(theme.text).wrap_anywhere())
+        .child(
+            text(format!("{} · {}", item.published_at, item.id))
+                .color(theme.text_secondary)
+                .wrap_anywhere(),
+        )
+}
+
+fn history_event_navigation(state: &State, theme: ThemeTokens) -> Option<El> {
+    if !state.history_event_has_previous() && !state.history_event_has_next() {
+        return None;
+    }
+    let mut navigation = row()
+        .key("history-event-loaded-navigation")
+        .w_full()
+        .gap(8.0);
+    if state.history_event_has_previous() {
+        navigation = navigation.child(
+            el().key("history-event-previous-loaded")
                 .role("button")
-                .label("Load next registered event page")
+                .label("Show previous loaded registered event articles")
                 .focusable(true)
+                .press_on_return()
+                .tab_always(true)
                 .h(34.0)
-                .w_full()
+                .grow(1.0)
                 .center()
                 .radius(8.0)
                 .fill(theme.bg)
-                .on_press(|state: &mut State| state.load_next_history_event())
-                .child(text("Load next page").color(theme.text)),
+                .hover_fill(theme.hover)
+                .press_fill(theme.press)
+                .focus_ring(2.0, 2.0, theme.focus)
+                .on_press(|state: &mut State| state.history_event_show_previous())
+                .child(text("Previous articles").color(theme.text)),
         );
     }
-    panel
+    if state.history_event_has_next() {
+        navigation = navigation.child(
+            el().key("history-event-next-loaded")
+                .role("button")
+                .label("Show next loaded registered event articles")
+                .focusable(true)
+                .press_on_return()
+                .tab_always(true)
+                .h(34.0)
+                .grow(1.0)
+                .center()
+                .radius(8.0)
+                .fill(theme.bg)
+                .hover_fill(theme.hover)
+                .press_fill(theme.press)
+                .focus_ring(2.0, 2.0, theme.focus)
+                .on_press(|state: &mut State| state.history_event_show_next())
+                .child(text("Next articles").color(theme.text)),
+        );
+    }
+    Some(navigation)
+}
+
+fn history_event_reload_action(theme: ThemeTokens) -> El {
+    el().key("history-event-reload")
+        .role("button")
+        .label("Reload registered event detail")
+        .focusable(true)
+        .press_on_return()
+        .tab_always(true)
+        .h(34.0)
+        .w_full()
+        .center()
+        .radius(8.0)
+        .fill(theme.bg)
+        .hover_fill(theme.hover)
+        .press_fill(theme.press)
+        .focus_ring(2.0, 2.0, theme.focus)
+        .on_press(|state: &mut State| state.reload_history_event())
+        .child(text("Reload event detail").color(theme.text))
+}
+
+fn history_event_load_next_action(theme: ThemeTokens) -> El {
+    el().key("history-event-next")
+        .role("button")
+        .label("Load next registered event page")
+        .focusable(true)
+        .press_on_return()
+        .tab_always(true)
+        .h(34.0)
+        .w_full()
+        .center()
+        .radius(8.0)
+        .fill(theme.bg)
+        .hover_fill(theme.hover)
+        .press_fill(theme.press)
+        .focus_ring(2.0, 2.0, theme.focus)
+        .on_press(|state: &mut State| state.load_next_history_event())
+        .child(text("Load next page").color(theme.text))
 }
 
 pub(super) fn summary_panel(items: &[FeedItem], theme: ThemeTokens) -> El {

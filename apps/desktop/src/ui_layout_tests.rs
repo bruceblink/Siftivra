@@ -12,6 +12,9 @@ use crate::state::{State, Workspace};
 use crate::ui::{filtered_items_for_state, on_key};
 use crate::{COMPACT_BREAKPOINT, WINDOW_INITIAL_SIZE, WINDOW_MIN_SIZE};
 
+#[path = "ui_layout_tests/history_event_keyboard.rs"]
+mod history_event_keyboard;
+
 #[test]
 fn responsive_thresholds_match_the_compact_breakpoint() {
     assert_eq!(

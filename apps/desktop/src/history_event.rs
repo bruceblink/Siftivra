@@ -1,10 +1,30 @@
 use std::collections::BTreeMap;
+use std::fmt;
 
-use siftivra_api::{ArticleEventRequest, HistoryClient, UreqTransport};
-use siftivra_contract::{ArticleEventResponse, ArticleSearchItem};
+use siftivra_api::{
+    ArticleEventRequest, DecodeError, HistoryClient, HistoryClientError, UreqTransport,
+};
+use siftivra_contract::{ArticleEventResponse, ArticleSearchItem, HistoryValidationError};
 use siftivra_core::feed::FeedItem;
 
 use crate::feed::REMOTE_HISTORY_EVENT_REQUEST_ID;
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum HistoryEventLoadError {
+    IdentityChanged,
+    Request(String),
+}
+
+impl fmt::Display for HistoryEventLoadError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::IdentityChanged => {
+                formatter.write_str("history event identity changed. Reload the event.")
+            }
+            Self::Request(error) => formatter.write_str(error),
+        }
+    }
+}
 
 pub(crate) fn history_items(items: Vec<ArticleSearchItem>) -> Vec<FeedItem> {
     items.into_iter().map(history_item).collect()
@@ -56,10 +76,21 @@ pub(crate) fn load_remote_history_event_with_transport(
     base_url: &str,
     request: &ArticleEventRequest,
     transport: &mut UreqTransport,
-) -> Result<ArticleEventResponse, String> {
-    let mut client = HistoryClient::new(base_url, transport.clone())
-        .map_err(|error| format!("history event client setup failed: {error}"))?;
+) -> Result<ArticleEventResponse, HistoryEventLoadError> {
+    let mut client = HistoryClient::new(base_url, transport.clone()).map_err(|error| {
+        HistoryEventLoadError::Request(format!("history event client setup failed: {error}"))
+    })?;
     client
         .event(REMOTE_HISTORY_EVENT_REQUEST_ID, request)
-        .map_err(|error| format!("history event request failed: {error}"))
+        .map_err(map_history_event_error)
+}
+
+fn map_history_event_error(error: HistoryClientError) -> HistoryEventLoadError {
+    match error {
+        HistoryClientError::Decode(DecodeError::HistoryContractViolation {
+            error: HistoryValidationError::IdentityChanged,
+            ..
+        }) => HistoryEventLoadError::IdentityChanged,
+        error => HistoryEventLoadError::Request(format!("history event request failed: {error}")),
+    }
 }

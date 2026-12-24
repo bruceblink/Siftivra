@@ -1,3 +1,5 @@
+use std::io::Write;
+use std::net::{TcpListener, TcpStream};
 use std::sync::mpsc;
 use std::thread;
 
@@ -8,7 +10,7 @@ use siftivra_contract::ArticleEventResponse;
 use crate::feed::FeedStatus;
 use crate::state::{State, Workspace};
 
-use super::{history_item, wait_for_poll};
+use super::{history_item, read_http_request, wait_for_poll};
 
 fn event_response(
     event_id: &str,
@@ -43,6 +45,93 @@ fn event_response(
         "errors": []
     }))
     .expect("event fixture response is valid")
+}
+
+fn visible_event_ids(state: &State) -> Vec<String> {
+    state
+        .history_event_visible_items()
+        .iter()
+        .map(|item| item.id.clone())
+        .collect()
+}
+
+fn write_event_response(stream: &mut TcpStream, response: &ArticleEventResponse) {
+    let mut value = serde_json::to_value(response).expect("event response serializes");
+    remove_null_fields(&mut value);
+    let body =
+        serde_json::to_vec(&value).expect("event response serializes without null option fields");
+    let headers = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    stream
+        .write_all(headers.as_bytes())
+        .expect("write event response headers");
+    stream.write_all(&body).expect("write event response body");
+}
+
+fn remove_null_fields(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::Object(fields) => {
+            fields.retain(|_, value| !value.is_null());
+            for value in fields.values_mut() {
+                remove_null_fields(value);
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                remove_null_fields(item);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn start_identity_change_fixture() -> (String, mpsc::Receiver<Vec<u8>>, thread::JoinHandle<()>) {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind event fixture");
+    let address = listener.local_addr().expect("event fixture address");
+    let (request_tx, request_rx) = mpsc::channel();
+    let server = thread::spawn(move || {
+        let responses = [
+            Ok(event_response(
+                "event",
+                Some("canonical-event"),
+                1_780_000_000_000,
+                &[
+                    "event-01", "event-02", "event-03", "event-04", "event-05", "event-06",
+                ],
+                Some("event-06"),
+            )),
+            Ok(event_response(
+                "event",
+                Some("changed-event"),
+                1_780_000_000_000,
+                &["event-03"],
+                None,
+            )),
+            Err(503_u16),
+            Ok(event_response(
+                "event",
+                Some("refreshed-event"),
+                1_780_000_000_001,
+                &["event-09"],
+                None,
+            )),
+        ];
+        for response in responses {
+            let (mut stream, _) = listener.accept().expect("accept event request");
+            request_tx
+                .send(read_http_request(&mut stream))
+                .expect("event request receiver");
+            match response {
+                Ok(response) => write_event_response(&mut stream, &response),
+                Err(status) => stream
+                    .write_all(format!("HTTP/1.1 {status} Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes())
+                    .expect("write event failure response"),
+            }
+        }
+    });
+    (format!("http://{address}"), request_rx, server)
 }
 
 #[test]
@@ -80,6 +169,81 @@ fn history_event_detail_loads_a_validated_first_page() {
     );
     assert!(!state.history_event_complete());
     assert!(state.history_event_can_load_next());
+}
+
+#[test]
+fn loaded_event_pages_remain_reachable_through_four_row_slices() {
+    let mut state = State {
+        remote_base_url: TextEdit::new("https://fixture.test"),
+        history_results_base_url: Some("https://fixture.test".into()),
+        workspace: Workspace::History,
+        ..State::default()
+    };
+    state
+        .history_event_ids
+        .insert("history-1".into(), "event".into());
+    state.begin_history_event_refresh_with("history-1", |_| {
+        Ok(event_response(
+            "event",
+            Some("canonical-event"),
+            1_780_000_000_000,
+            &[
+                "event-01", "event-02", "event-03", "event-04", "event-05", "event-06",
+            ],
+            Some("event-06"),
+        ))
+    });
+    wait_for_poll(&mut state);
+
+    assert_eq!(
+        visible_event_ids(&state),
+        ["event-01", "event-02", "event-03", "event-04"]
+    );
+    assert_eq!(state.history_event_visible_range(), Some((1, 4, 6)));
+    assert!(!state.history_event_has_previous());
+    assert!(state.history_event_has_next());
+
+    state.history_event_show_next();
+    assert_eq!(visible_event_ids(&state), ["event-05", "event-06"]);
+    assert_eq!(state.history_event_visible_range(), Some((5, 6, 6)));
+    assert!(state.history_event_has_previous());
+    assert!(!state.history_event_has_next());
+
+    state.load_next_history_event_with(|request| {
+        assert_eq!(request.after.as_deref(), Some("event-06"));
+        Ok(event_response(
+            "event",
+            Some("canonical-event"),
+            1_780_000_000_000,
+            &["event-07", "event-08", "event-09", "event-10", "event-11"],
+            None,
+        ))
+    });
+    wait_for_poll(&mut state);
+    assert_eq!(
+        visible_event_ids(&state),
+        ["event-05", "event-06", "event-07", "event-08"]
+    );
+    assert!(state.history_event_has_previous());
+    assert!(state.history_event_has_next());
+
+    state.history_event_show_next();
+    assert_eq!(
+        visible_event_ids(&state),
+        ["event-09", "event-10", "event-11"]
+    );
+    assert!(!state.history_event_has_next());
+    assert!(!state.history_event_can_load_next());
+    state.history_event_show_previous();
+    assert_eq!(
+        visible_event_ids(&state),
+        ["event-05", "event-06", "event-07", "event-08"]
+    );
+    state.history_event_show_previous();
+    assert_eq!(
+        visible_event_ids(&state),
+        ["event-01", "event-02", "event-03", "event-04"]
+    );
 }
 
 #[test]
@@ -124,6 +288,161 @@ fn history_event_empty_page_advances_cursor_without_fabricating_items() {
     assert_eq!(state.status, FeedStatus::HistoryEventRefreshed);
     assert!(state.history_event_items().is_empty());
     assert!(!state.history_event_can_load_next());
+}
+
+#[test]
+fn legal_empty_event_page_keeps_the_current_slice_and_allows_retrying_the_cursor() {
+    let mut state = State {
+        remote_base_url: TextEdit::new("https://fixture.test"),
+        history_results_base_url: Some("https://fixture.test".into()),
+        workspace: Workspace::History,
+        ..State::default()
+    };
+    state
+        .history_event_ids
+        .insert("history-1".into(), "event".into());
+    state.begin_history_event_refresh_with("history-1", |_| {
+        Ok(event_response(
+            "event",
+            Some("canonical-event"),
+            1_780_000_000_000,
+            &[
+                "event-01", "event-02", "event-03", "event-04", "event-05", "event-06",
+            ],
+            Some("event-06"),
+        ))
+    });
+    wait_for_poll(&mut state);
+    state.history_event_show_next();
+    assert_eq!(visible_event_ids(&state), ["event-05", "event-06"]);
+
+    state.load_next_history_event_with(|request| {
+        assert_eq!(request.after.as_deref(), Some("event-06"));
+        Ok(event_response(
+            "event",
+            Some("canonical-event"),
+            1_780_000_000_000,
+            &[],
+            Some("event-08"),
+        ))
+    });
+    wait_for_poll(&mut state);
+    assert_eq!(visible_event_ids(&state), ["event-05", "event-06"]);
+    assert!(state.history_event_can_load_next());
+
+    state.load_next_history_event_with(|request| {
+        assert_eq!(request.after.as_deref(), Some("event-08"));
+        Ok(event_response(
+            "event",
+            Some("canonical-event"),
+            1_780_000_000_000,
+            &["event-09", "event-10"],
+            None,
+        ))
+    });
+    wait_for_poll(&mut state);
+    assert_eq!(
+        visible_event_ids(&state),
+        ["event-05", "event-06", "event-09", "event-10"]
+    );
+    assert!(!state.history_event_can_load_next());
+}
+
+#[test]
+fn failed_event_page_keeps_loaded_rows_and_the_current_slice() {
+    let mut state = State {
+        remote_base_url: TextEdit::new("https://fixture.test"),
+        history_results_base_url: Some("https://fixture.test".into()),
+        workspace: Workspace::History,
+        ..State::default()
+    };
+    state
+        .history_event_ids
+        .insert("history-1".into(), "event".into());
+    state.begin_history_event_refresh_with("history-1", |_| {
+        Ok(event_response(
+            "event",
+            Some("canonical-event"),
+            1_780_000_000_000,
+            &[
+                "event-01", "event-02", "event-03", "event-04", "event-05", "event-06",
+            ],
+            Some("event-06"),
+        ))
+    });
+    wait_for_poll(&mut state);
+    state.history_event_show_next();
+    let previous_rows = state.history_event_items().to_vec();
+
+    state.load_next_history_event_with(|_| Err("mock event service failed".to_owned()));
+    wait_for_poll(&mut state);
+
+    assert_eq!(state.history_event_items(), previous_rows);
+    assert_eq!(visible_event_ids(&state), ["event-05", "event-06"]);
+    assert!(state.history_event_can_load_next());
+}
+
+#[test]
+fn event_identity_change_keeps_rows_and_requires_an_explicit_reload() {
+    let (base_url, requests, server) = start_identity_change_fixture();
+    let mut state = State {
+        remote_base_url: TextEdit::new(base_url.clone()),
+        history_results_base_url: Some(base_url),
+        workspace: Workspace::History,
+        ..State::default()
+    };
+    state
+        .history_event_ids
+        .insert("history-1".into(), "event".into());
+    state.begin_history_event_refresh("history-1");
+    let first_request = requests
+        .recv_timeout(std::time::Duration::from_secs(1))
+        .expect("first event request reaches local fixture");
+    assert!(String::from_utf8_lossy(&first_request).contains("/api/v1/events/event"));
+    wait_for_poll(&mut state);
+    assert_eq!(state.status, FeedStatus::HistoryEventRefreshed);
+    state.history_event_show_next();
+    assert_eq!(visible_event_ids(&state), ["event-05", "event-06"]);
+
+    state.load_next_history_event();
+    let changed_request = requests
+        .recv_timeout(std::time::Duration::from_secs(1))
+        .expect("next event request reaches local fixture");
+    let changed_request = String::from_utf8_lossy(&changed_request);
+    assert!(changed_request.contains("after=event-06"));
+    wait_for_poll(&mut state);
+    assert!(matches!(state.status, FeedStatus::HistoryEventError(_)));
+    assert_eq!(state.history_event_items().len(), 6);
+    assert_eq!(visible_event_ids(&state), ["event-05", "event-06"]);
+    assert!(state.history_event_reload_required);
+    assert!(!state.history_event_can_load_next());
+
+    state.reload_history_event();
+    let failed_reload_request = requests
+        .recv_timeout(std::time::Duration::from_secs(1))
+        .expect("failed explicit reload reaches local fixture");
+    let failed_reload_request = String::from_utf8_lossy(&failed_reload_request);
+    assert!(failed_reload_request.contains("/api/v1/events/event"));
+    assert!(!failed_reload_request.contains("after="));
+    assert_eq!(visible_event_ids(&state), ["event-05", "event-06"]);
+    wait_for_poll(&mut state);
+    assert!(matches!(state.status, FeedStatus::HistoryEventError(_)));
+    assert_eq!(visible_event_ids(&state), ["event-05", "event-06"]);
+    assert!(state.history_event_reload_required);
+
+    state.reload_history_event();
+    let reload_request = requests
+        .recv_timeout(std::time::Duration::from_secs(1))
+        .expect("successful explicit retry reaches local fixture");
+    let reload_request = String::from_utf8_lossy(&reload_request);
+    assert!(reload_request.contains("/api/v1/events/event"));
+    assert!(!reload_request.contains("after="));
+    assert_eq!(visible_event_ids(&state), ["event-05", "event-06"]);
+    wait_for_poll(&mut state);
+    assert_eq!(state.status, FeedStatus::HistoryEventRefreshed);
+    assert_eq!(visible_event_ids(&state), ["event-09"]);
+    assert!(!state.history_event_reload_required);
+    server.join().expect("event fixture thread completes");
 }
 
 #[test]

@@ -197,8 +197,11 @@ impl State {
         self.history_event_session = None;
         self.history_results_base_url = Some(base_url);
         self.history_event_id = None;
+        self.history_event_article_id = None;
         self.history_event_items.clear();
         self.history_event_error = None;
+        self.history_event_reload_required = false;
+        self.history_event_view_start = 0;
         self.source_options = source_options_for_items(&self.feed_items);
         self.selected_source = crate::feed::ALL_SOURCES.to_owned();
         self.refreshed = false;
@@ -543,8 +546,11 @@ pub(crate) fn history_fixture_scene(state: &mut State) {
     state.history_results_base_url = None;
     state.history_event_session = None;
     state.history_event_id = Some(EVENT_ID.to_owned());
+    state.history_event_article_id = None;
     state.history_event_items = vec![event_item];
     state.history_event_error = None;
+    state.history_event_reload_required = false;
+    state.history_event_view_start = 0;
     state.refreshed = false;
 }
 
