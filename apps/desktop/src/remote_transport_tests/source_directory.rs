@@ -48,6 +48,69 @@ fn empty_catalog() -> Vec<u8> {
     serde_json::to_vec(&body).unwrap()
 }
 
+fn enabled_source_ids(count: usize) -> Vec<String> {
+    (0..count)
+        .map(|index| format!("source-{index:03}"))
+        .collect()
+}
+
+fn catalog_with_enabled_sources(source_ids: &[String]) -> Vec<u8> {
+    let mut body: Value = serde_json::from_slice(FIXTURE_SOURCES_JSON).unwrap();
+    let template = body["data"]["sources"][0].clone();
+    body["data"]["sources"] = json!(
+        source_ids
+            .iter()
+            .map(|source_id| {
+                let mut source = template.clone();
+                source["id"] = json!(source_id);
+                source["name"] = json!(source_id);
+                source["title"] = json!(source_id);
+                source["disabled"] = json!(false);
+                source["disableReason"] = Value::Null;
+                source
+            })
+            .collect::<Vec<_>>()
+    );
+    body["meta"]["sourceCount"] = json!(source_ids.len());
+    body["meta"]["disabledCount"] = json!(0);
+    serde_json::to_vec(&body).unwrap()
+}
+
+fn empty_batch_for_sources(source_ids: &[String]) -> Vec<u8> {
+    let data = source_ids
+        .iter()
+        .map(|source_id| {
+            json!({
+                "id": source_id,
+                "status": "empty",
+                "name": source_id,
+                "updatedTime": 1797735600000_u64,
+                "items": [],
+            })
+        })
+        .collect::<Vec<_>>();
+    serde_json::to_vec(&json!({
+        "data": data,
+        "meta": {
+            "generatedAt": 1797735600000_u64,
+            "requestedSourceCount": source_ids.len(),
+            "resolvedSourceCount": source_ids.len(),
+            "partial": false,
+            "omittedSourceIds": [],
+            "itemCount": 0,
+            "unfilteredItemCount": 0,
+            "filters": {
+                "sourceIds": source_ids,
+                "columns": [],
+                "types": [],
+                "limit": 20,
+            },
+        },
+        "errors": [],
+    }))
+    .unwrap()
+}
+
 fn batch(source: &str, empty: bool) -> Vec<u8> {
     let mut body: Value = serde_json::from_slice(FIXTURE_REMOTE_BATCH_JSON).unwrap();
     body["data"][0]["id"] = json!(source);
@@ -248,6 +311,69 @@ fn empty_enabled_directory_does_not_fall_back_or_replace_the_feed() {
         );
     };
     assert!(error.contains("at least one source selector is required"));
+}
+
+#[test]
+fn all_source_batch_accepts_the_maximum_one_hundred_sources() {
+    let source_ids = enabled_source_ids(100);
+    let (url, server) = directory_server(vec![
+        catalog_with_enabled_sources(&source_ids),
+        empty_batch_for_sources(&source_ids),
+    ]);
+    let mut state = State {
+        remote_base_url: TextEdit::new(url),
+        ..State::default()
+    };
+
+    state.begin_source_discovery();
+    assert!(poll_until_changed(&mut state, Duration::from_secs(3)));
+    assert_eq!(state.source_options.len(), 100);
+    state.selected_source = ALL_SOURCES.to_owned();
+    state.begin_remote_refresh();
+    assert!(poll_until_changed(&mut state, Duration::from_secs(3)));
+
+    let requests = server.join().unwrap();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0], Value::Null);
+    assert_eq!(requests[1]["sources"], json!(source_ids));
+    assert_eq!(state.status, FeedStatus::RemoteRefreshed);
+    assert!(state.feed_items.is_empty());
+}
+
+#[test]
+fn all_source_batch_rejects_more_than_one_hundred_sources_without_posting() {
+    let source_ids = enabled_source_ids(101);
+    let (url, server) = directory_server(vec![catalog_with_enabled_sources(&source_ids)]);
+    let previous_item = FeedItem::new(
+        "old-item",
+        "Previous article",
+        "https://example.test/articles/old-item",
+        "2026-12-20T01:00:00Z",
+        "hackernews",
+    );
+    let mut state = State {
+        remote_base_url: TextEdit::new(url),
+        feed_items: vec![previous_item.clone()],
+        ..State::default()
+    };
+
+    state.begin_source_discovery();
+    assert!(poll_until_changed(&mut state, Duration::from_secs(3)));
+    assert_eq!(state.source_options.len(), 101);
+    state.selected_source = ALL_SOURCES.to_owned();
+    state.begin_remote_refresh();
+    assert!(poll_until_changed(&mut state, Duration::from_secs(3)));
+
+    assert_eq!(server.join().unwrap(), [Value::Null]);
+    assert_eq!(state.feed_items, vec![previous_item]);
+    assert_eq!(state.selected_source, ALL_SOURCES);
+    let FeedStatus::RemoteError(error) = &state.status else {
+        panic!(
+            "expected the request limit to fail visibly, got {:?}",
+            state.status
+        );
+    };
+    assert!(error.contains("source selector count is over the limit"));
 }
 
 #[test]
