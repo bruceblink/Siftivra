@@ -25,6 +25,16 @@ fn catalog() -> Vec<u8> {
     serde_json::to_vec(&body).unwrap()
 }
 
+fn updated_catalog() -> Vec<u8> {
+    let mut body: Value = serde_json::from_slice(&catalog()).unwrap();
+    body["data"]["sources"][0]["name"] = json!("Updated Hacker News");
+    body["data"]["sources"][0]["title"] = json!("Updated Hacker News");
+    body["data"]["sources"][1]["id"] = json!("github-release");
+    body["data"]["sources"][1]["name"] = json!("GitHub Releases");
+    body["data"]["sources"][1]["title"] = json!("GitHub Releases");
+    serde_json::to_vec(&body).unwrap()
+}
+
 fn batch(source: &str, empty: bool) -> Vec<u8> {
     let mut body: Value = serde_json::from_slice(FIXTURE_REMOTE_BATCH_JSON).unwrap();
     body["data"][0]["id"] = json!(source);
@@ -155,6 +165,46 @@ fn same_endpoint_empty_result_keeps_an_explicit_feed_source_selection() {
     assert_eq!(requests[0]["sources"], json!(["hackernews"]));
     assert_eq!(requests[1]["sources"], json!(["hackernews"]));
     assert_eq!(requests[2]["sources"], json!(["hackernews"]));
+}
+
+#[test]
+fn rediscovery_updates_directory_and_preserves_all_sources_selection() {
+    let (url, server) = directory_server(vec![
+        catalog(),
+        updated_catalog(),
+        batch("github-release", false),
+    ]);
+    let mut state = State {
+        remote_base_url: TextEdit::new(url),
+        ..State::default()
+    };
+    state.begin_source_discovery();
+    assert!(poll_until_changed(&mut state, Duration::from_secs(3)));
+    state.selected_source = ALL_SOURCES.to_owned();
+
+    state.begin_source_discovery();
+    assert!(poll_until_changed(&mut state, Duration::from_secs(3)));
+    assert_eq!(state.selected_source, ALL_SOURCES);
+    assert_eq!(
+        state
+            .source_options
+            .iter()
+            .map(|source| (source.id.as_str(), source.name.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            ("hackernews", "Updated Hacker News"),
+            ("github-release", "GitHub Releases"),
+        ]
+    );
+
+    state.selected_source = "github-release".into();
+    state.begin_remote_refresh();
+    assert!(poll_until_changed(&mut state, Duration::from_secs(3)));
+    let requests = server.join().unwrap();
+    assert_eq!(requests[0], Value::Null);
+    assert_eq!(requests[1], Value::Null);
+    assert_eq!(requests[2]["sources"], json!(["github-release"]));
+    assert_eq!(state.status, FeedStatus::RemoteRefreshed);
 }
 
 #[test]

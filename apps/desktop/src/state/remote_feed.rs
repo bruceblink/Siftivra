@@ -224,15 +224,23 @@ impl State {
         match result {
             Ok(source_options) => {
                 let previous_selection = self.selected_source.clone();
+                let preserve_all_sources = previous_selection == ALL_SOURCES
+                    && self
+                        .remote_source_directory
+                        .as_ref()
+                        .is_some_and(|(endpoint, _)| endpoint == &base_url);
                 self.remote_source_directory = Some((base_url, source_options.clone()));
                 self.source_options = source_options;
-                self.selected_source = self
-                    .source_options
-                    .iter()
-                    .find(|source| source.id == previous_selection)
-                    .map(|source| source.id.clone())
-                    .or_else(|| self.source_options.first().map(|source| source.id.clone()))
-                    .unwrap_or_else(|| ALL_SOURCES.to_owned());
+                self.selected_source = if preserve_all_sources {
+                    previous_selection
+                } else {
+                    self.source_options
+                        .iter()
+                        .find(|source| source.id == previous_selection)
+                        .map(|source| source.id.clone())
+                        .or_else(|| self.source_options.first().map(|source| source.id.clone()))
+                        .unwrap_or_else(|| ALL_SOURCES.to_owned())
+                };
                 self.status = FeedStatus::RemoteSourcesRefreshed;
             }
             Err(error) => {
