@@ -95,6 +95,58 @@ fn reading_states_for_profile_are_isolated_by_account_and_profile() {
 }
 
 #[test]
+fn decreasing_clock_updates_preserve_the_last_reading_action_after_reopen() {
+    let database = TempDatabase::new();
+    let current_scope = StorageScope::new("node-current", "v1", "local", "default", "feed")
+        .expect("current scope is valid");
+    let neighboring_scope = StorageScope::new("node-neighbor", "v1", "local", "default", "feed")
+        .expect("neighboring scope is valid");
+    let article_key = "shared-article";
+
+    {
+        let mut storage = Storage::open(&database.path).expect("open temporary SQLite database");
+        storage
+            .set_reading_state(&current_scope, article_key, ReadingStatus::Saved, 1_900)
+            .expect("save article with the initial wall-clock timestamp");
+        storage
+            .set_reading_state(&neighboring_scope, article_key, ReadingStatus::Read, 1_750)
+            .expect("record the same article under a separate node scope");
+        storage
+            .set_reading_state(&current_scope, article_key, ReadingStatus::Read, 1_800)
+            .expect("record the next accepted action after a wall-clock rollback");
+        storage
+            .set_reading_state(&current_scope, article_key, ReadingStatus::Hidden, 1_700)
+            .expect("record the latest accepted action at another earlier timestamp");
+    }
+
+    let reopened = Storage::open(&database.path).expect("reopen temporary SQLite database");
+    assert_eq!(
+        reopened
+            .get_reading_state(&current_scope, article_key)
+            .expect("read the current scope after reopen"),
+        ReadingStatus::Hidden
+    );
+    assert_eq!(
+        reopened
+            .get_reading_state(&neighboring_scope, article_key)
+            .expect("read the neighboring scope after reopen"),
+        ReadingStatus::Read
+    );
+
+    let current_records = reopened
+        .list_reading_states(&current_scope)
+        .expect("list current scope after reopen");
+    assert_eq!(
+        current_records,
+        vec![ReadingStateRecord {
+            article_key: article_key.to_owned(),
+            status: ReadingStatus::Hidden,
+            updated_at_ms: 1_700,
+        }]
+    );
+}
+
+#[test]
 fn profile_reading_state_query_rejects_results_over_the_existing_bound() {
     let database = TempDatabase::new();
     let profile_scope = StorageScope::new("desktop", "v1", "local", "default", "reading")

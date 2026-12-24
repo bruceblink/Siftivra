@@ -310,6 +310,61 @@ mod tests {
     }
 
     #[test]
+    fn clock_rollback_marks_a_retained_snapshot_invalid_until_time_recovers() {
+        let policy = CachePolicy::default();
+        let fetched_at_ms = 10_000_000_i64;
+        let key = scope("node", "feed");
+        let mut store = CacheStore::new(policy);
+        assert_eq!(
+            store.apply(
+                key.clone(),
+                CacheUpdate::Complete {
+                    value: vec!["complete-feed"],
+                    fetched_at_ms,
+                },
+            ),
+            CacheApplyOutcome::Replaced
+        );
+
+        let before_rollback = store
+            .lookup(&key, fetched_at_ms + 1_000)
+            .unwrap()
+            .expect("complete snapshot remains cached");
+        assert_eq!(before_rollback.value, &["complete-feed"]);
+        assert_eq!(before_rollback.observation.freshness, CacheFreshness::Fresh);
+
+        for rolled_back_now in [
+            fetched_at_ms - policy.future_skew_ms() as i64 - 1,
+            fetched_at_ms - 5 * policy.future_skew_ms() as i64,
+        ] {
+            let invalid = store
+                .lookup(&key, rolled_back_now)
+                .unwrap()
+                .expect("clock rollback does not delete cached data");
+            assert_eq!(invalid.value, &["complete-feed"]);
+            assert_eq!(invalid.fetched_at_ms, fetched_at_ms);
+            assert_eq!(invalid.observation.freshness, CacheFreshness::Invalid);
+            assert!(invalid.observation.should_reload);
+        }
+
+        let recovered = store
+            .lookup(&key, fetched_at_ms - policy.future_skew_ms() as i64)
+            .unwrap()
+            .expect("snapshot stays cached while the clock recovers");
+        assert_eq!(recovered.value, &["complete-feed"]);
+        assert_eq!(recovered.observation.freshness, CacheFreshness::Fresh);
+        assert_eq!(
+            store
+                .lookup(&key, fetched_at_ms + policy.fresh_for_ms() as i64 + 1)
+                .unwrap()
+                .expect("snapshot is available after clock recovery")
+                .observation
+                .freshness,
+            CacheFreshness::Stale
+        );
+    }
+
+    #[test]
     fn scopes_are_isolated_and_remove_only_one_scope() {
         let mut store = CacheStore::default();
         let first = scope("node-a", "feed");
