@@ -6,7 +6,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use super::errors::{
-    HttpTransport, NetworkErrorKind, RequestError, ResponseError, TransportError, validate_request,
+    HttpTransport, NetworkErrorKind, RedirectFreeTransport, RequestError, ResponseError,
+    TransportError, validate_request,
 };
 use super::protocol::{
     DEFAULT_REQUEST_TIMEOUT, DEFAULT_RESPONSE_BODY_LIMIT, HttpMethod, HttpRequest, HttpResponse,
@@ -105,16 +106,34 @@ impl UreqTransport {
         None
     }
 
-    fn send_inner(&self, request: HttpRequest) -> Result<HttpResponse, TransportError> {
+    fn send_inner(
+        &self,
+        request: HttpRequest,
+        follow_redirects: bool,
+    ) -> Result<HttpResponse, TransportError> {
         validate_request(&request)?;
         if let Some(error) = self.rejection(request.request_id) {
             return Err(error.into());
         }
 
         let limit = self.response_body_limit.min(request.max_response_bytes);
-        let response = match match request.method {
-            HttpMethod::Get => self.agent.get(&request.url).call(),
-            HttpMethod::Post => self.agent.post(&request.url).send(request.body.as_slice()),
+        let response = match match (request.method, follow_redirects) {
+            (HttpMethod::Get, true) => self.agent.get(&request.url).call(),
+            (HttpMethod::Post, true) => self.agent.post(&request.url).send(request.body.as_slice()),
+            (HttpMethod::Get, false) => self
+                .agent
+                .get(&request.url)
+                .config()
+                .max_redirects(0)
+                .build()
+                .call(),
+            (HttpMethod::Post, false) => self
+                .agent
+                .post(&request.url)
+                .config()
+                .max_redirects(0)
+                .build()
+                .send(request.body.as_slice()),
         } {
             Ok(response) => response,
             Err(error) => {
@@ -171,7 +190,7 @@ impl UreqTransport {
 
 impl HttpTransport for UreqTransport {
     fn send(&mut self, request: HttpRequest) -> Result<HttpResponse, TransportError> {
-        self.send_inner(request)
+        self.send_inner(request, true)
     }
 
     fn cancel(&mut self, request_id: RequestId) {
@@ -180,6 +199,15 @@ impl HttpTransport for UreqTransport {
 
     fn fence(&mut self, request_id: RequestId) {
         self.fence_request(request_id);
+    }
+}
+
+impl RedirectFreeTransport for UreqTransport {
+    fn send_without_redirects(
+        &mut self,
+        request: HttpRequest,
+    ) -> Result<HttpResponse, TransportError> {
+        self.send_inner(request, false)
     }
 }
 

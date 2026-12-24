@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::errors::{
-    HttpTransport, RequestError, ResponseError, TransportError, normalize_base_url,
-    validate_request,
+    HttpTransport, RedirectFreeTransport, RequestError, ResponseError, TransportError,
+    normalize_base_url, validate_request,
 };
 use super::protocol::{
     BATCH_PATH, DEFAULT_RESPONSE_BODY_LIMIT, FIXTURE_BASE_URL, HttpMethod, HttpRequest,
@@ -216,5 +216,14 @@ impl HttpTransport for FixtureTransport {
 
     fn fence(&mut self, request_id: RequestId) {
         self.fence_request(request_id);
+    }
+}
+
+impl RedirectFreeTransport for FixtureTransport {
+    fn send_without_redirects(
+        &mut self,
+        request: HttpRequest,
+    ) -> Result<HttpResponse, TransportError> {
+        self.send_inner(request)
     }
 }

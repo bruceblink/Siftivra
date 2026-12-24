@@ -157,6 +157,15 @@ pub trait HttpTransport {
     }
 }
 
+/// A transport that explicitly supports requests without HTTP redirects.
+/// Implementations must return a redirect response without following it.
+pub trait RedirectFreeTransport: HttpTransport {
+    fn send_without_redirects(
+        &mut self,
+        request: HttpRequest,
+    ) -> Result<HttpResponse, TransportError>;
+}
+
 pub(crate) fn validate_request(request: &HttpRequest) -> Result<(), RequestError> {
     if !request.request_id.is_valid() {
         return Err(RequestError::InvalidRequestId {

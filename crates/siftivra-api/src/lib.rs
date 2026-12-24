@@ -10,16 +10,23 @@ mod fixture;
 mod history_client;
 mod history_request;
 mod native;
+mod node_discovery;
 mod protocol;
 mod source_request;
 
-pub use errors::{HttpTransport, NetworkErrorKind, RequestError, ResponseError, TransportError};
+pub use errors::{
+    HttpTransport, NetworkErrorKind, RedirectFreeTransport, RequestError, ResponseError,
+    TransportError,
+};
 pub use fixture::{FixtureResponse, FixtureTransport};
 pub use history_client::{HistoryClient, HistoryClientError};
 pub use history_request::{
     HistoryRequestError, build_article_event_request, build_article_search_request,
 };
 pub use native::UreqTransport;
+pub use node_discovery::{
+    DiscoveredNode, NodeDiscoveryError, RemoteNodeIdentity, build_node_request, discover_node,
+};
 pub use protocol::{
     ARTICLE_SEARCH_PATH, BATCH_PATH, DEFAULT_REQUEST_TIMEOUT, DEFAULT_RESPONSE_BODY_LIMIT,
     DecodeError, EVENTS_PATH, FIXTURE_BASE_URL, HttpMethod, HttpRequest, HttpResponse, NODE_PATH,
