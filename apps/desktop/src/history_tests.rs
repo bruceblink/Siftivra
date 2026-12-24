@@ -20,6 +20,8 @@ use crate::state::{State, Workspace, history_scene_with_inputs};
 mod cache_fallback;
 #[path = "history_tests/event_tests.rs"]
 mod event_tests;
+#[path = "history_tests/workspace_view.rs"]
+mod workspace_view;
 
 const HISTORY_SEARCH_JSON: &[u8] = br#"{
     "data": {

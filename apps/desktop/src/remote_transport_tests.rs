@@ -289,6 +289,7 @@ fn workspace_switch_cancels_source_discovery_transport() {
         remote_base_url: TextEdit::new(base_url),
         ..State::default()
     };
+    let feed_sources = state.source_options.clone();
 
     state.begin_source_discovery();
     started_rx.recv().expect("source discovery request started");
@@ -302,6 +303,7 @@ fn workspace_switch_cancels_source_discovery_transport() {
         "workspace switch must cancel source discovery transport"
     );
     assert!(state.remote_result.is_none());
+    assert!(state.source_options.is_empty());
 
     release_tx
         .send(())
@@ -309,6 +311,10 @@ fn workspace_switch_cancels_source_discovery_transport() {
     worker.join().expect("source discovery fixture worker");
     poll_until_changed(&mut state, Duration::from_millis(100));
     assert_eq!(state.workspace, Workspace::History);
+    assert!(state.source_options.is_empty());
+
+    state.set_workspace(Workspace::Feed);
+    assert_eq!(state.source_options, feed_sources);
     assert_eq!(state.source_options, fixture_sources());
 }
 

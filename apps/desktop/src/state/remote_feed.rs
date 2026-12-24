@@ -13,7 +13,7 @@ use crate::feed::{
 };
 use crate::remote_feed_result::RemoteFeedResult;
 
-use super::{RemotePayload, RemoteTransportControl, State};
+use super::{RemotePayload, RemoteTransportControl, State, Workspace};
 
 impl State {
     pub(crate) fn set_waker(&mut self, waker: Waker) {
@@ -27,6 +27,7 @@ impl State {
     }
 
     pub(crate) fn begin_remote_refresh(&mut self) {
+        self.activate_feed_workspace_for_remote_action();
         let source_id = if self.selected_source == ALL_SOURCES {
             DEFAULT_REMOTE_SOURCE_ID.to_owned()
         } else {
@@ -60,19 +61,23 @@ impl State {
     ) where
         F: FnOnce(&str) -> Result<RemoteFeedResult, String> + Send + 'static,
     {
+        self.activate_feed_workspace_for_remote_action();
         self.cancel_remote_refresh();
         let base_url = match validate_remote_base_url(&self.remote_base_url.text) {
             Ok(url) => url,
             Err(error) => {
+                self.remote_previous_status = None;
                 self.refresh.cancel();
                 self.status = FeedStatus::RemoteError(error);
                 return;
             }
         };
         let Some(ticket) = self.refresh.start() else {
+            self.remote_previous_status = None;
             self.status = FeedStatus::RemoteError("refresh sequence exhausted".into());
             return;
         };
+        self.remember_remote_status_before_loading();
         let selected_source = self.selected_source.clone();
         let (sender, receiver) = mpsc::channel();
         self.remote_result = Some(receiver);
@@ -119,19 +124,23 @@ impl State {
     ) where
         F: FnOnce(&str) -> Result<Vec<SourceOption>, String> + Send + 'static,
     {
+        self.activate_feed_workspace_for_remote_action();
         self.cancel_remote_refresh();
         let base_url = match validate_remote_base_url(&self.remote_base_url.text) {
             Ok(url) => url,
             Err(error) => {
+                self.remote_previous_status = None;
                 self.refresh.cancel();
                 self.status = FeedStatus::RemoteSourcesError(error);
                 return;
             }
         };
         let Some(ticket) = self.refresh.start() else {
+            self.remote_previous_status = None;
             self.status = FeedStatus::RemoteSourcesError("refresh sequence exhausted".into());
             return;
         };
+        self.remember_remote_status_before_loading();
         let (sender, receiver) = mpsc::channel();
         self.remote_result = Some(receiver);
         self.remote_control = control;
@@ -143,6 +152,22 @@ impl State {
             if let Some(waker) = waker.lock().unwrap_or_else(PoisonError::into_inner).clone() {
                 waker();
             }
+        });
+    }
+
+    fn activate_feed_workspace_for_remote_action(&mut self) {
+        if self.workspace == Workspace::History {
+            self.set_workspace(Workspace::Feed);
+        }
+    }
+
+    fn remember_remote_status_before_loading(&mut self) {
+        self.remote_previous_status = Some(match &self.status {
+            FeedStatus::RemoteLoading | FeedStatus::RemoteSourcesLoading => self
+                .remote_previous_status
+                .take()
+                .unwrap_or(FeedStatus::Idle),
+            status => status.clone(),
         });
     }
 
@@ -241,6 +266,7 @@ impl State {
                     return false;
                 }
                 self.remote_control = None;
+                self.remote_previous_status = None;
                 match payload {
                     RemotePayload::Feed {
                         base_url,
@@ -284,7 +310,12 @@ impl State {
             Some(Err(TryRecvError::Disconnected)) => {
                 self.remote_result = None;
                 self.remote_control = None;
-                false
+                if let Some(status) = self.remote_previous_status.take() {
+                    self.status = status;
+                    true
+                } else {
+                    false
+                }
             }
             None => false,
         }

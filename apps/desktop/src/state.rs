@@ -28,6 +28,7 @@ use crate::remote_feed_result::RemoteFeedResult;
 mod feed_scroll;
 mod reading_scope;
 mod remote_feed;
+mod workspace_view;
 
 #[cfg(test)]
 mod reading_scope_tests;
@@ -99,6 +100,15 @@ pub(crate) enum Workspace {
     Hidden,
 }
 
+pub(crate) struct WorkspaceFeedView {
+    pub(crate) items: Vec<FeedItem>,
+    pub(crate) source_options: Vec<SourceOption>,
+    pub(crate) selected_source: String,
+    pub(crate) status: FeedStatus,
+    pub(crate) refreshed: bool,
+    pub(crate) reading_scope: ReadingScope,
+}
+
 pub(crate) struct State {
     /// Dedicated offline component gallery mode. The default workbench keeps
     /// this false, so gallery rendering never starts business IO or changes
@@ -145,6 +155,8 @@ pub(crate) struct State {
     pub(crate) feed_scroll_viewport_height: f64,
     pub(crate) feed_scroll_scope: String,
     pub(crate) workspace: Workspace,
+    pub(crate) history_return_view: Option<WorkspaceFeedView>,
+    pub(crate) remote_previous_status: Option<FeedStatus>,
     /// Session-only reading state. SQLite persistence is a later integration boundary.
     pub(crate) reading_scope: ReadingScope,
     pub(crate) reading_store: ReadingStore,
@@ -205,6 +217,8 @@ impl Default for State {
             feed_scroll_viewport_height: FEED_ROW_HEIGHT,
             feed_scroll_scope: String::new(),
             workspace: Workspace::Feed,
+            history_return_view: None,
+            remote_previous_status: None,
             reading_scope,
             reading_store: ReadingStore::default(),
             reading_persistence: None,
@@ -389,16 +403,8 @@ impl State {
             self.workspace == Workspace::Discover && workspace == Workspace::Feed;
         if self.workspace != workspace {
             self.cancel_remote_refresh();
+            self.prepare_workspace_transition(workspace);
             self.workspace = workspace;
-            self.selected_item = None;
-            self.feed_scroll_anchor = None;
-            self.feed_scroll_anchor_id = None;
-            self.feed_scroll_offset = 0.0;
-            self.feed_scroll_viewport_height = FEED_ROW_HEIGHT;
-            self.feed_scroll_scope.clear();
-            if workspace != Workspace::History {
-                self.clear_history_results();
-            }
         }
         if leaving_discover {
             self.refresh_fixture();

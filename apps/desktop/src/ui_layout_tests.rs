@@ -6,7 +6,7 @@ use super::ui_geometry::{
 use super::{empty_state_label, status_message, status_notice_label};
 use crate::design_system::Appearance;
 use crate::feed::{FeedStatus, history_request};
-use crate::history_state::{HistoryCacheDisplay, HistoryCacheFreshness};
+use crate::history_state::{HistoryCacheDisplay, HistoryCacheFreshness, history_fixture_scene};
 use crate::remote_feed_result::{RemoteDegradedState, RemoteErrorDetail, RemoteFeedResult};
 use crate::state::{State, Workspace};
 use crate::ui::{filtered_items_for_state, on_key};
@@ -169,6 +169,10 @@ fn keyboard_selection_and_detail_clear_are_stable_in_each_workspace() {
         state.refresh_fixture();
         match workspace {
             Workspace::Discover => State::discover_fixture_scene(&mut state),
+            Workspace::History => {
+                state.set_workspace(Workspace::History);
+                history_fixture_scene(&mut state);
+            }
             Workspace::ReadingList => State::reading_list_scene(&mut state),
             Workspace::Hidden => State::hidden_scene(&mut state),
             _ => state.set_workspace(workspace),

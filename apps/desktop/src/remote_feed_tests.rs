@@ -12,6 +12,8 @@ use crate::state::State;
 
 #[path = "remote_feed_tests/cache_status.rs"]
 mod cache_status;
+#[path = "remote_feed_tests/history_workspace.rs"]
+mod history_workspace;
 
 static REMOTE_FEED_FIXTURE_LOCK: Mutex<()> = Mutex::new(());
 
@@ -115,12 +117,12 @@ fn read_http_request(stream: &mut TcpStream) -> (Vec<u8>, Vec<u8>) {
     (headers, body)
 }
 
-fn start_batch_fixture(body: Vec<u8>) -> (String, JoinHandle<()>) {
+fn start_batch_fixture(body: Vec<u8>) -> (String, JoinHandle<Vec<u8>>) {
     let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind local batch fixture");
     let address = listener.local_addr().expect("batch fixture address");
     let worker = thread::spawn(move || {
         let (mut stream, _) = listener.accept().expect("accept batch request");
-        let (headers, _body) = read_http_request(&mut stream);
+        let (headers, request_body) = read_http_request(&mut stream);
         assert!(headers.starts_with(b"POST /api/v1/sources/batch HTTP/1.1\r\n"));
         let response_headers = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -130,6 +132,7 @@ fn start_batch_fixture(body: Vec<u8>) -> (String, JoinHandle<()>) {
             .write_all(response_headers.as_bytes())
             .expect("write batch response headers");
         stream.write_all(&body).expect("write batch response body");
+        request_body
     });
     (format!("http://{address}"), worker)
 }

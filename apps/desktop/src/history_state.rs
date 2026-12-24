@@ -519,7 +519,7 @@ pub(crate) fn history_fixture_scene(state: &mut State) {
     const EVENT_ID: &str = "history-fixture-event";
     const SOURCE_ID: &str = "history-fixture-source";
 
-    state.cancel_remote_refresh();
+    state.set_workspace(Workspace::History);
     state.use_local_reading_scope();
     let article = FeedItem::new(
         ARTICLE_ID,
@@ -536,7 +536,6 @@ pub(crate) fn history_fixture_scene(state: &mut State) {
         SOURCE_ID,
     );
 
-    state.workspace = Workspace::History;
     state.status = FeedStatus::HistoryRefreshed;
     state.feed_items = vec![article.clone()];
     state.selected_item = Some(ARTICLE_ID.to_owned());
