@@ -1463,3 +1463,19 @@ macOS `27.2.1` ARM64、Rust `1.100.1` 上，`cargo fmt --all -- --check`、`carg
 工作区日志 `coherent-export-workspace.log` 的 SHA-256 为 `4e09404b5a1fe0b042600ec54d4950ea895a77cc43d2f6014bf076b2a3434128`。桌面日志 `coherent-export-desktop-desktop.log` 的 SHA-256 为 `64876e9c7142088cfe27b74c30ce42a96e17d3bd975d575ccc6630f6caa5a00b`。日志位于上述临时目录。测试使用隔离的 SQLite 数据。此项验证不包含真实服务、原生窗口或用户备份流程，完整 S2 仍未通过。
 
 修复已通过普通快进推送到 `origin/main`。远端读回 `1178626987b4f6bac22a54720e2639f47e9efbea`，本地和远端分叉数为 `0 0`。
+
+## 2026-12-24 History 来源目录保留与服务切换
+
+代码基线为 `2380e15359e3bbc9a18223bcce878c532e56bca5`。修复提交 `167e1775332e51e3b50a6f3c09404c0d1e370254` 将最近一次成功接受的来源目录与规范化服务地址一同记录。搜索结果只合并该地址返回的文章来源。相同服务返回合法空结果时，已发现的来源、名称和选中项继续保留。没有执行 Discover 时，成功的单来源文章结果也为相同服务的后续空结果提供来源范围。切换服务并接受成功结果后，界面只显示新服务的返回来源，不沿用旧服务名称或未返回来源。
+
+三个本地 HTTP 回归在基线 `2380e15` 上均失败。它们分别复现切换服务后复用旧名称、空结果后把来源范围改回全部来源，以及未执行 Discover 时相同服务的空结果清除用户选中来源。基线运行日志 SHA-256 为 `4ff01ff2377bfe6dae4535428d9da1e384bb251dcf50e61648ceeccf54cb73f9`。最终定向测试为 `3/3`。搜索范围、合法空结果及后续请求的来源参数均有断言。
+
+独立 ARM64 `nginx:1.31.9-alpine` 本地服务使用地址 `127.0.0.1:61039`。镜像摘要为 `sha256:fb4658584bd9a916ffb6f6e365f97c25cfdb2923801f551ea08356e695f14ff7`。基线和候选各产生 12 条来源 API 请求。`verify-wire.py` 分别核对 12/12 条请求的顺序、端点、单来源 POST body 和 HTTP `200`。候选回放摘要 SHA-256 为 `3c71159e96b339819c3f9d3a9be59a45bef21a6c2ba26193c74c6c884d3bd1c5`。候选 HTTP 日志 SHA-256 为 `2c481a064f499b6048de3f92da1bee05bfdfb0c1cc3d68901d0e40b36532c196`。测试结束后容器与端口已清理。未请求真实服务。
+
+macOS `27.2.1` ARM64 真实窗口使用候选程序 SHA-256 `177a2fe7c8d5a3e5eee7c64c6270e833998a0de5fbd8bbf24511b921a02eda71`。窗口操作检查服务 A 的来源发现、Hacker News 查询、Rust Blog 空结果及重试，再切到服务 B 查询并重新发现来源。界面显示第二服务文章，随后只显示第二服务的来源目录。原生 HTTP 记录共含 7 条应用请求。服务 B 的两条 Hacker News 请求均成功，另有 B 来源目录查询。记录 SHA-256 为 `e502763a85788d16c382016d98f9389325bdf808145d98757b6dbcc3e70d4452`。这是独立真实窗口证据，不改变离屏 manifest 的 `native=NOT_RUN` 字段。
+
+候选通过桌面格式、锁定全目标检查、严格 Clippy、锁定构建和串行测试 `259/259`。Python visual `53/53`，UI token audit 扫描 `66` 个 Rust 文件并通过。桌面命令日志 SHA-256 为 `ed1839574df6fb35b17e4ac17e122337233b8bf85bea84c38b902ad2c060e888`。候选程序 SHA-256 为 `177a2fe7c8d5a3e5eee7c64c6270e833998a0de5fbd8bbf24511b921a02eda71`。代码提交和各项证据位于 `/tmp/siftivra-s2-remote-directory.oKDdo1vC/`。
+
+U3 工作区、主题和尺寸矩阵为 `50/50`，manifest SHA-256 为 `5671748cf1d9871c1fe912da191ef1f8d6ee3f59010d00c3d3200e8edf3375bd`。U4 detail 为 `4/4`，SHA-256 为 `777eb57523207781dce3fb63ecba48f4e00376a976945f65fd30c16a813c135e`。U3 mixed 为 `4/4`，SHA-256 为 `fbeedf6269b703d5c084941a7432e973e8e013bdfc719476c5447f90d0f0bd54`。三份 manifest 均为 `PASS`，绑定提交 `167e1775332e51e3b50a6f3c09404c0d1e370254` 和 `native=NOT_RUN`。离屏矩阵证据位于上述目录的 `directory-u3/`、`directory-u4/` 和 `directory-mixed/`。
+
+提交 `167e1775332e51e3b50a6f3c09404c0d1e370254` 已推送至 `origin/main`，远端分支读回相同 SHA，本地与远端分叉数为 `0 0`。本项完成所列来源目录与选中状态的软件切片，不代表完整 S2、U5 或 U6 已验收。
