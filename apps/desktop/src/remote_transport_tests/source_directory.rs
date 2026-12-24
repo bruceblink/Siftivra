@@ -504,3 +504,82 @@ fn a_changed_endpoint_does_not_send_an_old_explicit_source_id() {
     assert_eq!(first_requests, [Value::Null]);
     assert_eq!(second_requests[0]["sources"], json!(["hackernews"]));
 }
+
+#[test]
+fn connect_after_crawler_uses_the_matching_remote_directory() {
+    let sources = vec!["hackernews".to_owned(), "rust-blog".to_owned()];
+    let (url, server) = directory_server(vec![catalog(), empty_batch_for_sources(&sources)]);
+    let mut state = State {
+        remote_base_url: TextEdit::new(url),
+        ..State::default()
+    };
+    state.begin_source_discovery();
+    assert!(poll_until_changed(&mut state, Duration::from_secs(3)));
+    crate::crawler_all_sources::all_sources_scene(&mut state);
+    assert!(
+        state
+            .wait_and_poll_crawler_worker(Duration::from_secs(3))
+            .unwrap()
+    );
+    state.selected_source = "github-commit".to_owned();
+    let mut runtime = rune::Runtime::new(
+        state,
+        crate::ui::view,
+        (1920.0, 1080.0),
+        rune::Env::new(true, 1.0),
+    );
+    runtime.frame(0.0);
+    runtime.click("remote-refresh");
+    runtime.frame(0.0);
+    assert!(poll_until_changed(
+        &mut runtime.state,
+        Duration::from_secs(3)
+    ));
+    let requests = server.join().unwrap();
+    assert_eq!(requests[1]["sources"], json!(sources));
+    assert_eq!(runtime.state.selected_source, ALL_SOURCES);
+    assert_eq!(runtime.state.status, FeedStatus::RemoteRefreshed);
+    runtime.state.prepare_crawler_quit();
+    let worker = runtime.state.crawler_worker.take().unwrap();
+    assert!(
+        crate::crawler_worker::tests::join_worker_for_test(worker, Duration::from_secs(3))
+            .unwrap()
+            .1
+    );
+}
+
+#[test]
+fn connect_after_crawler_does_not_send_a_local_source_to_a_different_endpoint() {
+    let (first_url, first_server) = directory_server(vec![catalog()]);
+    let (second_url, second_server) = directory_server(vec![batch("hackernews", false)]);
+    let mut state = State {
+        remote_base_url: TextEdit::new(first_url),
+        ..State::default()
+    };
+    state.begin_source_discovery();
+    assert!(poll_until_changed(&mut state, Duration::from_secs(3)));
+    crate::crawler_all_sources::all_sources_scene(&mut state);
+    assert!(
+        state
+            .wait_and_poll_crawler_worker(Duration::from_secs(3))
+            .unwrap()
+    );
+    state.selected_source = "github-commit".to_owned();
+    state.remote_base_url = TextEdit::new(second_url);
+    state.begin_remote_refresh();
+    assert!(poll_until_changed(&mut state, Duration::from_secs(3)));
+    assert_eq!(first_server.join().unwrap(), [Value::Null]);
+    assert_eq!(
+        second_server.join().unwrap()[0]["sources"],
+        json!(["hackernews"])
+    );
+    assert_eq!(state.selected_source, ALL_SOURCES);
+    assert_eq!(state.status, FeedStatus::RemoteRefreshed);
+    state.prepare_crawler_quit();
+    let worker = state.crawler_worker.take().unwrap();
+    assert!(
+        crate::crawler_worker::tests::join_worker_for_test(worker, Duration::from_secs(3))
+            .unwrap()
+            .1
+    );
+}

@@ -106,12 +106,15 @@ pub(crate) fn crawler_opt_in_fixture_scene_with_getter(
             state.selected_source = ALL_SOURCES.to_owned();
             state.selected_item = None;
             state.workspace = Workspace::Feed;
-            state.begin_crawler_refresh(
-                runtime,
-                "synthetic-rss",
-                "release-fixture",
-                SYNTHETIC_NOW_MILLIS,
+            state.install_crawler_fixture(
+                vec![crate::crawler_batch::CrawlerEndpointRequest {
+                    runtime,
+                    source_id: "synthetic-rss".to_owned(),
+                    endpoint_id: "release-fixture".to_owned(),
+                    now_millis: SYNTHETIC_NOW_MILLIS,
+                }],
                 SYNTHETIC_OBSERVED_AT_MILLIS,
+                false,
             );
         }
         Err(error) => {

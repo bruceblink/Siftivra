@@ -161,6 +161,7 @@ pub(crate) struct State {
     pub(crate) crawler_controls: Vec<CrawlerRequestControl>,
     pub(crate) crawler_previous_status: Option<FeedStatus>,
     pub(crate) crawler_select_first: bool,
+    pub(crate) crawler_fixture: Option<crawler_state::CrawlerFixture>,
     #[cfg(test)]
     pub(crate) crawler_cleanup_observer:
         Option<std::sync::mpsc::SyncSender<crate::crawler_worker::CleanupReport>>,
@@ -257,6 +258,7 @@ impl Default for State {
             crawler_controls: Vec::new(),
             crawler_previous_status: None,
             crawler_select_first: false,
+            crawler_fixture: None,
             #[cfg(test)]
             crawler_cleanup_observer: None,
             refreshed: false,
@@ -446,6 +448,10 @@ impl State {
     }
 
     pub(crate) fn refresh_fixture(&mut self) {
+        if self.crawler_fixture.is_some() {
+            self.cancel_crawler_refresh();
+        }
+        self.crawler_fixture = None;
         self.cancel_remote_refresh();
         if let Some(ticket) = self.refresh.start() {
             let result = load_fixture_items();
@@ -484,7 +490,7 @@ impl State {
             self.prepare_workspace_transition(workspace);
             self.workspace = workspace;
         }
-        if leaving_discover {
+        if leaving_discover && !self.restore_crawler_fixture() {
             self.refresh_fixture();
         }
     }

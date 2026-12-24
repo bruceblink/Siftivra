@@ -19,14 +19,14 @@ struct Call {
 #[derive(Debug)]
 struct RecordingGet {
     calls: Mutex<Vec<Call>>,
-    overrides: BTreeMap<String, CrawlerHttpResponse>,
+    overrides: Mutex<BTreeMap<String, CrawlerHttpResponse>>,
 }
 
 impl RecordingGet {
     fn new(overrides: BTreeMap<String, CrawlerHttpResponse>) -> Arc<Self> {
         Arc::new(Self {
             calls: Mutex::new(Vec::new()),
-            overrides,
+            overrides: Mutex::new(overrides),
         })
     }
 
@@ -52,7 +52,7 @@ impl CrawlerGet for RecordingGet {
                 url: endpoint.url.clone(),
                 request_id,
             });
-        if let Some(response) = self.overrides.get(&endpoint.url) {
+        if let Some(response) = self.overrides.lock().unwrap().get(&endpoint.url) {
             return Ok(response.clone());
         }
         SyntheticSourcesGet.get(request_id, endpoint, validators)
@@ -256,7 +256,13 @@ fn endpoint_and_batch_failures_retain_the_previous_feed() {
         ),
         (
             SYNTHETIC_ENDPOINTS[1].url,
-            CrawlerHttpResponse::ok(SYNTHETIC_ENDPOINTS[1].url, HACKERNEWS_ITEM_301),
+            CrawlerHttpResponse::ok(SYNTHETIC_ENDPOINTS[1].url, br#"{"id":301,"type":"story","title":"Conflicting URL","url":"https://example.test/conflict","time":1797735000}"#),
+            "CRAWLER_BATCH_INVALID",
+            None,
+        ),
+        (
+            SYNTHETIC_ENDPOINTS[1].url,
+            CrawlerHttpResponse::ok(SYNTHETIC_ENDPOINTS[1].url, br#"{"id":301,"type":"story","title":"Conflicting title","url":"https://example.test/articles/hackernews-bounded","time":1797735000}"#),
             "CRAWLER_BATCH_INVALID",
             None,
         ),
@@ -280,6 +286,32 @@ fn endpoint_and_batch_failures_retain_the_previous_feed() {
         assert_eq!(degraded.errors[0].source_id.as_deref(), source_id);
         stop_and_reap(&mut state);
     }
+}
+
+#[test]
+fn identical_articles_from_two_endpoints_of_one_source_are_deduplicated() {
+    let url = SYNTHETIC_ENDPOINTS[1].url;
+    let getter = override_response(url, CrawlerHttpResponse::ok(url, HACKERNEWS_ITEM_301));
+    let mut state = State::default();
+    all_sources_scene_with_getter(&mut state, getter);
+    assert!(state.wait_and_poll_crawler_worker(WAIT).unwrap());
+    assert_eq!(state.status, FeedStatus::Refreshed);
+    assert_eq!(state.feed_items.len(), 5);
+    let article = state
+        .feed_items
+        .iter()
+        .find(|item| item.id == "301")
+        .unwrap();
+    assert_eq!(
+        article.source_ids,
+        BTreeSet::from(["hackernews".to_owned()])
+    );
+    state.selected_source = "hackernews".to_owned();
+    assert!(state.refresh_crawler_fixture(false));
+    assert!(state.wait_and_poll_crawler_worker(WAIT).unwrap());
+    assert_eq!(state.status, FeedStatus::Refreshed);
+    assert_eq!(state.feed_items.len(), 5);
+    stop_and_reap(&mut state);
 }
 
 #[test]
@@ -336,4 +368,224 @@ fn batch_rejects_seven_endpoints_without_starting_or_changing_feed() {
     assert_eq!(state.feed_items, previous);
     assert!(state.crawler_worker.is_none());
     assert!(getter.calls().is_empty());
+}
+
+fn press_refresh(runtime: &mut rune::Runtime<State>) {
+    runtime.frame(0.0);
+    runtime.click("refresh");
+    runtime.frame(0.0);
+}
+
+#[test]
+fn refresh_button_keeps_selected_source_directory_and_other_articles() {
+    let getter = RecordingGet::new(BTreeMap::new());
+    let mut state = State::default();
+    all_sources_scene_with_getter(&mut state, getter.clone());
+    assert!(state.wait_and_poll_crawler_worker(WAIT).unwrap());
+    let original = state.feed_items.clone();
+    state.selected_source = "rust-blog".to_owned();
+    let mut runtime = rune::Runtime::new(
+        state,
+        crate::ui::view,
+        (1920.0, 1080.0),
+        rune::Env::new(true, 1.0),
+    );
+    let url = SYNTHETIC_ENDPOINTS[2].url;
+    getter.overrides.lock().unwrap().insert(
+        url.to_owned(),
+        CrawlerHttpResponse::ok(url, b"<rss version=\"2.0\"><channel/></rss>"),
+    );
+    press_refresh(&mut runtime);
+    assert_eq!(runtime.state.status, FeedStatus::CrawlerLoading);
+    assert!(runtime.state.wait_and_poll_crawler_worker(WAIT).unwrap());
+    assert_eq!(runtime.state.selected_source, "rust-blog");
+    assert_eq!(runtime.state.source_options.len(), 5);
+    assert_eq!(runtime.state.feed_items.len(), 5);
+    assert!(
+        runtime
+            .state
+            .feed_items
+            .iter()
+            .all(|item| !item.source_ids.contains("rust-blog"))
+    );
+    assert_eq!(getter.calls().last().unwrap().url, url);
+
+    getter.overrides.lock().unwrap().remove(url);
+    press_refresh(&mut runtime);
+    assert!(runtime.state.wait_and_poll_crawler_worker(WAIT).unwrap());
+    assert_eq!(runtime.state.feed_items.len(), 6);
+    assert_eq!(runtime.state.selected_source, "rust-blog");
+    assert_eq!(getter.calls().len(), 8);
+    assert_eq!(getter.calls()[7].url, url);
+    assert_eq!(runtime.state.source_options.len(), 5);
+    assert_eq!(original.len(), runtime.state.feed_items.len());
+    stop_and_reap(&mut runtime.state);
+}
+
+#[test]
+fn selected_hackernews_refresh_keeps_both_endpoints_and_rejects_ambiguous_304() {
+    let getter = RecordingGet::new(BTreeMap::new());
+    let mut state = State::default();
+    all_sources_scene_with_getter(&mut state, getter.clone());
+    assert!(state.wait_and_poll_crawler_worker(WAIT).unwrap());
+    let previous = state.feed_items.clone();
+    state.selected_source = "hackernews".to_owned();
+    let url = SYNTHETIC_ENDPOINTS[0].url;
+    getter
+        .overrides
+        .lock()
+        .unwrap()
+        .insert(url.to_owned(), CrawlerHttpResponse::status(304, url, b""));
+    assert!(state.refresh_crawler_fixture(false));
+    assert!(state.wait_and_poll_crawler_worker(WAIT).unwrap());
+    assert_eq!(state.feed_items, previous);
+    assert_eq!(state.selected_source, "hackernews");
+    assert!(matches!(state.status, FeedStatus::RemoteDegraded(_)));
+    getter.overrides.lock().unwrap().remove(url);
+    assert!(state.refresh_crawler_fixture(false));
+    assert!(state.wait_and_poll_crawler_worker(WAIT).unwrap());
+    let calls = getter.calls();
+    assert_eq!(calls[calls.len() - 2].url, SYNTHETIC_ENDPOINTS[0].url);
+    assert_eq!(calls[calls.len() - 1].url, SYNTHETIC_ENDPOINTS[1].url);
+    assert_eq!(state.source_options.len(), 5);
+    stop_and_reap(&mut state);
+}
+
+#[test]
+fn selected_source_failure_and_not_modified_preserve_the_previous_feed() {
+    let getter = RecordingGet::new(BTreeMap::new());
+    let mut state = State::default();
+    all_sources_scene_with_getter(&mut state, getter.clone());
+    assert!(state.wait_and_poll_crawler_worker(WAIT).unwrap());
+    let previous = state.feed_items.clone();
+    state.selected_source = "rust-blog".to_owned();
+    let url = SYNTHETIC_ENDPOINTS[2].url;
+    for response in [
+        CrawlerHttpResponse::status(503, url, b"unavailable"),
+        CrawlerHttpResponse::status(304, url, b""),
+    ] {
+        getter
+            .overrides
+            .lock()
+            .unwrap()
+            .insert(url.to_owned(), response);
+        assert!(state.refresh_crawler_fixture(false));
+        assert!(state.wait_and_poll_crawler_worker(WAIT).unwrap());
+        assert_eq!(state.feed_items, previous);
+        assert_eq!(state.selected_source, "rust-blog");
+        assert_eq!(state.source_options.len(), 5);
+        assert_eq!(getter.calls().last().unwrap().url, url);
+    }
+    assert_eq!(getter.calls().len(), 8);
+    stop_and_reap(&mut state);
+}
+
+#[test]
+fn not_modified_requires_a_snapshot_and_preserves_a_successful_empty_source() {
+    let url = SYNTHETIC_ENDPOINTS[2].url;
+    let getter = RecordingGet::new(BTreeMap::from([(
+        url.to_owned(),
+        CrawlerHttpResponse::status(304, url, b""),
+    )]));
+    let mut state = previous_state();
+    let previous = state.feed_items.clone();
+    all_sources_scene_with_getter(&mut state, getter.clone());
+    assert!(state.wait_and_poll_crawler_worker(WAIT).unwrap());
+    let FeedStatus::RemoteDegraded(degraded) = &state.status else {
+        panic!("a 304 without a snapshot must fail");
+    };
+    assert_eq!(
+        degraded.errors[0].code.as_deref(),
+        Some("CRAWLER_NOT_MODIFIED_WITHOUT_SNAPSHOT")
+    );
+    assert_eq!(state.feed_items, previous);
+
+    getter.overrides.lock().unwrap().insert(
+        url.to_owned(),
+        CrawlerHttpResponse::ok(url, b"<rss version=\"2.0\"><channel/></rss>"),
+    );
+    assert!(state.refresh_crawler_fixture(true));
+    assert!(state.wait_and_poll_crawler_worker(WAIT).unwrap());
+    state.selected_source = "rust-blog".to_owned();
+    getter
+        .overrides
+        .lock()
+        .unwrap()
+        .insert(url.to_owned(), CrawlerHttpResponse::status(304, url, b""));
+    let previous = state.feed_items.clone();
+    assert!(state.refresh_crawler_fixture(false));
+    assert!(state.wait_and_poll_crawler_worker(WAIT).unwrap());
+    assert_eq!(state.status, FeedStatus::Refreshed);
+    assert_eq!(state.feed_items, previous);
+    stop_and_reap(&mut state);
+}
+
+#[test]
+fn workspace_return_restores_fixture_and_late_results_cannot_cross_to_remote() {
+    let getter = RecordingGet::new(BTreeMap::new());
+    let mut state = State::default();
+    all_sources_scene_with_getter(&mut state, getter.clone());
+    assert!(state.wait_and_poll_crawler_worker(WAIT).unwrap());
+    let previous = state.feed_items.clone();
+    let url = SYNTHETIC_ENDPOINTS[2].url;
+    getter.overrides.lock().unwrap().insert(
+        url.to_owned(),
+        CrawlerHttpResponse::status(503, url, b"unavailable"),
+    );
+    state.discover_fixture();
+    state.set_workspace(Workspace::Feed);
+    assert!(state.wait_and_poll_crawler_worker(WAIT).unwrap());
+    assert_eq!(state.source_options.len(), 5);
+    assert_eq!(state.feed_items, previous);
+    assert!(matches!(state.status, FeedStatus::RemoteDegraded(_)));
+    assert_eq!(state.selected_source, ALL_SOURCES);
+
+    assert!(state.refresh_crawler_fixture(false));
+    state.begin_remote_refresh_with(|_| Ok(Vec::new()));
+    assert!(state.crawler_fixture.is_none());
+    assert!(!state.wait_and_poll_crawler_worker(WAIT).unwrap());
+    assert!(!state.refresh_crawler_fixture(false));
+    stop_and_reap(&mut state);
+}
+
+#[test]
+fn clearing_a_representative_source_restores_the_other_sources_metadata() {
+    let hn_url = SYNTHETIC_ENDPOINTS[0].url;
+    let rust_url = SYNTHETIC_ENDPOINTS[2].url;
+    let shared = "https://example.test/shared";
+    let hn = br#"{"id":301,"type":"story","title":"Hacker News title","url":"https://example.test/shared","time":1797736000}"#;
+    let rust = br#"<rss version="2.0"><channel><item><guid>301</guid><title>Rust source title</title><link>https://example.test/shared</link><pubDate>2026-12-19T00:00:00Z</pubDate></item></channel></rss>"#;
+    let getter = RecordingGet::new(BTreeMap::from([
+        (hn_url.to_owned(), CrawlerHttpResponse::ok(hn_url, hn)),
+        (rust_url.to_owned(), CrawlerHttpResponse::ok(rust_url, rust)),
+    ]));
+    let mut state = State::default();
+    all_sources_scene_with_getter(&mut state, getter.clone());
+    assert!(state.wait_and_poll_crawler_worker(WAIT).unwrap());
+    let shared_item = state
+        .feed_items
+        .iter()
+        .find(|item| item.url == shared)
+        .unwrap();
+    assert_eq!(shared_item.title, "Hacker News title");
+    assert!(shared_item.source_ids.contains("rust-blog"));
+    let mut overrides = getter.overrides.lock().unwrap();
+    overrides.insert(hn_url.to_owned(), CrawlerHttpResponse::ok(hn_url, b"null"));
+    overrides.insert(
+        SYNTHETIC_ENDPOINTS[1].url.to_owned(),
+        CrawlerHttpResponse::ok(SYNTHETIC_ENDPOINTS[1].url, b"null"),
+    );
+    drop(overrides);
+    state.selected_source = "hackernews".to_owned();
+    assert!(state.refresh_crawler_fixture(false));
+    assert!(state.wait_and_poll_crawler_worker(WAIT).unwrap());
+    let shared_item = state
+        .feed_items
+        .iter()
+        .find(|item| item.url == shared)
+        .unwrap();
+    assert_eq!(shared_item.title, "Rust source title");
+    assert_eq!(shared_item.id, "301");
+    assert_eq!(shared_item.source_ids.len(), 1);
+    stop_and_reap(&mut state);
 }

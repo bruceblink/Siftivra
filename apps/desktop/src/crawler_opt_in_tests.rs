@@ -226,6 +226,40 @@ fn synthetic_scene_enters_loading_then_projects_mock_rss_into_feed() {
 }
 
 #[test]
+fn refresh_button_reuses_the_single_rss_source() {
+    let (getter, calls) = MockGet::immediate(response(SYNTHETIC_RSS));
+    let mut state = State::default();
+    crawler_opt_in_fixture_scene_with_getter(&mut state, getter);
+    assert!(state.wait_and_poll_crawler_worker(WORKER_WAIT).unwrap());
+    state.selected_source = "synthetic-rss".to_owned();
+    let previous = state.feed_items.clone();
+    let mut runtime = rune::Runtime::new(
+        state,
+        crate::ui::view,
+        (1920.0, 1080.0),
+        rune::Env::new(true, 1.0),
+    );
+    runtime.frame(0.0);
+    runtime.click("refresh");
+    runtime.frame(0.0);
+    assert!(
+        runtime
+            .state
+            .wait_and_poll_crawler_worker(WORKER_WAIT)
+            .unwrap()
+    );
+    assert_eq!(runtime.state.selected_source, "synthetic-rss");
+    assert_eq!(runtime.state.source_options[0].id, "synthetic-rss");
+    assert_eq!(runtime.state.feed_items, previous);
+    let calls = calls.lock().unwrap();
+    assert_eq!(calls.len(), 2);
+    assert!(calls.iter().all(|call| call.url == SYNTHETIC_ENDPOINT_URL));
+    assert_ne!(calls[0].request_id, calls[1].request_id);
+    drop(calls);
+    assert!(stop_and_reap(&mut runtime.state).1);
+}
+
+#[test]
 fn empty_result_clears_feed_while_http_and_parse_errors_keep_previous_feed() {
     let empty = b"<rss version=\"2.0\"><channel/></rss>";
     let (getter, _) = MockGet::immediate(response(empty));

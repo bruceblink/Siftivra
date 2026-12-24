@@ -180,6 +180,8 @@ pub(super) fn refresh_action(state: &State, theme: ThemeTokens) -> El {
     let semantics = refresh_control_semantics(state.workspace);
     let label = if state.workspace == Workspace::Discover {
         "Reload crawler fixture"
+    } else if enabled && state.crawler_fixture.is_some() {
+        "Refresh synthetic crawler source"
     } else if enabled {
         "Refresh local fixture"
     } else {
@@ -193,7 +195,7 @@ pub(super) fn refresh_action(state: &State, theme: ThemeTokens) -> El {
         refresh_button.on_press(|state: &mut State| {
             if state.workspace == Workspace::Discover {
                 state.discover_fixture();
-            } else {
+            } else if !state.refresh_crawler_fixture(false) {
                 state.refresh_fixture();
             }
         })

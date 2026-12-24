@@ -3,6 +3,7 @@
 //! Each endpoint is validated by its runtime and mapped through the existing
 //! contract boundary. A failed endpoint retains the complete previous Feed.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -29,6 +30,8 @@ pub(crate) struct CrawlerRequestSpec {
     pub(crate) endpoints: Vec<CrawlerEndpointRequest>,
     pub(crate) observed_at_millis: u64,
     pub(crate) previous_items: Vec<FeedItem>,
+    pub(crate) retain_source_items: bool,
+    pub(crate) cached_source_ids: BTreeSet<String>,
 }
 
 pub(crate) struct CrawlRequest {
@@ -46,8 +49,16 @@ pub(crate) fn execute_request(request: CrawlRequest) -> Result<RemoteFeedResult,
         endpoints,
         observed_at_millis,
         previous_items,
+        retain_source_items,
+        cached_source_ids,
     } = request.spec;
     let mut items = Vec::new();
+    let mut source_counts = std::collections::BTreeMap::new();
+    for endpoint in &endpoints {
+        *source_counts
+            .entry(endpoint.source_id.clone())
+            .or_insert(0usize) += 1;
+    }
     for (mut endpoint, endpoint_request_id) in
         endpoints.into_iter().zip(request.endpoint_request_ids)
     {
@@ -72,6 +83,31 @@ pub(crate) fn execute_request(request: CrawlRequest) -> Result<RemoteFeedResult,
                 ));
             }
         };
+        if matches!(
+            outcome,
+            siftivra_crawler::CrawlerOutcome::NotModified { .. }
+        ) && source_counts[source_id] > 1
+        {
+            return Ok(failed_batch(
+                previous_items,
+                Some(source_id),
+                "CRAWLER_AMBIGUOUS_NOT_MODIFIED",
+                "Cannot identify the previous items of this source endpoint".to_owned(),
+            ));
+        }
+        if matches!(
+            outcome,
+            siftivra_crawler::CrawlerOutcome::NotModified { .. }
+        ) && retain_source_items
+            && !cached_source_ids.contains(source_id)
+        {
+            return Ok(failed_batch(
+                previous_items,
+                Some(source_id),
+                "CRAWLER_NOT_MODIFIED_WITHOUT_SNAPSHOT",
+                "No previous snapshot exists for this source".to_owned(),
+            ));
+        }
         let previous_source_items = previous_items
             .iter()
             .filter(|item| item.source_ids.contains(source_id))
@@ -101,7 +137,8 @@ pub(crate) fn execute_request(request: CrawlRequest) -> Result<RemoteFeedResult,
             }
         }
     }
-    match project_items_to_feed(items, "crawler-worker-batch", "crawler batch") {
+    match project_items_to_feed(items.clone(), "crawler-worker-batch", "crawler batch") {
+        Ok(_) if retain_source_items => Ok(RemoteFeedResult::Complete(items)),
         Ok(items) => Ok(RemoteFeedResult::Complete(items)),
         Err(error) => Ok(failed_batch(
             previous_items,

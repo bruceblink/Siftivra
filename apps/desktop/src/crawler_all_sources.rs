@@ -282,7 +282,7 @@ fn all_sources_scene_with_getter(state: &mut State, getter: Arc<dyn CrawlerGet>)
     state.use_local_reading_scope();
     state.workspace = Workspace::Feed;
     match synthetic_endpoint_requests(getter) {
-        Ok(endpoints) => state.begin_crawler_batch_refresh(endpoints, OBSERVED_AT_MILLIS, true),
+        Ok(endpoints) => state.install_crawler_fixture(endpoints, OBSERVED_AT_MILLIS, true),
         Err(error) => {
             state.status = FeedStatus::CrawlerError(error);
         }

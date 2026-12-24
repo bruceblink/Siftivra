@@ -2,18 +2,107 @@ use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 use std::thread::JoinHandle;
 
+#[cfg(test)]
 use siftivra_crawler_transport::CrawlerRuntime;
 
 use crate::crawler_batch::{CrawlerEndpointRequest, CrawlerRequestSpec, MAX_ENDPOINTS_PER_REFRESH};
 use crate::crawler_worker::{CrawlerWorker, CrawlerWorkerEvent, TaskId, WorkerTerminal};
-use crate::feed::{ALL_SOURCES, FeedStatus, source_options_for_items};
+use crate::feed::{ALL_SOURCES, FeedStatus, SourceOption, source_options_for_items};
 use crate::remote_feed_result::RemoteFeedResult;
 
 use super::State;
 
 const MAX_TRACKED_REQUESTS: usize = 3;
 
+/// The explicit synthetic scene keeps its endpoint definitions across refreshes.
+pub(crate) struct CrawlerFixture {
+    endpoints: Vec<CrawlerEndpointRequest>,
+    observed_at_millis: u64,
+    pending_source: Option<String>,
+    source_items: std::collections::BTreeMap<String, Vec<siftivra_core::feed::FeedItem>>,
+    merged_items: Vec<siftivra_core::feed::FeedItem>,
+}
+
 impl State {
+    pub(crate) fn install_crawler_fixture(
+        &mut self,
+        endpoints: Vec<CrawlerEndpointRequest>,
+        observed_at_millis: u64,
+        select_first: bool,
+    ) {
+        let ids = endpoints
+            .iter()
+            .map(|endpoint| endpoint.source_id.clone())
+            .collect::<std::collections::BTreeSet<_>>();
+        self.source_options = ids
+            .into_iter()
+            .map(|id| SourceOption {
+                name: id.clone(),
+                id,
+            })
+            .collect();
+        self.crawler_fixture = Some(CrawlerFixture {
+            endpoints: endpoints.clone(),
+            observed_at_millis,
+            pending_source: None,
+            source_items: Default::default(),
+            merged_items: Vec::new(),
+        });
+        self.begin_crawler_batch_refresh(endpoints, observed_at_millis, select_first);
+        if matches!(self.status, FeedStatus::CrawlerLoading) {
+            self.crawler_fixture.as_mut().unwrap().pending_source = Some(ALL_SOURCES.to_owned());
+        }
+    }
+
+    /// Starts the selected synthetic source or the complete scene batch.
+    pub(crate) fn refresh_crawler_fixture(&mut self, all: bool) -> bool {
+        let Some(fixture) = &self.crawler_fixture else {
+            return false;
+        };
+        let source = if all {
+            ALL_SOURCES.to_owned()
+        } else {
+            self.selected_source.clone()
+        };
+        let endpoints = fixture
+            .endpoints
+            .iter()
+            .filter(|endpoint| source == ALL_SOURCES || endpoint.source_id == source)
+            .cloned()
+            .collect();
+        let observed = fixture.observed_at_millis;
+        if all {
+            let ids = fixture
+                .endpoints
+                .iter()
+                .map(|endpoint| endpoint.source_id.clone())
+                .collect::<std::collections::BTreeSet<_>>();
+            self.source_options = ids
+                .into_iter()
+                .map(|id| SourceOption {
+                    name: id.clone(),
+                    id,
+                })
+                .collect();
+            self.selected_source = ALL_SOURCES.to_owned();
+        }
+        self.begin_crawler_batch_refresh(endpoints, observed, false);
+        if matches!(self.status, FeedStatus::CrawlerLoading) {
+            self.crawler_fixture.as_mut().unwrap().pending_source = Some(source);
+        }
+        true
+    }
+
+    /// Restores the scene before refreshing after Discover replaced the shared view.
+    pub(crate) fn restore_crawler_fixture(&mut self) -> bool {
+        let Some(fixture) = &self.crawler_fixture else {
+            return false;
+        };
+        self.feed_items = fixture.merged_items.clone();
+        self.refresh_crawler_fixture(true)
+    }
+
+    #[cfg(test)]
     pub(crate) fn begin_crawler_refresh(
         &mut self,
         runtime: CrawlerRuntime,
@@ -75,7 +164,17 @@ impl State {
         let spec = CrawlerRequestSpec {
             endpoints,
             observed_at_millis,
-            previous_items: self.feed_items.clone(),
+            previous_items: self.crawler_fixture.as_ref().map_or_else(
+                || self.feed_items.clone(),
+                |fixture| fixture.source_items.values().flatten().cloned().collect(),
+            ),
+            retain_source_items: self.crawler_fixture.is_some(),
+            cached_source_ids: self
+                .crawler_fixture
+                .as_ref()
+                .map_or_else(Default::default, |fixture| {
+                    fixture.source_items.keys().cloned().collect()
+                }),
         };
         let control = match worker.new_request_control(ticket, &spec) {
             Ok(control) => control,
@@ -130,6 +229,9 @@ impl State {
         self.crawler_refresh.cancel();
         self.cancel_crawler_requests();
         self.crawler_select_first = false;
+        if let Some(fixture) = &mut self.crawler_fixture {
+            fixture.pending_source = None;
+        }
         if matches!(self.status, FeedStatus::CrawlerLoading) {
             self.status = self
                 .crawler_previous_status
@@ -149,11 +251,24 @@ impl State {
     fn apply_crawler_result(&mut self, result: Result<RemoteFeedResult, String>) {
         self.crawler_previous_status = None;
         let select_first = std::mem::take(&mut self.crawler_select_first);
+        let source = self
+            .crawler_fixture
+            .as_mut()
+            .and_then(|fixture| fixture.pending_source.take());
         match result {
             Ok(RemoteFeedResult::Complete(items)) => {
-                self.feed_items = items;
-                self.source_options = source_options_for_items(&self.feed_items);
-                self.selected_source = ALL_SOURCES.to_owned();
+                if let Some(source) = source.as_deref() {
+                    if let Err(error) = self.apply_crawler_fixture_items(source, items) {
+                        self.status = FeedStatus::CrawlerError(error);
+                        return;
+                    }
+                } else {
+                    self.feed_items = items;
+                }
+                if source.is_none() {
+                    self.source_options = source_options_for_items(&self.feed_items);
+                    self.selected_source = ALL_SOURCES.to_owned();
+                }
                 self.status = FeedStatus::Refreshed;
                 self.refreshed = true;
                 self.restore_feed_scroll_after_items_change();
@@ -165,8 +280,10 @@ impl State {
             }
             Ok(RemoteFeedResult::Stale(items)) => {
                 self.feed_items = items;
-                self.source_options = source_options_for_items(&self.feed_items);
-                self.selected_source = ALL_SOURCES.to_owned();
+                if source.is_none() {
+                    self.source_options = source_options_for_items(&self.feed_items);
+                    self.selected_source = ALL_SOURCES.to_owned();
+                }
                 self.status = FeedStatus::Stale;
                 self.restore_feed_scroll_after_items_change();
                 if select_first {
@@ -175,11 +292,47 @@ impl State {
                     self.retain_selected_item();
                 }
             }
-            Ok(RemoteFeedResult::Degraded(degraded)) => {
+            Ok(RemoteFeedResult::Degraded(mut degraded)) => {
+                // The displayed Feed remains intact even when the new scene has no snapshot yet.
+                degraded.items = self.feed_items.clone();
                 self.status = FeedStatus::RemoteDegraded(degraded);
             }
             Err(error) => self.status = FeedStatus::CrawlerError(error),
         }
+    }
+
+    fn apply_crawler_fixture_items(
+        &mut self,
+        source: &str,
+        items: Vec<siftivra_core::feed::FeedItem>,
+    ) -> Result<(), String> {
+        let fixture = self
+            .crawler_fixture
+            .as_mut()
+            .ok_or("crawler fixture is unavailable")?;
+        let mut sources = fixture.source_items.clone();
+        if source == ALL_SOURCES {
+            sources.clear();
+            for endpoint in &fixture.endpoints {
+                sources.entry(endpoint.source_id.clone()).or_default();
+            }
+        } else {
+            sources.insert(source.to_owned(), Vec::new());
+        }
+        for item in items {
+            for id in &item.source_ids {
+                sources.entry(id.clone()).or_default().push(item.clone());
+            }
+        }
+        let merged = crate::crawler_projection::project_items_to_feed(
+            sources.values().flatten().cloned().collect(),
+            "crawler-refresh",
+            "crawler refresh",
+        )?;
+        fixture.source_items = sources;
+        fixture.merged_items = merged.clone();
+        self.feed_items = merged;
+        Ok(())
     }
 
     pub(crate) fn prepare_crawler_quit(&mut self) {
