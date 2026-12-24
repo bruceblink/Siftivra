@@ -1,6 +1,7 @@
 use rune::TextEdit;
 use siftivra_api::UreqTransport;
 use siftivra_core::feed::FeedItem;
+use std::collections::BTreeMap;
 
 use crate::feed::{
     ALL_SOURCES, DEFAULT_REMOTE_SOURCE_ID, FeedStatus, REMOTE_BASE_URL_ENV, REMOTE_FEED_REQUEST_ID,
@@ -11,6 +12,9 @@ use crate::remote_feed_result::RemoteFeedResult;
 
 use super::remote_worker::{RemoteRequestKind, RemoteWorkerOperation};
 use super::{RemotePayload, RemoteTransportControl, State, Workspace};
+
+#[cfg(test)]
+mod identity_tests;
 
 impl State {
     /// Refreshes only a previously connected Feed at the same normalized endpoint.
@@ -275,6 +279,26 @@ impl State {
         base_url: &str,
     ) {
         let same_feed = self.remote_feed_endpoint.as_deref() == Some(base_url);
+        if same_feed
+            && self.reading_scope == reading_scope
+            && self.remote_article_identity_conflicts(&items)
+        {
+            let source_is_visible = self.selected_source == ALL_SOURCES
+                || self
+                    .feed_items
+                    .iter()
+                    .any(|item| item.source_ids.contains(&self.selected_source));
+            let notice = if source_is_visible {
+                "An article ID now points to a different address. The previous Feed was retained."
+            } else {
+                // The failed request may have selected a source absent from the
+                // retained snapshot. Show the snapshot without hiding its rows.
+                self.selected_source = ALL_SOURCES.to_owned();
+                "An article ID now points to a different address. The previous Feed is shown for all sources. Select a source to retry."
+            };
+            self.status = FeedStatus::RemoteError(notice.to_owned());
+            return;
+        }
         let switched_feed = self.remote_feed_endpoint.is_some() && !same_feed;
         let requested_sources = self.remote_source_ids(Some(base_url));
         self.use_reading_scope(reading_scope);
@@ -330,6 +354,21 @@ impl State {
         self.status = status;
         self.restore_feed_scroll_after_items_change();
         self.retain_selected_item();
+    }
+
+    /// Remote reducer output already contains canonical URLs. Compare only the
+    /// current in-memory Feed in the same reading scope before changing state.
+    fn remote_article_identity_conflicts(&self, items: &[FeedItem]) -> bool {
+        let previous = self
+            .feed_items
+            .iter()
+            .map(|item| (item.id.as_str(), item.url.as_str()))
+            .collect::<BTreeMap<_, _>>();
+        items.iter().any(|item| {
+            previous
+                .get(item.id.as_str())
+                .is_some_and(|url| *url != item.url)
+        })
     }
 
     pub(crate) fn apply_remote_sources(
