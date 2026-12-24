@@ -12,6 +12,10 @@ use crate::remote_feed_result::RemoteFeedResult;
 
 use super::State;
 
+#[cfg(test)]
+#[path = "crawler_state/feed_time_tests.rs"]
+mod feed_time_tests;
+
 const MAX_TRACKED_REQUESTS: usize = 3;
 
 /// The explicit synthetic scene keeps its endpoint definitions across refreshes.
@@ -19,6 +23,7 @@ pub(crate) struct CrawlerFixture {
     endpoints: Vec<CrawlerEndpointRequest>,
     observed_at_millis: u64,
     pending_source: Option<String>,
+    pending_time_ms: Option<u64>,
     source_items: std::collections::BTreeMap<String, Vec<siftivra_core::feed::FeedItem>>,
     merged_items: Vec<siftivra_core::feed::FeedItem>,
 }
@@ -47,6 +52,7 @@ impl State {
             endpoints: endpoints.clone(),
             observed_at_millis,
             pending_source: None,
+            pending_time_ms: None,
             source_items: Default::default(),
             merged_items: Vec::new(),
         });
@@ -95,15 +101,6 @@ impl State {
         true
     }
 
-    /// Restores the scene before refreshing after Discover replaced the shared view.
-    pub(crate) fn restore_crawler_fixture(&mut self) -> bool {
-        let Some(fixture) = &self.crawler_fixture else {
-            return false;
-        };
-        self.feed_items = fixture.merged_items.clone();
-        self.refresh_crawler_fixture(true)
-    }
-
     #[cfg(test)]
     pub(crate) fn begin_crawler_refresh(
         &mut self,
@@ -131,6 +128,7 @@ impl State {
         observed_at_millis: u64,
         select_first: bool,
     ) {
+        let request_time_ms = super::current_time_ms() as u64;
         self.cancel_crawler_refresh();
         let Some(ticket) = self.crawler_refresh.start() else {
             self.status = FeedStatus::CrawlerError("refresh sequence exhausted".to_owned());
@@ -189,6 +187,9 @@ impl State {
         let submit = worker.submit(&control, spec);
         match submit {
             Ok(()) => {
+                if let Some(fixture) = &mut self.crawler_fixture {
+                    fixture.pending_time_ms = Some(request_time_ms);
+                }
                 self.crawler_controls.push(control);
                 self.crawler_previous_status = Some(self.status.clone());
                 self.crawler_select_first = select_first;
@@ -233,6 +234,7 @@ impl State {
         self.crawler_select_first = false;
         if let Some(fixture) = &mut self.crawler_fixture {
             fixture.pending_source = None;
+            fixture.pending_time_ms = None;
         }
         if matches!(self.status, FeedStatus::CrawlerLoading) {
             self.status = self
@@ -251,6 +253,15 @@ impl State {
     }
 
     fn apply_crawler_result(&mut self, result: Result<RemoteFeedResult, String>) {
+        let request_time_ms = self
+            .crawler_fixture
+            .as_mut()
+            .and_then(|fixture| fixture.pending_time_ms.take())
+            .unwrap_or_else(|| super::current_time_ms() as u64);
+        self.apply_crawler_result_at(result, request_time_ms);
+    }
+
+    fn apply_crawler_result_at(&mut self, result: Result<RemoteFeedResult, String>, now_ms: u64) {
         self.crawler_previous_status = None;
         let select_first = std::mem::take(&mut self.crawler_select_first);
         let source = self
@@ -271,6 +282,7 @@ impl State {
                     self.source_options = source_options_for_items(&self.feed_items);
                     self.selected_source = ALL_SOURCES.to_owned();
                 }
+                self.apply_crawler_time_range(now_ms);
                 self.status = FeedStatus::Refreshed;
                 self.refreshed = true;
                 self.restore_feed_scroll_after_items_change();
@@ -281,11 +293,19 @@ impl State {
                 }
             }
             Ok(RemoteFeedResult::Stale(items)) => {
-                self.feed_items = items;
+                if let Some(source) = source.as_deref() {
+                    if let Err(error) = self.apply_crawler_fixture_items(source, items) {
+                        self.status = FeedStatus::CrawlerError(error);
+                        return;
+                    }
+                } else {
+                    self.feed_items = items;
+                }
                 if source.is_none() {
                     self.source_options = source_options_for_items(&self.feed_items);
                     self.selected_source = ALL_SOURCES.to_owned();
                 }
+                self.apply_crawler_time_range(now_ms);
                 self.status = FeedStatus::Stale;
                 self.restore_feed_scroll_after_items_change();
                 if select_first {
@@ -301,6 +321,13 @@ impl State {
             }
             Err(error) => self.status = FeedStatus::CrawlerError(error),
         }
+    }
+
+    /// Filter the displayed snapshot after updating the full per-source cache.
+    fn apply_crawler_time_range(&mut self, now_ms: u64) {
+        let items = std::mem::take(&mut self.feed_items);
+        self.feed_items = self.filter_fixture_time(items, now_ms);
+        self.displayed_feed_time_range = Some(self.feed_time_range);
     }
 
     fn apply_crawler_fixture_items(

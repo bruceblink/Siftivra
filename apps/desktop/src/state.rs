@@ -3,7 +3,6 @@ use std::collections::BTreeSet;
 use std::sync::atomic::AtomicUsize;
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 pub(crate) use crate::persistence_session::PersistenceState;
 use rune::{TextEdit, Tx, Waker};
@@ -31,6 +30,9 @@ use crate::remote_feed_result::RemoteFeedResult;
 
 mod crawler_state;
 mod feed_scroll;
+mod feed_time;
+#[cfg(test)]
+mod feed_time_tests;
 mod quit_guard;
 mod reading_scope;
 mod remote_feed;
@@ -47,6 +49,8 @@ mod remote_worker_tests;
 mod reading_scope_tests;
 
 pub(crate) use crate::crawler_worker::on_quit_cleanup;
+pub(crate) use feed_time::FeedTimeRange;
+use feed_time::current_time_ms;
 pub(crate) use quit_guard::on_window_close;
 pub(crate) use quit_guard::{PendingQuitAction, PendingQuitState, on_quit_request_with_reason};
 #[cfg(test)]
@@ -60,6 +64,7 @@ pub(crate) enum RemotePayload {
     Feed {
         base_url: String,
         selected_source: String,
+        time_range: FeedTimeRange,
         result: Result<RemoteFeedResult, String>,
     },
     Sources {
@@ -127,6 +132,8 @@ pub(crate) struct WorkspaceFeedView {
     pub(crate) selected_source: String,
     pub(crate) status: FeedStatus,
     pub(crate) refreshed: bool,
+    pub(crate) displayed_feed_time_range: Option<FeedTimeRange>,
+    selection: workspace_view::WorkspaceSelection,
     pub(crate) reading_scope: ReadingScope,
 }
 
@@ -144,6 +151,8 @@ pub(crate) struct PendingReadingUpdate {
 }
 
 pub(crate) struct State {
+    pub(crate) feed_time_range: FeedTimeRange,
+    pub(crate) displayed_feed_time_range: Option<FeedTimeRange>,
     /// Dedicated offline component gallery mode. The default workbench keeps
     /// this false, so gallery rendering never starts business IO or changes
     /// feed/history state.
@@ -270,6 +279,8 @@ impl Default for State {
             feed_items: Vec::new(),
             status: FeedStatus::default(),
             selected_source: ALL_SOURCES.to_owned(),
+            feed_time_range: FeedTimeRange::All,
+            displayed_feed_time_range: None,
             selected_item: None,
             filter_text: TextEdit::default(),
             history_query: TextEdit::new(DEFAULT_HISTORY_QUERY),
@@ -467,9 +478,11 @@ impl State {
         if let Some(ticket) = self.refresh.start() {
             let result = load_fixture_items();
             if self.refresh.settle(ticket) {
-                let (items, status) = apply_fixture_result(&self.feed_items, result);
+                let (mut items, status) = apply_fixture_result(&self.feed_items, result);
                 if matches!(status, FeedStatus::Refreshed) {
                     self.use_local_reading_scope();
+                    items = self.filter_fixture_time(items, current_time_ms() as u64);
+                    self.displayed_feed_time_range = Some(self.feed_time_range);
                 }
                 self.feed_items = items;
                 self.refreshed = matches!(status, FeedStatus::Refreshed);
@@ -579,11 +592,3 @@ pub(crate) fn poll(state: &mut State, _: f64, tx: &mut Tx) -> bool {
 pub(crate) use crate::history_state::history_scene;
 #[cfg(test)]
 pub(crate) use crate::history_state::history_scene_with_inputs;
-
-fn current_time_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .ok()
-        .and_then(|duration| i64::try_from(duration.as_millis()).ok())
-        .unwrap_or(i64::MAX)
-}

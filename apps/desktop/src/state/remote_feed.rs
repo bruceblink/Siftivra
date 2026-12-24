@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use crate::feed::{
     ALL_SOURCES, DEFAULT_REMOTE_SOURCE_ID, FeedStatus, REMOTE_BASE_URL_ENV, REMOTE_FEED_REQUEST_ID,
-    REMOTE_SOURCES_REQUEST_ID, SourceOption, load_remote_items_for_sources_with_transport,
+    REMOTE_SOURCES_REQUEST_ID, SourceOption, load_remote_items_for_sources_since_with_transport,
     load_remote_sources_with_transport, source_options_for_items, validate_remote_base_url,
 };
 use crate::remote_feed_result::RemoteFeedResult;
@@ -40,6 +40,11 @@ impl State {
     }
 
     pub(crate) fn begin_remote_refresh(&mut self) {
+        self.begin_remote_refresh_at(super::current_time_ms() as u64);
+    }
+
+    /// Captures one clock value before the worker starts, including all batches.
+    pub(crate) fn begin_remote_refresh_at(&mut self, now_ms: u64) {
         self.activate_feed_workspace_for_remote_action();
         let base_url = validate_remote_base_url(&self.remote_base_url.text);
         if let Ok(endpoint) = &base_url
@@ -53,14 +58,21 @@ impl State {
                 super::reading_scope::endpoint_reading_scope(endpoint),
                 endpoint,
             );
+            self.displayed_feed_time_range = Some(self.feed_time_range);
             return;
         }
         let source_ids = self.remote_source_ids(base_url.as_ref().ok().map(String::as_str));
+        let since_ms = self.feed_time_range.since_ms(now_ms);
         let mut transport = UreqTransport::new();
         let control = RemoteTransportControl::new(transport.clone(), REMOTE_FEED_REQUEST_ID);
         self.begin_remote_refresh_with_validated_base(
             move |base_url| {
-                load_remote_items_for_sources_with_transport(base_url, &source_ids, &mut transport)
+                load_remote_items_for_sources_since_with_transport(
+                    base_url,
+                    &source_ids,
+                    since_ms,
+                    &mut transport,
+                )
             },
             Some(control),
             base_url,
@@ -156,12 +168,14 @@ impl State {
         };
         self.remember_remote_status_before_loading();
         let selected_source = self.selected_source.clone();
+        let time_range = self.feed_time_range;
         self.status = FeedStatus::RemoteLoading;
         let operation: RemoteWorkerOperation = Box::new(move || {
             let result = loader(&base_url);
             RemotePayload::Feed {
                 base_url,
                 selected_source,
+                time_range,
                 result,
             }
         });
@@ -425,8 +439,15 @@ impl State {
             .unwrap_or(self.selected_source.as_str())
     }
 
-    pub(crate) fn remote_feed_scope_matches(&self, base_url: &str, selected_source: &str) -> bool {
-        self.remote_endpoint_matches(base_url) && self.selected_source == selected_source
+    pub(crate) fn remote_feed_scope_matches(
+        &self,
+        base_url: &str,
+        selected_source: &str,
+        time_range: super::FeedTimeRange,
+    ) -> bool {
+        self.remote_endpoint_matches(base_url)
+            && self.selected_source == selected_source
+            && self.feed_time_range == time_range
     }
 
     pub(crate) fn remote_endpoint_matches(&self, expected_base_url: &str) -> bool {

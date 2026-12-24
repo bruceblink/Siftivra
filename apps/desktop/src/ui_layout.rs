@@ -12,6 +12,10 @@ use std::sync::Arc;
 mod ui_components;
 #[path = "ui_detail_components.rs"]
 mod ui_detail_components;
+#[path = "ui_feed_time.rs"]
+mod ui_feed_time;
+#[path = "ui_filter_status.rs"]
+mod ui_filter_status;
 #[path = "ui_geometry.rs"]
 mod ui_geometry;
 #[path = "ui_history_event_panel.rs"]
@@ -26,6 +30,7 @@ mod ui_sidebar;
 mod ui_source_diagnostics;
 use ui_components::{hero_panel, reading_summary, summary_panel};
 use ui_detail_components::{detail_content, detail_header, detail_panel};
+use ui_filter_status::filter_status;
 use ui_geometry::{
     DETAIL_CONTENT_INSET, MAIN_PADDING, ResponsiveGeometry, WORKSPACE_DIVIDER_WIDTH, WORKSPACE_GAP,
     responsive_geometry, toolbar_stacks,
@@ -33,10 +38,8 @@ use ui_geometry::{
 use ui_history_event_panel::history_event_panel;
 use ui_persistence_controls::retry_persistence_button;
 use ui_sidebar::sidebar;
-
 const INITIAL_FEED_EMPTY_STATE: &str =
     "No articles yet. Refresh to load sample articles or connect to a service.";
-
 fn visible_items_for_view(state: &State) -> Arc<Vec<FeedItem>> {
     Arc::new(
         filtered_items_for_state(state)
@@ -45,7 +48,6 @@ fn visible_items_for_view(state: &State) -> Arc<Vec<FeedItem>> {
             .collect::<Vec<_>>(),
     )
 }
-
 fn inspector_content_inset(key: &'static str, content: El) -> El {
     col()
         .key(key)
@@ -53,36 +55,6 @@ fn inspector_content_inset(key: &'static str, content: El) -> El {
         .min_w(0.0)
         .px(DETAIL_CONTENT_INSET)
         .child(content)
-}
-
-fn filter_status(state: &State, visible_count: usize) -> String {
-    let reading_persistence_status =
-        bounded_error_suffix(state.reading_persistence_error.as_deref());
-    let history_persistence_status =
-        bounded_error_suffix(state.history_persistence_error.as_deref());
-    let reading_activity = state.reading_persistence_activity_suffix();
-    let search_mode = state
-        .history_search_mode_label()
-        .map_or_else(String::new, |mode| format!(" · {mode}"));
-    format!(
-        "Showing {visible_count} · source: {} · saved: {}{search_mode}{reading_persistence_status}{history_persistence_status}{reading_activity}",
-        state.selected_source_name(),
-        state.saved_count(),
-    )
-}
-fn bounded_error_suffix(error: Option<&str>) -> String {
-    const MAX_ERROR_CHARS: usize = 24;
-    let Some(error) = error else {
-        return String::new();
-    };
-    let mut chars = error.chars();
-    let bounded = chars.by_ref().take(MAX_ERROR_CHARS).collect::<String>();
-    let suffix = if chars.next().is_some() {
-        format!("{bounded}…")
-    } else {
-        bounded
-    };
-    format!(" · {suffix}")
 }
 fn status_notice_label(state: &State) -> Option<(&'static str, String)> {
     let category = match &state.status {
@@ -241,7 +213,15 @@ fn toolbar(
     if let Some(retry_persistence_button) = retry_persistence_button {
         action_buttons.push(retry_persistence_button);
     }
-    if matches!(state.workspace, Workspace::Feed | Workspace::Discover) {
+    if state.workspace == Workspace::Feed {
+        return Some(ui_feed_time::toolbar(
+            state,
+            theme,
+            stack_rows,
+            action_buttons,
+        ));
+    }
+    if state.workspace == Workspace::Discover {
         return (!action_buttons.is_empty()).then(|| {
             row()
                 .w_full()

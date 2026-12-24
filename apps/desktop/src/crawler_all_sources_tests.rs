@@ -534,6 +534,8 @@ fn workspace_return_restores_fixture_and_late_results_cannot_cross_to_remote() {
     );
     state.discover_fixture();
     state.set_workspace(Workspace::Feed);
+    assert_eq!(state.status, FeedStatus::CrawlerLoading);
+    assert_eq!(state.feed_items, previous);
     assert!(state.wait_and_poll_crawler_worker(WAIT).unwrap());
     assert_eq!(state.source_options.len(), 5);
     assert_eq!(state.feed_items, previous);

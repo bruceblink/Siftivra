@@ -99,6 +99,14 @@ impl State {
         self.remote_result.is_some() || self.pending_remote_request.is_some()
     }
 
+    pub(super) fn has_feed_request(&self) -> bool {
+        matches!(self.remote_request_kind, Some(RemoteRequestKind::Feed))
+            || self
+                .pending_remote_request
+                .as_ref()
+                .is_some_and(|pending| matches!(pending.kind, RemoteRequestKind::Feed))
+    }
+
     pub(crate) fn active_remote_worker_count(&self) -> usize {
         self.active_remote_workers.load(Ordering::Acquire)
     }
@@ -205,9 +213,10 @@ impl State {
             RemotePayload::Feed {
                 base_url,
                 selected_source,
+                time_range,
                 result,
             } => {
-                if !self.remote_feed_scope_matches(&base_url, &selected_source) {
+                if !self.remote_feed_scope_matches(&base_url, &selected_source, time_range) {
                     self.status =
                         FeedStatus::RemoteError("remote feed scope changed; refresh again".into());
                 } else {
@@ -216,6 +225,9 @@ impl State {
                         super::reading_scope::endpoint_reading_scope(&base_url),
                         &base_url,
                     );
+                    if matches!(self.status, FeedStatus::RemoteRefreshed | FeedStatus::Stale) {
+                        self.displayed_feed_time_range = Some(time_range);
+                    }
                 }
             }
             RemotePayload::Sources { base_url, result } => {

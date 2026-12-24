@@ -77,6 +77,16 @@ pub(crate) fn load_remote_items_for_sources_with_transport(
     source_ids: &[String],
     transport: &mut UreqTransport,
 ) -> Result<RemoteFeedResult, String> {
+    load_remote_items_for_sources_since_with_transport(base_url, source_ids, None, transport)
+}
+
+/// Uses one UTC millisecond cutoff for every batch in this refresh.
+pub(crate) fn load_remote_items_for_sources_since_with_transport(
+    base_url: &str,
+    source_ids: &[String],
+    since_ms: Option<u64>,
+    transport: &mut UreqTransport,
+) -> Result<RemoteFeedResult, String> {
     if source_ids.is_empty() || source_ids.len() > MAX_SOURCES_PER_REFRESH {
         return Err(format!(
             "remote feed requires 1 to {MAX_SOURCES_PER_REFRESH} sources"
@@ -92,7 +102,7 @@ pub(crate) fn load_remote_items_for_sources_with_transport(
                 source_ids: sources.to_vec(),
                 columns: Vec::new(),
                 types: Vec::new(),
-                since: None,
+                since: since_ms.map(serde_json::Value::from),
                 limit: Some(ITEMS_PER_SOURCE),
                 latest: false,
             };

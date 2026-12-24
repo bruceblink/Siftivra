@@ -1,6 +1,17 @@
 use crate::feed::{ALL_SOURCES, FeedStatus, fixture_sources};
 
 use super::{FEED_ROW_HEIGHT, State, Workspace, WorkspaceFeedView};
+use siftivra_core::virtual_feed::ScrollAnchor;
+
+/// Selection and scroll position belonging to one displayed workspace snapshot.
+pub(super) struct WorkspaceSelection {
+    item: Option<String>,
+    anchor: Option<ScrollAnchor>,
+    anchor_id: Option<String>,
+    offset: f64,
+    viewport_height: f64,
+    scope: String,
+}
 
 impl State {
     pub(crate) fn set_workspace(&mut self, workspace: Workspace) {
@@ -9,18 +20,31 @@ impl State {
         if self.workspace != workspace {
             self.cancel_remote_refresh();
             self.cancel_crawler_refresh();
-            let restored_remote =
+            let restored_feed =
                 self.workspace == Workspace::Discover && self.restore_discover_return_view();
+            if restored_feed && workspace == Workspace::Feed {
+                self.workspace = workspace;
+                if self.crawler_fixture.is_some() {
+                    // Keep the saved display visible while the synthetic scene refreshes.
+                    let selected_source = self.selected_source.clone();
+                    self.refresh_crawler_fixture(true);
+                    self.selected_source = selected_source;
+                }
+                return;
+            }
+            if workspace == Workspace::Discover && self.workspace != Workspace::History {
+                self.save_discover_return_view();
+            }
             self.prepare_workspace_transition(workspace);
             if workspace == Workspace::Discover {
                 self.save_discover_return_view();
             }
             self.workspace = workspace;
-            if restored_remote {
+            if restored_feed {
                 return;
             }
         }
-        if leaving_discover && !self.restore_crawler_fixture() {
+        if leaving_discover {
             self.refresh_fixture();
         }
     }
@@ -66,6 +90,8 @@ impl State {
             selected_source: std::mem::replace(&mut self.selected_source, ALL_SOURCES.to_owned()),
             status,
             refreshed: std::mem::take(&mut self.refreshed),
+            displayed_feed_time_range: self.displayed_feed_time_range,
+            selection: self.workspace_selection(),
             reading_scope: self.reading_scope.clone(),
         }
     }
@@ -90,18 +116,44 @@ impl State {
         self.selected_source = view.selected_source;
         self.status = view.status;
         self.refreshed = view.refreshed;
+        self.displayed_feed_time_range = view.displayed_feed_time_range;
         self.reading_scope = view.reading_scope;
+        self.restore_workspace_selection(view.selection);
     }
 
-    /// Preserve the remote Feed while Discover displays its separate local sample.
+    fn workspace_selection(&self) -> WorkspaceSelection {
+        WorkspaceSelection {
+            item: self.selected_item.clone(),
+            anchor: self.feed_scroll_anchor,
+            anchor_id: self.feed_scroll_anchor_id.clone(),
+            offset: self.feed_scroll_offset,
+            viewport_height: self.feed_scroll_viewport_height,
+            scope: self.feed_scroll_scope.clone(),
+        }
+    }
+
+    fn restore_workspace_selection(&mut self, selection: WorkspaceSelection) {
+        self.selected_item = selection.item;
+        self.feed_scroll_anchor = selection.anchor;
+        self.feed_scroll_anchor_id = selection.anchor_id;
+        self.feed_scroll_offset = selection.offset;
+        self.feed_scroll_viewport_height = selection.viewport_height;
+        self.feed_scroll_scope = selection.scope;
+    }
+
+    /// Preserve the displayed Feed while Discover shows its separate local sample.
     pub(super) fn save_discover_return_view(&mut self) {
-        if self.remote_feed_endpoint.is_some() && self.discover_return_view.is_none() {
+        if (self.remote_feed_endpoint.is_some() || self.crawler_fixture.is_some())
+            && self.discover_return_view.is_none()
+        {
             self.discover_return_view = Some(WorkspaceFeedView {
                 items: self.feed_items.clone(),
                 source_options: self.source_options.clone(),
                 selected_source: self.selected_source.clone(),
                 status: self.status.clone(),
                 refreshed: self.refreshed,
+                displayed_feed_time_range: self.displayed_feed_time_range,
+                selection: self.workspace_selection(),
                 reading_scope: self.reading_scope.clone(),
             });
         }
