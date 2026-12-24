@@ -1,8 +1,8 @@
 # Siftivra 分阶段开发计划
 
-当前 S2。S1 阶段验收已通过，进入 S2 开发；原项目继续运行。S2 尚未完成，不得提前标记完成。工期为工程量级粗估，不是承诺。
+当前仍处于 S2。S1 阶段验收已通过，原项目继续运行。S2 整体验收尚未通过。
 
-阅读状态跨进程恢复研究与 S2-P1–P3 子切片见 [独立 Outbox ADR](04-reading-state-durable-outbox-adr.md)。独立实验原始 480/480 场景和仓库研究回放 48/48 场景符合研究预期，但没有验证产品代码。维护者已于 2026-12-24 确认 S2-P0 默认值。S2-P1 产品存储适配器开发中，产品实现、离屏和原生验收尚未完成。S2 尚未通过，现有 S2 软件与平台范围不变。
+阅读状态跨进程恢复研究与 S2-P1–P3 子切片见 [独立 Outbox ADR](04-reading-state-durable-outbox-adr.md)。独立研究的 480/480 场景和仓库研究回放的 48/48 场景没有验证产品代码。维护者已于 2026-12-24 批准 S2-P0 默认值。S2-P1 本地存储适配已在候选提交 `c513481640263dbf1a500725f86dbc8dd4afd855` 通过软件验收，详见 [S2-P1 存储适配验收记录](s2-p1-storage-adapter-acceptance-record.md)。S2-P2 Rune Worker 尚未开始。S2-P3 与 macOS 原生、Windows、Linux 和发布验收尚未执行。S2 整体验收仍未通过。
 
 以下验收计数记录于 `707f31b`（当时的运行时代码基线，远端 `origin/main` 已同步），属于该候选的历史结果。该基线的软件计数为 API `77/77`、contract `61/61`、core `45/45`、storage `61/61`、crawler `81/81`、crawler-transport `12/12`、desktop `169/169`。`b040577` 已完成 SourceBatch builder→FixtureTransport→request-aware decoder 本地闭环；`25a5fad` 已完成 SourceItems `latest=true` GET 本地闭环；`a898223` 已完成 SourceBatch/SourceItems raw `limit=101` clamp round-trip；`c54754e` 已完成 SourceItems degraded/error round-trip，保留结构化诊断并拒绝错误的 limit echo；`650ecb5` 将 Article detail 及 reading action 从 `ui_components.rs` 拆到 `ui_detail_components.rs`；`98f819a` 将响应式几何类型、阈值和计算移到 `ui_geometry.rs`；`c84e220` 将侧栏、来源列表、工作区导航、全局搜索和远程 opt-in 控件移到 `ui_sidebar.rs`；`c5c76d0` 和 `9b9f935` 让窄 Feed 宽度下的 toolbar 与 hero 内容自动堆叠；`8b2c156` 新增 `crawler-opt-in-fixture`，把合成 SourceRegistry approved+explicit opt-in 边界接入 Rune Feed；`707f31b` 让 synthetic fixture 的 approved/explicit opt-in 状态在侧栏正文可见。默认来源目录仍保持 Reviewed/approval required。这些结果只使用本地合成 fixture、headless 软件检查或本地质量门禁，不代表真实服务、release/native 验收或 S2 整体完成。当前 UI-015 软件基线为三栏参考布局代码 `2ecd9bc`，旧 `b37b056` 与 manifest SHA `f481d4ffbe2dac8234de8dccf3626e48c98b5842449a6f6fcd52efd94118e36e` 保留为历史 golden 证据；新基线不包含真实窗口、字体回退、IME、VoiceOver、Retina、GPU 或发布签核。UI-038 当前候选仍保持 `NOT_RUN`，因为缺少 release SHA、仓库 baseline 和原生检查。
 
@@ -378,7 +378,7 @@ UI 窗口控件修复候选为 `d144cce45f8af971640a43e6a4c3139abeffb3ef`，PR `
 
 真实隔离磁盘满、写入中断和受控崩溃重开已通过；内核崩溃、跨版本迁移、完整导出恢复、正式 Keychain service/account、Keychain system lock/unlock/app restart lifecycle 和跨设备 recovery 仍未完成，S2 仍未通过。
 
-当前下一步是完成 [`docs/04-reading-state-durable-outbox-adr.md`](04-reading-state-durable-outbox-adr.md) 中已批准的 S2-P1 产品存储适配器。该阶段需要验证独立 Outbox、配对身份、持久接纳、主库 receipt、容量、文件权限、故障恢复、迁移重开和范围隔离。S2-P1 通过后再进入 S2-P2 Rune Worker 接入。待确认阅读操作的交互退出保护已在 `541d584` 完成，但系统会话结束、强制结束进程和所有 worker 回收仍有未完成项。当前 mock 来源目录刷新、`partial/error`、selector 和 request echo 向量已有软件测试记录。真实服务的完整兼容性仍有未验证范围；本轮产品测试使用合成数据和本地测试服务。plain SQLite 磁盘故障与 SIGKILL 组合证据、远端显式 opt-in、公开服务只读审查和当前差分审计已完成。kernel panic、断电、完整主机恢复、真实硬件窗口拖动和跨设备实机操作属于非阻塞平台后续证据；用户选择不要求手工改变尺寸，该项不属于当前验收。公开样本没有 eventId，事件 endpoint 仅保留为未执行的可选后续审查，不作为当前 S2 必需验收。正式 account/login、Keychain 生命周期和本机数据加密不阻塞当前主线。
+S2-P1 本地存储适配软件验收已在候选 `c513481640263dbf1a500725f86dbc8dd4afd855` 通过，详情见 [S2-P1 存储适配验收记录](s2-p1-storage-adapter-acceptance-record.md)。下一步为 S2-P2 Rune Worker 接入。该阶段尚未开始。P3 离屏恢复、真实窗口、平台原生、Windows/Linux 与发布验收尚未执行。待确认阅读操作的交互退出保护已在 `541d584` 完成，但系统会话结束、强制结束进程和所有 worker 回收仍有未完成项。mock 来源目录刷新、`partial/error`、selector 和 request echo 向量已有软件测试记录。真实服务的完整兼容性仍有未验证范围。S2-P1 本地产品测试使用合成数据，不发起真实 LatestNews 请求。plain SQLite 故障、远端显式 opt-in、公开服务只读审查和差分审计已有记录。kernel panic、断电、完整主机恢复和跨设备实机操作仍未验收。正式 account/login、Keychain 生命周期和本机数据加密不属于当前 S2 门槛。
 
 ## S3 性能与三桌面平台（1–2 周）
 

@@ -4,7 +4,7 @@
 
 初始根 Workspace：siftivra-core（纯 Rust，已建），apps/desktop（独立 Rune 探针，已建；在工具链和 lock 稳定后决定合并工作区）。后续 crate 是规划，不是已存在：
 
-- siftivra-contract：Serde DTO、结构验证、请求绑定、来源/事件标识、原始行投影；不依赖 Rune。
+- siftivra-contract：Serde DTO、结构验证、请求绑定、来源/事件标识和原始行字段映射；不依赖 Rune。
 - siftivra-core：Feed 与分页状态机、去重排序、阅读状态、请求 fencing、缓存选择。仅纯函数和显式时钟。
 - siftivra-api：传输端口；native 使用异步 HTTP 客户端，Web 使用 fetch；统一超时、取消、限制、错误映射。
 - siftivra-storage：缓存、持久用户数据、schema/migrations；native SQLite，Web IndexedDB 或经验证的 OPFS 实现。
@@ -35,13 +35,13 @@ flowchart TD
 
 ## 一致性
 
-归一化同源/规范 URL，保留来源集合及稳定排序；部分失败只允许同 scope 旧有效记录回补，合法空不回补。保留完整历史快照，禁止静默以 partial 替代。事件页绑定首屏 canonicalEventId 和 registeredAt、nextCursor、会话 generation；固定 limit=30，拒绝计数、身份、游标错误，合法空可见页仍继续（单次手动最多 5 个空页后提示继续）。失败/取消不前进、重复 id 去重。已实现的 archive Session 是投影层前置原型，完整 JSON/time/HTTP 验证是 S2。动态成员变化无法保证固定快照；UI 提示重载，绝不声称完整快照。严格快照若成产品需求，必须独立评审版本化服务端方案。
+归一化同源/规范 URL，保留来源集合及稳定排序；部分失败只允许同 scope 旧有效记录回补，合法空不回补。保留完整历史快照，禁止静默以 partial 替代。事件页绑定首屏 canonicalEventId 和 registeredAt、nextCursor、会话 generation；固定 limit=30，拒绝计数、身份、游标错误，合法空可见页仍继续（单次手动最多 5 个空页后提示继续）。失败/取消不前进、重复 id 去重。已实现的 archive Session 是历史归档读取的前置原型，完整 JSON/time/HTTP 验证是 S2。动态成员变化无法保证固定快照；UI 提示重载，绝不声称完整快照。严格快照若成产品需求，必须独立评审版本化服务端方案。
 
 ## 存储
 
 SQLite WAL、单写任务与原子事务；schema_version、profile、node_scope、feed_snapshot、feed_source、article、reading_state、local_action、migration_log 等为逻辑表提案。所有查询带 node/profile；事务提交前完整校验，失败不改变有效快照。缓存默认 7 天 freshness，未来 >60 秒 invalid，在线 reload 30 分钟；最多 12 个快照先沿用，压测再定容量，LRU 不清理阅读数据。记录 fresh/stale/invalid/missing 与降级来源；端点切换不得串读、绝不静默把旧 scope 拿作新 scope。SQLite 不直接移入浏览器，Web 独立持久适配；测试 quota、事务、重启、私密窗口。用户数据只显式导入导出，不双写旧客户端；同步冻结，后续需幂等 operation ID、outbox、冲突策略及恢复验证。
 
-本地用户操作在主库不可用期间退出的恢复方案见 [阅读状态独立 Outbox 与跨进程恢复 ADR（提案）](04-reading-state-durable-outbox-adr.md)。该方案只针对本地持久化，不启用远端同步；默认 SessionOnly、不改变已批准的接口、产品依赖与后台任务生命周期规则。
+本地用户操作在主库不可用期间的恢复方案见 [阅读状态独立 Outbox 与跨进程恢复 ADR（已批准）](04-reading-state-durable-outbox-adr.md)。S2-P1 存储适配软件验收已通过，详见 [S2-P1 存储适配验收记录](s2-p1-storage-adapter-acceptance-record.md)。本地 Outbox 不启用远端同步。默认 SessionOnly、已批准接口、产品依赖与后台任务生命周期规则保持不变。S2-P2 Worker 尚未开始，S2 整体尚未通过。
 
 ## 平台
 

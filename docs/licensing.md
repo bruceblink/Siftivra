@@ -22,9 +22,14 @@ OpenSSL 源码编译进构建产物。它们的许可证不替代 Siftivra 的
 
 | 依赖 | 锁定版本 | 许可证 | 当前用途 |
 | --- | --- | --- | --- |
-| `rusqlite` | `0.44.0` | MIT | SQLite Rust 接口；当前启用 SQLCipher vendored build 特性 |
-| `sqlcipher-src` | `4.21.0` / `4.22.0` 源包版本 | MIT AND BSD-3-Clause AND blessing AND WTFPL | SQLCipher vendored 源码；两个版本由当前锁文件的依赖图同时记录 |
+| `exacl` | `0.13.0` | MIT | 读取并核验 profile 目录和 Outbox 文件的 ACL |
+| `getrandom` | `0.4.4` | MIT OR Apache-2.0 | 为 UUIDv4 生成提供随机字节 |
 | `openssl-src` | `3.6.3` | MIT / Apache-2.0 | SQLCipher vendored OpenSSL 构建源码 |
+| `rusqlite` | `0.44.0` | MIT | SQLite Rust 接口；当前启用 SQLCipher vendored build 特性 |
+| `rustix` | `1.1.5` | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | 安全 Unix 文件访问和 effective UID 读取 |
+| `sha2` | `0.10.9` | MIT OR Apache-2.0 | 计算配对备份的 SHA-256 |
+| `sqlcipher-src` | `4.21.0` / `4.22.0` 源包版本 | MIT AND BSD-3-Clause AND blessing AND WTFPL | SQLCipher vendored 源码；两个版本由当前锁文件的依赖图同时记录 |
+| `uuid` | `1.23.3` | Apache-2.0 OR MIT | UUID 类型和 UUIDv4 配对/操作标识 |
 | `zeroize` | `1.9.2` | MIT OR Apache-2.0 | 清除 `StorageKey` 的密钥字节 |
 
 在正式发布前，必须从锁定依赖的发布包核对许可证和版权文件，并更新第三方

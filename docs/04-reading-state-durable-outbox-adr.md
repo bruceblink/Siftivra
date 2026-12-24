@@ -1,6 +1,6 @@
 # ADR：阅读状态独立 Outbox 与跨进程恢复
 
-状态：S2-P0 已于 2026-12-24 获维护者批准，S2-P1 开发中。批准范围仅限本 ADR 中列出的阅读状态本地持久化要求；P1 产品实现和验收尚未通过，S2 尚未完成，也不批准生产迁移或正式发布。
+状态：S2-P0 已于 2026-12-24 获维护者批准。S2-P1 本地存储适配软件验收已在 `c513481640263dbf1a500725f86dbc8dd4afd855` 通过。该结果不包含 Rune Worker、UI 或平台原生验收。S2-P2 尚未开始，S2 整体验收尚未通过。本 ADR 不批准生产数据迁移或正式发布。
 
 ## 名称与边界
 
@@ -26,21 +26,21 @@
 
 本地待处理意图的 Outbox 不等于远端同步。保持远端同步冻结，不改变 LatestNews API、Rune 路线、现有 schema、默认离线/session-only 或产品依赖。
 
-## 持久化契约
+## 持久化要求
 
 1. 现有默认无 SIFTIVRA_STORAGE_PATH 的 SessionOnly 不创建 sidecar，不承诺重启恢复。只有明确启用本地持久化的 profile 可以建立独立 plain SQLite Outbox；不隐式启用正式登录、加密或 Keychain。与 [本地数据加密 ADR](02-storage-encryption-adr.md)、[账户与会话 ADR](03-account-session-keychain-lifecycle-adr.md) 当前非目标一致。
-2. 区分 Volatile（仅内存）、DurablyQueued（队列事务已提交）、Applied（主库事务已提交）、Acknowledged（确认匹配并清除）、Failed 与 Unknown。只有确认 durable admission 才可声明安全排队；不能把异步投递、UI 选中或超时当成提交。提交结果不确定时保留恢复线索并对账；不能无条件宣称写入未发生。
+2. 区分 Volatile（仅内存）、DurablyQueued（队列事务已提交）、Applied（主库事务已提交）、Acknowledged（确认匹配并清除）、Failed 与 Unknown。只有确认 durable admission 才可声明安全排队；不能把异步投递、UI 选中或超时当成提交。提交结果不确定时保留恢复线索，并按原 operation ID 查询 Outbox 和 receipt；不能无条件宣称写入未发生。
 3. 持久 envelope 包含 schema_version、origin_id、pairing_epoch、operation_id、revision、node/account/profile/article、目标状态及时间。持久 operation_id 使用 UUIDv4，用于幂等检测，不作为认证令牌或访问能力。单一逻辑写者范围内的 revision 在 admission transaction 内分配，用于最新值顺序；mutation_id/generation 仍限当前会话/worker fencing，不作持久身份。revision 分配与入队在同一事务。跨来源版本比较、跨设备同步不属于本提案。
 4. 同一完整 scope 与 article 可以合并未应用的最新目标状态。保留现有 256 项有界待确认工作集，独立定义并验证持久 backlog 的项数、字节、单项长度和磁盘预算。新键超限显式拒绝、保留旧有效状态；已入队操作不静默丢弃。
-5. 主库将 receipt 与 projection 在同一事务提交。重复 operation_id 且 payload 相同为幂等；内容不一致 fail-closed。较旧 revision 不覆盖较新投影；Unread 保留 tombstone 或版本水位。确认仅清除对应 operation_id/revision，不删除同键更新项。至少一次投递不等于 exactly-once delivery。receipt 与 tombstone 回收必须有安全水位及恢复证明。
-6. 启动核验 Outbox 与主库配对、schema 和 scope；读取主库后叠加验证过的 pending；不得将旧 profile/endpoint 的记录改写为当前选择的范围。主库或 Outbox 独立丢失、替换、导入、清理或从旧快照恢复时不得默认继续重放；需要显式配对/序列恢复、对账和可见错误。冻结备份、恢复和删除语义前禁止生产迁移。
+5. 主库在一个事务中提交 reading state、revision/tombstone 和 receipt。重复 operation_id 且 payload 相同为幂等；内容不一致 fail-closed。较旧 revision 不覆盖较新状态；Unread 保留 tombstone 或 revision。确认仅清除对应 operation_id/revision，不删除同键更新项。至少一次投递不等于 exactly-once delivery。产品 adapter 按完整阅读键只保留当前已应用 revision 的一条 receipt。应用新 revision 与替换同键旧 receipt 在同一个事务中完成。旧 revision 重放返回 Superseded，不改写当前状态。
+6. 启动核验 Outbox 与主库配对、schema 和 scope。读取主库后叠加验证过的 pending。不得将旧 profile/endpoint 的记录改写为当前选择的范围。主库或 Outbox 独立丢失、替换、导入、清理或从旧快照恢复时，不得默认继续重放。需要显式配对/序列恢复、一致性检查和可见错误。冻结备份、恢复和删除语义前禁止生产迁移。
 7. Outbox 的创建、文件权限、目录持久性、路径与 symlink 检查、损坏检测、清理以及日志脱敏是 adapter 责任。区别真实主库故障与 sidecar 自身故障。两个路径都不可写时，显示未保存并允许重试或明确放弃；禁止静默内存降级为已保存。账户、认证和加密未来另立批准范围。
 
 ## 后台任务生命周期
 
-遵循 [后台任务生命周期工程规范 V1.0](background-task-lifecycle.md)。应用级 supervisor 拥有 admission、replay、取消信号、任务 ID 和句柄；窗口只拥有投影与订阅。后台执行有界 I/O 和 fsync，不阻塞 Rune UI。窗口关闭不自动丢弃已持久化意图；过期 generation 不更新 UI，但已提交副作用必须对账。
+遵循 [后台任务生命周期工程规范 V1.0](background-task-lifecycle.md)。应用级 supervisor 管理 admission、replay、取消信号、任务 ID 和句柄。窗口只显示状态并订阅更新。后台执行有界 I/O 和 fsync，不阻塞 Rune UI。窗口关闭不自动丢弃已持久化意图。过期 generation 不更新窗口视图。已提交副作用必须经过一致性检查。
 
-应用退出停止准入，失效窗口投影，等待正在 admission 的操作到安全边界，按已有退出预算提案有界等待并报告实际任务回收。已 durably queued 但未应用的操作允许下次启动恢复，不无限等待主库。仅内存记录或 Unknown 入队状态必须提示用户，记录显式放弃或超时。区分业务终态与 Reaped/Unreaped；SIGKILL、token drop 或 cancel 不等于回收或回滚成功。本 ADR 不要求替换 Runtime，不更改现有 2 秒候选预算，不将其当作实测 SLA。
+应用退出停止准入，停止更新窗口视图，等待正在 admission 的操作到安全边界，按已有退出预算提案有界等待并报告实际任务回收。已 durably queued 但未应用的操作允许下次启动恢复，不无限等待主库。仅内存记录或 Unknown 入队状态必须提示用户，记录显式放弃或超时。区分业务终态与 Reaped/Unreaped；SIGKILL、token drop 或 cancel 不等于回收或回滚成功。本 ADR 不要求替换 Runtime，不更改现有 2 秒候选预算，不将其当作实测 SLA。
 
 ## 实施顺序及验收门禁
 
@@ -75,12 +75,14 @@
 5. **备份、导入和清理**：完整配对备份包含主库和 Outbox 的一致快照。导出前暂停新持久接纳，并等待所有入队与主库应用任务到达事务边界；随后协调冻结两个数据库的所有写入，确认两边均无活动写入后，读取并验证同一冻结时点的两个文件。版本化 manifest 至少记录 `manifest_schema_version`、主库和 Outbox 的 `schema_version`、`origin_id`、`pairing_epoch`、两个文件名及 SHA-256。恢复时先核验 manifest、摘要和两份数据库中的配对键；任一值不匹配则拒绝恢复。无法冻结或核验任一文件时，导出失败。现有 JSON export v2 不含 Outbox；只要存在 pending，或存在 `Volatile`、Saving、Unknown 阅读操作，或 admission 尚未结束，就拒绝导出。单文件恢复和旧 v2 导入均创建新 UUIDv4 `origin_id`、从 epoch `1` 开始的新配对。若目标路径已有旧 sidecar，必须将其无损隔离，保持文件内容不变且不得再接受写入；新主库不得与它配对或自动重放它的操作。恢复界面提供“恢复已验证的完整配对备份”“保留旧 sidecar 并启动新配对”和“取消”三个选项。默认选择“取消”：保留原主库与 sidecar，不导入、不覆盖、不重放，并暂停持久写入，直至用户明确选择。P1 必须测试这些选项和默认动作。`clearCache` 不清理 Outbox。明确清除全部阅读状态时，应用停止接纳，并成对清理主库阅读记录和 Outbox；只有两边都保存同一新 `pairing_epoch` 且通过核验后才能恢复 Ready。任一步骤失败则 fail-closed，保留可恢复副本并显示错误。
 6. **退出与状态提示**：持久接纳完成前，UI 显示 Saving 或 Pending，不显示已保存。普通退出先停止新操作，并按现有 `2` 秒候选预算等待正在进行的接纳操作。该预算还不是实测 SLA。已进入 `DurablyQueued` 的操作可以在退出后由下一次启动继续写主库，退出不等待主库恢复。只有 `Applied` 或 `Acknowledged` 表示主库已经更新。`SessionEnd` 和 Force Quit 不等待。`DurablyQueued` 项只承诺在其 Outbox 文件仍完整可用时可恢复。Volatile 和 Unknown 项没有该保证；若平台提供同步 SessionEnd 钩子，只记录当时可确认的未确认数量，不等待任务且不承诺完整日志。Force Quit 不承诺能写出最后日志。可见界面仍开放时，应用显示未保存提示。worker 的 `Reaped`/`Unreaped` 结果与业务操作状态分开记录。
 
-以上默认值已获批准，但仍需在 S2-P1 产品适配器测试中验证。独立研究使用 WAL/FULL 和单写者。它支持 Outbox 方向，但不验证这里批准的 DELETE/EXCLUSIVE 组合、`0700`/`0600` 权限、`4 MiB` 主文件与 `8 MiB` 总占用预算、文件配对策略或跨文件备份流程。研究结果也不能证明产品已通过数据恢复测试。
+完整配对 archive 的总长度上限为主库镜像上限、Outbox 镜像上限、manifest 上限和 archive header 上限之和。主库镜像复用 `MAX_EXPORT_BYTES`，即 `100000 × 1024 = 102400000` bytes。Outbox 镜像上限为 `4 MiB`，manifest 上限为 `1 KiB`，header 为 `32` bytes。总上限为 `106595360` bytes。Storage adapter 在 SQLite serialize 前按 `page_count × page_size` 检查镜像上限，并在 archive 构造、解码和 parts 构造入口检查总长度。超限时返回错误，不改变数据库。
+
+S2-P1 产品存储适配已在 [S2-P1 存储适配验收记录](s2-p1-storage-adapter-acceptance-record.md) 中绑定候选 SHA，并通过本地软件门禁。根工作区 storage 测试为 `126/126`，desktop 独立 workspace 测试为 `277/277`。独立研究仍只提供研究代码和合成数据证据。它使用 WAL/FULL，不验证产品实际使用的 DELETE/EXCLUSIVE 组合、`0700`/`0600`、文件配对或跨文件备份。P1 结果不证明 P2 Worker、P3 恢复、原生平台或正式发行已经验收。
 
 - S2-P0（已批准，2026-12-24）：维护者确认以上默认值。该阶段完成设计批准，不代表产品实现或验收通过。研究代码保留独立 workspace，不接入产品。
-- S2-P1（开发中，尚未验收）：独立 Rust 存储 adapter 与真实 Siftivra Storage 集成，以合成 profile 验证 admission commit、主库锁/路径错误与 sidecar 自身失败、目录和文件权限、symlink 拒绝、磁盘预算、事务中断、ACK 丢失/删除失败、重复 ID 冲突、迟到版本、Unread tombstone、容量拒绝、迁移重开、恢复配对和范围隔离。真实产品依赖与 lock 固定；不得借研究 crate 通过代替产品测试。
-- S2-P2：Rune Worker 接入并复用现有 generation 和 mutation_id。测试启动 hydration+pending overlay、旧 ACK、窗口关闭/取消与 app quit、队列满、两个存储均不可写、退出期间入队未知状态和真实 join/await 终态。关闭/退出不伪报保存或回收；软件层测试与现有 headless 适用用例分开记录。NOT_RUN。
+- S2-P1（本地存储适配软件验收通过）：候选 SHA 为 `c513481640263dbf1a500725f86dbc8dd4afd855`。以合成 profile 验证 admission commit、主库锁定/缺失时独立 Outbox admission、配对不符时拒绝 apply、sidecar 自身失败、目录和文件权限、ACL、symlink、空间预算、事务中断、ACK 不确定和删除失败、重复 ID 冲突、迟到 revision、Unread tombstone、容量拒绝、迁移重开、归档恢复和范围隔离。`ReadingOutbox::open_for_profile` 只为 Outbox admission 打开现存 sidecar，不报告配对 Ready，也不允许主库应用操作。只有主库和 Outbox 配对键匹配时才可 apply。验收结果见 [S2-P1 存储适配验收记录](s2-p1-storage-adapter-acceptance-record.md)。代码只包含 Storage adapter 与测试，没有 P2 UI/worker 接入。
+- S2-P2（未开始）：Rune Worker 接入并复用现有 generation 和 mutation_id。测试启动 hydration+pending overlay、旧 ACK、窗口关闭/取消与 app quit、队列满、两个存储均不可写、退出期间入队未知状态和真实 join/await 终态。关闭/退出不伪报保存或回收。软件层测试与 headless 验收分别记录。NOT_RUN。
 - S2-P3：绑定真实候选 SHA、Rune revision、lock、合成数据，执行 L0 真实 storage/worker 和 L1 Rune 离屏跨进程正常退出、SIGKILL、路径阻塞、写入失败、确认丢失、幂等重放；重开核对所有已承诺接受的目标状态和 scope，记录 quick_check、raw logs、原始命令和退出/回收证据。主库不可用期间的持久承诺不得静默丢失；已有其它 S2 门禁仍全部适用。NOT_RUN。
 - 平台后续（保持现有非阻塞边界）：L2 macOS 原生优先、Windows/Linux 及移动端实际关闭重开、真实硬件/断电/完整主机恢复、发布与性能预算。认证、加密、跨设备恢复属于另行批准能力；不把它们变成当前软件 S2 硬门槛。NOT_RUN。
 
-回退：本 PR 仅有文档与独立研究代码，可以整体 revert，不改变产品 schema 或数据。后续实现若在映射、恢复或队列边界失败，保留原库和所有已持久化 pending，不静默删除 sidecar；冻结候选，按配对和恢复契约修复。不得直接以旧 reader 读取未经批准迁移的新状态。
+回退：本 ADR 仅有设计文档与独立研究代码，可以整体 revert，不改变产品 schema 或数据。后续实现若在映射、恢复或队列边界失败，保留原库和所有已持久化 pending，不静默删除 sidecar。冻结候选，按配对和恢复要求修复。不得直接以旧 reader 读取未经批准迁移的新状态。
