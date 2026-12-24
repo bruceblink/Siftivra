@@ -1,0 +1,2 @@
+   Compiling siftivra-recovery-lab v0.1.0 (/workspace/scratch/470c9d8e591e/siftivra-recovery-lab)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.57s

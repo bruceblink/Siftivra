@@ -2,6 +2,8 @@
 
 当前 S2。S1 阶段验收已通过，进入 S2 开发；原项目继续运行。S2 尚未完成，不得提前标记完成。工期为工程量级粗估，不是承诺。
 
+阅读状态跨进程恢复研究与候选 S2-P0–P3 子切片见 [独立 Outbox ADR](04-reading-state-durable-outbox-adr.md)。本次只提交研究与设计：独立实验原始 480/480 场景执行符合预期，仓库集成另复验 48/48；产品实现、离屏和原生验收仍为 NOT_RUN。现有 S2 软件门禁和平台发布边界不变。
+
 以下验收计数记录于 `707f31b`（当时的运行时代码基线，远端 `origin/main` 已同步），属于该候选的历史结果。该基线的软件计数为 API `77/77`、contract `61/61`、core `45/45`、storage `61/61`、crawler `81/81`、crawler-transport `12/12`、desktop `169/169`。`b040577` 已完成 SourceBatch builder→FixtureTransport→request-aware decoder 本地闭环；`25a5fad` 已完成 SourceItems `latest=true` GET 本地闭环；`a898223` 已完成 SourceBatch/SourceItems raw `limit=101` clamp round-trip；`c54754e` 已完成 SourceItems degraded/error round-trip，保留结构化诊断并拒绝错误的 limit echo；`650ecb5` 将 Article detail 及 reading action 从 `ui_components.rs` 拆到 `ui_detail_components.rs`；`98f819a` 将响应式几何类型、阈值和计算移到 `ui_geometry.rs`；`c84e220` 将侧栏、来源列表、工作区导航、全局搜索和远程 opt-in 控件移到 `ui_sidebar.rs`；`c5c76d0` 和 `9b9f935` 让窄 Feed 宽度下的 toolbar 与 hero 内容自动堆叠；`8b2c156` 新增 `crawler-opt-in-fixture`，把合成 SourceRegistry approved+explicit opt-in 边界接入 Rune Feed；`707f31b` 让 synthetic fixture 的 approved/explicit opt-in 状态在侧栏正文可见。默认来源目录仍保持 Reviewed/approval required。这些结果只使用本地合成 fixture、headless 软件检查或本地质量门禁，不代表真实服务、release/native 验收或 S2 整体完成。当前 UI-015 软件基线为三栏参考布局代码 `2ecd9bc`，旧 `b37b056` 与 manifest SHA `f481d4ffbe2dac8234de8dccf3626e48c98b5842449a6f6fcd52efd94118e36e` 保留为历史 golden 证据；新基线不包含真实窗口、字体回退、IME、VoiceOver、Retina、GPU 或发布签核。UI-038 当前候选仍保持 `NOT_RUN`，因为缺少 release SHA、仓库 baseline 和原生检查。
 
 最新真实服务复核指针已追加到 [`docs/remote-multi-source-selector-since-limit1-audit-2026-12-22.md`](remote-multi-source-selector-since-limit1-audit-2026-12-22.md)。该报告覆盖两个显式来源与 selector、since、latest=false、limit=1 的低负载请求。

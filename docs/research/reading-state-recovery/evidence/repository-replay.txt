@@ -1,0 +1,62 @@
++ rustc -V
+rustc 1.100.1 (20ddd0171 2026-11-25)
++ cargo -V
+cargo 1.100.1 (3acc79c0c 2026-11-05)
++ cargo fmt --all -- --check
++ cargo clippy --locked --all-targets -- -D warnings
+    Checking siftivra-recovery-lab v0.1.0 (/workspace/scratch/470c9d8e591e/pr-stage/docs/research/reading-state-recovery)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.72s
++ cargo build --locked
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.09s
++ python3 -u verify.py /workspace/scratch/470c9d8e591e/siftivra-recovery-lab/target/debug/siftivra-recovery-lab
+SQLite Rust bundled: 3.46.0
+SQLite Python lock holder: 3.55.0
+PASS normal/memory: committed=1
+PASS unavailable/memory/exit: recovered=0
+PASS unavailable/memory/kill: recovered=0
+PASS precommit/memory: before=0 replay=0 final_receipts=0
+PASS ackloss/memory: before=1 replay=0 final_receipts=1
+PASS live-retry/memory
+PASS capacity/memory: 256 accepted, extra rejected, replacement accepted
+PASS directory-blocked-target/memory: recovered=0
+PASS normal/warn: committed=1
+PASS unavailable/warn/exit: recovered=0
+PASS unavailable/warn/kill: recovered=0
+PASS precommit/warn: before=0 replay=0 final_receipts=0
+PASS ackloss/warn: before=1 replay=0 final_receipts=1
+PASS live-retry/warn
+PASS capacity/warn: 256 accepted, extra rejected, replacement accepted
+PASS directory-blocked-target/warn: recovered=0
+PASS normal/outbox: committed=1
+PASS unavailable/outbox/exit: recovered=1
+PASS unavailable/outbox/kill: recovered=1
+PASS precommit/outbox: before=0 replay=1 final_receipts=1
+PASS ackloss/outbox: before=1 replay=1 final_receipts=1
+PASS live-retry/outbox
+PASS isolation-stale-ack-restart-sequence/outbox
+PASS capacity/outbox: 256 accepted, extra rejected, replacement accepted
+PASS directory-blocked-target/outbox: recovered=1
+PASS normal/same: committed=1
+PASS unavailable/same/exit: recovered=0 admission=rejected
+PASS unavailable/same/kill: recovered=0 admission=rejected
+PASS precommit/same: before=0 replay=1 final_receipts=1
+PASS ackloss/same: before=1 replay=1 final_receipts=1
+PASS isolation-stale-ack-restart-sequence/same
+PASS capacity/same: 256 accepted, extra rejected, replacement accepted
+PASS directory-blocked-target/same: recovered=0
+PASS normal/log: committed=1
+PASS unavailable/log/exit: recovered=1
+PASS unavailable/log/kill: recovered=1
+PASS precommit/log: before=0 replay=1 final_receipts=1
+PASS ackloss/log: before=1 replay=1 final_receipts=1
+PASS live-retry/log
+PASS isolation-stale-ack-restart-sequence/log
+PASS capacity/log: 256 accepted, extra rejected, replacement accepted
+PASS directory-blocked-target/log: recovered=1
+PASS durable-admission-failure/outbox: failed change not accepted
+PASS durable-admission-failure/log: failed change not accepted
+PASS stale replay + mismatched payload collision: unread tombstone preserved
+PASS torn-log: fail closed, earlier durable prefix retained but blocked
+PASS actual ACK deletion failure: persisted envelope replayed exactly once
+PASS late previously unseen sequence: receipt added, projection not regressed
+ALL CASES PASSED; temporary fixtures removed
