@@ -153,20 +153,20 @@ impl ThemeTokens {
             } else {
                 (
                     base.bg,
-                    oklcha(0.969953, 0.002872, 264.541_96, 1.0),
-                    oklcha(0.939683, 0.005795, 264.531_62, 1.0),
+                    base.bg,
+                    base.bg,
                     base.text,
                     base.text_secondary,
                     oklcha(0.948445, 0.004566, 258.324_95, 1.0),
                     base.bg,
-                    oklcha(0.978932, 0.002865, 264.542_08, 1.0),
-                    oklcha(0.964240, 0.004140, 271.369_2, 1.0),
+                    base.bg,
+                    base.bg,
                 )
             };
         let control_border = if dark {
             separator
         } else {
-            oklcha(0.610651, 0.023738, 259.190_92, 1.0)
+            oklcha(0.617, 0.018, 259.190_92, 1.0)
         };
         let accent = if dark {
             oklcha(0.692303, 0.068296, 260.677, 1.0)
@@ -315,9 +315,10 @@ mod tests {
         let tokens = ThemeTokens::for_mode(Appearance::Light);
 
         assert_eq!(tokens.bg, oklcha(0.958, 0.004, 265.0, 1.0));
-        assert_eq!(tokens.card, oklcha(0.969953, 0.002872, 264.541_96, 1.0));
-        assert_eq!(tokens.sidebar, oklcha(0.964240, 0.004140, 271.369_2, 1.0));
-        assert_eq!(tokens.surface, oklcha(0.978932, 0.002865, 264.542_08, 1.0));
+        assert_eq!(tokens.card, tokens.bg);
+        assert_eq!(tokens.card_border, tokens.bg);
+        assert_eq!(tokens.sidebar, tokens.bg);
+        assert_eq!(tokens.surface, tokens.bg);
         assert!(!tokens.dark);
 
         let surfaces = [
@@ -330,13 +331,34 @@ mod tests {
         for surface in surfaces {
             assert!(contrast_ratio(tokens.text, surface) >= 4.5);
             assert!(contrast_ratio(tokens.text_secondary, surface) >= 4.5);
-            assert!(contrast_ratio(tokens.control_border, surface) >= 3.0);
+            assert!(
+                contrast_ratio(tokens.control_border, surface) >= 3.0,
+                "control border contrast is {:.3}",
+                contrast_ratio(tokens.control_border, surface),
+            );
             assert!(contrast_ratio(tokens.focus, surface) >= 3.0);
         }
 
-        assert!((contrast_ratio(tokens.bg, tokens.sidebar) - 1.018).abs() < 0.01);
-        assert!((contrast_ratio(tokens.bg, tokens.card) - 1.035).abs() < 0.01);
-        assert!((contrast_ratio(tokens.bg, tokens.surface) - 1.063).abs() < 0.01);
+        assert_eq!(contrast_ratio(tokens.bg, tokens.sidebar), 1.0);
+        assert_eq!(contrast_ratio(tokens.bg, tokens.card), 1.0);
+        assert_eq!(contrast_ratio(tokens.bg, tokens.surface), 1.0);
+    }
+
+    #[test]
+    fn light_workspace_planes_blend_without_weakening_interactive_outlines() {
+        let tokens = ThemeTokens::for_mode(Appearance::Light);
+
+        assert!(contrast_ratio(tokens.bg, tokens.sidebar) <= 1.01);
+        assert!(contrast_ratio(tokens.bg, tokens.card) <= 1.01);
+        assert!(contrast_ratio(tokens.bg, tokens.surface) <= 1.01);
+
+        for surface in [tokens.bg, tokens.sidebar, tokens.card, tokens.surface] {
+            assert!(contrast_ratio(tokens.text, surface) >= 4.5);
+            assert!(contrast_ratio(tokens.text_secondary, surface) >= 4.5);
+            assert!(contrast_ratio(tokens.control_border, surface) >= 3.0);
+            assert!(contrast_ratio(tokens.control_border, surface) <= 3.3);
+            assert!(contrast_ratio(tokens.focus, surface) >= 3.0);
+        }
     }
 
     fn contrast_ratio(first: Color, second: Color) -> f32 {

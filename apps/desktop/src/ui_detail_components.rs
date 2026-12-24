@@ -281,7 +281,7 @@ fn history_event_action(item: &FeedItem, state: &State, theme: ThemeTokens) -> O
                 .gap(7.0)
                 .center_y()
                 .radius(theme.radius.control)
-                .border(1.0, theme.separator)
+                .border(if theme.dark { 1.0 } else { 0.0 }, theme.separator)
                 .fill(theme.surface)
                 .hover_fill(theme.hover)
                 .hover_border(theme.focus)
@@ -298,7 +298,7 @@ fn history_event_action(item: &FeedItem, state: &State, theme: ThemeTokens) -> O
                 .child(
                     text("Load registered event detail")
                         .font(ACTION_TEXT)
-                        .color(theme.text),
+                        .color(if theme.dark { theme.text } else { theme.accent }),
                 ),
         )
     } else {
@@ -338,7 +338,7 @@ fn detail_open_action(item: &FeedItem, theme: ThemeTokens) -> Option<El> {
             .gap(8.0)
             .center_y()
             .radius(theme.radius.control)
-            .border(1.0, theme.separator)
+            .border(if theme.dark { 1.0 } else { 0.0 }, theme.separator)
             .fill(theme.surface)
             .hover_fill(theme.hover)
             .hover_border(theme.focus)

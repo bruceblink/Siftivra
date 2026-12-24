@@ -29,7 +29,8 @@ pub(crate) fn inspector_card(key: impl Into<String>, theme: ThemeTokens) -> El {
         .w_full()
         .min_w(0.0)
         .shrink()
-        .padding(theme.spacing.lg)
+        .px(if theme.dark { theme.spacing.lg } else { 0.0 })
+        .py(theme.spacing.lg)
         .gap(theme.spacing.sm)
         .radius(theme.radius.surface)
         .border(1.0, theme.card_border)
@@ -61,7 +62,7 @@ pub(crate) fn inspector_action(
         .gap(6.0)
         .center_y()
         .radius(theme.radius.control)
-        .border(1.0, theme.separator)
+        .border(if theme.dark { 1.0 } else { 0.0 }, theme.separator)
         .fill(if selected {
             theme.selected
         } else {
@@ -154,7 +155,8 @@ pub(crate) fn button(
         theme.text
     };
     let accessible_label = accessible_control_label(label.clone(), semantics);
-    el().key(key)
+    let mut button = el()
+        .key(key)
         .role("button")
         .label(accessible_label)
         .focusable(semantics.is_focusable())
@@ -164,7 +166,13 @@ pub(crate) fn button(
         .radius(theme.radius.control)
         .center()
         .fill(fill)
-        .child(text(label).color(text_color))
+        .child(text(label).color(text_color));
+    if !theme.dark && semantics.is_focusable() {
+        button = button
+            .border(1.0, theme.control_border)
+            .focus_ring(2.0, 2.0, theme.focus);
+    }
+    button
 }
 
 /// Build a compact icon-only control with an explicit accessible label.
@@ -192,7 +200,7 @@ pub(crate) fn icon_button(
         theme.text
     };
     let accessible_label = accessible_control_label(label, semantics);
-    row()
+    let mut button = row()
         .key(key)
         .role("button")
         .label(accessible_label)
@@ -203,7 +211,13 @@ pub(crate) fn icon_button(
         .radius(theme.radius.control)
         .center()
         .fill(fill)
-        .child(text(icon).color(text_color))
+        .child(text(icon).color(text_color));
+    if !theme.dark && semantics.is_focusable() {
+        button = button
+            .border(1.0, theme.control_border)
+            .focus_ring(2.0, 2.0, theme.focus);
+    }
+    button
 }
 
 /// Build a labelled single-line text input. Editing callbacks remain with the

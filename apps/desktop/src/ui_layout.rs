@@ -493,7 +493,7 @@ fn inspector_summaries(state: &State, items: &[FeedItem], theme: ThemeTokens) ->
             reading_summary(items, state, theme),
             summary_panel(items, theme),
         ]);
-    if state.workspace == Workspace::History {
+    if state.workspace == Workspace::History || !theme.dark {
         inspector_content_inset("inspector-summaries-inset", summaries)
     } else {
         summaries

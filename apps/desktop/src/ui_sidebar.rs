@@ -14,6 +14,14 @@ const SIDEBAR_LABEL_STYLE: TextStyle = TextStyle::new(12.0, 600.0);
 const SIDEBAR_BODY_STYLE: TextStyle = TextStyle::new(13.0, 400.0);
 const SIDEBAR_SMALL_STYLE: TextStyle = TextStyle::new(12.0, 400.0);
 
+fn navigation_focus(element: El, theme: ThemeTokens) -> El {
+    if theme.dark {
+        element
+    } else {
+        element.focus_ring(2.0, 2.0, theme.focus)
+    }
+}
+
 fn theme_toggle(state: &State, theme: ThemeTokens) -> El {
     let label = state.appearance.toggle_label();
     el().key("theme-toggle")
@@ -158,7 +166,7 @@ fn remote_action_button(
         .gap(if show_glyph { 7.0 } else { 0.0 })
         .center_y()
         .radius(theme.radius.control)
-        .border(1.0, theme.separator)
+        .border(if theme.dark { 1.0 } else { 0.0 }, theme.separator)
         .fill(theme.surface)
         .hover_fill(theme.hover)
         .hover_border(theme.focus)
@@ -239,7 +247,7 @@ fn remote_section(state: &State, theme: ThemeTokens, sidebar_width: f32) -> El {
     col()
         .key("remote-section")
         .w_full()
-        .padding(10.0)
+        .padding(if theme.dark { 10.0 } else { 0.0 })
         .gap(8.0)
         .radius(theme.radius.surface)
         .border(1.0, theme.card_border)
@@ -330,16 +338,21 @@ fn workspace_section(state: &State, theme: ThemeTokens) -> El {
                 .font(SIDEBAR_LABEL_STYLE)
                 .color(theme.text_secondary),
         )
-        .children([feed_nav, discover_nav, history_nav, reading_nav, hidden_nav])
+        .children(
+            [feed_nav, discover_nav, history_nav, reading_nav, hidden_nav]
+                .into_iter()
+                .map(|navigation| navigation_focus(navigation, theme)),
+        )
 }
 
 fn sources_section(state: &State, theme: ThemeTokens) -> El {
-    let source_buttons = std::iter::once(all_sources_button(state, theme)).chain(
-        state
-            .source_options
-            .iter()
-            .map(|source| source_button(source, state, theme)),
-    );
+    let source_buttons = std::iter::once(navigation_focus(all_sources_button(state, theme), theme))
+        .chain(
+            state
+                .source_options
+                .iter()
+                .map(|source| navigation_focus(source_button(source, state, theme), theme)),
+        );
     let source_list = col()
         .key("source-list")
         .w_full()
@@ -386,7 +399,7 @@ pub(super) fn sidebar(
     compact_height: bool,
     sidebar_width: f32,
 ) -> El {
-    col()
+    let mut sidebar = col()
         .key("workspace-sidebar")
         .w(sidebar_width)
         .shrink()
@@ -396,12 +409,17 @@ pub(super) fn sidebar(
         .px(12.0)
         .pb(12.0)
         .gap(if compact_height { 7.0 } else { 9.0 })
-        .border(1.0, theme.card_border)
         .fill(if theme.dark {
             theme.card
         } else {
             theme.sidebar
-        })
+        });
+    sidebar = if theme.dark {
+        sidebar.border(1.0, theme.card_border)
+    } else {
+        sidebar.border_sides([0.0, 1.0, 0.0, 0.0], theme.separator)
+    };
+    sidebar
         .child(brand_row(state, theme, sidebar_width))
         .child(search_field(state, theme))
         .child(sidebar_contents(
@@ -461,5 +479,35 @@ mod tests {
         });
         runtime.frame(0.0);
         assert_eq!(focused_key(&runtime).as_deref(), Some("global-search"));
+    }
+
+    #[test]
+    fn light_workspace_navigation_is_reachable_by_keyboard() {
+        fn view(state: &State, _: &mut Cx<State>) -> rune::El {
+            sidebar(state, ThemeTokens::for_mode(state.appearance), false, 200.0)
+        }
+
+        let state = State {
+            appearance: Appearance::Light,
+            ..State::default()
+        };
+        let mut runtime = Runtime::new(state, view, (200.0, 640.0), Env::new(true, 1.0));
+        runtime.frame(0.0);
+        runtime.set_full_keyboard_access(true);
+
+        for expected in ["theme-toggle", "global-search", "workspace-feed"] {
+            runtime.key(KeyEvent {
+                key: Key::Tab,
+                mods: Mods::default(),
+            });
+            runtime.frame(0.0);
+            assert_eq!(focused_key(&runtime).as_deref(), Some(expected));
+        }
+
+        assert!(runtime.elements().into_iter().any(|element| {
+            element.key.as_deref() == Some("workspace-feed")
+                && element.focus_visible
+                && element.focused
+        }));
     }
 }
