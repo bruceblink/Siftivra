@@ -8,7 +8,7 @@
 
 use siftivra_crawler::{
     CrawlLease, CrawlerHttpResponse, CrawlerOutcome, CrawlerScheduler, CrawlerState,
-    SchedulerError, SourceRegistry,
+    HackerNewsStoryIds, SchedulerError, SourceRegistry,
 };
 use std::sync::Arc;
 
@@ -176,6 +176,31 @@ impl CrawlerRuntime {
             }
         };
         self.finish(lease, &response, now_millis, next_cursor)
+    }
+
+    /// Fetches one approved topstories endpoint and validates its ordered IDs.
+    /// No article snapshot is committed by this operation.
+    pub fn run_hackernews_story_ids_once(
+        &mut self,
+        source_id: &str,
+        endpoint_id: &str,
+        now_millis: u64,
+        request_id: Option<CrawlerRequestId>,
+    ) -> Result<Result<HackerNewsStoryIds, Box<CrawlerOutcome>>, RuntimeError> {
+        let lease = self.start(source_id, endpoint_id, now_millis)?;
+        let response = match self
+            .getter
+            .get(request_id, lease.endpoint(), lease.validators())
+        {
+            Ok(response) => response,
+            Err(error) => {
+                self.cancel_lease(lease, now_millis)?;
+                return Err(RuntimeError::Transport(error));
+            }
+        };
+        self.scheduler
+            .finish_hackernews_story_ids(&self.registry, lease, &response, now_millis)
+            .map_err(RuntimeError::Scheduler)
     }
 
     /// Returns the accepted crawler state for one endpoint.

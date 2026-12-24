@@ -9,6 +9,7 @@ mod crawler_all_sources;
 mod crawler_batch;
 mod crawler_catalog;
 mod crawler_fixture;
+mod crawler_hackernews_discovery;
 mod crawler_opt_in;
 mod crawler_outcome;
 mod crawler_projection;
@@ -104,6 +105,10 @@ fn main() {
             ("mixed-language", State::mixed_language_scene),
             ("stale-fixture", State::stale_fixture_scene),
             ("crawler-all-sources", all_sources_scene),
+            (
+                "crawler-hackernews-discovery",
+                crawler_hackernews_discovery::scene,
+            ),
             ("crawler-opt-in-fixture", crawler_opt_in_fixture_scene),
             ("ui-gallery", gallery_scene),
         ],

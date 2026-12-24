@@ -28,6 +28,7 @@ pub(crate) struct CrawlerEndpointRequest {
 
 pub(crate) struct CrawlerRequestSpec {
     pub(crate) endpoints: Vec<CrawlerEndpointRequest>,
+    pub(crate) hackernews_discovery: bool,
     pub(crate) observed_at_millis: u64,
     pub(crate) previous_items: Vec<FeedItem>,
     pub(crate) retain_source_items: bool,
@@ -47,11 +48,21 @@ pub(crate) struct CrawlRequest {
 pub(crate) fn execute_request(request: CrawlRequest) -> Result<RemoteFeedResult, String> {
     let CrawlerRequestSpec {
         endpoints,
+        hackernews_discovery,
         observed_at_millis,
         previous_items,
         retain_source_items,
         cached_source_ids,
     } = request.spec;
+    if hackernews_discovery {
+        return crate::crawler_hackernews_discovery::execute_discovery(
+            endpoints,
+            request.endpoint_request_ids,
+            &request.cancelled,
+            previous_items,
+            observed_at_millis,
+        );
+    }
     let mut items = Vec::new();
     let mut source_counts = std::collections::BTreeMap::new();
     for endpoint in &endpoints {

@@ -21,6 +21,7 @@ const MAX_TRACKED_REQUESTS: usize = 3;
 /// The explicit synthetic scene keeps its endpoint definitions across refreshes.
 pub(crate) struct CrawlerFixture {
     endpoints: Vec<CrawlerEndpointRequest>,
+    hackernews_discovery: bool,
     observed_at_millis: u64,
     pending_source: Option<String>,
     pending_time_ms: Option<u64>,
@@ -34,6 +35,21 @@ impl State {
         endpoints: Vec<CrawlerEndpointRequest>,
         observed_at_millis: u64,
         select_first: bool,
+    ) {
+        self.install_crawler_fixture_with_discovery(
+            endpoints,
+            observed_at_millis,
+            select_first,
+            false,
+        );
+    }
+
+    pub(crate) fn install_crawler_fixture_with_discovery(
+        &mut self,
+        endpoints: Vec<CrawlerEndpointRequest>,
+        observed_at_millis: u64,
+        select_first: bool,
+        hackernews_discovery: bool,
     ) {
         self.clear_feed_new_items();
         self.select_feed_column(crate::state::FeedColumnFilter::All);
@@ -59,6 +75,7 @@ impl State {
             .collect();
         self.crawler_fixture = Some(CrawlerFixture {
             endpoints: endpoints.clone(),
+            hackernews_discovery,
             observed_at_millis,
             pending_source: None,
             pending_time_ms: None,
@@ -143,7 +160,16 @@ impl State {
             self.status = FeedStatus::CrawlerError("refresh sequence exhausted".to_owned());
             return;
         };
-        if endpoints.is_empty() || endpoints.len() > MAX_ENDPOINTS_PER_REFRESH {
+        let hackernews_discovery = self
+            .crawler_fixture
+            .as_ref()
+            .is_some_and(|fixture| fixture.hackernews_discovery);
+        let max_endpoints = if hackernews_discovery {
+            crate::crawler_hackernews_discovery::MAX_REGISTERED_ENDPOINTS
+        } else {
+            MAX_ENDPOINTS_PER_REFRESH
+        };
+        if endpoints.is_empty() || endpoints.len() > max_endpoints {
             self.crawler_refresh.settle(ticket);
             self.status = FeedStatus::CrawlerError(
                 "crawler endpoint count is outside the batch limit".to_owned(),
@@ -172,6 +198,7 @@ impl State {
             .expect("crawler worker was started");
         let spec = CrawlerRequestSpec {
             endpoints,
+            hackernews_discovery,
             observed_at_millis,
             previous_items: self.crawler_fixture.as_ref().map_or_else(
                 || self.feed_items.clone(),

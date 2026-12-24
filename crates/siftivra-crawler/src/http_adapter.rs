@@ -14,8 +14,11 @@ use crate::{
     PARSER_VERSION, parse_feed, parse_github, parse_hackernews,
 };
 
+#[path = "http_adapter_discovery.rs"]
+pub(crate) mod discovery;
 #[path = "http_adapter_policy.rs"]
 mod policy;
+use discovery::validate_response_envelope;
 pub use policy::EndpointError;
 use policy::{ParsedUrl, is_private_host, normalize_host, parse_url, validate_identifier};
 
@@ -34,6 +37,7 @@ pub enum CrawlerSourceKind {
     Rss,
     Atom,
     HackerNews,
+    HackerNewsTopStories,
     GitHubReleaseApi,
     GitHubCommitApi,
     GitHubReleaseAtom,
@@ -46,6 +50,7 @@ impl CrawlerSourceKind {
         match self {
             Self::Rss | Self::Atom => PARSER_VERSION,
             Self::HackerNews => HACKERNEWS_PARSER_VERSION,
+            Self::HackerNewsTopStories => crate::HACKERNEWS_STORY_IDS_PARSER_VERSION,
             Self::GitHubReleaseApi => crate::GITHUB_RELEASE_API_PARSER_VERSION,
             Self::GitHubCommitApi => crate::GITHUB_COMMIT_API_PARSER_VERSION,
             Self::GitHubReleaseAtom => crate::GITHUB_RELEASE_ATOM_PARSER_VERSION,
@@ -65,6 +70,7 @@ impl CrawlerSourceKind {
                 ensure_feed_format(parse_feed(source_id, body, limits)?, FeedFormat::Atom)
             }
             Self::HackerNews => parse_hackernews(source_id, body, limits),
+            Self::HackerNewsTopStories => Err(CrawlError::UnsupportedFormat),
             Self::GitHubReleaseApi => {
                 parse_github(source_id, body, limits, GitHubFeedKind::ReleaseApi)
             }
@@ -435,38 +441,10 @@ pub fn apply_response(
     next_cursor: Option<&str>,
 ) -> CrawlerOutcome {
     state.last_attempt_at_millis = Some(observed_at_millis);
-    match response.transport {
-        TransportStatus::Complete => {}
-        TransportStatus::Timeout => {
-            return CrawlerOutcome::Unreachable {
-                reason: UnreachableReason::Timeout,
-            };
-        }
-        TransportStatus::Cancelled => {
-            return CrawlerOutcome::Unreachable {
-                reason: UnreachableReason::Cancelled,
-            };
-        }
-        TransportStatus::ConnectionFailed => {
-            return CrawlerOutcome::Unreachable {
-                reason: UnreachableReason::ConnectionFailed,
-            };
-        }
+    if let Some(outcome) = validate_response_envelope(endpoint, response) {
+        return outcome;
     }
-    if let Err(reason) = validate_response_urls(endpoint, response) {
-        return CrawlerOutcome::RedirectRejected { reason };
-    }
-    if response.body.len() > endpoint.request_policy.max_response_bytes {
-        return CrawlerOutcome::BodyTooLarge {
-            actual: response.body.len(),
-            max: endpoint.request_policy.max_response_bytes,
-        };
-    }
-    let Some(status) = response.status else {
-        return CrawlerOutcome::InvalidResponse {
-            reason: ResponseRejection::MissingStatus,
-        };
-    };
+    let status = response.status.expect("validated response has a status");
     match status {
         200..=299 => match parse_response(endpoint, response) {
             Ok(batch) => commit_success(
@@ -525,7 +503,15 @@ fn parse_response(
     endpoint: &CrawlerEndpoint,
     response: &CrawlerHttpResponse,
 ) -> Result<CrawlBatch, CrawlError> {
-    let limits = CrawlLimits {
+    endpoint.kind.parse(
+        &endpoint.source_id,
+        &response.body,
+        endpoint_limits(endpoint),
+    )
+}
+
+fn endpoint_limits(endpoint: &CrawlerEndpoint) -> CrawlLimits {
+    CrawlLimits {
         max_bytes: endpoint
             .parser_limits
             .max_bytes
@@ -536,10 +522,7 @@ fn parse_response(
             .min(endpoint.request_policy.max_items),
         max_text_utf16: endpoint.parser_limits.max_text_utf16,
         max_depth: endpoint.parser_limits.max_depth,
-    };
-    endpoint
-        .kind
-        .parse(&endpoint.source_id, &response.body, limits)
+    }
 }
 
 fn merge_validators(

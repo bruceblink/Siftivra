@@ -179,6 +179,36 @@ impl CrawlerScheduler {
         observed_at_millis: u64,
         next_cursor: Option<&str>,
     ) -> Result<CrawlerOutcome, SchedulerError> {
+        self.finish_with(registry, lease, observed_at_millis, |endpoint, state| {
+            apply_response(endpoint, response, state, observed_at_millis, next_cursor)
+        })
+    }
+
+    /// Completes a topstories request under the same lease and registry checks.
+    pub fn finish_hackernews_story_ids(
+        &mut self,
+        registry: &SourceRegistry,
+        lease: CrawlLease,
+        response: &CrawlerHttpResponse,
+        observed_at_millis: u64,
+    ) -> Result<Result<crate::HackerNewsStoryIds, Box<CrawlerOutcome>>, SchedulerError> {
+        self.finish_with(registry, lease, observed_at_millis, |endpoint, state| {
+            crate::http_adapter::discovery::apply_hackernews_story_ids_response(
+                endpoint,
+                response,
+                state,
+                observed_at_millis,
+            )
+        })
+    }
+
+    fn finish_with<T>(
+        &mut self,
+        registry: &SourceRegistry,
+        lease: CrawlLease,
+        observed_at_millis: u64,
+        apply: impl FnOnce(&CrawlerEndpoint, &mut CrawlerState) -> T,
+    ) -> Result<T, SchedulerError> {
         if let Err(error) = self.revalidate_lease(registry, &lease, observed_at_millis) {
             if let Some(scheduled) = self.endpoints.get_mut(&lease.key)
                 && scheduled.in_flight
@@ -189,13 +219,7 @@ impl CrawlerScheduler {
             return Err(error);
         }
         let scheduled = self.current_lease_mut(&lease)?;
-        let outcome = apply_response(
-            &scheduled.endpoint,
-            response,
-            &mut scheduled.state,
-            observed_at_millis,
-            next_cursor,
-        );
+        let outcome = apply(&scheduled.endpoint, &mut scheduled.state);
         scheduled.in_flight = false;
         let retry_after = next_allowed_at(
             observed_at_millis,
