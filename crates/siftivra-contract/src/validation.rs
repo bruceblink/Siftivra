@@ -286,9 +286,14 @@ impl SourceBatchResponse {
             && expected_types.is_empty();
         let minimum_requested_source_count =
             returned_source_ids.len() + missing_explicit_source_count;
+        let requested_source_count_mismatch = if explicit_source_scope {
+            self.meta.requested_source_count != expected_source_ids.len()
+        } else {
+            self.meta.requested_source_count < minimum_requested_source_count
+        };
         if (explicit_source_scope && !returned_source_ids.is_subset(&expected_source_ids))
             || has_undocumented_missing_source
-            || self.meta.requested_source_count < minimum_requested_source_count
+            || requested_source_count_mismatch
             || expected_columns != returned_columns
             || expected_types != returned_types
             || normalized_filter_since(request.since.as_ref()) != self.meta.filters.since
