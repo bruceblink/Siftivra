@@ -1,13 +1,33 @@
 use super::*;
 use crate::feed::SourceCatalog;
 
+#[cfg(test)]
+mod batch_failure_tests;
+
 impl State {
+    /// A failed batch belongs to its request scope. Discard its diagnostics
+    /// when that scope changes, including the status saved during a retry.
+    pub(crate) fn clear_remote_batch_failure(&mut self) {
+        if matches!(self.status, FeedStatus::RemoteBatchError { .. }) {
+            self.status = FeedStatus::RemoteRefreshRequired;
+        }
+        if matches!(
+            self.remote_previous_status,
+            Some(FeedStatus::RemoteBatchError { .. })
+        ) {
+            self.remote_previous_status = Some(FeedStatus::RemoteRefreshRequired);
+        }
+    }
+
     pub(in crate::state) fn apply_node_feed(
         &mut self,
         base_url: String,
         selected_source: String,
         time_range: crate::state::FeedTimeRange,
-        result: Result<crate::state::node_remote::NodeFeed, String>,
+        result: Result<
+            crate::state::node_remote::NodeFeed,
+            crate::state::node_remote::NodeFeedError,
+        >,
     ) {
         if !self.remote_feed_scope_matches(&base_url, &selected_source, time_range) {
             self.status =
@@ -18,7 +38,14 @@ impl State {
             Ok(data) => data,
             Err(error) => {
                 self.retain_visible_feed_on_failure();
-                self.status = FeedStatus::RemoteError(error);
+                self.status = match error {
+                    crate::state::node_remote::NodeFeedError::Request(message) => {
+                        FeedStatus::RemoteError(message)
+                    }
+                    crate::state::node_remote::NodeFeedError::Batch { node, failure } => {
+                        FeedStatus::RemoteBatchError { node, failure }
+                    }
+                };
                 return;
             }
         };

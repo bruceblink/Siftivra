@@ -22,6 +22,7 @@ impl State {
                     .unwrap_or(FeedStatus::Idle);
             }
         }
+        self.clear_remote_batch_failure();
         if self.crawler_fixture.is_some() && self.status == FeedStatus::CrawlerLoading {
             self.cancel_crawler_refresh();
         }

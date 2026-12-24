@@ -84,7 +84,7 @@ pub(crate) enum RemotePayload {
         base_url: String,
         selected_source: String,
         time_range: FeedTimeRange,
-        result: Result<node_remote::NodeFeed, String>,
+        result: Result<node_remote::NodeFeed, node_remote::NodeFeedError>,
     },
     NodeSources {
         base_url: String,

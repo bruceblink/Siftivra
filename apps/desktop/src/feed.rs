@@ -254,6 +254,11 @@ pub(crate) enum FeedStatus {
     RemoteRefreshed,
     RemoteNoSources,
     RemoteError(String),
+    RemoteRefreshRequired,
+    RemoteBatchError {
+        node: siftivra_api::RemoteNodeIdentity,
+        failure: crate::remote_feed_result::BatchFailure,
+    },
     RemoteDegraded(crate::remote_feed_result::RemoteDegradedState),
     RemoteSourcesLoading,
     RemoteSourcesRefreshed,
@@ -283,6 +288,12 @@ impl FeedStatus {
             Self::RemoteRefreshed => "Remote service refreshed.".to_owned(),
             Self::RemoteNoSources => "No enabled sources for the selected service.".to_owned(),
             Self::RemoteError(error) => format!("Remote error: {error}"),
+            Self::RemoteRefreshRequired => {
+                "Request settings changed. Refresh to load the selected Feed.".to_owned()
+            }
+            Self::RemoteBatchError { failure, .. } => {
+                format!("Remote error: {}", failure.summary())
+            }
             Self::RemoteDegraded(degraded) => degraded.label(),
             Self::RemoteSourcesLoading => "Discovering remote sources…".to_owned(),
             Self::RemoteSourcesRefreshed => "Remote source catalog refreshed.".to_owned(),

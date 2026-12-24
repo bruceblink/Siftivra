@@ -219,7 +219,8 @@ fn remote_opt_in_controls(state: &State, theme: ThemeTokens, sidebar_width: f32)
     .fill(theme.bg)
     .focus_visible_within_ring(1.0, 0.0, theme.focus)
     .color(theme.text)
-    .on_edit(|state: &mut State| &mut state.remote_base_url);
+    .on_edit(|state: &mut State| &mut state.remote_base_url)
+    .on_input_change(|state: &mut State, _| state.clear_remote_batch_failure());
     col()
         .key("remote-opt-in-controls")
         .w_full()

@@ -19,15 +19,27 @@ enum PageAction {
 /// Provides the complete service diagnostics in bounded, keyboard-accessible
 /// pages. The compact status notice remains a summary.
 pub(super) fn panel(state: &State, theme: ThemeTokens) -> Option<El> {
-    let FeedStatus::RemoteDegraded(degraded) = &state.status else {
-        return None;
+    let (page, node_label) = match &state.status {
+        FeedStatus::RemoteDegraded(degraded) => (degraded.diagnostics(), None),
+        FeedStatus::RemoteBatchError { node, failure } => (
+            failure.diagnostics(),
+            Some(format!("Requested node · {}", node.node_id())),
+        ),
+        _ => return None,
     };
-    let page = degraded.diagnostics();
     let mut panel = inspector_card("source-diagnostics", theme).child(
         text("Source diagnostics")
             .font(TextStyle::new(14.0, 600.0))
             .color(theme.text),
     );
+    if let Some(label) = node_label {
+        panel = panel.child(
+            text(label.clone())
+                .label(label)
+                .font(DETAIL_STYLE)
+                .color(theme.text_secondary),
+        );
+    }
     if page.entries.is_empty() {
         panel = panel.child(
             text("The service returned no source details.")
@@ -92,14 +104,26 @@ fn page_controls(index: usize, count: usize, position: &str, theme: ThemeTokens)
 }
 
 fn change_page(state: &mut State, action: PageAction) {
-    let FeedStatus::RemoteDegraded(degraded) = &mut state.status else {
-        return;
+    let (index, count) = match &state.status {
+        FeedStatus::RemoteDegraded(degraded) => {
+            let page = degraded.diagnostics();
+            (page.index, page.count)
+        }
+        FeedStatus::RemoteBatchError { failure, .. } => {
+            let page = failure.diagnostics();
+            (page.index, page.count)
+        }
+        _ => return,
     };
-    let page = degraded.diagnostics();
-    degraded.diagnostic_page = match action {
+    let next = match action {
         PageAction::First => 0,
-        PageAction::Previous => page.index.saturating_sub(1),
-        PageAction::Next => (page.index + 1).min(page.count - 1),
-        PageAction::Last => page.count - 1,
+        PageAction::Previous => index.saturating_sub(1),
+        PageAction::Next => (index + 1).min(count - 1),
+        PageAction::Last => count - 1,
     };
+    match &mut state.status {
+        FeedStatus::RemoteDegraded(degraded) => degraded.diagnostic_page = next,
+        FeedStatus::RemoteBatchError { failure, .. } => failure.diagnostic_page = next,
+        _ => {}
+    }
 }

@@ -11,6 +11,8 @@ use super::{REMOTE_FEED_REQUEST_ID, load_remote_items_for_sources_with_transport
 use crate::remote_feed_result::RemoteFeedResult;
 
 mod diagnostic_ui_tests;
+mod failed_batch_state_tests;
+mod failed_batch_tests;
 mod selected_scope_tests;
 
 #[derive(Clone, Copy)]
@@ -24,6 +26,7 @@ enum Reply {
     Stale,
     Failure,
     Invalid,
+    Disconnect,
     Shared,
 }
 
@@ -125,6 +128,9 @@ fn response(sources: &[String], reply: Reply) -> Value {
 }
 
 fn write_response(mut stream: TcpStream, sources: &[String], reply: Reply) {
+    if matches!(reply, Reply::Disconnect) {
+        return;
+    }
     if matches!(reply, Reply::Failure) {
         stream
             .write_all(
@@ -134,7 +140,7 @@ fn write_response(mut stream: TcpStream, sources: &[String], reply: Reply) {
         return;
     }
     let body = if matches!(reply, Reply::Invalid) {
-        b"{}".to_vec()
+        b"{\"private-response-value\"".to_vec()
     } else {
         serde_json::to_vec(&response(sources, reply)).unwrap()
     };
@@ -146,6 +152,17 @@ fn run(
     sources: &[String],
     replies: Vec<Reply>,
 ) -> (Result<RemoteFeedResult, String>, Vec<Vec<String>>) {
+    let (result, requests) = run_detailed(sources, replies);
+    (result.map_err(|error| error.to_string()), requests)
+}
+
+fn run_detailed(
+    sources: &[String],
+    replies: Vec<Reply>,
+) -> (
+    Result<RemoteFeedResult, crate::remote_feed_result::FeedLoadError>,
+    Vec<Vec<String>>,
+) {
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let address = listener.local_addr().unwrap();
     let server = thread::spawn(move || {
@@ -159,9 +176,10 @@ fn run(
             })
             .collect::<Vec<_>>()
     });
-    let result = load_remote_items_for_sources_with_transport(
+    let result = super::load_remote_items_for_sources_since_with_transport(
         &format!("http://{address}"),
         sources,
+        None,
         &mut UreqTransport::new(),
     );
     (result, server.join().unwrap())

@@ -12,12 +12,32 @@ use crate::feed::{
     load_remote_items_for_sources_since_with_transport,
 };
 use crate::history_event::{HistoryEventLoadError, load_remote_history_event_with_transport};
-use crate::remote_feed_result::RemoteFeedResult;
+use crate::remote_feed_result::{BatchFailure, FeedLoadError, RemoteFeedResult};
 
 pub(crate) struct NodeFeed {
     pub(crate) node: RemoteNodeIdentity,
     pub(crate) catalog: Option<SourceCatalog>,
     pub(crate) result: RemoteFeedResult,
+}
+
+pub(crate) enum NodeFeedError {
+    Request(String),
+    Batch {
+        node: RemoteNodeIdentity,
+        failure: BatchFailure,
+    },
+}
+
+impl From<String> for NodeFeedError {
+    fn from(message: String) -> Self {
+        Self::Request(message)
+    }
+}
+
+impl From<&str> for NodeFeedError {
+    fn from(message: &str) -> Self {
+        Self::Request(message.to_owned())
+    }
 }
 
 pub(crate) fn discover(
@@ -38,7 +58,7 @@ pub(super) fn load_feed(
     source_ids: Vec<String>,
     since_ms: Option<u64>,
     transport: &mut UreqTransport,
-) -> Result<NodeFeed, String> {
+) -> Result<NodeFeed, NodeFeedError> {
     let discovered = discover(request_id, endpoint, transport)?;
     let node = discovered.identity().clone();
     let catalog = if known_directory.as_ref() == Some(&node) {
@@ -77,7 +97,14 @@ pub(super) fn load_feed(
             &ids,
             since_ms,
             transport,
-        )?
+        )
+        .map_err(|error| match error {
+            FeedLoadError::Request(message) => NodeFeedError::Request(message),
+            FeedLoadError::Batch(failure) => NodeFeedError::Batch {
+                node: node.clone(),
+                failure,
+            },
+        })?
     };
     Ok(NodeFeed {
         node,

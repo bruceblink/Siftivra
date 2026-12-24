@@ -3,7 +3,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use siftivra_contract::ApiError;
 use siftivra_core::feed::FeedItem;
 
+mod batch_failure;
 mod diagnostics;
+
+pub(crate) use batch_failure::{BatchFailure, FeedLoadError};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct RemoteErrorDetail {

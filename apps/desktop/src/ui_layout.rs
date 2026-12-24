@@ -72,6 +72,7 @@ fn status_notice_label(state: &State) -> Option<(&'static str, String)> {
         FeedStatus::HistoryLoading | FeedStatus::HistoryEventLoading => "Loading",
         FeedStatus::Error(_) | FeedStatus::CrawlerError(_) => "Error",
         FeedStatus::RemoteError(_)
+        | FeedStatus::RemoteBatchError { .. }
         | FeedStatus::RemoteSourcesError(_)
         | FeedStatus::HistoryError(_)
         | FeedStatus::HistoryEventError(_) => "Error",
@@ -87,6 +88,14 @@ fn status_notice_label(state: &State) -> Option<(&'static str, String)> {
     };
     let message = match &state.status {
         FeedStatus::RemoteDegraded(degraded) => degraded.notice_label(!state.feed_items.is_empty()),
+        FeedStatus::RemoteBatchError { failure, .. } => {
+            let retained = if state.feed_items.is_empty() {
+                "no previous Feed was available"
+            } else {
+                "previous Feed retained"
+            };
+            format!("{} · {retained}", failure.summary())
+        }
         _ => status_message(state),
     };
     Some((category, message))
@@ -167,9 +176,10 @@ fn empty_state_label(state: &State) -> Option<&'static str> {
             (Workspace::Feed | Workspace::Discover, FeedStatus::RemoteNoSources) => Some(
                 "No enabled sources are available for this service. Discover sources again after the service enables a source.",
             ),
-            (Workspace::Feed | Workspace::Discover, FeedStatus::RemoteError(_)) => {
-                Some("No earlier articles are available while the service request is failing.")
-            }
+            (
+                Workspace::Feed | Workspace::Discover,
+                FeedStatus::RemoteError(_) | FeedStatus::RemoteBatchError { .. },
+            ) => Some("No earlier articles are available while the service request is failing."),
             (Workspace::Feed | Workspace::Discover, FeedStatus::RemoteDegraded(_)) => {
                 Some("The service returned a partial response. No earlier articles are available.")
             }
