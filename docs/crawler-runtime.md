@@ -54,7 +54,7 @@ worker 在线程中运行 `CrawlerRuntime::run_once`，再调用 `outcome_to_fee
 
 运行环境为 macOS ARM64 和 Rust `1.100.1`。完整 workspace 测试为 `454/454`。desktop 测试为 `285/285`。格式检查、workspace strict Clippy 和 desktop strict Clippy 均通过。crawler opt-in 定向测试为 `6/6`，Rune headless 退出 hook 定向测试为 `3/3`。
 
-本阶段只验收单源合成 RSS 采集和 Feed 显示。其他来源采集策略、真实来源授权、持久化健康状态、Outbox、真实 TLS/DNS、生产配额和原生窗口退出不在本阶段范围。新代码的候选 commit SHA 待主会话提交后补录。
+本阶段只验收单源合成 RSS 采集和 Feed 显示。其他来源采集策略、真实来源授权、持久化健康状态、Outbox、真实 TLS/DNS、生产配额和原生窗口退出不在本阶段范围。候选 commit SHA 为 `400ffeffc04891e263dd6b1543b3377640788a2d`。
 
 ## 本地回归
 

@@ -134,11 +134,13 @@ UI 窗口控件修复候选为 `d144cce45f8af971640a43e6a4c3139abeffb3ef`，PR `
 
 ### 合成 RSS 后台采集进入 Feed（2026-12-24）
 
+本阶段主线以数据源采集和 Feed 展示为核心闭环。优先完成来源配置与采集、解析和接口响应校验、Feed 映射，以及刷新、合法空结果和失败时保留旧 Feed 的语义。Outbox 和持久化增强等辅助能力继续按各自独立计划推进，不作为本核心闭环的前置条件。本优先级说明不取消其他计划，也不降低既有 S2 或其他验收门槛。
+
 - `crawler-opt-in-fixture` 现在为合成 RSS endpoint 创建 approved+explicit-opt-in `SourceRegistry`，再通过 `CrawlerRuntime::from_registry_with_getter` 注入本地只读 GET。只有这个场景使用注入 getter。默认 `refreshed` 和 `crawler-all-sources` 场景保持原行为。
 - `State` 持有独立的 `CrawlerWorker`。一个 worker 线程串行运行 `CrawlerRuntime::run_once`、解析、contract 校验、core Feed 映射和 `FeedItem` 构造。命令与结果通道各有一个槽位。State 最多跟踪三项请求控制。队列满时显示错误并保留现有 Feed。Rune poll 只尝试读取结果，不运行网络或解析，也不 join。
 - 合法 RSS 替换 Feed。合法空响应清空 Feed。HTTP 与解析失败保留旧 Feed。取消请求只表达协作取消。测试 mock 不支持中断时，`RefreshGate` 仍会拒绝旧结果。
 - `on_quit_cleanup` 在后台清理线程等待 worker 终态，再 join 并完成 Rune token。两秒内未到终态时报告 `Unreaped`，进程级固定容量 supervisor 保留句柄。SessionEnd 不等待 UI。L1 Rune headless 测试实触发 cleanup hook，验证 Reaped 和 Unreaped 两种结果。真实窗口退出仍是 `NOT_RUN`。
-- 定向测试中，crawler opt-in worker 为 `6/6`，Rune `App::headless_runtime` 退出清理为 `3/3`。完整回归在 macOS ARM64、Rust `1.100.1` 通过。`cargo fmt --all -- --check`、workspace strict Clippy 和 desktop strict Clippy 均通过。workspace tests 为 `454/454`，desktop tests 为 `285/285`。候选 commit SHA 待主会话提交后补录。
+- 定向测试中，crawler opt-in worker 为 `6/6`，Rune `App::headless_runtime` 退出清理为 `3/3`。完整回归在 macOS ARM64、Rust `1.100.1` 通过。`cargo fmt --all -- --check`、workspace strict Clippy 和 desktop strict Clippy 均通过。workspace tests 为 `454/454`，desktop tests 为 `285/285`。候选 commit SHA 为 `400ffeffc04891e263dd6b1543b3377640788a2d`。
 - 本切片不推进 Outbox、阅读状态跨进程恢复、真实来源授权、来源目录持久化、生产配额、真实 TLS/DNS 或原生窗口验收。
 
 ### Rune UI 第一批 OpenCode 风格重构增量（2026-12-22）
