@@ -59,6 +59,19 @@ fn history_scope(query: &str) -> HistorySearchScope {
     .expect("valid history scope")
 }
 
+fn assert_history_snapshots_preserved(storage: &Storage, scopes: &[HistorySearchScope]) {
+    for scope in scopes {
+        assert_eq!(
+            storage
+                .get_history_search_snapshot(scope)
+                .unwrap()
+                .unwrap()
+                .payload,
+            b"other history cache"
+        );
+    }
+}
+
 #[test]
 fn schema_v1_migrates_and_preserves_existing_rows() {
     let database = TempDatabase::new();
@@ -370,5 +383,117 @@ fn history_search_snapshot_expiration_is_scoped_and_reopen_stable() {
             .get_history_search_snapshot(&fresh)
             .unwrap()
             .is_none()
+    );
+}
+
+#[test]
+fn snapshot_removal_is_scoped_and_preserves_reading_states_after_reopen() {
+    let database = TempDatabase::new();
+    let cache_scope = scope("feed");
+    let other_cache_scope = scope("other-feed");
+    let target_history_scope = history_scope("rust");
+    let source_only_scope = HistorySearchScope::new(
+        HistorySearchScopeInput::new("node", "v1", "account", "profile", "rust", 30)
+            .with_source_key("rust-blog"),
+    )
+    .unwrap();
+    let since_only_scope = HistorySearchScope::new(
+        HistorySearchScopeInput::new("node", "v1", "account", "profile", "rust", 30)
+            .with_since_key("1700000000000"),
+    )
+    .unwrap();
+    let neighboring_history_scopes = [source_only_scope, since_only_scope];
+
+    let mut storage = Storage::open(&database.path).unwrap();
+    storage
+        .put_cache_snapshot(&cache_scope, 10, b"feed cache", true)
+        .unwrap();
+    storage
+        .put_cache_snapshot(&other_cache_scope, 20, b"other feed cache", true)
+        .unwrap();
+    storage
+        .put_history_search_snapshot(&target_history_scope, 30, b"history cache", true)
+        .unwrap();
+    for neighbor in &neighboring_history_scopes {
+        storage
+            .put_history_search_snapshot(neighbor, 40, b"other history cache", true)
+            .unwrap();
+    }
+    storage
+        .set_reading_state(&cache_scope, "article-saved", ReadingStatus::Saved, 50)
+        .unwrap();
+    storage
+        .set_reading_state(&cache_scope, "article-read", ReadingStatus::Read, 60)
+        .unwrap();
+    storage
+        .set_reading_state(&cache_scope, "article-hidden", ReadingStatus::Hidden, 70)
+        .unwrap();
+
+    assert!(storage.remove_cache_snapshot(&cache_scope).unwrap());
+    assert!(!storage.remove_cache_snapshot(&cache_scope).unwrap());
+    assert!(storage.get_cache_snapshot(&cache_scope).unwrap().is_none());
+    assert_eq!(
+        storage
+            .get_cache_snapshot(&other_cache_scope)
+            .unwrap()
+            .unwrap()
+            .payload,
+        b"other feed cache"
+    );
+    assert_history_snapshots_preserved(&storage, &neighboring_history_scopes);
+
+    assert!(
+        storage
+            .remove_history_search_snapshot(&target_history_scope)
+            .unwrap()
+    );
+    assert!(
+        !storage
+            .remove_history_search_snapshot(&target_history_scope)
+            .unwrap()
+    );
+    assert!(
+        storage
+            .get_history_search_snapshot(&target_history_scope)
+            .unwrap()
+            .is_none()
+    );
+    assert_history_snapshots_preserved(&storage, &neighboring_history_scopes);
+
+    drop(storage);
+    let reopened = Storage::open(&database.path).unwrap();
+    assert!(reopened.get_cache_snapshot(&cache_scope).unwrap().is_none());
+    assert_eq!(
+        reopened
+            .get_cache_snapshot(&other_cache_scope)
+            .unwrap()
+            .unwrap()
+            .payload,
+        b"other feed cache"
+    );
+    assert!(
+        reopened
+            .get_history_search_snapshot(&target_history_scope)
+            .unwrap()
+            .is_none()
+    );
+    assert_history_snapshots_preserved(&reopened, &neighboring_history_scopes);
+    assert_eq!(
+        reopened
+            .get_reading_state(&cache_scope, "article-saved")
+            .unwrap(),
+        ReadingStatus::Saved
+    );
+    assert_eq!(
+        reopened
+            .get_reading_state(&cache_scope, "article-read")
+            .unwrap(),
+        ReadingStatus::Read
+    );
+    assert_eq!(
+        reopened
+            .get_reading_state(&cache_scope, "article-hidden")
+            .unwrap(),
+        ReadingStatus::Hidden
     );
 }
