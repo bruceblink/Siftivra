@@ -79,9 +79,11 @@ fn column_catalog(mode: usize) -> Value {
     let mut catalog: Value = serde_json::from_slice(&source_directory::catalog()).unwrap();
     let mut first = catalog["data"]["sources"][0].clone();
     first["id"] = json!("source-a");
+    first["type"] = json!("normal");
     first["column"] = json!("tech");
     let mut second = first.clone();
     second["id"] = json!("source-z");
+    second["type"] = json!("hottest");
     second["column"] = json!("world");
     if mode == 19 {
         second["column"] = json!("tech");

@@ -17,6 +17,7 @@ pub struct CatalogSource {
     pub disabled: bool,
     pub column: Option<String>,
     pub column_name: Option<String>,
+    pub source_type: String,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -82,6 +83,7 @@ impl From<SourcesData> for SourceCatalog {
                     disabled: source.disabled,
                     column: source.column,
                     column_name: source.column_name,
+                    source_type: source.source_type,
                 })
                 .collect(),
             columns: data.columns,

@@ -38,6 +38,9 @@ mod feed_scroll;
 mod feed_time;
 #[cfg(test)]
 mod feed_time_tests;
+mod feed_type;
+#[cfg(test)]
+mod feed_type_tests;
 pub(crate) mod node_remote;
 mod quit_guard;
 mod reading_scope;
@@ -61,6 +64,7 @@ pub(crate) use feed_column::FeedColumnFilter;
 pub(crate) use feed_column::FeedColumnIndex;
 pub(crate) use feed_time::FeedTimeRange;
 use feed_time::current_time_ms;
+pub(crate) use feed_type::{FeedTypeFilter, FeedTypeIndex};
 pub(crate) use quit_guard::on_window_close;
 pub(crate) use quit_guard::{PendingQuitAction, PendingQuitState, on_quit_request_with_reason};
 pub(crate) use reading_scope::node_reading_scope;
@@ -188,6 +192,8 @@ pub(crate) struct State {
     pub(crate) feed_time_range: FeedTimeRange,
     pub(crate) feed_column_filter: FeedColumnFilter,
     pub(crate) feed_column_menu_open: bool,
+    pub(crate) feed_type_filter: FeedTypeFilter,
+    pub(crate) feed_type_menu_open: bool,
     pub(crate) displayed_feed_time_range: Option<FeedTimeRange>,
     /// Dedicated offline component gallery mode. The default workbench keeps
     /// this false, so gallery rendering never starts business IO or changes
@@ -449,6 +455,7 @@ impl State {
                 let (mut items, status) = apply_fixture_result(&self.feed_items, result);
                 if matches!(status, FeedStatus::Refreshed) {
                     self.select_feed_column(FeedColumnFilter::All);
+                    self.select_feed_type(FeedTypeFilter::All);
                     self.use_local_reading_scope();
                     items = self.filter_fixture_time(items, current_time_ms() as u64);
                     self.displayed_feed_time_range = Some(self.feed_time_range);

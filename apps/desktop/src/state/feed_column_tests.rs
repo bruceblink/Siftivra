@@ -12,6 +12,7 @@ fn source(id: &str, column: Option<&str>) -> CatalogSource {
         disabled: false,
         column: column.map(str::to_owned),
         column_name: None,
+        source_type: "normal".into(),
     }
 }
 

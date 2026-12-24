@@ -43,6 +43,13 @@ pub(crate) fn next_selected_item(
 }
 
 pub(crate) fn on_key(state: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
+    if matches!(&event.key, Key::Escape)
+        && (state.feed_column_menu_open || state.feed_type_menu_open)
+    {
+        state.feed_column_menu_open = false;
+        state.feed_type_menu_open = false;
+        return true;
+    }
     // Rune dispatches text editing before the application-level key handler.
     // Keep that focus boundary explicit so an input field never turns an
     // editing key into row navigation or an external-link action.

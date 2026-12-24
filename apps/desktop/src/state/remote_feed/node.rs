@@ -74,6 +74,7 @@ impl State {
         ) {
             if self.remote_feed_node.as_ref() != Some(&data.node) {
                 self.select_feed_column(crate::state::FeedColumnFilter::All);
+                self.select_feed_type(crate::state::FeedTypeFilter::All);
             }
             self.displayed_source_catalog = self
                 .remote_source_catalog

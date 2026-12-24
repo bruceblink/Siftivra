@@ -1,17 +1,17 @@
-use rune::{El, ScrollSpec, col, text, tok};
+use rune::{El, ScrollSpec, col, row, text, tok};
 
 use crate::design_system::ThemeTokens;
 use crate::state::{FeedColumnFilter, State};
 use crate::ui_kit::{ControlSemantics, button};
 
-/// The choices filter the loaded snapshot and never start a request.
-pub(super) fn toolbar(state: &State, theme: ThemeTokens) -> El {
+/// Group the two local filters and keep their menus below the controls.
+pub(super) fn toolbar(state: &State, theme: ThemeTokens, stack_rows: bool) -> El {
     let options = state.feed_column_options();
     let selected_label = options
         .iter()
         .find(|(filter, _)| filter == &state.feed_column_filter)
         .map_or("All columns", |(_, label)| label.as_str());
-    let toggle = button(
+    let column_toggle = button(
         "feed-column-toggle",
         format!("Column · {selected_label}"),
         theme,
@@ -20,18 +20,34 @@ pub(super) fn toolbar(state: &State, theme: ThemeTokens) -> El {
             ..ControlSemantics::interactive()
         },
     )
-    .w_full()
     .h(34.0)
     .tab_always(true)
     .press_on_return()
-    .on_press(|state: &mut State| state.feed_column_menu_open = !state.feed_column_menu_open);
+    .on_press(|state: &mut State| {
+        state.feed_column_menu_open = !state.feed_column_menu_open;
+        state.feed_type_menu_open = false;
+    });
+    let type_toggle = super::ui_feed_type::toggle(state, theme);
+    let controls = if stack_rows {
+        col()
+            .w_full()
+            .gap(4.0)
+            .child(column_toggle.w_full())
+            .child(type_toggle.w_full())
+    } else {
+        row()
+            .w_full()
+            .gap(6.0)
+            .child(column_toggle.grow(1.0).shrink().min_w(0.0))
+            .child(type_toggle.grow(1.0).shrink().min_w(0.0))
+    };
     let mut toolbar = col()
-        .key("feed-column-toolbar")
+        .key("feed-filters-toolbar")
         .w_full()
         .gap(4.0)
-        .child(toggle)
+        .child(controls)
         .child(
-            text("Columns filter loaded articles only.")
+            text("Filters apply to loaded articles only.")
                 .font(tok::type_::LABEL)
                 .color(theme.text_secondary)
                 .wrap_anywhere(),
@@ -69,6 +85,9 @@ pub(super) fn toolbar(state: &State, theme: ThemeTokens) -> El {
                 .scroll(ScrollSpec::default())
                 .children(choices),
         );
+    }
+    if let Some(menu) = super::ui_feed_type::menu(state, theme) {
+        toolbar = toolbar.child(menu);
     }
     toolbar
 }

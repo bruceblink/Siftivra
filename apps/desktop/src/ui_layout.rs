@@ -16,6 +16,8 @@ mod ui_detail_components;
 mod ui_feed_column;
 #[path = "ui_feed_time.rs"]
 mod ui_feed_time;
+#[path = "ui_feed_type.rs"]
+mod ui_feed_type;
 #[path = "ui_filter_status.rs"]
 mod ui_filter_status;
 #[path = "ui_geometry.rs"]
@@ -181,6 +183,10 @@ fn empty_state_label(state: &State) -> Option<&'static str> {
     }
 
     if state.workspace == Workspace::Feed
+        && state.feed_type_filter != crate::state::FeedTypeFilter::All
+    {
+        Some("No articles match this type and the current filters.")
+    } else if state.workspace == Workspace::Feed
         && state.feed_column_filter != crate::state::FeedColumnFilter::All
     {
         Some("No articles match this column and the current source or search.")
@@ -230,7 +236,7 @@ fn toolbar(
                     stack_rows,
                     action_buttons,
                 ))
-                .child(ui_feed_column::toolbar(state, theme)),
+                .child(ui_feed_column::toolbar(state, theme, stack_rows)),
         );
     }
     if state.workspace == Workspace::Discover {
@@ -333,8 +339,12 @@ fn feed_panel(
     let visible_count = visible_items.len();
     let scroll_items = Arc::clone(&visible_items);
     let feed_scope = format!(
-        "{:?}|{}|{}|{:?}",
-        state.workspace, state.selected_source, state.filter_text.text, state.feed_column_filter
+        "{:?}|{}|{}|{:?}|{:?}",
+        state.workspace,
+        state.selected_source,
+        state.filter_text.text,
+        state.feed_column_filter,
+        state.feed_type_filter
     );
     let feed_rows = feed_rows(
         Arc::clone(&visible_items),

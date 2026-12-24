@@ -3,7 +3,7 @@ use siftivra_core::reading::ReadingStatus;
 
 use crate::feed::ALL_SOURCES;
 
-use super::{FeedColumnFilter, FeedColumnIndex, State, Workspace};
+use super::{FeedColumnFilter, FeedColumnIndex, FeedTypeFilter, FeedTypeIndex, State, Workspace};
 
 pub(crate) fn filtered_items<'a>(
     items: &'a [FeedItem],
@@ -41,12 +41,20 @@ pub(crate) fn filtered_items_for_state(state: &State) -> Vec<&FeedItem> {
     let columns = (state.workspace == Workspace::Feed
         && state.feed_column_filter != FeedColumnFilter::All)
         .then(|| FeedColumnIndex::new(state.displayed_source_catalog.as_ref()));
+    let types = (state.workspace == Workspace::Feed
+        && state.feed_type_filter != FeedTypeFilter::All)
+        .then(|| FeedTypeIndex::new(state.displayed_source_catalog.as_ref()));
     filtered_items(&state.feed_items, source, &state.filter_text.text)
         .into_iter()
         .filter(|item| {
             columns
                 .as_ref()
                 .is_none_or(|columns| columns.item_column(item) == state.feed_column_filter)
+        })
+        .filter(|item| {
+            types
+                .as_ref()
+                .is_none_or(|types| types.item_type(item) == state.feed_type_filter)
         })
         .filter(|item| {
             let status = state.reading_status(&item.id);
