@@ -234,7 +234,7 @@ fn toolbar(state: &State, filter_status: String, theme: ThemeTokens) -> Option<E
         .py(6.0)
         .color(theme.text)
         .radius(8.0)
-        .border(1.0, theme.separator)
+        .border(1.0, theme.control_border)
         .fill(theme.card)
         .on_edit(|state: &mut State| &mut state.history_query)
     });

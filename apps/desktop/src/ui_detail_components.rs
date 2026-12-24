@@ -124,7 +124,7 @@ fn header_icon_action(
         .size(36.0, 36.0)
         .center()
         .radius(theme.radius.control)
-        .border(1.0, theme.separator)
+        .border(1.0, theme.control_border)
         .fill(if selected {
             theme.selected
         } else {

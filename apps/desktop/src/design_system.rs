@@ -103,6 +103,8 @@ pub(crate) struct ThemeTokens {
     pub(crate) text: Color,
     pub(crate) text_secondary: Color,
     pub(crate) separator: Color,
+    /// Strong outline for controls whose boundary carries input or icon-action meaning.
+    pub(crate) control_border: Color,
     pub(crate) control_track: Color,
     pub(crate) control_off: Color,
     pub(crate) indicator: Color,
@@ -151,16 +153,21 @@ impl ThemeTokens {
             } else {
                 (
                     base.bg,
-                    base.card,
-                    base.card_border,
+                    oklcha(0.969953, 0.002872, 264.541_96, 1.0),
+                    oklcha(0.939683, 0.005795, 264.531_62, 1.0),
                     base.text,
                     base.text_secondary,
-                    base.separator,
+                    oklcha(0.948445, 0.004566, 258.324_95, 1.0),
                     base.bg,
-                    base.card,
-                    base.card,
+                    oklcha(0.978932, 0.002865, 264.542_08, 1.0),
+                    oklcha(0.964240, 0.004140, 271.369_2, 1.0),
                 )
             };
+        let control_border = if dark {
+            separator
+        } else {
+            oklcha(0.610651, 0.023738, 259.190_92, 1.0)
+        };
         let accent = if dark {
             oklcha(0.692303, 0.068296, 260.677, 1.0)
         } else {
@@ -202,6 +209,7 @@ impl ThemeTokens {
             text,
             text_secondary,
             separator,
+            control_border,
             control_track: base.control_track,
             control_off: base.control_off,
             indicator: base.indicator,
@@ -238,7 +246,7 @@ impl ThemeTokens {
 #[cfg(test)]
 mod tests {
     use super::{Appearance, ThemeTokens};
-    use rune::oklcha;
+    use rune::{Color, oklcha};
 
     #[test]
     fn appearance_toggle_is_deterministic_and_labels_next_mode() {
@@ -293,8 +301,53 @@ mod tests {
         let tokens = ThemeTokens::for_mode(Appearance::Dark);
 
         assert_eq!(tokens.bg, oklcha(0.204236, 0.008553, 264.367, 1.0));
+        assert_eq!(tokens.card, oklcha(0.251994, 0.009884, 268.285, 1.0));
+        assert_eq!(tokens.card_border, oklcha(0.317953, 0.012747, 272.986, 1.0));
+        assert_eq!(tokens.separator, oklcha(0.317953, 0.012747, 272.986, 1.0));
         assert_eq!(tokens.sidebar, oklcha(0.230805, 0.010112, 268.242, 1.0));
         assert_eq!(tokens.selected, oklcha(0.339271, 0.023180, 274.901, 1.0));
         assert_eq!(tokens.focus, oklcha(0.752054, 0.094462, 272.510, 1.0));
+        assert_eq!(tokens.control_border, tokens.separator);
+    }
+
+    #[test]
+    fn light_surface_ramp_softens_planes_and_keeps_text_and_controls_readable() {
+        let tokens = ThemeTokens::for_mode(Appearance::Light);
+
+        assert_eq!(tokens.bg, oklcha(0.958, 0.004, 265.0, 1.0));
+        assert_eq!(tokens.card, oklcha(0.969953, 0.002872, 264.541_96, 1.0));
+        assert_eq!(tokens.sidebar, oklcha(0.964240, 0.004140, 271.369_2, 1.0));
+        assert_eq!(tokens.surface, oklcha(0.978932, 0.002865, 264.542_08, 1.0));
+        assert!(!tokens.dark);
+
+        let surfaces = [
+            tokens.bg,
+            tokens.sidebar,
+            tokens.card,
+            tokens.surface,
+            tokens.selected,
+        ];
+        for surface in surfaces {
+            assert!(contrast_ratio(tokens.text, surface) >= 4.5);
+            assert!(contrast_ratio(tokens.text_secondary, surface) >= 4.5);
+            assert!(contrast_ratio(tokens.control_border, surface) >= 3.0);
+            assert!(contrast_ratio(tokens.focus, surface) >= 3.0);
+        }
+
+        assert!((contrast_ratio(tokens.bg, tokens.sidebar) - 1.018).abs() < 0.01);
+        assert!((contrast_ratio(tokens.bg, tokens.card) - 1.035).abs() < 0.01);
+        assert!((contrast_ratio(tokens.bg, tokens.surface) - 1.063).abs() < 0.01);
+    }
+
+    fn contrast_ratio(first: Color, second: Color) -> f32 {
+        let first_luminance = relative_luminance(first);
+        let second_luminance = relative_luminance(second);
+        let lighter = first_luminance.max(second_luminance);
+        let darker = first_luminance.min(second_luminance);
+        (lighter + 0.05) / (darker + 0.05)
+    }
+
+    fn relative_luminance(color: Color) -> f32 {
+        0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b
     }
 }
