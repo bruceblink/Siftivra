@@ -1344,3 +1344,31 @@ History 事件响应使用本地 ARM64 `nginx:1.31.9-alpine` 模拟服务，仅�
 U3 正式矩阵 `50/50`，manifest SHA-256 为 `77c170a38b0ec12a5b7a2ada0ffe9cb0fb81776383bfdf21e4b6c7154d606678`。U4 detail `4/4`，manifest SHA-256 为 `8061c22a199eec037adf3f0e290abd80fce2b315d025aace69e722207a0a9cf2`。U3 mixed `4/4`，manifest SHA-256 为 `a08d246726e8f27e3f6b94982d067d52b1d5aab82be55edecc2c8e8c3e9c724d`。三个 manifest 均绑定完整提交 `f49df661bec39ca8ece3397a7670bb3e53af76f8`，`native=NOT_RUN`。正式离屏矩阵不替代前述事件和存储原生状态。
 
 SQLite 修复提交 `f49df661bec39ca8ece3397a7670bb3e53af76f8` 已推送，远端 `origin/main` 返回相同 SHA。重放材料分别位于 `/tmp/siftivra-s2-source-alias.4x6KDRTl/`、`/tmp/siftivra-s2-event-projection.IU4lIHWr/` 和 `/tmp/siftivra-s2-runtime-write.Ba2OhBSu/`。来源别名回放脚本为 `alias-probe.rs`，History 事件脚本为 `capture-events.py`，worker 通知回归在桌面 `reading_persistence_terminal_tests.rs`。三个实现提交可分别使用 `git revert 97675dd025c78b820239e838bf8b3fffef438249`、`git revert 3f74a9faf4759b6667a29d34e793d0fb6e9e360c` 和 `git revert f49df661bec39ca8ece3397a7670bb3e53af76f8` 回退。软件服务的其余差分向量及 S2 其他条件仍按计划继续验收，本节不代表完整 S2、U5 或 U6 已完成。
+
+## 2026-12-24 SourceBatch 矩阵与 History 缓存回归
+
+`d6f967d9b56f633e54e5a39a4bb84e832a16f45d` 新增 History 缓存清理回归。测试先写入 Feed 缓存和三条 History 搜索缓存，以及 Saved、Read、Hidden 阅读状态，再只删除目标 Feed 和 History 缓存。两个相邻 History 记录分别只在 `source_key` 或 `since_key` 上与目标不同。测试核验第二次重复删除返回无变更、两个相邻记录继续保留、数据库关闭重开后状态相同，以及阅读状态没有变化。storage 全套测试为 `64/64`，storage 严格 Clippy 与工作区格式检查通过。生产清理实现没有变化。
+
+`667e32dc68eb37335537641ddb5dfaf22663082c` 修正 `NewsItem.extra` 缺失值的序列化。该字段缺失时仍以缺失字段保存。输入中显式出现 `extra: null` 仍被拒绝。红测先确认旧序列化会生成无法重新解码的 `null`，修复后通过序列化与反序列化往返测试。独立工作区通过格式、全目标检查、严格 Clippy、构建和锁定串行测试。contract 为 `69/69`、storage 为 `64/64`、desktop 为 `239/239`。
+
+另将七种本地合成 History HTTP 响应依次发送至回环模拟服务，由 Ureq 请求并解码响应，再用临时 SQLite 核验关闭重开后的状态。样本包括有效与无效文章混合的结果、全无效结果、错误原始行数、错误查询回显、`unavailable`、合法空结果和有效非空结果。固定 LatestNews TypeScript 校验器与文章逐条处理逻辑核对混合结果时保留 `valid-first` 和 `valid-last` 两个文章编号。主线基线在混合结果中显示旧缓存并报告响应校验错误，在 `unavailable` 响应后则把旧缓存替换为空结果。有效非空响应显示新行，但序列化修复前数据库中仍保留旧行并出现持久化重试提示。序列化修复后的有效非空响应在关闭重开后保存了新行，重试提示也消失。该候选只做离屏回放，未在真实窗口中验收。它尚未接入下一节记录的文章逐条校验修复，因此不能据此宣称混合结果中的无效文章已修复或 S2 已完成。
+
+基线七场结果 SHA-256 为 `9ee92babf0be980d6519f91c022767c4b803523055f2815fc99ae17f168ac410`。修复候选结果 SHA-256 为 `505122cae0581a202e86ab96e9346a17e880eea175b17fd79cf06655c03676d5`，候选桌面程序 SHA-256 为 `29e7342b94a3167b217f7755c531400e8ae8d6abf07c4272e7a43fa36b6cc7a7`。启动该候选时 macOS 已锁屏，因此这版没有真实窗口验收。输入、回放脚本、隔离 SQLite 和结果位于 `/tmp/siftivra-s2-history-search.mSO9VqU1/`。容器只监听 `127.0.0.1:61014`，回放后已清理。
+
+`3592123` 增加 SourceBatch 请求回显矩阵，覆盖显式来源、仅 selector 和来源加 selector 三种请求形态；每种都组合 `latest=false/true` 与完整、来源级错误、通用错误三种响应，共 `18` 个正向向量。Rust 断言核验请求体、标准化 `since`、`101` 到 `100` 的有效 limit，以及响应回显和诊断。另有 `5` 个单字段错误回显或来源范围向量，以及 `3` 个 `since`、`limit` 缺失兼容向量。LatestNews 固定 revision 的 response builder 和错误计数已核对。
+
+API 格式与严格 Clippy 通过，API 全套测试为 `108/108`。另将全部 `18` 个正向向量逐一回放至本地 ARM64 `nginx:1.31.9-alpine` 服务，由 `UreqTransport` 发送请求并解码响应。Docker 日志核验 `POST` 路径和 HTTP `200`，共 `18/18`。服务只监听 `127.0.0.1:61015`，测试后已清理容器、网络和端口。HTTP 日志 SHA-256 为 `e5ecba78c9705ad7d7cead1d2fa462197652b77d71ce155621e47ec027bf99b`。测试和输入位于 `/tmp/siftivra-s2-selector-matrix.esQbGJdt/`。
+
+以上三项均在 macOS `27.2.1`（build `26B131`）ARM64、Rust `1.100.1` 和固定 Rune revision `32ca207562f0f043d00773373f914f389ac7dc34` 环境中完成。未请求真实来源，未请求生产服务。S2、U5 和 U6 仍按计划分别验收。
+
+`59367d6d501f0104d221cc6b974998b2893348df` 修复搜索结果中的部分文章无效时整页失败的问题。应用先检查原始响应行数、查询回显、搜索状态和分页范围，再逐条校验文章并保留有效结果。混合结果中会显示有效文章。界面只显示一次无效文章数量诊断。含无效文章的结果不写入完整缓存，已保存的有效 History 继续保留。全无效页、错误行数、错误查询回显和索引不可用仍显示错误并保留旧结果。合法空响应与有效非空响应继续保存相应查询结果。
+
+最终本地回放使用七份合成 History 响应、Ureq、回环 HTTP 服务和独立临时 SQLite 文件。混合页原始行数为 `4`，界面显示 `item-valid-first` 和 `item-valid-last`，只出现一次跳过 `2` 条无效文章的提示，并且原完整缓存保持不变。全无效页、错误计数、错误查询和 `unavailable` 都保留旧缓存。合法空查询只替换当前 History 查询的缓存。有效非空查询在进程退出并重开 SQLite 后能读取新行。每份数据库 `PRAGMA quick_check` 均为 `ok`，已有阅读状态和其他范围记录均保持不变。最终结果 JSON SHA-256 为 `9b4d23e5b4c6a81ab1c25f1414cfb06a963addf3fe9d13e17aa183e91ac65984`。固定 LatestNews TypeScript validator 和 row projector 的对照结果 SHA-256 为 `868b3a1615ab18d5aab2714a51e30754a85344da0e1b05847086bf17a361d76a`。
+
+另用基线写入隔离合成数据库的无效 `unavailable` 缓存样本，分别回放旧基线与最终候选面对 HTTP `503` 的行为。旧基线显示该无效缓存。最终候选显示远端错误，未把无效缓存显示为已保存历史，也未改写该条目。最终结果 SHA-256 为 `8ee1ba7d96e82eee16df4e088084d074acd2d17f7dc240e6db31ca4f1ce04d37`。该检查也确认旁路缓存和阅读记录仍保留。两份回放及输入位于 `/tmp/siftivra-s2-history-search.mSO9VqU1/`。
+
+最终代码组合环境为 macOS `27.2.1`（build `26B131`）ARM64、Rust `1.100.1` 和固定 Rune revision `32ca207562f0f043d00773373f914f389ac7dc34`。完整工作区的格式、全目标检查、严格 Clippy、构建和锁定串行测试通过，顶层测试为 `387/387`。该计数排除一个嵌套恢复 helper。最终候选中 API 为 `109/109`、contract 为 `75/75`、storage 为 `64/64`。desktop 格式、全目标检查、严格 Clippy、构建和锁定串行测试通过，desktop 为 `242/242`。Python visual 为 `53/53`，UI token audit 扫描 `62` 个非注册表 Rust 文件并通过。最终桌面程序 SHA-256 为 `6012ac402ffe12a37782ea075587d338433e450ebf9ee46d7e6f1dd0e053a081`。由于启动前检查到 macOS 已锁屏，最终候选没有启动真实窗口，原生验收未执行。该缺失证据不提升 S2、U5 或 U6 整体状态。
+
+正式软件离屏矩阵均通过，且均绑定 `app_commit=59367d6d501f0104d221cc6b974998b2893348df`、`native=NOT_RUN`。U3 工作区、主题与尺寸矩阵为 `50/50`，manifest SHA-256 为 `8ef4caf99bd02632ef7a83f69a6bfc3440c77207f93b0bf61371493f614a2eb6`。U4 detail 为 `4/4`，manifest SHA-256 为 `40ebc7ba3360347bea9e25768522283eaf6f9d2af543da56139231f1fc3e5e79`。U3 mixed 为 `4/4`，manifest SHA-256 为 `77d3038af1f8a662cbb5a3b6271d34d8a04b6f17bb8d396d4da5fd3c025e10a1`。文件分别位于 `/tmp/siftivra-s2-history-search.mSO9VqU1/final-visual-u3/`、`final-visual-u4/` 和 `final-visual-mixed/`。矩阵只证明指定离屏场景；最终候选原生窗口尚未验收。
+
+最终 History 修复提交 `59367d6d501f0104d221cc6b974998b2893348df` 已推送到 `origin/main`，远端分支返回相同 SHA。以上结果只关闭所列的来源请求矩阵、History 缓存序列化、缓存删除范围和搜索结果逐条校验切片。完整 S2、U5 和 U6 仍未完成。
