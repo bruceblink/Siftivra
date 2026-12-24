@@ -1543,3 +1543,25 @@ git diff --check
 测试提交 `05e61404582f6597ebef188259d84f8c19abd912` 扩展了本地 HTTP 回环测试。`discovered_directory_survives_single_source_refresh_and_empty_retry` 先发现来源目录，再执行全部来源刷新、非空单来源刷新、合法空结果和同一来源重试。测试确认单来源刷新后目录、来源名称和选择保持不变，并检查三次单来源 POST 都使用 `rust-blog`。服务切换隔离由 `a_different_endpoint_cannot_reuse_discovered_names_or_sources` 和 `a_changed_endpoint_does_not_send_an_old_explicit_source_id` 覆盖。第二服务没有复用第一服务的来源名称或目录 ID，也没有收到第一服务独有的显式来源 ID。本次没有修改运行时代码。
 
 macOS `27.2.1` ARM64、Rust `1.100.1` 上，来源目录测试组通过 `9/9`，桌面串行测试通过 `266/266`。根工作区与桌面的格式、全目标检查、严格 Clippy、构建和串行测试均通过，`git diff --check` 通过。完整验证日志 SHA-256 为 `a2ce2c6d1ab1d49ddafb0da5bc079159d8a820be5f0f4d0551956c12ae2a0e5c`，位于 `/tmp/siftivra-source-directory-reviewed.pqjlWQ/validation.log`。测试只使用本地 mock，没有访问真实服务。本次未新增原生窗口验收。代码提交已推送至 `origin/main`，完整 S2 仍未验收。
+
+## 2026-12-24 当前 main 软件质量门禁
+
+候选提交为 `49f6854c07d87f025c77ee584320a04491664a60`。环境为 macOS Darwin `27.2.0` ARM64、Rust `1.100.1`、`aarch64-apple-darwin`。当前候选通过以下检查：
+
+- `cargo fmt --all -- --check`
+- `cargo check --workspace --all-targets --locked`
+- `cargo clippy --workspace --all-targets --locked -- -D warnings`
+- `cargo build --workspace --locked`
+- `cargo test --workspace --locked -- --test-threads=1`：`395/395`
+- `cargo fmt --manifest-path apps/desktop/Cargo.toml -- --check`
+- `cargo check --manifest-path apps/desktop/Cargo.toml --all-targets --locked`
+- `cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -D warnings`
+- `cargo build --manifest-path apps/desktop/Cargo.toml --locked`
+- `cargo test --manifest-path apps/desktop/Cargo.toml --locked -- --test-threads=1`：`277/277`
+- `python3 -m unittest discover -s apps/desktop/tests/visual -p 'test_*.py'`：`53/53`
+- `python3 apps/desktop/tests/visual/audit_ui_tokens.py`：扫描 71 个 Rust 文件并通过
+- `git diff --check`
+
+测试使用项目合成数据和本地测试服务，没有请求真实 LatestNews 服务。本节只记录软件及无头检查结果。待确认阅读操作的原生窗口证据仍绑定代码提交 `541d58409f16361b8223734c0d392d2c2451fd1d`，不由本次无头检查替代。当前 S2-P0 仍待维护者确认，完整 S2 尚未验收。
+
+验证日志位于 `/tmp/siftivra-s2-current-main.SVJYSn/validation.log`，SHA-256 为 `e2921cd379378e70febc319608684daf1d8dcef53a6e135082c27921d37df46a`。
