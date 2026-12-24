@@ -448,8 +448,17 @@ pub(crate) fn load_remote_sources_with_transport(
     base_url: &str,
     transport: &mut UreqTransport,
 ) -> Result<Vec<SourceOption>, String> {
+    load_remote_sources_for_request(base_url, REMOTE_SOURCES_REQUEST_ID, transport)
+}
+
+/// Shares the enclosing operation's cancellation identity with the directory read.
+pub(crate) fn load_remote_sources_for_request(
+    base_url: &str,
+    request_id: RequestId,
+    transport: &mut UreqTransport,
+) -> Result<Vec<SourceOption>, String> {
     let endpoint = format!("{}/api/v1/sources", base_url.trim_end_matches('/'));
-    let request = HttpRequest::get(REMOTE_SOURCES_REQUEST_ID, endpoint);
+    let request = HttpRequest::get(request_id, endpoint);
     let response = transport
         .send(request)
         .map_err(|error| format!("remote sources request failed: {error}"))?;

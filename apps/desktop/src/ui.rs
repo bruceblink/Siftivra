@@ -48,23 +48,24 @@ pub(crate) fn filtered_items<'a>(
 }
 
 pub(crate) fn filtered_items_for_state(state: &State) -> Vec<&FeedItem> {
-    filtered_items(
-        &state.feed_items,
-        &state.selected_source,
-        &state.filter_text.text,
-    )
-    .into_iter()
-    .filter(|item| {
-        let status = state.reading_status(&item.id);
-        match state.workspace {
-            Workspace::Feed => status != ReadingStatus::Hidden,
-            Workspace::Discover => status != ReadingStatus::Hidden,
-            Workspace::History => status != ReadingStatus::Hidden,
-            Workspace::ReadingList => status == ReadingStatus::Saved,
-            Workspace::Hidden => status == ReadingStatus::Hidden,
-        }
-    })
-    .collect()
+    let source = if state.workspace == Workspace::Feed && state.retained_feed_source_fallback {
+        ALL_SOURCES
+    } else {
+        &state.selected_source
+    };
+    filtered_items(&state.feed_items, source, &state.filter_text.text)
+        .into_iter()
+        .filter(|item| {
+            let status = state.reading_status(&item.id);
+            match state.workspace {
+                Workspace::Feed => status != ReadingStatus::Hidden,
+                Workspace::Discover => status != ReadingStatus::Hidden,
+                Workspace::History => status != ReadingStatus::Hidden,
+                Workspace::ReadingList => status == ReadingStatus::Saved,
+                Workspace::Hidden => status == ReadingStatus::Hidden,
+            }
+        })
+        .collect()
 }
 
 pub(crate) fn next_selected_item(

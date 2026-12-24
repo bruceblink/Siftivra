@@ -6,7 +6,7 @@ use rune::{Env, Runtime, TextEdit};
 use serde_json::{Value, json};
 
 use super::poll_until_changed;
-use super::source_directory::{batch, catalog, directory_server, empty_catalog};
+use super::source_directory::{batch, catalog, directory_server, empty_catalog, node_only};
 use crate::feed::{ALL_SOURCES, FIXTURE_BATCH_JSON, FeedStatus};
 use crate::state::State;
 
@@ -66,7 +66,7 @@ fn assert_no_sources_status(runtime: &Runtime<State>) {
 #[test]
 fn empty_and_disabled_catalogs_connect_and_refresh_without_a_batch() {
     for catalog in [no_sources(), empty_catalog()] {
-        let (url, server) = directory_server(vec![catalog]);
+        let (url, server) = directory_server(vec![catalog, node_only(), node_only(), node_only()]);
         let mut runtime = runtime(&url);
         click(&mut runtime, "remote-discover");
         wait(&mut runtime);
@@ -74,6 +74,7 @@ fn empty_and_disabled_catalogs_connect_and_refresh_without_a_batch() {
         assert!(!runtime.state.feed_items.is_empty());
 
         click(&mut runtime, "remote-refresh");
+        wait(&mut runtime);
         assert_eq!(runtime.state.status, FeedStatus::RemoteNoSources);
         assert_eq!(
             runtime.state.remote_feed_endpoint.as_deref(),
@@ -82,9 +83,12 @@ fn empty_and_disabled_catalogs_connect_and_refresh_without_a_batch() {
         assert!(runtime.state.feed_items.is_empty());
         assert!(runtime.state.source_options.is_empty());
         assert_eq!(runtime.state.selected_source, ALL_SOURCES);
+        runtime.invalidate();
+        runtime.frame(0.0);
         assert_no_sources_status(&runtime);
         for _ in 0..2 {
             click(&mut runtime, "refresh");
+            wait(&mut runtime);
             assert_eq!(runtime.state.status, FeedStatus::RemoteNoSources);
             assert!(runtime.state.feed_items.is_empty());
             assert!(runtime.state.source_options.is_empty());
@@ -111,8 +115,13 @@ fn a_successful_empty_batch_is_distinct_from_no_enabled_sources() {
 
 #[test]
 fn refresh_after_discovery_clears_a_previously_populated_feed() {
-    let (url, server) =
-        directory_server(vec![catalog(), FIXTURE_BATCH_JSON.to_vec(), no_sources()]);
+    let (url, server) = directory_server(vec![
+        catalog(),
+        FIXTURE_BATCH_JSON.to_vec(),
+        no_sources(),
+        node_only(),
+        node_only(),
+    ]);
     let mut runtime = runtime(&url);
     click(&mut runtime, "remote-discover");
     wait(&mut runtime);
@@ -124,10 +133,12 @@ fn refresh_after_discovery_clears_a_previously_populated_feed() {
     wait(&mut runtime);
     assert_eq!(runtime.state.feed_items.len(), 4);
     click(&mut runtime, "refresh");
+    wait(&mut runtime);
     assert_eq!(runtime.state.status, FeedStatus::RemoteNoSources);
     assert!(runtime.state.feed_items.is_empty());
     assert!(runtime.state.source_options.is_empty());
     click(&mut runtime, "refresh");
+    wait(&mut runtime);
     assert!(!runtime.state.has_remote_work());
     let requests = server.join().unwrap();
     assert_eq!(requests.len(), 3);
@@ -139,7 +150,7 @@ fn refresh_after_discovery_clears_a_previously_populated_feed() {
 #[test]
 fn switching_to_an_empty_catalog_fences_old_work() {
     let (first, first_server) = directory_server(vec![catalog(), FIXTURE_BATCH_JSON.to_vec()]);
-    let (second, second_server) = directory_server(vec![no_sources()]);
+    let (second, second_server) = directory_server(vec![no_sources(), node_only()]);
     let mut runtime = runtime(&first);
     click(&mut runtime, "remote-discover");
     wait(&mut runtime);
@@ -169,6 +180,7 @@ fn switching_to_an_empty_catalog_fences_old_work() {
     started_rx.recv_timeout(Duration::from_secs(3)).unwrap();
     runtime.state.remote_base_url = TextEdit::new(&second);
     click(&mut runtime, "remote-refresh");
+    wait(&mut runtime);
     assert_eq!(runtime.state.status, FeedStatus::RemoteNoSources);
     assert_eq!(
         runtime.state.remote_feed_endpoint.as_deref(),
@@ -186,12 +198,14 @@ fn switching_to_an_empty_catalog_fences_old_work() {
 
 #[test]
 fn connected_empty_catalog_survives_discovery_of_another_service() {
-    let (first, first_server) = directory_server(vec![no_sources()]);
+    let (first, first_server) =
+        directory_server(vec![no_sources(), node_only(), no_sources(), node_only()]);
     let (second, second_server) = directory_server(vec![catalog()]);
     let mut runtime = runtime(&first);
     click(&mut runtime, "remote-discover");
     wait(&mut runtime);
     click(&mut runtime, "remote-refresh");
+    wait(&mut runtime);
     assert_eq!(
         runtime.state.remote_feed_endpoint.as_deref(),
         Some(first.as_str())
@@ -209,12 +223,13 @@ fn connected_empty_catalog_survives_discovery_of_another_service() {
     runtime.state.remote_base_url = TextEdit::new(first);
     for _ in 0..2 {
         click(&mut runtime, "refresh");
+        wait(&mut runtime);
         assert_eq!(runtime.state.status, FeedStatus::RemoteNoSources);
         assert!(runtime.state.feed_items.is_empty());
         assert!(runtime.state.source_options.is_empty());
         assert!(!runtime.state.has_remote_work());
     }
-    assert_eq!(first_server.join().unwrap(), [Value::Null]);
+    assert_eq!(first_server.join().unwrap(), [Value::Null, Value::Null]);
     assert_eq!(second_server.join().unwrap(), [Value::Null]);
 }
 

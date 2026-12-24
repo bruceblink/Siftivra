@@ -9,8 +9,15 @@ pub(super) fn filter_status(state: &State, visible_count: usize) -> String {
     let search_mode = state
         .history_search_mode_label()
         .map_or_else(String::new, |mode| format!(" · {mode}"));
+    let retained = if state.workspace == crate::state::Workspace::Feed
+        && state.retained_feed_source_fallback
+    {
+        " · showing previous sources"
+    } else {
+        ""
+    };
     format!(
-        "Showing {visible_count} · source: {} · saved: {}{search_mode}{reading_persistence_status}{history_persistence_status}{reading_activity}",
+        "Showing {visible_count} · source: {} · saved: {}{retained}{search_mode}{reading_persistence_status}{history_persistence_status}{reading_activity}",
         state.selected_source_name(),
         state.saved_count(),
     )

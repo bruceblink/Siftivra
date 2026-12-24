@@ -1,4 +1,4 @@
-use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::sync::mpsc;
 use std::thread;
@@ -18,18 +18,16 @@ fn server() -> (String, thread::JoinHandle<Vec<Value>>) {
     let url = format!("http://{}", listener.local_addr().unwrap());
     let worker = thread::spawn(move || {
         let mut requests = Vec::new();
+        let ids: Vec<_> = (0..101).map(|index| format!("source-{index:03}")).collect();
+        let catalog = crate::remote_transport_tests::batch_catalog(&[serde_json::to_vec(
+            &json!({"meta": {"filters": {"sourceIds": ids}}}),
+        )
+        .unwrap()]);
         for _ in 0..2 {
-            let deadline = Instant::now() + Duration::from_secs(5);
-            let (mut stream, _) = loop {
-                match listener.accept() {
-                    Ok(connection) => break connection,
-                    Err(error) if error.kind() == ErrorKind::WouldBlock => {
-                        assert!(Instant::now() < deadline, "missing batch request");
-                        thread::sleep(Duration::from_millis(5));
-                    }
-                    Err(error) => panic!("accept failed: {error}"),
-                }
-            };
+            let (mut stream, _) = crate::remote_transport_tests::accept_business_with_catalog(
+                &listener,
+                Some(&catalog),
+            );
             stream.set_nonblocking(false).unwrap();
             stream
                 .set_read_timeout(Some(Duration::from_secs(3)))

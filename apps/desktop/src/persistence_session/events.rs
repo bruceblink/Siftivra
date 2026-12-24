@@ -9,6 +9,11 @@ impl State {
     ) -> bool {
         use reading_persistence_worker::Event;
         match event {
+            Event::ScopeHydrated {
+                request_id,
+                scope,
+                result,
+            } => self.apply_reading_scope_hydration(request_id, scope, result),
             Event::Hydrated(_)
             | Event::HydrationPending { .. }
             | Event::Ready

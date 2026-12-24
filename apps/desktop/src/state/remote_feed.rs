@@ -5,14 +5,18 @@ use std::collections::BTreeMap;
 
 use crate::feed::{
     ALL_SOURCES, DEFAULT_REMOTE_SOURCE_ID, FeedStatus, REMOTE_BASE_URL_ENV, REMOTE_FEED_REQUEST_ID,
-    REMOTE_SOURCES_REQUEST_ID, SourceOption, load_remote_items_for_sources_since_with_transport,
-    load_remote_sources_with_transport, source_options_for_items, validate_remote_base_url,
+    REMOTE_SOURCES_REQUEST_ID, SourceOption, load_remote_sources_with_transport,
+    source_options_for_items, validate_remote_base_url,
 };
 use crate::remote_feed_result::RemoteFeedResult;
 
 use super::remote_worker::{RemoteRequestKind, RemoteWorkerOperation};
 use super::{RemotePayload, RemoteTransportControl, State, Workspace};
 
+mod node;
+
+#[cfg(test)]
+mod early_failure_tests;
 #[cfg(test)]
 mod identity_tests;
 
@@ -30,6 +34,7 @@ impl State {
         if validate_remote_base_url(&self.remote_base_url.text).as_deref() != Ok(endpoint.as_str())
         {
             self.cancel_remote_refresh();
+            self.retain_visible_feed_on_failure();
             self.status = FeedStatus::RemoteError(
                 "Service address changed; connect explicitly before refreshing".to_owned(),
             );
@@ -47,36 +52,72 @@ impl State {
     pub(crate) fn begin_remote_refresh_at(&mut self, now_ms: u64) {
         self.activate_feed_workspace_for_remote_action();
         let base_url = validate_remote_base_url(&self.remote_base_url.text);
-        if let Ok(endpoint) = &base_url
-            && self.empty_remote_directory_for(endpoint)
-        {
-            self.cancel_remote_refresh();
-            self.remote_previous_status = None;
-            self.apply_complete_remote_feed(
-                Vec::new(),
-                FeedStatus::RemoteNoSources,
-                super::reading_scope::endpoint_reading_scope(endpoint),
-                endpoint,
-            );
-            self.displayed_feed_time_range = Some(self.feed_time_range);
-            return;
-        }
-        let source_ids = self.remote_source_ids(base_url.as_ref().ok().map(String::as_str));
-        let since_ms = self.feed_time_range.since_ms(now_ms);
-        let mut transport = UreqTransport::new();
+        let mut transport = UreqTransport::new().without_redirects();
         let control = RemoteTransportControl::new(transport.clone(), REMOTE_FEED_REQUEST_ID);
-        self.begin_remote_refresh_with_validated_base(
-            move |base_url| {
-                load_remote_items_for_sources_since_with_transport(
-                    base_url,
-                    &source_ids,
-                    since_ms,
-                    &mut transport,
-                )
-            },
-            Some(control),
-            base_url,
-        );
+        self.cancel_remote_refresh();
+        let base_url = match base_url {
+            Ok(url) => url,
+            Err(error) => {
+                self.retain_visible_feed_on_failure();
+                self.status = FeedStatus::RemoteError(error);
+                return;
+            }
+        };
+        let Some(ticket) = self.refresh.start() else {
+            self.status = FeedStatus::RemoteError("refresh sequence exhausted".into());
+            return;
+        };
+        self.remember_remote_status_before_loading();
+        self.status = FeedStatus::RemoteLoading;
+        let selected_source = self.selected_source.clone();
+        let time_range = self.feed_time_range;
+        let source_ids = self.node_directory_source_ids();
+        let known_directory = self.remote_source_directory_node.clone();
+        let displayed_selection = self
+            .remote_feed_node
+            .clone()
+            .map(|node| (node, selected_source.clone()));
+        let operation: RemoteWorkerOperation = Box::new(move || {
+            let result = super::node_remote::load_feed(
+                REMOTE_FEED_REQUEST_ID,
+                &base_url,
+                known_directory,
+                displayed_selection,
+                source_ids,
+                time_range.since_ms(now_ms),
+                &mut transport,
+            );
+            RemotePayload::NodeFeed {
+                base_url,
+                selected_source,
+                time_range,
+                result,
+            }
+        });
+        self.queue_remote_worker(ticket, RemoteRequestKind::Feed, operation, Some(control));
+    }
+
+    /// Only a selection from the displayed node may narrow its directory.
+    fn node_directory_source_ids(&self) -> Vec<String> {
+        if self.remote_source_directory_node.is_some()
+            && (self.remote_feed_node.is_none()
+                || self.remote_feed_node == self.remote_source_directory_node)
+            && self.selected_source != ALL_SOURCES
+            && self
+                .remote_source_directory
+                .as_ref()
+                .is_some_and(|(_, sources)| {
+                    sources
+                        .iter()
+                        .any(|source| source.id == self.selected_source)
+                })
+        {
+            return vec![self.selected_source.clone()];
+        }
+        self.remote_source_directory
+            .as_ref()
+            .map(|(_, sources)| sources.iter().map(|source| source.id.clone()).collect())
+            .unwrap_or_default()
     }
 
     /// An empty discovered catalog is a valid scope and needs no batch request.
@@ -143,6 +184,7 @@ impl State {
         );
     }
 
+    #[cfg(test)]
     fn begin_remote_refresh_with_validated_base<F>(
         &mut self,
         loader: F,
@@ -183,12 +225,34 @@ impl State {
     }
 
     pub(crate) fn begin_source_discovery(&mut self) {
-        let mut transport = UreqTransport::new();
+        let mut transport = UreqTransport::new().without_redirects();
         let control = RemoteTransportControl::new(transport.clone(), REMOTE_SOURCES_REQUEST_ID);
-        self.begin_source_discovery_with_control(
-            move |base_url| load_remote_sources_with_transport(base_url, &mut transport),
-            Some(control),
-        );
+        self.activate_feed_workspace_for_remote_action();
+        self.cancel_remote_refresh();
+        let base_url = match validate_remote_base_url(&self.remote_base_url.text) {
+            Ok(url) => url,
+            Err(error) => {
+                self.status = FeedStatus::RemoteSourcesError(error);
+                return;
+            }
+        };
+        let Some(ticket) = self.refresh.start() else {
+            self.status = FeedStatus::RemoteSourcesError("refresh sequence exhausted".into());
+            return;
+        };
+        self.remember_remote_status_before_loading();
+        self.status = FeedStatus::RemoteSourcesLoading;
+        let operation: RemoteWorkerOperation = Box::new(move || {
+            let result =
+                super::node_remote::discover(REMOTE_SOURCES_REQUEST_ID, &base_url, &mut transport)
+                    .and_then(|discovered| {
+                        let node = discovered.identity().clone();
+                        load_remote_sources_with_transport(node.endpoint(), &mut transport)
+                            .map(|sources| (node, sources))
+                    });
+            RemotePayload::NodeSources { base_url, result }
+        });
+        self.queue_remote_worker(ticket, RemoteRequestKind::Sources, operation, Some(control));
     }
 
     #[cfg(test)]
@@ -199,6 +263,7 @@ impl State {
         self.begin_source_discovery_with_control(loader, None);
     }
 
+    #[cfg(test)]
     fn begin_source_discovery_with_control<F>(
         &mut self,
         loader: F,
@@ -258,6 +323,7 @@ impl State {
         self.apply_remote_result_in_reading_scope(result, self.reading_scope.clone(), &base_url);
     }
 
+    #[cfg(test)]
     pub(crate) fn apply_remote_result_in_reading_scope(
         &mut self,
         result: Result<RemoteFeedResult, String>,
@@ -292,27 +358,17 @@ impl State {
         reading_scope: siftivra_core::reading::ReadingScope,
         base_url: &str,
     ) {
-        let same_feed = self.remote_feed_endpoint.as_deref() == Some(base_url);
-        if same_feed
-            && self.reading_scope == reading_scope
-            && self.remote_article_identity_conflicts(&items)
-        {
-            let source_is_visible = self.selected_source == ALL_SOURCES
-                || self
-                    .feed_items
-                    .iter()
-                    .any(|item| item.source_ids.contains(&self.selected_source));
-            let notice = if source_is_visible {
+        let same_feed = self.remote_feed_endpoint.as_deref() == Some(base_url)
+            && self.reading_scope == reading_scope;
+        if same_feed && self.remote_article_identity_conflicts(&items) {
+            self.retain_visible_feed_on_failure();
+            self.status = FeedStatus::RemoteError(
                 "An article ID now points to a different address. The previous Feed was retained."
-            } else {
-                // The failed request may have selected a source absent from the
-                // retained snapshot. Show the snapshot without hiding its rows.
-                self.selected_source = ALL_SOURCES.to_owned();
-                "An article ID now points to a different address. The previous Feed is shown for all sources. Select a source to retry."
-            };
-            self.status = FeedStatus::RemoteError(notice.to_owned());
+                    .to_owned(),
+            );
             return;
         }
+        self.retained_feed_source_fallback = false;
         let switched_feed = self.remote_feed_endpoint.is_some() && !same_feed;
         let requested_sources = self.remote_source_ids(Some(base_url));
         self.use_reading_scope(reading_scope);
@@ -339,7 +395,13 @@ impl State {
         }
         // An empty response still identifies the requested sources. Preserve
         // them only when neither the catalog nor returned rows identify any.
-        if source_options.is_empty() && self.feed_items.is_empty() {
+        if source_options.is_empty()
+            && self.feed_items.is_empty()
+            && !self
+                .remote_source_directory
+                .as_ref()
+                .is_some_and(|(endpoint, _)| endpoint == base_url)
+        {
             source_options.extend(requested_sources.into_iter().map(|id| SourceOption {
                 name: id.clone(),
                 id,
@@ -368,6 +430,16 @@ impl State {
         self.status = status;
         self.restore_feed_scroll_after_items_change();
         self.retain_selected_item();
+    }
+
+    /// Keep the requested source selected for retry while exposing older rows.
+    fn retain_visible_feed_on_failure(&mut self) {
+        self.retained_feed_source_fallback = self.selected_source != ALL_SOURCES
+            && !self.feed_items.is_empty()
+            && !self
+                .feed_items
+                .iter()
+                .any(|item| item.source_ids.contains(&self.selected_source));
     }
 
     /// Remote reducer output already contains canonical URLs. Compare only the
@@ -412,6 +484,18 @@ impl State {
                 self.source_options = source_options;
                 self.selected_source = if preserve_all_sources {
                     previous_selection
+                } else if !self
+                    .source_options
+                    .iter()
+                    .any(|source| source.id == previous_selection)
+                    && self
+                        .feed_items
+                        .iter()
+                        .any(|item| item.source_ids.contains(&previous_selection))
+                {
+                    // The refreshed catalog no longer contains the selected source.
+                    // Keep the retained Feed visible until the next explicit refresh.
+                    ALL_SOURCES.to_owned()
                 } else {
                     self.source_options
                         .iter()
@@ -486,80 +570,4 @@ pub(crate) fn discover_remote_sources_with_base_url(
 }
 
 #[cfg(test)]
-mod tests {
-    use siftivra_core::feed::FeedItem;
-    use siftivra_core::reading::ReadingStatus;
-
-    use super::State;
-    use crate::feed::FeedStatus;
-    use crate::remote_feed_result::RemoteFeedResult;
-    use crate::state::reading_scope::endpoint_reading_scope;
-
-    fn item(id: &str, title: &str) -> FeedItem {
-        FeedItem::new(
-            id,
-            title,
-            format!("https://example.test/{id}"),
-            "2026-12-20T03:00:00Z",
-            "hackernews",
-        )
-    }
-
-    #[test]
-    fn stale_complete_feed_commits_its_endpoint_reading_scope() {
-        let mut state = State::default();
-        assert!(state.set_reading_status("shared-article", ReadingStatus::Saved));
-
-        state.apply_remote_result_in_reading_scope(
-            Ok(RemoteFeedResult::Stale(vec![item(
-                "shared-article",
-                "Stale endpoint article",
-            )])),
-            endpoint_reading_scope("https://endpoint.example"),
-            "https://endpoint.example",
-        );
-
-        assert_eq!(state.status, FeedStatus::Stale);
-        assert_eq!(state.feed_items[0].title, "Stale endpoint article");
-        assert_eq!(
-            state.reading_status("shared-article"),
-            ReadingStatus::Unread
-        );
-    }
-
-    #[test]
-    fn partial_or_failed_feed_keeps_the_previous_reading_scope() {
-        let mut state = State::default();
-        state.use_endpoint_reading_scope("https://first.example");
-        state.feed_items = vec![item("shared-article", "First endpoint article")];
-        assert!(state.set_reading_status("shared-article", ReadingStatus::Saved));
-        let partial = RemoteFeedResult::from_parts(
-            true,
-            false,
-            vec![],
-            vec![item("partial-article", "Partial article")],
-            vec![],
-        );
-        let expected_partial = match &partial {
-            RemoteFeedResult::Degraded(degraded) => degraded.clone(),
-            _ => unreachable!("partial source data is degraded"),
-        };
-
-        state.apply_remote_result_in_reading_scope(
-            Ok(partial),
-            endpoint_reading_scope("https://second.example"),
-            "https://second.example",
-        );
-        assert_eq!(state.status, FeedStatus::RemoteDegraded(expected_partial));
-        assert_eq!(state.feed_items[0].title, "First endpoint article");
-        assert_eq!(state.reading_status("shared-article"), ReadingStatus::Saved);
-
-        state.apply_remote_result_in_reading_scope(
-            Err("service unavailable".to_owned()),
-            endpoint_reading_scope("https://second.example"),
-            "https://second.example",
-        );
-        assert!(matches!(state.status, FeedStatus::RemoteError(_)));
-        assert_eq!(state.reading_status("shared-article"), ReadingStatus::Saved);
-    }
-}
+mod tests;

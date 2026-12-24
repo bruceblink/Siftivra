@@ -4,13 +4,10 @@ use std::sync::mpsc::TryRecvError;
 use std::sync::{Arc, PoisonError};
 use std::thread;
 
-use siftivra_api::UreqTransport;
 use siftivra_core::archive::Request as ArchiveRequest;
 
-use super::{
-    REMOTE_HISTORY_REQUEST_ID, RemotePayload, RemoteTransportControl, SharedWaker, State, Ticket,
-};
-use crate::feed::{FeedStatus, load_remote_history_snapshot_with_transport};
+use super::{RemotePayload, RemoteTransportControl, SharedWaker, State, Ticket};
+use crate::feed::FeedStatus;
 
 pub(crate) const MAX_ACTIVE_REMOTE_REQUESTS: usize = 2;
 
@@ -52,15 +49,7 @@ impl Drop for WorkerCompletion {
 impl State {
     /// Starts the production History read on the shared bounded remote lane.
     pub(crate) fn begin_history_refresh(&mut self, query: impl Into<String>) {
-        let mut transport = UreqTransport::new();
-        let control = RemoteTransportControl::new(transport.clone(), REMOTE_HISTORY_REQUEST_ID);
-        self.begin_history_refresh_with_payload(
-            query,
-            move |base_url, request| {
-                load_remote_history_snapshot_with_transport(base_url, request, &mut transport)
-            },
-            Some(control),
-        );
+        self.begin_node_history_refresh(query);
     }
 
     pub(crate) fn set_waker(&mut self, waker: rune::Waker) {
@@ -114,13 +103,24 @@ impl State {
     pub(crate) fn cancel_remote_refresh(&mut self) {
         self.refresh.cancel();
         self.history_cache_attempt = None;
-        self.pending_remote_request = None;
+        let active = self.remote_request_kind.take();
+        let pending = self
+            .pending_remote_request
+            .take()
+            .map(|request| request.kind);
+        for kind in [active, pending].into_iter().flatten() {
+            if let RemoteRequestKind::HistoryEvent(request) = kind
+                && let Some(session) = &mut self.history_event_session
+            {
+                // A cancelled page must remain retryable at the same cursor.
+                session.fail(&request);
+            }
+        }
         if let Some(mut control) = self.remote_control.take() {
             control.cancel_and_fence();
         }
         self.remote_result = None;
         self.remote_ticket = None;
-        self.remote_request_kind = None;
     }
 
     pub(crate) fn poll_remote(&mut self) -> bool {
@@ -210,6 +210,25 @@ impl State {
 
     fn apply_remote_payload(&mut self, ticket: Ticket, payload: RemotePayload) {
         match payload {
+            RemotePayload::NodeFeed {
+                base_url,
+                selected_source,
+                time_range,
+                result,
+            } => {
+                self.apply_node_feed(base_url, selected_source, time_range, result);
+            }
+            RemotePayload::NodeSources { base_url, result } => {
+                self.apply_node_sources(base_url, result);
+            }
+            RemotePayload::NodeHistory {
+                base_url,
+                request,
+                result,
+            } => {
+                self.apply_node_history_result(ticket, base_url, request, result);
+            }
+            #[cfg(test)]
             RemotePayload::Feed {
                 base_url,
                 selected_source,
@@ -230,6 +249,7 @@ impl State {
                     }
                 }
             }
+            #[cfg(test)]
             RemotePayload::Sources { base_url, result } => {
                 if !self.remote_endpoint_matches(&base_url) {
                     self.status = FeedStatus::RemoteSourcesError(
@@ -239,6 +259,7 @@ impl State {
                     self.apply_remote_sources(base_url, result);
                 }
             }
+            #[cfg(test)]
             RemotePayload::History {
                 base_url,
                 request,

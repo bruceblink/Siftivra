@@ -109,6 +109,7 @@ fn history_event_first_page_requires_the_search_endpoint() {
         remote_base_url: TextEdit::new("https://service-b.example"),
         workspace: Workspace::History,
         history_results_base_url: Some("https://service-a.example".to_owned()),
+        history_results_node: Some(crate::history_tests::test_node("https://service-a.example")),
         history_event_items: vec![existing_event_item.clone()],
         ..State::default()
     };
@@ -142,6 +143,7 @@ fn history_event_next_page_requires_the_search_endpoint() {
         remote_base_url: TextEdit::new("https://service-a.example"),
         workspace: Workspace::History,
         history_results_base_url: Some("https://service-a.example".to_owned()),
+        history_results_node: Some(crate::history_tests::test_node("https://service-a.example")),
         ..State::default()
     };
     state
@@ -189,6 +191,7 @@ fn in_flight_history_event_page_is_discarded_after_endpoint_changes() {
         remote_base_url: TextEdit::new("https://service-a.example"),
         workspace: Workspace::History,
         history_results_base_url: Some("https://service-a.example".to_owned()),
+        history_results_node: Some(crate::history_tests::test_node("https://service-a.example")),
         ..State::default()
     };
     state
@@ -246,6 +249,7 @@ fn replacing_history_results_with_another_feed_clears_event_scope() {
         remote_base_url: TextEdit::new("https://service-a.example"),
         workspace: Workspace::History,
         history_results_base_url: Some("https://service-a.example".to_owned()),
+        history_results_node: Some(crate::history_tests::test_node("https://service-a.example")),
         history_event_id: Some("registered-event".to_owned()),
         history_event_items: vec![history_item("old-event-row")],
         ..State::default()

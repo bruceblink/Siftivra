@@ -19,6 +19,11 @@ use crate::state::{State, Workspace};
 mod connected_refresh;
 #[path = "remote_transport_tests/empty_directory.rs"]
 mod empty_directory;
+#[path = "remote_transport_tests/node_fixture.rs"]
+mod node_fixture;
+#[path = "remote_transport_tests/node_scopes.rs"]
+mod node_scopes;
+pub(crate) use node_fixture::{batch_catalog, is_batch_response};
 #[path = "remote_transport_tests/source_directory.rs"]
 mod source_directory;
 #[path = "remote_transport_tests/source_selection.rs"]
@@ -53,6 +58,68 @@ fn read_http_request(stream: &mut TcpStream) -> Vec<u8> {
     request
 }
 
+/// Serves node discovery for existing business-request fixtures. Dedicated
+/// node tests record every request separately.
+pub(crate) fn accept_business(listener: &TcpListener) -> (TcpStream, std::net::SocketAddr) {
+    accept_business_with_catalog(listener, None)
+}
+
+/// Optionally answers the catalog request for batch-only business fixtures.
+pub(crate) fn accept_business_with_catalog(
+    listener: &TcpListener,
+    catalog: Option<&[u8]>,
+) -> (TcpStream, std::net::SocketAddr) {
+    loop {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let (mut stream, address) = loop {
+            match listener.accept() {
+                Ok(connection) => break connection,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    assert!(Instant::now() < deadline, "missing local request");
+                    thread::sleep(Duration::from_millis(1));
+                }
+                Err(error) => panic!("accept local request: {error}"),
+            }
+        };
+        stream.set_nonblocking(false).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .expect("set local request timeout");
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut peek = [0_u8; 8192];
+        let first_line = loop {
+            let count = stream.peek(&mut peek).expect("inspect local request");
+            assert!(count > 0, "local request closed before headers");
+            if let Some(end) = peek[..count].iter().position(|byte| *byte == b'\n') {
+                break String::from_utf8_lossy(&peek[..end]).into_owned();
+            }
+            assert!(Instant::now() < deadline, "local request line timed out");
+            thread::sleep(Duration::from_millis(1));
+        };
+        let node_request = first_line.starts_with("GET /api/v1/node ");
+        let catalog_request = first_line.starts_with("GET /api/v1/sources ") && catalog.is_some();
+        if !node_request && !catalog_request {
+            stream
+                .set_read_timeout(None)
+                .expect("reset request timeout");
+            return (stream, address);
+        }
+        read_http_request(&mut stream);
+        let body = if catalog_request {
+            catalog.expect("catalog was supplied")
+        } else {
+            node_fixture::NODE_BODY
+        };
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        )
+        .expect("write node response headers");
+        stream.write_all(body).expect("write node response");
+    }
+}
+
 fn start_delayed_http_fixture(
     body: Vec<u8>,
 ) -> (
@@ -66,7 +133,8 @@ fn start_delayed_http_fixture(
     let (started_tx, started_rx) = mpsc::channel();
     let (release_tx, release_rx) = mpsc::channel();
     let worker = thread::spawn(move || {
-        let (mut stream, _) = listener.accept().expect("accept delayed request");
+        let catalog = is_batch_response(&body).then(|| batch_catalog(std::slice::from_ref(&body)));
+        let (mut stream, _) = accept_business_with_catalog(&listener, catalog.as_deref());
         let request = read_http_request(&mut stream);
         started_tx.send(()).expect("delayed fixture start receiver");
         release_rx.recv().expect("release delayed response");
@@ -97,7 +165,8 @@ fn start_counting_http_fixture(body: Vec<u8>) -> CountingHttpFixture {
     let (release_tx, release_rx) = mpsc::channel();
     let count_for_worker = Arc::clone(&request_count);
     let worker = thread::spawn(move || {
-        let (mut stream, _) = listener.accept().expect("accept counting request");
+        let catalog = is_batch_response(&body).then(|| batch_catalog(std::slice::from_ref(&body)));
+        let (mut stream, _) = accept_business_with_catalog(&listener, catalog.as_deref());
         count_for_worker.fetch_add(1, Ordering::SeqCst);
         let request = read_http_request(&mut stream);
         request_tx

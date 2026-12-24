@@ -7,12 +7,10 @@ use siftivra_contract::{ArticleEventPage, ArticleEventRequest};
 use siftivra_core::archive::{Identity, Page, PageError, Request as ArchiveRequest};
 
 use crate::feed::{FeedStatus, REMOTE_HISTORY_EVENT_REQUEST_ID, validate_remote_base_url};
-use crate::history_event::{
-    HistoryEventLoadError, history_items, load_remote_history_event_with_transport,
-};
+use crate::history_event::{HistoryEventLoadError, history_items};
 use crate::state::{
     RemotePayload, RemoteRequestKind, RemoteTransportControl, RemoteWorkerOperation, State,
-    Workspace,
+    Workspace, node_remote,
 };
 
 const HISTORY_EVENT_VISIBLE_ROWS: usize = 4;
@@ -43,14 +41,20 @@ impl State {
         else {
             return;
         };
-        let mut transport = UreqTransport::new();
+        let mut transport = UreqTransport::new().without_redirects();
+        let node = self.history_results_node.clone();
         let control =
             RemoteTransportControl::new(transport.clone(), REMOTE_HISTORY_EVENT_REQUEST_ID);
         self.spawn_history_event_request(
             base_url,
             request,
             move |base_url, http_request| {
-                load_remote_history_event_with_transport(&base_url, &http_request, &mut transport)
+                node_remote::load_history_event(
+                    &base_url,
+                    node.as_ref(),
+                    &http_request,
+                    &mut transport,
+                )
             },
             Some(control),
         );
@@ -78,14 +82,20 @@ impl State {
         else {
             return;
         };
-        let mut transport = UreqTransport::new();
+        let mut transport = UreqTransport::new().without_redirects();
+        let node = self.history_results_node.clone();
         let control =
             RemoteTransportControl::new(transport.clone(), REMOTE_HISTORY_EVENT_REQUEST_ID);
         self.spawn_history_event_request(
             base_url,
             request,
             move |base_url, http_request| {
-                load_remote_history_event_with_transport(&base_url, &http_request, &mut transport)
+                node_remote::load_history_event(
+                    &base_url,
+                    node.as_ref(),
+                    &http_request,
+                    &mut transport,
+                )
             },
             Some(control),
         );

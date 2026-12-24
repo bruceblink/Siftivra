@@ -10,6 +10,7 @@ impl State {
             return;
         }
         self.selected_source = source.to_owned();
+        self.retained_feed_source_fallback = false;
         if self.has_feed_request() {
             self.cancel_remote_refresh();
             if self.status == FeedStatus::RemoteLoading {

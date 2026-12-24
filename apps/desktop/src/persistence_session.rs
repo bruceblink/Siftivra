@@ -89,6 +89,7 @@ impl State {
             changed |= self.apply_reading_persistence_event(event.event);
         }
         changed |= self.queue_pending_reading_updates();
+        changed |= self.queue_reading_scope_hydration();
         changed
     }
 

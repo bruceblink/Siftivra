@@ -16,8 +16,49 @@ use crate::feed::{FeedStatus, history_request, history_result_from_payload, load
 use crate::history_state::history_fixture_scene;
 use crate::state::{State, Workspace, history_scene_with_inputs};
 
+pub(crate) fn test_node(endpoint: &str) -> siftivra_api::RemoteNodeIdentity {
+    siftivra_api::RemoteNodeIdentity::new(endpoint, "test-node").unwrap()
+}
+
+fn write_event_response(
+    stream: &mut TcpStream,
+    response: &siftivra_contract::ArticleEventResponse,
+) {
+    let mut value = serde_json::to_value(response).expect("event response serializes");
+    remove_null_fields(&mut value);
+    let body =
+        serde_json::to_vec(&value).expect("event response serializes without null option fields");
+    let headers = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    stream
+        .write_all(headers.as_bytes())
+        .expect("write event response headers");
+    stream.write_all(&body).expect("write event response body");
+}
+
+fn remove_null_fields(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::Object(fields) => {
+            fields.retain(|_, value| !value.is_null());
+            for value in fields.values_mut() {
+                remove_null_fields(value);
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                remove_null_fields(item);
+            }
+        }
+        _ => {}
+    }
+}
+
 #[path = "history_tests/cache_fallback.rs"]
 mod cache_fallback;
+#[path = "history_tests/event_cancel.rs"]
+mod event_cancel;
 #[path = "history_tests/event_projection.rs"]
 mod event_projection;
 #[path = "history_tests/event_tests.rs"]
@@ -69,7 +110,7 @@ fn start_history_fixture_with_response(body: Vec<u8>) -> (String, JoinHandle<Vec
     let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind history fixture");
     let address = listener.local_addr().expect("history fixture address");
     let worker = thread::spawn(move || {
-        let (mut stream, _) = listener.accept().expect("accept history request");
+        let (mut stream, _) = crate::remote_transport_tests::accept_business(&listener);
         let request = read_http_request(&mut stream);
         let headers = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",

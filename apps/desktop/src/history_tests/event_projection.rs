@@ -47,24 +47,13 @@ fn event_body(items: Vec<Value>, next_cursor: Option<&str>) -> Value {
     })
 }
 
-#[test]
-fn history_event_projects_valid_siblings_and_advances_over_an_empty_projected_page() {
-    let mut state = State {
-        remote_base_url: TextEdit::new("https://fixture.test"),
-        history_results_base_url: Some("https://fixture.test".into()),
-        workspace: Workspace::History,
-        ..State::default()
-    };
-    state
-        .history_event_ids
-        .insert("history-1".into(), "event-browse".into());
-
-    let first_request = ArticleEventRequest {
+fn first_browse_page() -> siftivra_contract::ArticleEventPage {
+    let request = ArticleEventRequest {
         event_id: "event-browse".into(),
         after: None,
         expected_identity: None,
     };
-    let first = project_article_event_page(
+    project_article_event_page(
         event_body(
             vec![
                 event_row(
@@ -88,9 +77,55 @@ fn history_event_projects_valid_siblings_and_advances_over_an_empty_projected_pa
             ],
             Some("row-03"),
         ),
-        &first_request,
+        &request,
     )
-    .expect("the event page keeps valid article siblings");
+    .expect("the event page keeps valid article siblings")
+}
+
+fn last_browse_page(request: &ArticleEventRequest) -> siftivra_contract::ArticleEventPage {
+    project_article_event_page(
+        event_body(
+            vec![
+                event_row(
+                    "row-01",
+                    "https://example.test/row-01",
+                    Some("https://example.test/row-01"),
+                    Some("Duplicate row"),
+                ),
+                event_row(
+                    "row-05",
+                    "https://example.test/row-05",
+                    Some("https://example.test/row-05"),
+                    Some("Final row"),
+                ),
+                event_row(
+                    "row-05",
+                    "https://example.test/row-05-duplicate",
+                    Some("https://example.test/row-05-duplicate"),
+                    Some("Duplicate row should not replace the first row"),
+                ),
+            ],
+            None,
+        ),
+        request,
+    )
+    .expect("the last event page preserves the same identity")
+}
+
+#[test]
+fn history_event_projects_valid_siblings_and_advances_over_an_empty_projected_page() {
+    let mut state = State {
+        remote_base_url: TextEdit::new("https://fixture.test"),
+        history_results_base_url: Some("https://fixture.test".into()),
+        history_results_node: Some(super::test_node("https://fixture.test")),
+        workspace: Workspace::History,
+        ..State::default()
+    };
+    state
+        .history_event_ids
+        .insert("history-1".into(), "event-browse".into());
+
+    let first = first_browse_page();
     state.begin_history_event_refresh_with_load_error("history-1", move |_| Ok(first));
     wait_for_poll(&mut state);
 
@@ -149,33 +184,7 @@ fn history_event_projects_valid_siblings_and_advances_over_an_empty_projected_pa
         after: Some("row-04".into()),
         ..middle_request
     };
-    let last_page = project_article_event_page(
-        event_body(
-            vec![
-                event_row(
-                    "row-01",
-                    "https://example.test/row-01",
-                    Some("https://example.test/row-01"),
-                    Some("Duplicate row"),
-                ),
-                event_row(
-                    "row-05",
-                    "https://example.test/row-05",
-                    Some("https://example.test/row-05"),
-                    Some("Final row"),
-                ),
-                event_row(
-                    "row-05",
-                    "https://example.test/row-05-duplicate",
-                    Some("https://example.test/row-05-duplicate"),
-                    Some("Duplicate row should not replace the first row"),
-                ),
-            ],
-            None,
-        ),
-        &final_request,
-    )
-    .expect("the last event page preserves the same identity");
+    let last_page = last_browse_page(&final_request);
     state.load_next_history_event_with_load_error(move |request| {
         assert_eq!(request.after.as_deref(), Some("row-04"));
         Ok(last_page)

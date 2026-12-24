@@ -15,6 +15,9 @@ use crate::state::{PersistenceState, State};
 
 static TEMP_DATABASE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
+#[path = "reading_persistence_worker_tests/scope_hydration.rs"]
+mod scope_hydration;
+
 pub(crate) struct TempDatabase {
     pub(crate) path: PathBuf,
 }

@@ -34,9 +34,39 @@ fn server(responses: Vec<Vec<u8>>) -> (String, JoinHandle<Vec<Value>>) {
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let handle = thread::spawn(move || {
+        let mut catalog: Value =
+            serde_json::from_slice(&crate::remote_transport_tests::batch_catalog(&responses))
+                .unwrap();
+        let template = catalog["data"]["sources"][0].clone();
+        let mut ids = std::collections::BTreeSet::new();
+        for response in &responses {
+            if let Ok(body) = serde_json::from_slice::<Value>(response)
+                && let Some(sources) = body["meta"]["filters"]["sourceIds"].as_array()
+            {
+                ids.extend(sources.iter().filter_map(Value::as_str).map(str::to_owned));
+            }
+        }
+        if !ids.is_empty() {
+            catalog["data"]["sources"] = json!(
+                ids.iter()
+                    .map(|id| {
+                        let mut source = template.clone();
+                        source["id"] = json!(id);
+                        source["name"] = json!(id);
+                        source["title"] = json!(id);
+                        source
+                    })
+                    .collect::<Vec<_>>()
+            );
+            catalog["meta"]["sourceCount"] = json!(ids.len());
+        }
+        let catalog = serde_json::to_vec(&catalog).unwrap();
         let mut requests = Vec::new();
         for body in responses {
-            let (mut stream, _) = listener.accept().unwrap();
+            let (mut stream, _) = crate::remote_transport_tests::accept_business_with_catalog(
+                &listener,
+                Some(&catalog),
+            );
             stream
                 .set_read_timeout(Some(Duration::from_secs(3)))
                 .unwrap();
@@ -83,6 +113,18 @@ fn wait(state: &mut State) {
 
 fn connect(state: &mut State, url: &str) {
     state.remote_base_url = TextEdit::new(url);
+    if state
+        .remote_source_directory_node
+        .as_ref()
+        .is_none_or(|node| node.endpoint() != url)
+    {
+        state.begin_source_discovery();
+        wait(state);
+        assert!(matches!(
+            state.status,
+            FeedStatus::RemoteSourcesRefreshed | FeedStatus::RemoteSourcesPendingConnection
+        ));
+    }
     state.begin_remote_refresh();
     wait(state);
 }
@@ -191,7 +233,8 @@ fn a_different_source_with_the_same_id_cannot_inherit_reading_state() {
         wait(&mut runtime.state);
         runtime.frame(0.0);
         assert!(matches!(runtime.state.status, FeedStatus::RemoteError(_)));
-        assert_eq!(runtime.state.selected_source, crate::feed::ALL_SOURCES);
+        assert_eq!(runtime.state.selected_source, "rust-blog");
+        assert!(runtime.state.retained_feed_source_fallback);
         assert_eq!(runtime.state.feed_items, previous);
         assert_eq!(runtime.state.source_options, sources);
         assert_eq!(runtime.state.reading_status("shared"), ReadingStatus::Saved);

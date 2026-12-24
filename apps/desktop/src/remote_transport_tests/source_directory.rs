@@ -1,12 +1,10 @@
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpListener;
-use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use rune::TextEdit;
 use serde_json::{Value, json};
 use siftivra_core::feed::FeedItem;
 
+pub(super) use super::node_fixture::{directory_server, node_only};
 use super::poll_until_changed;
 use crate::feed::{
     ALL_SOURCES, FIXTURE_BATCH_JSON, FIXTURE_REMOTE_BATCH_JSON, FIXTURE_SOURCES_JSON, FeedStatus,
@@ -138,52 +136,6 @@ fn partial_batch_with_omitted_source(omitted: &str) -> Vec<u8> {
     serde_json::to_vec(&body).unwrap()
 }
 
-pub(super) fn directory_server(responses: Vec<Vec<u8>>) -> (String, JoinHandle<Vec<Value>>) {
-    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-    let address = listener.local_addr().unwrap();
-    let worker = thread::spawn(move || {
-        let mut requests = Vec::new();
-        for response in responses {
-            let (mut stream, _) = listener.accept().unwrap();
-            stream
-                .set_read_timeout(Some(Duration::from_secs(2)))
-                .unwrap();
-            let mut reader = BufReader::new(&mut stream);
-            let mut headers = String::new();
-            loop {
-                let mut line = String::new();
-                assert!(reader.read_line(&mut line).unwrap() > 0);
-                assert!(headers.len() + line.len() < 8192);
-                headers.push_str(&line);
-                if line == "\r\n" {
-                    break;
-                }
-            }
-            let length = headers.lines().find_map(|line| {
-                let (name, value) = line.split_once(':')?;
-                name.eq_ignore_ascii_case("content-length")
-                    .then(|| value.trim().parse::<usize>().unwrap())
-            });
-            let request = if headers.starts_with("GET /api/v1/sources ") {
-                Value::Null
-            } else {
-                assert!(headers.starts_with("POST /api/v1/sources/batch "));
-                let length = length.unwrap();
-                assert!(length <= 8192);
-                let mut body = vec![0; length];
-                reader.read_exact(&mut body).unwrap();
-                serde_json::from_slice(&body).unwrap()
-            };
-            requests.push(request);
-            drop(reader);
-            write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", response.len()).unwrap();
-            stream.write_all(&response).unwrap();
-        }
-        requests
-    });
-    (format!("http://{address}"), worker)
-}
-
 #[test]
 fn discovered_directory_survives_single_source_refresh_and_empty_retry() {
     let (url, server) = directory_server(vec![
@@ -294,7 +246,7 @@ fn all_source_partial_batch_keeps_the_previous_feed() {
 
 #[test]
 fn empty_enabled_directory_clears_the_feed_without_posting_a_default_source() {
-    let (url, server) = directory_server(vec![empty_catalog()]);
+    let (url, server) = directory_server(vec![empty_catalog(), node_only()]);
     let previous_item = FeedItem::new(
         "old-item",
         "Previous article",
@@ -315,6 +267,7 @@ fn empty_enabled_directory_clears_the_feed_without_posting_a_default_source() {
     assert_eq!(state.selected_source, ALL_SOURCES);
 
     state.begin_remote_refresh();
+    assert!(poll_until_changed(&mut state, Duration::from_secs(3)));
     let requests = server.join().unwrap();
 
     assert_eq!(requests, [Value::Null]);
@@ -509,7 +462,11 @@ fn a_changed_endpoint_does_not_send_an_old_explicit_source_id() {
 #[test]
 fn connect_after_crawler_uses_the_matching_remote_directory() {
     let sources = vec!["hackernews".to_owned(), "rust-blog".to_owned()];
-    let (url, server) = directory_server(vec![catalog(), empty_batch_for_sources(&sources)]);
+    let (url, server) = directory_server(vec![
+        catalog(),
+        catalog(),
+        empty_batch_for_sources(&sources),
+    ]);
     let mut state = State {
         remote_base_url: TextEdit::new(url),
         ..State::default()
@@ -537,7 +494,8 @@ fn connect_after_crawler_uses_the_matching_remote_directory() {
         Duration::from_secs(3)
     ));
     let requests = server.join().unwrap();
-    assert_eq!(requests[1]["sources"], json!(sources));
+    assert_eq!(requests[1], Value::Null);
+    assert_eq!(requests[2]["sources"], json!(sources));
     assert_eq!(runtime.state.selected_source, ALL_SOURCES);
     assert_eq!(runtime.state.status, FeedStatus::RemoteRefreshed);
     runtime.state.prepare_crawler_quit();

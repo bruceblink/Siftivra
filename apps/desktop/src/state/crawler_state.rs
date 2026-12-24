@@ -36,6 +36,10 @@ impl State {
         select_first: bool,
     ) {
         self.remote_feed_endpoint = None;
+        self.remote_feed_node = None;
+        self.retained_feed_source_fallback = false;
+        self.remote_source_directory = None;
+        self.remote_source_directory_node = None;
         self.discover_return_view = None;
         let ids = endpoints
             .iter()

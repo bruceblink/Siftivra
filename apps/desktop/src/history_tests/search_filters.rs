@@ -101,7 +101,7 @@ fn history_form_sends_complete_request_only_on_search_and_replaces_with_empty() 
     let server = thread::spawn(move || {
         let mut requests = Vec::new();
         for empty in [false, true] {
-            let (mut stream, _) = listener.accept().unwrap();
+            let (mut stream, _) = crate::remote_transport_tests::accept_business(&listener);
             requests.push(read_http_request(&mut stream));
             let body = response(empty);
             write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).unwrap();
@@ -171,7 +171,7 @@ fn changed_filters_and_endpoint_reject_inflight_and_cached_results() {
         let (ready_tx, ready_rx) = mpsc::channel();
         let (release_tx, release_rx) = mpsc::channel();
         let server = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
+            let (mut stream, _) = crate::remote_transport_tests::accept_business(&listener);
             let request = read_http_request(&mut stream);
             ready_tx.send(()).unwrap();
             release_rx.recv_timeout(Duration::from_secs(3)).unwrap();
@@ -189,19 +189,21 @@ fn changed_filters_and_endpoint_reject_inflight_and_cached_results() {
         state.history_filters.since.text = "2025-01-01".into();
         state.history_filters.limit.text = "7".into();
         state.begin_history_refresh("rust");
-        let attempt = state.history_cache_attempt.as_ref().unwrap().clone();
+        // A cache scope is not eligible until node discovery and the search settle.
+        assert!(state.history_cache_attempt.is_none());
+        let ticket = state.remote_ticket.expect("active search ticket");
+        let request = state.history_request_from_inputs("rust", &url).unwrap();
         ready_rx.recv_timeout(Duration::from_secs(3)).unwrap();
         if change_endpoint {
             state.remote_base_url.text = "http://127.0.0.1:1".into();
         } else {
             state.history_filters.limit.text = "8".into();
         }
-        let cached =
-            crate::feed::history_result_from_payload(&attempt.request, &response(false)).unwrap();
+        let cached = crate::feed::history_result_from_payload(&request, &response(false)).unwrap();
         assert!(!state.apply_cached_history_snapshot(
-            attempt.ticket,
+            ticket,
             url.clone(),
-            attempt.request,
+            request,
             1_800_000_000_000,
             cached,
             1_800_000_000_001

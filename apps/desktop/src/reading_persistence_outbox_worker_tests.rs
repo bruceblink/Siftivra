@@ -75,6 +75,7 @@ fn notify() -> Notify {
 fn event_name(event: &Event) -> &'static str {
     match event {
         Event::Hydrated(_) => "hydrated",
+        Event::ScopeHydrated { .. } => "scope-hydrated",
         Event::HydrationPending { .. } => "hydration-pending",
         Event::Ready => "ready",
         Event::OutboxOnly { .. } => "outbox-only",

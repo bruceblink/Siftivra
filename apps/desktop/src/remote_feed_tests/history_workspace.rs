@@ -46,6 +46,11 @@ fn connect_from_history_uses_the_restored_feed_source_in_the_request() {
         status: FeedStatus::RemoteRefreshed,
         ..State::default()
     };
+    let node = siftivra_api::RemoteNodeIdentity::new(&base_url, "test-node").unwrap();
+    state.remote_feed_endpoint = Some(base_url.clone());
+    state.remote_feed_node = Some(node.clone());
+    state.remote_source_directory_node = Some(node);
+    state.remote_source_directory = Some((base_url.clone(), state.source_options.clone()));
     state.set_workspace(Workspace::History);
     state.apply_history_result(
         base_url,

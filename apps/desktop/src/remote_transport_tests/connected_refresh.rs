@@ -189,7 +189,9 @@ fn discovering_another_service_preserves_the_connected_feed_and_its_directory() 
     let b_sources = vec!["hackernews".to_owned(), "github-release".to_owned()];
     let (b_url, b_server) = directory_server(vec![
         updated_catalog(),
+        updated_catalog(),
         b"invalid JSON".to_vec(),
+        updated_catalog(),
         empty_batch_for_sources(&b_sources),
     ]);
     let mut state = State {
@@ -258,12 +260,14 @@ fn discovering_another_service_preserves_the_connected_feed_and_its_directory() 
     let b_requests = b_server.join().unwrap();
     assert_eq!(a_requests[2]["sources"], json!(["rust-blog"]));
     assert_eq!(b_requests[0], serde_json::Value::Null);
-    assert_eq!(
-        b_requests[1]["sources"],
-        json!(["hackernews", "github-release"])
-    );
+    assert_eq!(b_requests[1], serde_json::Value::Null);
     assert_eq!(
         b_requests[2]["sources"],
+        json!(["hackernews", "github-release"])
+    );
+    assert_eq!(b_requests[3], serde_json::Value::Null);
+    assert_eq!(
+        b_requests[4]["sources"],
         json!(["hackernews", "github-release"])
     );
 }

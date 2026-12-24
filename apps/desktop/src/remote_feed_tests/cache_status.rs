@@ -70,12 +70,18 @@ fn stale_cache_and_degraded_cache_with_items_are_displayed_as_stale() {
         };
         state.begin_remote_refresh_with(|_| Ok(vec![existing_remote_article()]));
         assert!(poll_remote_until_ready(&mut state));
+        let endpoint = state.remote_base_url.text.clone();
+        let node = siftivra_api::RemoteNodeIdentity::new(&endpoint, "test-node").unwrap();
+        state.remote_feed_node = Some(node.clone());
+        state.remote_source_directory_node = Some(node.clone());
+        state.use_reading_scope(crate::state::node_reading_scope(&node));
         state.selected_source = "hackernews".to_owned();
         state.selected_item = Some("fixture-rust-offline".to_owned());
         state.source_options = vec![SourceOption {
             id: "hackernews".to_owned(),
             name: "Hacker News".to_owned(),
         }];
+        state.remote_source_directory = Some((endpoint, state.source_options.clone()));
         state.feed_scroll_anchor = Some(ScrollAnchor::new(RowKey::new(0), 12.0));
         state.feed_scroll_anchor_id = Some("fixture-rust-offline".to_owned());
         assert!(state.set_reading_status("fixture-rust-offline", ReadingStatus::Saved));

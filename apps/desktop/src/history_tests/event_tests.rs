@@ -1,5 +1,5 @@
 use std::io::Write;
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpListener;
 use std::sync::mpsc;
 use std::thread;
 
@@ -10,9 +10,9 @@ use siftivra_contract::ArticleEventResponse;
 use crate::feed::FeedStatus;
 use crate::state::{State, Workspace};
 
-use super::{history_item, read_http_request, wait_for_poll};
+use super::{history_item, read_http_request, wait_for_poll, write_event_response};
 
-fn event_response(
+pub(super) fn event_response(
     event_id: &str,
     canonical_event_id: Option<&str>,
     registered_at: u64,
@@ -55,38 +55,6 @@ fn visible_event_ids(state: &State) -> Vec<String> {
         .collect()
 }
 
-fn write_event_response(stream: &mut TcpStream, response: &ArticleEventResponse) {
-    let mut value = serde_json::to_value(response).expect("event response serializes");
-    remove_null_fields(&mut value);
-    let body =
-        serde_json::to_vec(&value).expect("event response serializes without null option fields");
-    let headers = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-        body.len()
-    );
-    stream
-        .write_all(headers.as_bytes())
-        .expect("write event response headers");
-    stream.write_all(&body).expect("write event response body");
-}
-
-fn remove_null_fields(value: &mut serde_json::Value) {
-    match value {
-        serde_json::Value::Object(fields) => {
-            fields.retain(|_, value| !value.is_null());
-            for value in fields.values_mut() {
-                remove_null_fields(value);
-            }
-        }
-        serde_json::Value::Array(items) => {
-            for item in items {
-                remove_null_fields(item);
-            }
-        }
-        _ => {}
-    }
-}
-
 fn start_identity_change_fixture() -> (String, mpsc::Receiver<Vec<u8>>, thread::JoinHandle<()>) {
     let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind event fixture");
     let address = listener.local_addr().expect("event fixture address");
@@ -119,7 +87,7 @@ fn start_identity_change_fixture() -> (String, mpsc::Receiver<Vec<u8>>, thread::
             )),
         ];
         for response in responses {
-            let (mut stream, _) = listener.accept().expect("accept event request");
+            let (mut stream, _) = crate::remote_transport_tests::accept_business(&listener);
             request_tx
                 .send(read_http_request(&mut stream))
                 .expect("event request receiver");
@@ -139,6 +107,7 @@ fn history_event_detail_loads_a_validated_first_page() {
     let mut state = State {
         remote_base_url: TextEdit::new("https://fixture.test"),
         history_results_base_url: Some("https://fixture.test".into()),
+        history_results_node: Some(super::test_node("https://fixture.test")),
         workspace: Workspace::History,
         ..State::default()
     };
@@ -176,6 +145,7 @@ fn loaded_event_pages_remain_reachable_through_four_row_slices() {
     let mut state = State {
         remote_base_url: TextEdit::new("https://fixture.test"),
         history_results_base_url: Some("https://fixture.test".into()),
+        history_results_node: Some(super::test_node("https://fixture.test")),
         workspace: Workspace::History,
         ..State::default()
     };
@@ -251,6 +221,7 @@ fn history_event_empty_page_advances_cursor_without_fabricating_items() {
     let mut state = State {
         remote_base_url: TextEdit::new("https://fixture.test"),
         history_results_base_url: Some("https://fixture.test".into()),
+        history_results_node: Some(super::test_node("https://fixture.test")),
         workspace: Workspace::History,
         ..State::default()
     };
@@ -295,6 +266,7 @@ fn legal_empty_event_page_keeps_the_current_slice_and_allows_retrying_the_cursor
     let mut state = State {
         remote_base_url: TextEdit::new("https://fixture.test"),
         history_results_base_url: Some("https://fixture.test".into()),
+        history_results_node: Some(super::test_node("https://fixture.test")),
         workspace: Workspace::History,
         ..State::default()
     };
@@ -353,6 +325,7 @@ fn failed_event_page_keeps_loaded_rows_and_the_current_slice() {
     let mut state = State {
         remote_base_url: TextEdit::new("https://fixture.test"),
         history_results_base_url: Some("https://fixture.test".into()),
+        history_results_node: Some(super::test_node("https://fixture.test")),
         workspace: Workspace::History,
         ..State::default()
     };
@@ -387,6 +360,7 @@ fn event_identity_change_keeps_rows_and_requires_an_explicit_reload() {
     let (base_url, requests, server) = start_identity_change_fixture();
     let mut state = State {
         remote_base_url: TextEdit::new(base_url.clone()),
+        history_results_node: Some(super::test_node(&base_url)),
         history_results_base_url: Some(base_url),
         workspace: Workspace::History,
         ..State::default()
@@ -450,6 +424,7 @@ fn history_event_invalid_page_is_visible_as_an_error() {
     let mut state = State {
         remote_base_url: TextEdit::new("https://fixture.test"),
         history_results_base_url: Some("https://fixture.test".into()),
+        history_results_node: Some(super::test_node("https://fixture.test")),
         workspace: Workspace::History,
         ..State::default()
     };
@@ -473,6 +448,7 @@ fn history_event_cursor_advances_and_identity_change_is_visible() {
     let mut state = State {
         remote_base_url: TextEdit::new("https://fixture.test"),
         history_results_base_url: Some("https://fixture.test".into()),
+        history_results_node: Some(super::test_node("https://fixture.test")),
         workspace: Workspace::History,
         ..State::default()
     };
@@ -538,6 +514,7 @@ fn late_history_event_result_cannot_replace_newer_event() {
     let mut state = State {
         remote_base_url: TextEdit::new("https://fixture.test"),
         history_results_base_url: Some("https://fixture.test".into()),
+        history_results_node: Some(super::test_node("https://fixture.test")),
         workspace: Workspace::History,
         ..State::default()
     };

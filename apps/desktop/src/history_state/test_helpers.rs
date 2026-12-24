@@ -36,7 +36,7 @@ impl State {
         query: String,
         result: Result<HistorySearchResult, String>,
     ) {
-        self.apply_history_search_result(base_url, history_request(&query), result);
+        self.apply_history_search_result(base_url, None, history_request(&query), result);
     }
 
     pub(crate) fn apply_history_request_result(

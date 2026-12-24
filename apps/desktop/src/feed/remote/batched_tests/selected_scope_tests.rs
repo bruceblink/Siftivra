@@ -12,24 +12,13 @@ use crate::ui::filtered_items;
 fn server(request_count: usize) -> (String, thread::JoinHandle<Vec<Vec<String>>>) {
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let address = listener.local_addr().unwrap();
-    listener.set_nonblocking(true).unwrap();
     let worker = thread::spawn(move || {
-        let deadline = Instant::now() + Duration::from_secs(15);
         let mut requests = Vec::new();
         while requests.len() < request_count {
-            match listener.accept() {
-                Ok((stream, _)) => {
-                    stream.set_nonblocking(false).unwrap();
-                    let sources = read_request(&stream);
-                    write_response(stream, &sources, Reply::Complete);
-                    requests.push(sources);
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    assert!(Instant::now() < deadline, "missing refresh requests");
-                    thread::sleep(Duration::from_millis(1));
-                }
-                Err(error) => panic!("local test service failed: {error}"),
-            }
+            let (stream, _) = crate::remote_transport_tests::accept_business(&listener);
+            let sources = read_request(&stream);
+            write_response(stream, &sources, Reply::Complete);
+            requests.push(sources);
         }
         requests
     });
@@ -37,6 +26,7 @@ fn server(request_count: usize) -> (String, thread::JoinHandle<Vec<Vec<String>>>
 }
 
 fn connected_state(url: &str, sources: &[String]) -> State {
+    let node = siftivra_api::RemoteNodeIdentity::new(url, "test-node").unwrap();
     let options: Vec<_> = sources
         .iter()
         .map(|id| SourceOption {
@@ -47,7 +37,10 @@ fn connected_state(url: &str, sources: &[String]) -> State {
     State {
         remote_base_url: TextEdit::new(url.to_owned()),
         remote_feed_endpoint: Some(url.to_owned()),
+        remote_feed_node: Some(node.clone()),
+        remote_source_directory_node: Some(node.clone()),
         remote_source_directory: Some((url.to_owned(), options.clone())),
+        reading_scope: crate::state::node_reading_scope(&node),
         source_options: options,
         selected_source: ALL_SOURCES.to_owned(),
         ..State::default()

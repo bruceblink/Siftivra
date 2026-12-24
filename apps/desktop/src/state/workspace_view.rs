@@ -93,6 +93,7 @@ impl State {
             displayed_feed_time_range: self.displayed_feed_time_range,
             selection: self.workspace_selection(),
             reading_scope: self.reading_scope.clone(),
+            retained_feed_source_fallback: self.retained_feed_source_fallback,
         }
     }
 
@@ -117,7 +118,8 @@ impl State {
         self.status = view.status;
         self.refreshed = view.refreshed;
         self.displayed_feed_time_range = view.displayed_feed_time_range;
-        self.reading_scope = view.reading_scope;
+        self.use_reading_scope(view.reading_scope);
+        self.retained_feed_source_fallback = view.retained_feed_source_fallback;
         self.restore_workspace_selection(view.selection);
     }
 
@@ -155,6 +157,7 @@ impl State {
                 displayed_feed_time_range: self.displayed_feed_time_range,
                 selection: self.workspace_selection(),
                 reading_scope: self.reading_scope.clone(),
+                retained_feed_source_fallback: self.retained_feed_source_fallback,
             });
         }
     }
@@ -168,6 +171,7 @@ impl State {
     }
 
     fn reset_workspace_feed_view(&mut self) {
+        self.retained_feed_source_fallback = false;
         self.feed_items.clear();
         self.source_options.clear();
         self.selected_source = ALL_SOURCES.to_owned();

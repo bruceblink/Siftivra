@@ -121,7 +121,9 @@ fn start_batch_fixture(body: Vec<u8>) -> (String, JoinHandle<Vec<u8>>) {
     let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind local batch fixture");
     let address = listener.local_addr().expect("batch fixture address");
     let worker = thread::spawn(move || {
-        let (mut stream, _) = listener.accept().expect("accept batch request");
+        let catalog = crate::remote_transport_tests::batch_catalog(std::slice::from_ref(&body));
+        let (mut stream, _) =
+            crate::remote_transport_tests::accept_business_with_catalog(&listener, Some(&catalog));
         let (headers, request_body) = read_http_request(&mut stream);
         assert!(headers.starts_with(b"POST /api/v1/sources/batch HTTP/1.1\r\n"));
         let response_headers = format!(
@@ -145,9 +147,18 @@ fn start_sequential_batch_fixture(
         .local_addr()
         .expect("sequential batch fixture address");
     let worker = thread::spawn(move || {
+        let catalog = crate::remote_transport_tests::batch_catalog(
+            &responses
+                .iter()
+                .map(|(_, body)| body.clone())
+                .collect::<Vec<_>>(),
+        );
         let mut request_bodies = Vec::with_capacity(responses.len());
         for (status, body) in responses {
-            let (mut stream, _) = listener.accept().expect("accept sequential batch request");
+            let (mut stream, _) = crate::remote_transport_tests::accept_business_with_catalog(
+                &listener,
+                Some(&catalog),
+            );
             let (headers, request_body) = read_http_request(&mut stream);
             assert!(headers.starts_with(b"POST /api/v1/sources/batch HTTP/1.1\r\n"));
             request_bodies.push(request_body);

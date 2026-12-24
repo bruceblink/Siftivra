@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 pub(crate) use crate::persistence_session::PersistenceState;
 use rune::{TextEdit, Tx, Waker};
-use siftivra_api::{HttpTransport, RequestId, UreqTransport};
+use siftivra_api::{DiscoveredNode, HttpTransport, RemoteNodeIdentity, RequestId, UreqTransport};
 use siftivra_contract::ArticleEventPage;
 use siftivra_core::archive::Request as ArchiveRequest;
 use siftivra_core::feed::FeedItem;
@@ -26,6 +26,7 @@ use crate::feed::{
 use crate::history_persistence_worker;
 use crate::reading_persistence::ReadingOutboxPending;
 use crate::reading_persistence_worker::{self, STORAGE_PATH_ENV};
+#[cfg(test)]
 use crate::remote_feed_result::RemoteFeedResult;
 
 mod crawler_state;
@@ -33,6 +34,7 @@ mod feed_scroll;
 mod feed_time;
 #[cfg(test)]
 mod feed_time_tests;
+pub(crate) mod node_remote;
 mod quit_guard;
 mod reading_scope;
 mod remote_feed;
@@ -54,6 +56,7 @@ pub(crate) use feed_time::FeedTimeRange;
 use feed_time::current_time_ms;
 pub(crate) use quit_guard::on_window_close;
 pub(crate) use quit_guard::{PendingQuitAction, PendingQuitState, on_quit_request_with_reason};
+pub(crate) use reading_scope::node_reading_scope;
 #[cfg(test)]
 pub(crate) use remote_feed::discover_remote_sources_with_base_url;
 pub(crate) use remote_feed::{discover_remote_sources_scene, refresh_remote_scene};
@@ -62,16 +65,34 @@ pub(crate) use remote_worker::MAX_ACTIVE_REMOTE_REQUESTS;
 pub(crate) use remote_worker::{RemoteRequestKind, RemoteWorkerOperation};
 
 pub(crate) enum RemotePayload {
+    NodeFeed {
+        base_url: String,
+        selected_source: String,
+        time_range: FeedTimeRange,
+        result: Result<node_remote::NodeFeed, String>,
+    },
+    NodeSources {
+        base_url: String,
+        result: Result<(RemoteNodeIdentity, Vec<SourceOption>), String>,
+    },
+    NodeHistory {
+        base_url: String,
+        request: siftivra_api::ArticleSearchRequest,
+        result: Result<(DiscoveredNode, Result<HistorySearchResult, String>), String>,
+    },
+    #[cfg(test)]
     Feed {
         base_url: String,
         selected_source: String,
         time_range: FeedTimeRange,
         result: Result<RemoteFeedResult, String>,
     },
+    #[cfg(test)]
     Sources {
         base_url: String,
         result: Result<Vec<SourceOption>, String>,
     },
+    #[cfg(test)]
     History {
         base_url: String,
         request: siftivra_api::ArticleSearchRequest,
@@ -136,6 +157,7 @@ pub(crate) struct WorkspaceFeedView {
     pub(crate) displayed_feed_time_range: Option<FeedTimeRange>,
     selection: workspace_view::WorkspaceSelection,
     pub(crate) reading_scope: ReadingScope,
+    pub(crate) retained_feed_source_fallback: bool,
 }
 
 /// Keeps the latest accepted reading mutation until its database write is acknowledged.
@@ -198,8 +220,13 @@ pub(crate) struct State {
     pub(crate) source_options: Vec<crate::feed::SourceOption>,
     /// The most recently discovered directory and the normalized endpoint that supplied it.
     pub(crate) remote_source_directory: Option<(String, Vec<SourceOption>)>,
+    pub(crate) remote_source_directory_node: Option<RemoteNodeIdentity>,
     /// The endpoint of the last successfully connected remote Feed.
     pub(crate) remote_feed_endpoint: Option<String>,
+    pub(crate) remote_feed_node: Option<RemoteNodeIdentity>,
+    /// Display retained rows from all sources while keeping the requested source for retry.
+    pub(crate) retained_feed_source_fallback: bool,
+    pub(crate) history_results_node: Option<RemoteNodeIdentity>,
     pub(crate) discover_return_view: Option<WorkspaceFeedView>,
     /// Sources with documented metadata review. This catalog is read-only;
     /// reviewed entries still require explicit approval before any crawler
@@ -222,6 +249,8 @@ pub(crate) struct State {
     pub(crate) remote_previous_status: Option<FeedStatus>,
     /// Session-only reading state. SQLite persistence is a later integration boundary.
     pub(crate) reading_scope: ReadingScope,
+    pub(crate) reading_scope_hydration: Option<reading_scope::ScopeHydrationRequest>,
+    pub(crate) next_reading_scope_hydration_id: u64,
     pub(crate) reading_store: ReadingStore,
     pub(crate) reading_persistence: Option<reading_persistence_worker::Handle>,
     pub(crate) reading_persistence_error: Option<String>,
@@ -259,97 +288,7 @@ pub(crate) struct State {
     pub(crate) history_event_view_start: usize,
 }
 
-impl Default for State {
-    fn default() -> Self {
-        let reading_scope = reading_scope::local_reading_scope();
-        Self {
-            gallery_mode: false,
-            gallery_action_count: 0,
-            gallery_last_action: "No gallery action".to_owned(),
-            appearance: Appearance::Dark,
-            refresh: RefreshGate::default(),
-            crawler_refresh: RefreshGate::default(),
-            crawler_worker: None,
-            crawler_controls: Vec::new(),
-            crawler_previous_status: None,
-            crawler_select_first: false,
-            crawler_fixture: None,
-            #[cfg(test)]
-            crawler_cleanup_observer: None,
-            refreshed: false,
-            feed_items: Vec::new(),
-            status: FeedStatus::default(),
-            selected_source: ALL_SOURCES.to_owned(),
-            feed_time_range: FeedTimeRange::All,
-            displayed_feed_time_range: None,
-            selected_item: None,
-            filter_text: TextEdit::default(),
-            history_query: TextEdit::new(DEFAULT_HISTORY_QUERY),
-            history_filters: Default::default(),
-            remote_base_url: TextEdit::new(crate::feed::DEFAULT_REMOTE_BASE_URL),
-            history_results_base_url: None,
-            history_results_request: None,
-            history_search_mode: None,
-            history_results_previous: false,
-            remote_result: None,
-            remote_waker: Arc::new(Mutex::new(None)),
-            remote_ticket: None,
-            remote_control: None,
-            remote_request_kind: None,
-            pending_remote_request: None,
-            active_remote_workers: Arc::new(AtomicUsize::new(0)),
-            source_options: fixture_sources(),
-            remote_source_directory: None,
-            remote_feed_endpoint: None,
-            discover_return_view: None,
-            crawler_catalog: reviewed_sources(),
-            feed_scroll_anchor: None,
-            feed_scroll_anchor_id: None,
-            feed_scroll_offset: 0.0,
-            feed_scroll_viewport_height: FEED_ROW_HEIGHT,
-            feed_scroll_scope: String::new(),
-            workspace: Workspace::Feed,
-            history_return_view: None,
-            remote_previous_status: None,
-            reading_scope,
-            reading_store: ReadingStore::default(),
-            reading_persistence: None,
-            reading_persistence_error: None,
-            reading_persistence_activity: None,
-            reading_outbox_pending: BTreeMap::new(),
-            reading_unknown_operation_ids: BTreeSet::new(),
-            reading_outbox_pair_verified: false,
-            reading_hydration_pending: false,
-            reading_pending_updates: BTreeMap::new(),
-            next_reading_mutation_id: 1,
-            history_persistence: None,
-            history_persistence_error: None,
-            history_persistence_enabled: false,
-            history_pending_snapshot: None,
-            persistence_generation: 0,
-            pending_quit: PendingQuitState::Idle,
-            pending_quit_deadline: None,
-            reading_persistence_stop_pending: false,
-            history_persistence_stop_pending: false,
-            persistence_state: PersistenceState::SessionOnly,
-            persistence_path: None,
-            persistence_notify: None,
-            reading_persistence_ready: false,
-            history_persistence_ready: false,
-            history_event_ids: BTreeMap::new(),
-            history_cache_attempt: None,
-            history_cache_display: None,
-            history_event_session: None,
-            history_event_id: None,
-            history_event_article_id: None,
-            history_event_items: Vec::new(),
-            history_event_error: None,
-            history_event_dropped_rows: 0,
-            history_event_reload_required: false,
-            history_event_view_start: 0,
-        }
-    }
-}
+mod defaults;
 
 impl State {
     pub(crate) fn record_gallery_activation(&mut self, key: &str) {
@@ -474,6 +413,10 @@ impl State {
         }
         self.crawler_fixture = None;
         self.remote_feed_endpoint = None;
+        self.remote_feed_node = None;
+        self.retained_feed_source_fallback = false;
+        self.remote_source_directory = None;
+        self.remote_source_directory_node = None;
         self.discover_return_view = None;
         self.cancel_remote_refresh();
         if let Some(ticket) = self.refresh.start() {
@@ -530,6 +473,7 @@ impl State {
 
     pub(crate) fn clear_history_results(&mut self) {
         self.history_results_base_url = None;
+        self.history_results_node = None;
         self.history_results_request = None;
         self.history_search_mode = None;
         self.history_results_previous = false;

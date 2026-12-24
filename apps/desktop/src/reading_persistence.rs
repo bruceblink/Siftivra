@@ -223,6 +223,30 @@ impl ReadingPersistence {
         overlay_scope_pending(records, &self.scope, self.outbox.as_ref(), storage)
     }
 
+    /// Reads one node scope using the same paired store as the writer.
+    pub(crate) fn hydrate_for_scope(
+        &self,
+        scope: &ReadingScope,
+    ) -> Result<Vec<(String, ReadingStatus)>, StorageError> {
+        let scope = storage_scope_for_reading_scope(scope)?;
+        if scope.account_scope() != self.scope.account_scope()
+            || scope.profile() != self.scope.profile()
+        {
+            return Err(StorageError::InvalidScope);
+        }
+        let storage = self
+            .storage
+            .as_ref()
+            .filter(|_| self.main_store_ready())
+            .ok_or(StorageError::OutboxPairMismatch)?;
+        let records = storage
+            .list_reading_states(&scope)?
+            .into_iter()
+            .map(|record| (record.article_key, from_storage_status(record.status)))
+            .collect();
+        overlay_scope_pending(records, &scope, self.outbox.as_ref(), storage)
+    }
+
     pub(crate) fn hydrate_with_pending(
         &self,
         profile: &ReadingScope,

@@ -32,6 +32,10 @@ pub(super) const MAX_UNKNOWN_OPERATIONS: usize = crate::state::MAX_PENDING_READI
 pub(crate) type Notify = Arc<dyn Fn() + Send + Sync + 'static>;
 
 enum Command {
+    HydrateScope {
+        request_id: u64,
+        scope: ReadingScope,
+    },
     Set {
         mutation_id: u64,
         scope: ReadingScope,
@@ -45,6 +49,11 @@ enum Command {
 
 pub(crate) enum Event {
     Hydrated(Vec<(ReadingScope, String, ReadingStatus)>),
+    ScopeHydrated {
+        request_id: u64,
+        scope: ReadingScope,
+        result: Result<Vec<(String, ReadingStatus)>, String>,
+    },
     HydrationPending {
         pending: Vec<crate::reading_persistence::ReadingOutboxPending>,
         pair_verified: bool,
@@ -108,6 +117,23 @@ pub(crate) enum SendError {
 }
 
 impl Handle {
+    pub(crate) fn try_hydrate_scope(
+        &self,
+        request_id: u64,
+        scope: ReadingScope,
+    ) -> Result<(), SendError> {
+        let _command_gate = self
+            .command_gate
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if self.stop_requested.load(Ordering::Acquire) {
+            return Err(SendError::WorkerStopped);
+        }
+        self.sender
+            .try_send(Command::HydrateScope { request_id, scope })
+            .map_err(map_send_error)
+    }
+
     pub(crate) fn try_set(
         &self,
         scope: ReadingScope,
@@ -273,6 +299,24 @@ fn run_worker(
     };
     while let Ok(command) = command_receiver.recv() {
         let outcome = match command {
+            Command::HydrateScope { request_id, scope } => {
+                let result = persistence
+                    .hydrate_for_scope(&scope)
+                    .map_err(format_storage_error);
+                if send_event(
+                    &event_sender,
+                    &notify,
+                    Event::ScopeHydrated {
+                        request_id,
+                        scope,
+                        result,
+                    },
+                ) {
+                    commands::CommandOutcome::Continue
+                } else {
+                    commands::CommandOutcome::Disconnected
+                }
+            }
             Command::Set {
                 mutation_id,
                 scope,
