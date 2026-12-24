@@ -1292,3 +1292,33 @@ History 来源归属原生验收绑定桌面提交 `19bbcc9` 的程序 SHA-256 `
 合并候选绑定 U3 `50/50`，manifest SHA-256 为 `3374345def1177b930c002f33cc8b8832f6c3828e51a22b44aa921d05b120ce6`；U4 `4/4`，manifest SHA-256 为 `13d66f40e6d04361a160c16d278dd09c65394d7688cbb2e7a472a53cecf2a0c4`。两份离屏 manifest 的 `native` 字段均为 `NOT_RUN`。这些结果只表示对应离屏矩阵通过。
 
 实现和请求 oracle 脚本位于本地验收目录 `/var/folders/w4/9yt8jwwd0_55l5fcs1j14hc80000gn/T/siftivra-history-coverage-rnu9hxqj/`。`verify-since.mjs` 和 `since-probe.rs` 复查时间单位。`verify-source-attribution.py` 对照多来源离屏结果。两个实现提交可分别用 `git revert 19bbcc93130ab9dd623e3bfa98c772eb32391cfa` 和 `git revert a8177828b876edd543ad8b9791b45d6473e8b6f7` 回退。本节仅记录多来源映射与 `since` 请求时间单位的实现和本地证据。完整 S2、U5 和 U6 验收继续单独跟踪。
+
+## 2026-12-24 SourceBatch 精确计数与阅读状态重试
+
+两个代码提交均已推送到 `origin/main`。`22057b3c45a66b3eb3854fa68c5bc53a18b93bb2` 要求显式来源请求的 `requestedSourceCount` 等于唯一请求来源数。请求可用列或类型筛选器扩大时，保留原来的来源目录扩展计数规则。`d7834bc12c966d571e9308bb6575b754154139ab` 在阅读写入期间保留尚未确认的文章状态。存储不可用后，用户可以点击 Retry 重试本地 SQLite worker；恢复读取不会覆盖待确认的本地操作，收到写入确认后清除对应的待确认记录。待确认记录最多保留 `256` 个阅读范围（节点、账户和 profile）与文章 ID 组合，不接受超过范围的新项。
+
+SourceBatch 合成矩阵先在 `e2c0c66` 基线中复现虚报计数可通过的问题。固定 LatestNews revision `de296df70c427be159539793e03f533a9208a96a` 的 `source-batch.test.ts` 和 `resolve-entire-sources.test.ts` 通过 `2` 个文件、`15/15` 项测试，确认其显式计数为唯一可处理来源和无效显式来源的总数。本地 ARM64 `nginx:1.31.9-alpine` 模拟服务在 `127.0.0.1:61011` 提供 `100` 个启用来源和 `1` 个停用来源。基线与候选运行相同的 `2` 个目录读取和 `8` 个 SourceBatch POST，请求日志 SHA-256 相同，均为 `0e64a2f96ea7eb512f0416061adf91a4f82a39c6341fc21935213fb271c7bf71`。矩阵覆盖 `56` 与 `100` 个显式来源完整响应、`100→98` 的已诊断部分响应、`100→99` 的待处理遗漏、虚报 `101` 的回显、无诊断遗漏、来源越界及列筛选从 `1` 扩展至 `100`。候选拒绝虚报、无诊断和越界结果。其他响应通过。基线矩阵 SHA-256 为 `ab769eaa860bc647d4c7522cfbbcff5324ac6e0e49074516fbd2edc35f2a9489`，候选矩阵 SHA-256 为 `3d15f3bb19f55c941ab4b6f3b03a9e9f5be4837333cb568e5673fcf3680d3485`。模拟容器、网络和本地监听端口已清理。没有访问真实服务。
+
+siftivra-contract 测试为 `67/67`，API 测试为 `96/96`。显式计数矩阵 `6/6`、诊断回归 `2/2`、筛选器扩展回归 `3/3` 均通过。桌面候选在 macOS `27.2.1`（build `26B131`）ARM64、Rust `1.100.1` 和固定 Rune revision `32ca207562f0f043d00773373f914f389ac7dc34` 上，通过格式检查、全目标检查、严格 Clippy、构建和串行测试，测试为 `230/230`，阅读持久化 worker 定向测试为 `11/11`。整合后的根工作区格式、全目标检查、严格 Clippy、构建和串行测试均通过，测试为 `365/365`。视觉 Python 测试为 `53/53`，UI token 审核扫描 `59` 个非注册表 Rust 文件并通过。
+
+阅读重试原生验收绑定程序 SHA-256 `34150979e7363f6379f389a8e3e7ea2849943c83e2b632f100431b447005f0ed`。基线的隔离数据库路径被一个目录占用。界面显示 Retry local storage。用户保存离线文章后，界面暂时显示 Saved。移开仅测试用的阻塞目录并点击 Retry 后，界面仍显示 Saved。退出并重启，再加载离线文章后，基线显示 Unread，数据库没有阅读状态记录。候选数据库预置了本地文章 `2` 的 `Saved` 状态和另一节点下同 ID 文章的 `Read` 状态。存储不可用时，用户把本地文章 `1` 标为 Saved，并对文章 `2` 执行 Save→Unsave。移开阻塞目录并点击 Retry 后，本地 `1` 为 Saved，本地 `2` 已清除，另一节点的 `2` 仍为 Read。退出并重启后，状态保持相同。候选数据库 Retry 后与重开后的 `PRAGMA quick_check` 均为 `ok`，记录摘要相同，SHA-256 为 `4c77bb710b632842d927677f62a13cb8762a9b952b7329adf08eff2617666a53`。应用在存储不可用期间退出时，待确认记录的跨进程保留未纳入本次检查。本次只验证同一进程点击 Retry 后对待确认记录的重放。测试使用显式 SQLite 路径和隔离 profile，没有访问真实服务。
+
+候选数据库测试输入摘要位于 `/var/folders/w4/9yt8jwwd0_55l5fcs1j14hc80000gn/T/siftivra-s2-persistence-retry-ehm3wrsy/candidate-seed-state.json`，SHA-256 为 `890dede42a111e53325dde611c46eb78b53cfb5e41bba34859af7fcd8e0301e1`。Retry 后和重开后的结果分别位于同目录的 `candidate-after-retry.json` 与 `candidate-after-reopen.json`，内容和摘要相同。SourceBatch 本地复跑文件位于 `/var/folders/w4/9yt8jwwd0_55l5fcs1j14hc80000gn/T/siftivra-s2-source-matrix-d3it3zzf/`。该目录包含 `matrix-probe.rs`、固定 compose 文件和合成响应。质量检查复跑命令如下。
+
+```sh
+cargo fmt --all -- --check
+cargo check --workspace --all-targets --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo build --workspace --locked
+cargo test --workspace --locked --quiet -- --test-threads=1
+
+cargo fmt --manifest-path apps/desktop/Cargo.toml -- --check
+cargo check --manifest-path apps/desktop/Cargo.toml --all-targets --locked
+cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -D warnings
+cargo build --manifest-path apps/desktop/Cargo.toml --locked --target-dir apps/desktop/target
+cargo test --manifest-path apps/desktop/Cargo.toml --locked --quiet -- --test-threads=1
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s apps/desktop/tests/visual -q
+PYTHONDONTWRITEBYTECODE=1 python3 apps/desktop/tests/visual/audit_ui_tokens.py
+```
+
+两个代码提交可分别运行 `git revert 22057b3c45a66b3eb3854fa68c5bc53a18b93bb2` 与 `git revert d7834bc12c966d571e9308bb6575b754154139ab` 复核回退。本节仍不代表完整 S2、U5 或 U6 验收完成。
