@@ -10,6 +10,13 @@ mod connection;
 mod encrypted_file;
 mod export;
 mod history;
+mod outbox;
+#[cfg(test)]
+mod outbox_tests;
+pub use outbox::{
+    OUTBOX_MAX_PAYLOAD_BYTES, OUTBOX_MAX_PENDING, OUTBOX_SCHEMA_VERSION, OutboxError,
+    OutboxIdentity, ReadingIntent, ReadingOutbox,
+};
 mod reading;
 
 pub use history::{HistorySearchScope, HistorySearchScopeInput, HistorySearchSnapshot};
