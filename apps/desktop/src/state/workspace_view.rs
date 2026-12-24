@@ -87,6 +87,7 @@ impl State {
         WorkspaceFeedView {
             items: std::mem::take(&mut self.feed_items),
             source_options: std::mem::take(&mut self.source_options),
+            displayed_source_catalog: self.displayed_source_catalog.take(),
             selected_source: std::mem::replace(&mut self.selected_source, ALL_SOURCES.to_owned()),
             status,
             refreshed: std::mem::take(&mut self.refreshed),
@@ -114,6 +115,7 @@ impl State {
     pub(super) fn restore_workspace_feed_view(&mut self, view: WorkspaceFeedView) {
         self.feed_items = view.items;
         self.source_options = view.source_options;
+        self.displayed_source_catalog = view.displayed_source_catalog;
         self.selected_source = view.selected_source;
         self.status = view.status;
         self.refreshed = view.refreshed;
@@ -151,6 +153,7 @@ impl State {
             self.discover_return_view = Some(WorkspaceFeedView {
                 items: self.feed_items.clone(),
                 source_options: self.source_options.clone(),
+                displayed_source_catalog: self.displayed_source_catalog.clone(),
                 selected_source: self.selected_source.clone(),
                 status: self.status.clone(),
                 refreshed: self.refreshed,
@@ -174,6 +177,7 @@ impl State {
         self.retained_feed_source_fallback = false;
         self.feed_items.clear();
         self.source_options.clear();
+        self.displayed_source_catalog = None;
         self.selected_source = ALL_SOURCES.to_owned();
         self.status = FeedStatus::Idle;
         self.refreshed = false;

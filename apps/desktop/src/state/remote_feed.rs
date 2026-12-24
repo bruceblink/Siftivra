@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use crate::feed::{
     ALL_SOURCES, DEFAULT_REMOTE_SOURCE_ID, FeedStatus, REMOTE_BASE_URL_ENV, REMOTE_FEED_REQUEST_ID,
-    REMOTE_SOURCES_REQUEST_ID, SourceOption, load_remote_sources_with_transport,
+    REMOTE_SOURCES_REQUEST_ID, SourceOption, load_remote_catalog_for_request,
     source_options_for_items, validate_remote_base_url,
 };
 use crate::remote_feed_result::RemoteFeedResult;
@@ -247,8 +247,12 @@ impl State {
                 super::node_remote::discover(REMOTE_SOURCES_REQUEST_ID, &base_url, &mut transport)
                     .and_then(|discovered| {
                         let node = discovered.identity().clone();
-                        load_remote_sources_with_transport(node.endpoint(), &mut transport)
-                            .map(|sources| (node, sources))
+                        load_remote_catalog_for_request(
+                            node.endpoint(),
+                            REMOTE_SOURCES_REQUEST_ID,
+                            &mut transport,
+                        )
+                        .map(|catalog| (node, catalog))
                     });
             RemotePayload::NodeSources { base_url, result }
         });

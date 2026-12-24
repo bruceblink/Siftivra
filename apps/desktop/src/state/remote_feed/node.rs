@@ -1,4 +1,5 @@
 use super::*;
+use crate::feed::SourceCatalog;
 
 impl State {
     pub(in crate::state) fn apply_node_feed(
@@ -29,9 +30,11 @@ impl State {
         }
         let previous_directory = self.remote_source_directory.clone();
         let previous_directory_node = self.remote_source_directory_node.clone();
+        let previous_catalog = self.remote_source_catalog.clone();
         if let Some(catalog) = data.catalog {
-            self.remote_source_directory = Some((base_url.clone(), catalog));
+            self.remote_source_directory = Some((base_url.clone(), catalog.options()));
             self.remote_source_directory_node = Some(data.node.clone());
+            self.remote_source_catalog = Some((data.node.clone(), catalog));
         } else if self.remote_source_directory_node.as_ref() == Some(&data.node)
             && let Some((endpoint, _)) = &mut self.remote_source_directory
         {
@@ -69,18 +72,24 @@ impl State {
             self.status,
             FeedStatus::RemoteRefreshed | FeedStatus::Stale | FeedStatus::RemoteNoSources
         ) {
+            self.displayed_source_catalog = self
+                .remote_source_catalog
+                .as_ref()
+                .filter(|(node, _)| node == &data.node)
+                .map(|(_, catalog)| catalog.clone());
             self.remote_feed_node = Some(data.node);
             self.displayed_feed_time_range = Some(time_range);
         } else {
             self.remote_source_directory = previous_directory;
             self.remote_source_directory_node = previous_directory_node;
+            self.remote_source_catalog = previous_catalog;
         }
     }
 
     pub(in crate::state) fn apply_node_sources(
         &mut self,
         base_url: String,
-        result: Result<(siftivra_api::RemoteNodeIdentity, Vec<SourceOption>), String>,
+        result: Result<(siftivra_api::RemoteNodeIdentity, SourceCatalog), String>,
     ) {
         if !self.remote_endpoint_matches(&base_url) {
             self.status = FeedStatus::RemoteSourcesError(
@@ -89,11 +98,13 @@ impl State {
             return;
         }
         match result {
-            Ok((node, sources)) => {
+            Ok((node, catalog)) => {
+                let sources = catalog.options();
                 let different_node = self
                     .remote_feed_node
                     .as_ref()
                     .is_some_and(|feed| feed != &node);
+                self.remote_source_catalog = Some((node.clone(), catalog));
                 self.remote_source_directory_node = Some(node);
                 if different_node {
                     self.remote_source_directory = Some((base_url, sources));

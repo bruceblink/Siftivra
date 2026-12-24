@@ -9,6 +9,11 @@ use siftivra_core::feed::{ApplyOutcome, FeedItem, Reducer, Scope, SourceResult};
 
 mod history_search;
 mod remote;
+pub mod source_catalog;
+
+pub(crate) use source_catalog::SourceCatalog;
+#[cfg(test)]
+mod representative_tests;
 
 pub(crate) use history_search::{
     history_request, history_result_from_payload, load_remote_history_snapshot_with_transport,
@@ -444,6 +449,7 @@ pub(crate) fn load_remote_sources(base_url: &str) -> Result<Vec<SourceOption>, S
     load_remote_sources_with_transport(base_url, &mut transport)
 }
 
+#[cfg(test)]
 pub(crate) fn load_remote_sources_with_transport(
     base_url: &str,
     transport: &mut UreqTransport,
@@ -452,11 +458,22 @@ pub(crate) fn load_remote_sources_with_transport(
 }
 
 /// Shares the enclosing operation's cancellation identity with the directory read.
+#[cfg(test)]
 pub(crate) fn load_remote_sources_for_request(
     base_url: &str,
     request_id: RequestId,
     transport: &mut UreqTransport,
 ) -> Result<Vec<SourceOption>, String> {
+    load_remote_catalog_for_request(base_url, request_id, transport)
+        .map(|catalog| catalog.options())
+}
+
+/// Retains the metadata from the same validated response used for source options.
+pub(crate) fn load_remote_catalog_for_request(
+    base_url: &str,
+    request_id: RequestId,
+    transport: &mut UreqTransport,
+) -> Result<SourceCatalog, String> {
     let endpoint = format!("{}/api/v1/sources", base_url.trim_end_matches('/'));
     let request = HttpRequest::get(request_id, endpoint);
     let response = transport
@@ -464,22 +481,8 @@ pub(crate) fn load_remote_sources_for_request(
         .map_err(|error| format!("remote sources request failed: {error}"))?;
     let sources = decode_sources(response)
         .map_err(|error| format!("remote sources response decode failed: {error}"))?;
-    Ok(sources
-        .data
-        .sources
-        .into_iter()
-        .filter(|source| !source.disabled)
-        .map(|source| {
-            let name = source
-                .title
-                .filter(|title| !title.trim().is_empty())
-                .unwrap_or(source.name);
-            SourceOption {
-                id: source.id,
-                name,
-            }
-        })
-        .collect())
+    source_catalog::validate_directory(&sources)?;
+    Ok(sources.data.into())
 }
 
 pub(crate) fn validate_remote_base_url(raw: &str) -> Result<String, String> {

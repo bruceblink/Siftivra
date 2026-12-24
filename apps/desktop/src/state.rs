@@ -20,8 +20,9 @@ use crate::crawler_fixture::load_mixed_language_fixture_items;
 use crate::crawler_worker::{CrawlerRequestControl, CrawlerWorker};
 use crate::design_system::Appearance;
 use crate::feed::{
-    ALL_SOURCES, DEFAULT_HISTORY_QUERY, FeedStatus, HistorySearchResult, SourceOption,
-    apply_fixture_result, fixture_sources, load_fixture_items, source_options_for_items,
+    ALL_SOURCES, DEFAULT_HISTORY_QUERY, FeedStatus, HistorySearchResult, SourceCatalog,
+    SourceOption, apply_fixture_result, fixture_sources, load_fixture_items,
+    source_options_for_items,
 };
 use crate::history_persistence_worker;
 use crate::reading_persistence::ReadingOutboxPending;
@@ -73,7 +74,7 @@ pub(crate) enum RemotePayload {
     },
     NodeSources {
         base_url: String,
-        result: Result<(RemoteNodeIdentity, Vec<SourceOption>), String>,
+        result: Result<(RemoteNodeIdentity, SourceCatalog), String>,
     },
     NodeHistory {
         base_url: String,
@@ -151,6 +152,7 @@ pub(crate) enum Workspace {
 pub(crate) struct WorkspaceFeedView {
     pub(crate) items: Vec<FeedItem>,
     pub(crate) source_options: Vec<SourceOption>,
+    pub(crate) displayed_source_catalog: Option<SourceCatalog>,
     pub(crate) selected_source: String,
     pub(crate) status: FeedStatus,
     pub(crate) refreshed: bool,
@@ -221,6 +223,10 @@ pub(crate) struct State {
     /// The most recently discovered directory and the normalized endpoint that supplied it.
     pub(crate) remote_source_directory: Option<(String, Vec<SourceOption>)>,
     pub(crate) remote_source_directory_node: Option<RemoteNodeIdentity>,
+    /// Metadata for the most recently discovered directory and its node.
+    pub(crate) remote_source_catalog: Option<(RemoteNodeIdentity, SourceCatalog)>,
+    /// Metadata associated with the displayed Feed, retained on failed refreshes.
+    pub(crate) displayed_source_catalog: Option<SourceCatalog>,
     /// The endpoint of the last successfully connected remote Feed.
     pub(crate) remote_feed_endpoint: Option<String>,
     pub(crate) remote_feed_node: Option<RemoteNodeIdentity>,
@@ -337,7 +343,12 @@ impl State {
         self.cancel_remote_refresh();
         self.set_workspace(Workspace::Discover);
         self.use_local_reading_scope();
-        match load_all_crawler_fixture_items() {
+        self.apply_discover_fixture_result(load_all_crawler_fixture_items());
+    }
+
+    pub(crate) fn apply_discover_fixture_result(&mut self, result: Result<Vec<FeedItem>, String>) {
+        self.displayed_source_catalog = None;
+        match result {
             Ok(items) => {
                 self.source_options = source_options_for_items(&items);
                 self.feed_items = items;
@@ -417,6 +428,8 @@ impl State {
         self.retained_feed_source_fallback = false;
         self.remote_source_directory = None;
         self.remote_source_directory_node = None;
+        self.remote_source_catalog = None;
+        self.displayed_source_catalog = None;
         self.discover_return_view = None;
         self.cancel_remote_refresh();
         if let Some(ticket) = self.refresh.start() {

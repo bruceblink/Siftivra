@@ -42,6 +42,8 @@ impl Default for State {
             source_options: fixture_sources(),
             remote_source_directory: None,
             remote_source_directory_node: None,
+            remote_source_catalog: None,
+            displayed_source_catalog: None,
             remote_feed_endpoint: None,
             remote_feed_node: None,
             retained_feed_source_fallback: false,

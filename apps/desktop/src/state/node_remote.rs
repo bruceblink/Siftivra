@@ -8,15 +8,15 @@ use siftivra_contract::ArticleEventPage;
 
 use crate::feed::{ALL_SOURCES, REMOTE_HISTORY_EVENT_REQUEST_ID};
 use crate::feed::{
-    SourceOption, load_remote_items_for_sources_since_with_transport,
-    load_remote_sources_for_request,
+    SourceCatalog, load_remote_catalog_for_request,
+    load_remote_items_for_sources_since_with_transport,
 };
 use crate::history_event::{HistoryEventLoadError, load_remote_history_event_with_transport};
 use crate::remote_feed_result::RemoteFeedResult;
 
 pub(crate) struct NodeFeed {
     pub(crate) node: RemoteNodeIdentity,
-    pub(crate) catalog: Option<Vec<SourceOption>>,
+    pub(crate) catalog: Option<SourceCatalog>,
     pub(crate) result: RemoteFeedResult,
 }
 
@@ -44,7 +44,7 @@ pub(super) fn load_feed(
     let catalog = if known_directory.as_ref() == Some(&node) {
         None
     } else {
-        Some(load_remote_sources_for_request(
+        Some(load_remote_catalog_for_request(
             node.endpoint(),
             request_id,
             transport,
@@ -52,6 +52,7 @@ pub(super) fn load_feed(
     };
     let ids = match &catalog {
         Some(sources) => {
+            let sources = sources.options();
             let selected = displayed_selection
                 .as_ref()
                 .and_then(|(displayed, selected)| {

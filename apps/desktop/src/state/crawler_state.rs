@@ -40,6 +40,8 @@ impl State {
         self.retained_feed_source_fallback = false;
         self.remote_source_directory = None;
         self.remote_source_directory_node = None;
+        self.remote_source_catalog = None;
+        self.displayed_source_catalog = None;
         self.discover_return_view = None;
         let ids = endpoints
             .iter()

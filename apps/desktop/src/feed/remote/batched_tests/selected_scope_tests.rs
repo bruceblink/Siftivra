@@ -75,6 +75,11 @@ fn repeated_full_refresh_preserves_the_512_selected_directory_ids() {
         );
         assert_eq!(state.feed_items.len(), 512);
         assert_eq!(filtered_items(&state.feed_items, "v2ex", "").len(), 1);
+        let selected = filtered_items(&state.feed_items, "v2ex", "");
+        assert_eq!(
+            selected[0].representative_source_id.as_deref(),
+            Some("v2ex-share")
+        );
         assert!(filtered_items(&state.feed_items, "v2ex-share", "").is_empty());
     }
     state.selected_source = "v2ex".into();
