@@ -145,20 +145,27 @@ impl State {
 
     #[cfg(test)]
     pub(crate) fn apply_remote_result(&mut self, result: Result<RemoteFeedResult, String>) {
-        self.apply_remote_result_in_reading_scope(result, self.reading_scope.clone());
+        let base_url = validate_remote_base_url(&self.remote_base_url.text).unwrap_or_default();
+        self.apply_remote_result_in_reading_scope(result, self.reading_scope.clone(), &base_url);
     }
 
     pub(crate) fn apply_remote_result_in_reading_scope(
         &mut self,
         result: Result<RemoteFeedResult, String>,
         reading_scope: siftivra_core::reading::ReadingScope,
+        base_url: &str,
     ) {
         match result {
             Ok(RemoteFeedResult::Complete(items)) => {
-                self.apply_complete_remote_feed(items, FeedStatus::RemoteRefreshed, reading_scope);
+                self.apply_complete_remote_feed(
+                    items,
+                    FeedStatus::RemoteRefreshed,
+                    reading_scope,
+                    base_url,
+                );
             }
             Ok(RemoteFeedResult::Stale(items)) => {
-                self.apply_complete_remote_feed(items, FeedStatus::Stale, reading_scope);
+                self.apply_complete_remote_feed(items, FeedStatus::Stale, reading_scope, base_url);
             }
             Ok(RemoteFeedResult::Degraded(degraded)) => {
                 self.status = FeedStatus::RemoteDegraded(degraded);
@@ -174,22 +181,25 @@ impl State {
         items: Vec<FeedItem>,
         status: FeedStatus,
         reading_scope: siftivra_core::reading::ReadingScope,
+        base_url: &str,
     ) {
         self.use_reading_scope(reading_scope);
         self.clear_history_results();
         self.feed_items = items;
         let previous_selection = self.selected_source.clone();
-        let previous_sources = self.source_options.clone();
-        let mut source_options = source_options_for_items(&self.feed_items);
-        for source in &mut source_options {
-            if let Some(previous) = previous_sources
-                .iter()
-                .find(|previous| previous.id == source.id)
-            {
-                source.name = previous.name.clone();
+        let mut source_options = self
+            .remote_source_directory
+            .as_ref()
+            .filter(|(endpoint, _)| endpoint == base_url)
+            .map(|(_, sources)| sources.clone())
+            .unwrap_or_default();
+        for source in source_options_for_items(&self.feed_items) {
+            if !source_options.iter().any(|known| known.id == source.id) {
+                source_options.push(source);
             }
         }
         self.source_options = source_options;
+        self.remote_source_directory = Some((base_url.to_owned(), self.source_options.clone()));
         self.selected_source = if previous_selection == ALL_SOURCES
             || self
                 .source_options
@@ -206,10 +216,15 @@ impl State {
         self.retain_selected_item();
     }
 
-    pub(crate) fn apply_remote_sources(&mut self, result: Result<Vec<SourceOption>, String>) {
+    pub(crate) fn apply_remote_sources(
+        &mut self,
+        base_url: String,
+        result: Result<Vec<SourceOption>, String>,
+    ) {
         match result {
             Ok(source_options) => {
                 let previous_selection = self.selected_source.clone();
+                self.remote_source_directory = Some((base_url, source_options.clone()));
                 self.source_options = source_options;
                 self.selected_source = self
                     .source_options
@@ -307,6 +322,7 @@ mod tests {
                 "Stale endpoint article",
             )])),
             endpoint_reading_scope("https://endpoint.example"),
+            "https://endpoint.example",
         );
 
         assert_eq!(state.status, FeedStatus::Stale);
@@ -338,6 +354,7 @@ mod tests {
         state.apply_remote_result_in_reading_scope(
             Ok(partial),
             endpoint_reading_scope("https://second.example"),
+            "https://second.example",
         );
         assert_eq!(state.status, FeedStatus::RemoteDegraded(expected_partial));
         assert_eq!(state.feed_items[0].title, "First endpoint article");
@@ -346,6 +363,7 @@ mod tests {
         state.apply_remote_result_in_reading_scope(
             Err("service unavailable".to_owned()),
             endpoint_reading_scope("https://second.example"),
+            "https://second.example",
         );
         assert!(matches!(state.status, FeedStatus::RemoteError(_)));
         assert_eq!(state.reading_status("shared-article"), ReadingStatus::Saved);

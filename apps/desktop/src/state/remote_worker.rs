@@ -212,6 +212,7 @@ impl State {
                     self.apply_remote_result_in_reading_scope(
                         result,
                         super::reading_scope::endpoint_reading_scope(&base_url),
+                        &base_url,
                     );
                 }
             }
@@ -221,7 +222,7 @@ impl State {
                         "source discovery scope changed; discover again".into(),
                     );
                 } else {
-                    self.apply_remote_sources(result);
+                    self.apply_remote_sources(base_url, result);
                 }
             }
             RemotePayload::History {

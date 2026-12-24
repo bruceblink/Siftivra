@@ -15,6 +15,9 @@ use crate::feed::{
 };
 use crate::state::{State, Workspace};
 
+#[path = "remote_transport_tests/source_directory.rs"]
+mod source_directory;
+
 fn read_http_request(stream: &mut TcpStream) -> Vec<u8> {
     let mut request = Vec::new();
     let mut chunk = [0_u8; 4 * 1024];

@@ -541,35 +541,6 @@ fn source_discovery_worker_updates_sources_without_replacing_feed() {
 }
 
 #[test]
-fn remote_refresh_preserves_discovered_source_names() {
-    let mut state = State {
-        source_options: vec![SourceOption {
-            id: "hackernews".into(),
-            name: "Discovered Hacker News".into(),
-        }],
-        ..State::default()
-    };
-    state.begin_remote_refresh_with(|_| load_fixture_items());
-
-    for _ in 0..100 {
-        if state.poll_remote() {
-            break;
-        }
-        thread::sleep(std::time::Duration::from_millis(10));
-    }
-    assert_eq!(state.status, FeedStatus::RemoteRefreshed);
-    assert_eq!(state.selected_source, ALL_SOURCES);
-    assert_eq!(
-        state
-            .source_options
-            .iter()
-            .find(|source| source.id == "hackernews")
-            .map(|source| source.name.as_str()),
-        Some("Discovered Hacker News")
-    );
-}
-
-#[test]
 fn remote_refresh_preserves_selected_source_when_result_contains_it() {
     let mut state = State {
         selected_source: "hackernews".into(),

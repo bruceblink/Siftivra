@@ -160,6 +160,8 @@ pub(crate) struct State {
     pub(crate) pending_remote_request: Option<remote_worker::PendingRemoteRequest>,
     pub(crate) active_remote_workers: Arc<AtomicUsize>,
     pub(crate) source_options: Vec<crate::feed::SourceOption>,
+    /// The most recently discovered directory and the normalized endpoint that supplied it.
+    pub(crate) remote_source_directory: Option<(String, Vec<SourceOption>)>,
     /// Sources with documented metadata review. This catalog is read-only;
     /// reviewed entries still require explicit approval before any crawler
     /// runtime can be created.
@@ -240,6 +242,7 @@ impl Default for State {
             pending_remote_request: None,
             active_remote_workers: Arc::new(AtomicUsize::new(0)),
             source_options: fixture_sources(),
+            remote_source_directory: None,
             crawler_catalog: reviewed_sources(),
             feed_scroll_anchor: None,
             feed_scroll_anchor_id: None,
