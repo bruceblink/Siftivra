@@ -84,6 +84,8 @@ flowchart TD
 
 S2-P0 阅读恢复默认值已批准。P1 存储适配、P2 阅读 Worker 和 P3 macOS 本地跨进程软件切片已有各自候选证据，见 [P1](s2-p1-storage-adapter-acceptance-record.md)、[P2](s2-p2-reading-worker-acceptance-record.md)、[P3](s2-p3-subprocess-acceptance-record.md)。P2 的指定 macOS 保存、退出和重开有原生证据。完整平台矩阵和实际 Force Quit 仍待验证。局部通过不能代替 S2 整体通过。
 
+History 的来源、时间和数量条件已通过[查询条件切片验收](s2-history-filters-acceptance-record.md)。该切片通过不代表 LP-T03 或 S2 整体验收通过。
+
 本次局部证据见 [远端 Feed 刷新](s2-remote-feed-refresh-acceptance-record.md) 和 [History 搜索模式](s2-history-search-mode-acceptance-record.md)。
 
 当前来源联调使用用户选定的 mock 数据。已有合成 crawler 到 Rune 的联调不代表真实来源获批。真实请求须逐端点完成权利审核并由用户显式启用，只允许获准用途的低频只读请求。默认不启动真实采集，不使用维护令牌或生产压力测试。
