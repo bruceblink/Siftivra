@@ -148,3 +148,38 @@ macOS 宽窗实机检查使用 Computer Use 和隔离 profile。检查包括加�
 本次只访问 `127.0.0.1:61004` 上的合成 mock，没有请求真实上游，也没有打开文章外链。验收后已停止 mock 容器并移除其 Compose 网络，测试端口和容器均无残留。
 
 回退本项栏头和诊断布局可以运行 `git revert 5d813bb77f6aedf1104f47c0e939e1d142247937`。该项未执行 VoiceOver、IME、其他操作系统或发布检查。S2、U5 和 U6 阶段仍未完成。
+
+## 2026-12-24 History 阅读区滚动与边缘对齐
+
+桌面提交 `d7723c485abe9ccd8eff1e5768c581e1bf000429` 修正了 History 选中文章、空状态和旧缓存错误状态的滚动布局。宽窗的 Article 栏头固定在视口顶部；紧凑窗滚动进入 Article 区域后，栏头固定在该区域顶部，初始 Feed 栏头仍可见。宽窗的 Reading 和 Sources 摘要固定在窗口底边。紧凑窗继续使用单一工作区滚动，摘要随内容滚动。选中文章的事件内容紧接文章元数据。此项没有修改主题颜色令牌。
+
+修改前，匹配事件列表显示第 5–6 篇文章的滚动位置后，离屏布局的 Article 栏头在 `1280×720` 下为 `y=-69.63pt`，在 `960×640` 下为 `y=-149.63pt`，浅色和深色均会发生。隔离的 macOS `960×640` 窗口也显示 Article 标题完全移出视口。候选离屏对照覆盖两种尺寸、两种主题及两种状态：已加载事件列表显示第 5–6 篇文章，以及旧缓存错误下的空 Article。八组对照均通过。八组 Article 栏头均为 `y=36pt`；滚动事件内容后，宽窗和紧凑窗的底部摘要分别保持在 `y=720pt` 和 `y=640pt`。Article、Reading 和 Sources 共用横向边缘。文章元数据到事件卡片的间距为宽窗 `18pt`、紧凑窗 `28pt`。
+
+候选桌面程序 `apps/desktop/target/debug/siftivra-desktop` 的 SHA-256 为 `9c04778c4e404a9bb25cbe205eba1337cbebac6cebbed8f2292fe27c5c74e3cf`。验证环境为 macOS `27.2.1`（build `26B131`）ARM64、Rust `1.100.1` 和 Rune revision `32ca207562f0f043d00773373f914f389ac7dc34`。桌面 fmt、全 target check、严格 Clippy、build 均通过，桌面测试为 `234/234`；视觉 Python 测试为 `53/53`；UI token 审核扫描 `59` 个非注册表 Rust 文件并通过；`git diff --check` 通过。
+
+三份正式离屏矩阵都绑定提交 `d7723c485abe9ccd8eff1e5768c581e1bf000429`，manifest 中的 `native` 均为 `NOT_RUN`。U3 工作区、主题和尺寸矩阵为 `50/50`，其中宽窗 `30/30`、紧凑窗 `20/20`，manifest SHA-256 为 `a948e1dc4c6de38bfec8c9978532f9bb41cf6276e2ea4c67bf060fe2d82bc828`。文章详情矩阵为 `4/4`，manifest SHA-256 为 `31408f19b6b7498647db5979969aec65eb354696f948de4e94740f295a9d3df5`。混合语言和长文本矩阵为 `4/4`，manifest SHA-256 为 `a447b0a35ccddc2f68aadab5ed538c641b905082b23345d629207d4371e26c0c`。选中和旧缓存错误的八组离屏对照结果位于 `/tmp/siftivra-history-style.7fj2kQP1/`：`v2-selected/comparison.json` SHA-256 为 `5a330344e4efb89600e1a07ed2779cbdf99d088a4d1afc80e5fadc78e2e395f3`，`v2-stale/comparison.json` SHA-256 为 `6b79ae25de66ce59d4d12453090d7fe69699e4f56a16b185d155779b47a35d28`。
+
+Computer Use 在同一候选程序的 `1280×720` 和 `960×640` macOS 窗口中复核了最终布局。宽窗深色切换到浅色后，事件行和页码保持不变。真实滚轮可在受限的 History 检视区中浏览；上一页和下一页操作仍显示在固定摘要上方。本地模拟服务的首次下一页响应为空；客户端继续请求后，状态显示为 `Loaded articles 5–8 of 11`。宽窗深色旧缓存错误保留完整错误提示，Article 为空，顶边与底部摘要仍对齐。紧凑浅色视图滚动进入 Article 区域后显示固定栏头和第 5–6 篇文章；向上滚动后可回到查询栏和选中结果。实机复核使用了隔离应用实例，结束后已退出。
+
+本地 HTTP 模拟服务使用 ARM64 `nginx:1.31.9-alpine`，浏览端口为 `127.0.0.1:61008`，旧缓存错误端口为 `127.0.0.1:61007`。验收后已删除容器和网络，并确认两个端口关闭。没有请求真实来源。未执行手动拖动、VoiceOver、IME、其他系统、性能和发布检查。真实窗口结果与 `native=NOT_RUN` 的离屏 manifest 分开记录；本节不改变 S2、U5 或 U6 的整体状态。
+
+复跑离屏检查时使用新的输出目录：
+
+```sh
+OUT=$(mktemp -d)
+META="$OUT/metadata.json"
+cargo metadata --manifest-path apps/desktop/Cargo.toml --locked --format-version 1 > "$META"
+cargo fmt --manifest-path apps/desktop/Cargo.toml -- --check
+cargo check --manifest-path apps/desktop/Cargo.toml --locked --all-targets
+cargo clippy --manifest-path apps/desktop/Cargo.toml --locked --all-targets -- -D warnings
+cargo build --manifest-path apps/desktop/Cargo.toml --locked
+cargo test --manifest-path apps/desktop/Cargo.toml --locked -- --test-threads=1
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s apps/desktop/tests/visual -q
+PYTHONDONTWRITEBYTECODE=1 python3 apps/desktop/tests/visual/audit_ui_tokens.py
+PYTHONDONTWRITEBYTECODE=1 python3 apps/desktop/tests/visual/capture_u3.py --binary apps/desktop/target/debug/siftivra-desktop --metadata "$META" --out "$OUT/u3"
+PYTHONDONTWRITEBYTECODE=1 python3 apps/desktop/tests/visual/capture_u4_detail.py --binary apps/desktop/target/debug/siftivra-desktop --metadata "$META" --out "$OUT/u4"
+PYTHONDONTWRITEBYTECODE=1 python3 apps/desktop/tests/visual/capture_u3_mixed.py --binary apps/desktop/target/debug/siftivra-desktop --metadata "$META" --out "$OUT/mixed"
+git diff --check
+```
+
+需要回退本次 History 阅读区布局时可运行 `git revert d7723c485abe9ccd8eff1e5768c581e1bf000429`。
