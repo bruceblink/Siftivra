@@ -123,6 +123,15 @@ UI 窗口控件修复候选为 `d144cce45f8af971640a43e6a4c3139abeffb3ef`，PR `
 - 所有目录项保持 `Reviewed`、`metadata-only`、`approval_required=true` 和 `schedulable=false`。目录不会创建 `SourceRegistry` endpoint、`CrawlerRuntime` 或网络任务；逐端点 rights approval 和用户显式 opt-in 仍是后续独立步骤。
 - crawler tests 更新为 `80/80`；workspace tests、strict Clippy、fmt 和 `git diff --check` 通过。真实来源请求、TLS/DNS、权限批准和 source UI opt-in 仍未执行。
 
+### 单源 RSS mock 采集到 Feed 映射（2026-12-24）
+
+- `CrawlerRuntime::from_registry_with_getter` 增加只读 GET 注入点。来源仍须通过 `SourceRegistry` 的 approved、未过期、active 和显式 opt-in 检查。注入请求没有原始 URL 参数、方法选择器或凭据。默认 `from_registry` 仍使用原生 `CrawlerTransport`。
+- transport 回归使用合成端点验证 `run_once` 请求 URL、请求 ID、条件请求头、响应体上限、失败后旧 batch/cursor/最近成功时间保留，以及未批准来源不会调用 GET。
+- 桌面单源回归使用合成 Rust Blog RSS 响应，经过 `CrawlerRuntime::run_once`、RSS parser、现有 contract/core Feed 映射后生成两条 `FeedItem`。本地没有 socket 或真实来源请求。
+- crawler transport 测试为 `14/14`，desktop 测试为 `278/278`，desktop runtime 定向测试为 `2/2`。transport strict Clippy、desktop strict Clippy 和 `cargo fmt --all -- --check` 均通过。主会话另行复跑 `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --locked -- -D warnings` 和 `cargo test --workspace --locked -- --test-threads=1`，结果均通过。
+- 主会话独立验收环境为 macOS `27.2.1`（BuildVersion `26B131`）、arm64、Rust `1.100.1`。代码提交 `29e8efb0fb3e7835749170884be544208cc5710f` 已推送，且 `origin/main` 读回相同 SHA。
+- 该切片不实现 crawler 后台 worker、持久化健康状态或真实来源 opt-in。真实 HTTP/TLS/DNS、来源授权、生产配额和原生窗口联调仍未执行。
+
 ### Rune UI 第一批 OpenCode 风格重构增量（2026-12-22）
 
 - 公开 OpenCode Rune 只作为交互原则参考。Siftivra 没有复制其源码、测试、素材或品牌；Siftivra 继续使用 AGPL-3.0-only。
