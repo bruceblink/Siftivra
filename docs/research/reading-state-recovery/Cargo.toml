@@ -1,0 +1,13 @@
+[package]
+name = "siftivra-recovery-lab"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+rust-version = "1.100.1"
+
+[dependencies]
+rusqlite = { version = "=0.32.1", features = ["bundled"] }
+
+# Independent research crate: deliberately outside the production workspace.
+[workspace]
