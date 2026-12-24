@@ -1,7 +1,7 @@
 use siftivra_core::reading::{ArticleKey, ReadingScope, ReadingStatus};
 
 use crate::reading_persistence_worker;
-use crate::state::{MAX_PENDING_READING_UPDATES, PendingReadingUpdate, State};
+use crate::state::{MAX_PENDING_READING_UPDATES, PendingQuitState, PendingReadingUpdate, State};
 
 const LOCAL_NODE_SCOPE: &str = "desktop";
 const REMOTE_NODE_SCOPE_PREFIX: &str = "desktop-endpoint-v1:";
@@ -56,6 +56,9 @@ impl State {
         let Some(article) = ArticleKey::new(article_id.to_owned()) else {
             return false;
         };
+        if self.pending_quit != PendingQuitState::Idle {
+            return false;
+        }
         let reading_scope = self.reading_scope.clone();
         let mutation_key = (reading_scope.clone(), article_id.to_owned());
         let persistence_configured = self.persistence_path.is_some()

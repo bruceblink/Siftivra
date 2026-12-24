@@ -430,7 +430,7 @@ fn history_rail(
     geometry: ResponsiveGeometry,
 ) -> El {
     let selected = selected_item.map(|item| (item, state.reading_status(&item.id)));
-    let header = detail_header(selected, theme)
+    let header = detail_header(selected, state.reading_actions_enabled(), theme)
         .sticky_top(0.0)
         .fill(theme.bg);
     let article = detail_content(selected_item, state, theme, selected_item.is_none());

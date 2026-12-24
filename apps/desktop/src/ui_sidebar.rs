@@ -9,6 +9,9 @@ use rune::{El, ScrollSpec, col, el, icon, row, text};
 
 use super::ui_geometry::WORKSPACE_HEADER_HEIGHT;
 
+#[path = "ui_quit_guard.rs"]
+mod ui_quit_guard;
+
 const SIDEBAR_SEARCH_STYLE: TextStyle = TextStyle::new(15.0, 400.0);
 const SIDEBAR_LABEL_STYLE: TextStyle = TextStyle::new(12.0, 600.0);
 const SIDEBAR_BODY_STYLE: TextStyle = TextStyle::new(13.0, 400.0);
@@ -430,6 +433,7 @@ pub(super) fn sidebar(
     sidebar
         .child(brand_row(state, theme, sidebar_width))
         .child(search_field(state, theme))
+        .children(ui_quit_guard::pending_quit_notice(state, theme))
         .child(sidebar_contents(
             state,
             theme,

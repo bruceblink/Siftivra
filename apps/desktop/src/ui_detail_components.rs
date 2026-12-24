@@ -83,6 +83,7 @@ fn detail_reading_action(
     item_id: &str,
     action: &str,
     current: ReadingStatus,
+    reading_actions_enabled: bool,
     theme: ThemeTokens,
 ) -> El {
     let ReadingActionState {
@@ -102,6 +103,7 @@ fn detail_reading_action(
         false,
         theme,
     )
+    .disabled(!reading_actions_enabled)
     .on_press(move |state: &mut State| {
         state.set_reading_status(&item_id, next_status);
     })
@@ -138,7 +140,12 @@ fn header_icon_action(
         .child(icon(glyph, 15.0).color(theme.text).a11y_hidden())
 }
 
-fn detail_bookmark_action(item_id: &str, current: ReadingStatus, theme: ThemeTokens) -> El {
+fn detail_bookmark_action(
+    item_id: &str,
+    current: ReadingStatus,
+    reading_actions_enabled: bool,
+    theme: ThemeTokens,
+) -> El {
     let ReadingActionState {
         next_status,
         label,
@@ -147,11 +154,11 @@ fn detail_bookmark_action(item_id: &str, current: ReadingStatus, theme: ThemeTok
         ..
     } = detail_reading_action_state("save", current);
     let item_id = item_id.to_owned();
-    header_icon_action("detail-bookmark", label, glyph, selected, theme).on_press(
-        move |state: &mut State| {
+    header_icon_action("detail-bookmark", label, glyph, selected, theme)
+        .disabled(!reading_actions_enabled)
+        .on_press(move |state: &mut State| {
             state.set_reading_status(&item_id, next_status);
-        },
-    )
+        })
 }
 
 fn detail_open_url(item: &FeedItem) -> Option<&str> {
@@ -160,11 +167,17 @@ fn detail_open_url(item: &FeedItem) -> Option<&str> {
 
 pub(super) fn detail_header(
     selected: Option<(&FeedItem, ReadingStatus)>,
+    reading_actions_enabled: bool,
     theme: ThemeTokens,
 ) -> El {
     let mut actions = row().gap(6.0);
     if let Some((item, status)) = selected {
-        actions = actions.child(detail_bookmark_action(&item.id, status, theme));
+        actions = actions.child(detail_bookmark_action(
+            &item.id,
+            status,
+            reading_actions_enabled,
+            theme,
+        ));
         if let Some(url) = detail_open_url(item) {
             actions = actions.child(
                 header_icon_action(
@@ -354,11 +367,16 @@ fn detail_open_action(item: &FeedItem, theme: ThemeTokens) -> Option<El> {
     )
 }
 
-fn reading_actions(item_id: &str, status: ReadingStatus, theme: ThemeTokens) -> El {
+fn reading_actions(
+    item_id: &str,
+    status: ReadingStatus,
+    reading_actions_enabled: bool,
+    theme: ThemeTokens,
+) -> El {
     let controls = [
-        detail_reading_action(item_id, "save", status, theme),
-        detail_reading_action(item_id, "read", status, theme),
-        detail_reading_action(item_id, "hide", status, theme),
+        detail_reading_action(item_id, "save", status, reading_actions_enabled, theme),
+        detail_reading_action(item_id, "read", status, reading_actions_enabled, theme),
+        detail_reading_action(item_id, "hide", status, reading_actions_enabled, theme),
     ];
     row()
         .key("article-reading-toolbar")
@@ -417,7 +435,12 @@ pub(super) fn detail_content(
         content = content.child(action);
     }
     content
-        .child(reading_actions(&item.id, status, theme))
+        .child(reading_actions(
+            &item.id,
+            status,
+            state.reading_actions_enabled(),
+            theme,
+        ))
         .child(article_metadata(item, status, theme))
 }
 
@@ -433,96 +456,13 @@ pub(super) fn detail_panel(
         .grow(1.0)
         .min_w(0.0)
         .fill(theme.bg)
-        .child(detail_header(selected, theme));
+        .child(detail_header(
+            selected,
+            state.reading_actions_enabled(),
+            theme,
+        ));
     panel.child(detail_content(selected_item, state, theme, true))
 }
 #[cfg(test)]
-mod tests {
-    use super::{ReadingActionState, detail_open_url, detail_reading_action_state};
-    use siftivra_core::feed::FeedItem;
-    use siftivra_core::reading::ReadingStatus;
-
-    struct ExpectedReadingAction {
-        next_status: ReadingStatus,
-        label: &'static str,
-        visible_label: &'static str,
-        glyph_name: &'static str,
-        selected: bool,
-    }
-
-    fn assert_action_state(actual: ReadingActionState, expected: ExpectedReadingAction) {
-        assert_eq!(actual.next_status, expected.next_status);
-        assert_eq!(actual.label, expected.label);
-        assert_eq!(actual.visible_label, expected.visible_label);
-        assert_eq!(actual.glyph.name, expected.glyph_name);
-        assert_eq!(actual.selected, expected.selected);
-    }
-
-    #[test]
-    fn detail_reading_actions_toggle_the_existing_mutually_exclusive_status() {
-        assert_action_state(
-            detail_reading_action_state("save", ReadingStatus::Unread),
-            ExpectedReadingAction {
-                next_status: ReadingStatus::Saved,
-                label: "Save article",
-                visible_label: "Save",
-                glyph_name: "lucide-bookmark",
-                selected: false,
-            },
-        );
-        assert_action_state(
-            detail_reading_action_state("save", ReadingStatus::Saved),
-            ExpectedReadingAction {
-                next_status: ReadingStatus::Unread,
-                label: "Unsave article",
-                visible_label: "Saved",
-                glyph_name: "lucide-bookmark",
-                selected: true,
-            },
-        );
-        assert_action_state(
-            detail_reading_action_state("read", ReadingStatus::Read),
-            ExpectedReadingAction {
-                next_status: ReadingStatus::Unread,
-                label: "Mark unread",
-                visible_label: "Read",
-                glyph_name: "lucide-book-open",
-                selected: true,
-            },
-        );
-        assert_action_state(
-            detail_reading_action_state("hide", ReadingStatus::Hidden),
-            ExpectedReadingAction {
-                next_status: ReadingStatus::Unread,
-                label: "Unhide article",
-                visible_label: "Hidden",
-                glyph_name: "lucide-eye-off",
-                selected: true,
-            },
-        );
-    }
-
-    #[test]
-    fn detail_open_action_keeps_only_safe_external_urls() {
-        let valid = FeedItem::new(
-            "article-safe",
-            "Safe article",
-            "https://example.test/article",
-            "2026-12-23T10:00:00Z",
-            "engineering",
-        );
-        let invalid = FeedItem::new(
-            "article-unsafe",
-            "Unsafe article",
-            "javascript:alert(1)",
-            "2026-12-23T10:00:00Z",
-            "engineering",
-        );
-
-        assert_eq!(
-            detail_open_url(&valid),
-            Some("https://example.test/article")
-        );
-        assert_eq!(detail_open_url(&invalid), None);
-    }
-}
+#[path = "ui_detail_components_tests.rs"]
+mod tests;

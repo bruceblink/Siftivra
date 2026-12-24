@@ -4,7 +4,7 @@ use siftivra_core::reading::ArticleKey;
 
 use crate::history_persistence_worker;
 use crate::reading_persistence_worker;
-use crate::state::State;
+use crate::state::{PendingQuitState, State};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum PersistenceState {
@@ -256,7 +256,14 @@ impl State {
         };
         self.reading_persistence_error = None;
         self.history_persistence_error = None;
-        self.start_persistence_workers(path, notify)
+        let started = self.start_persistence_workers(path, notify);
+        if started && let PendingQuitState::DecisionRequired { reason } = self.pending_quit {
+            self.pending_quit = PendingQuitState::Saving {
+                reason,
+                quit_reissue_sent: false,
+            };
+        }
+        started
     }
 
     fn start_history_persistence_if_needed(&mut self) {

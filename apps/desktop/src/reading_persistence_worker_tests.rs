@@ -588,3 +588,7 @@ fn event_name(event: &Event) -> &'static str {
 #[cfg(test)]
 #[path = "reading_persistence_terminal_tests.rs"]
 mod terminal_tests;
+
+#[cfg(test)]
+#[path = "reading_persistence_worker_tests/quit_guard.rs"]
+mod quit_guard;

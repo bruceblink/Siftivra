@@ -58,7 +58,8 @@ use crawler_opt_in::crawler_opt_in_fixture_scene;
 use history_state::history_fixture_scene;
 use rune::AppSpec;
 use state::{
-    State, discover_remote_sources_scene, history_scene, poll, refresh_remote_scene, setup,
+    State, discover_remote_sources_scene, history_scene, on_quit_request_with_reason, poll,
+    refresh_remote_scene, setup,
 };
 use ui::{gallery_scene, on_key, view};
 
@@ -76,7 +77,7 @@ pub(crate) const COMPACT_BREAKPOINT: (f32, f32) = (1200.0, 820.0);
 pub(crate) const WINDOW_INITIAL_SIZE: (f32, f32) = (1920.0, 1080.0);
 
 fn main() {
-    rune::run(AppSpec::<State> {
+    let spec = AppSpec::<State> {
         scenes: &[
             ("refreshed", State::refresh_fixture),
             ("discover-fixture", State::discover_fixture_scene),
@@ -103,5 +104,8 @@ fn main() {
             State::default,
             view,
         )
-    });
+    };
+    rune::App::new(spec)
+        .on_quit_request_with_reason(on_quit_request_with_reason)
+        .run();
 }

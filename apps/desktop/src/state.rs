@@ -27,10 +27,14 @@ use crate::reading_persistence_worker::{self, STORAGE_PATH_ENV};
 use crate::remote_feed_result::RemoteFeedResult;
 
 mod feed_scroll;
+mod quit_guard;
 mod reading_scope;
 mod remote_feed;
 mod remote_worker;
 mod workspace_view;
+
+#[cfg(test)]
+mod quit_guard_tests;
 
 #[cfg(test)]
 mod remote_worker_tests;
@@ -38,6 +42,7 @@ mod remote_worker_tests;
 #[cfg(test)]
 mod reading_scope_tests;
 
+pub(crate) use quit_guard::{PendingQuitAction, PendingQuitState, on_quit_request_with_reason};
 #[cfg(test)]
 pub(crate) use remote_feed::discover_remote_sources_with_base_url;
 pub(crate) use remote_feed::{discover_remote_sources_scene, refresh_remote_scene};
@@ -194,6 +199,7 @@ pub(crate) struct State {
     pub(crate) history_persistence_enabled: bool,
     pub(crate) history_pending_snapshot: Option<crate::feed::HistorySnapshotWrite>,
     pub(crate) persistence_generation: u64,
+    pub(crate) pending_quit: PendingQuitState,
     pub(crate) reading_persistence_stop_pending: bool,
     pub(crate) history_persistence_stop_pending: bool,
     pub(crate) persistence_state: PersistenceState,
@@ -264,6 +270,7 @@ impl Default for State {
             history_persistence_enabled: false,
             history_pending_snapshot: None,
             persistence_generation: 0,
+            pending_quit: PendingQuitState::Idle,
             reading_persistence_stop_pending: false,
             history_persistence_stop_pending: false,
             persistence_state: PersistenceState::SessionOnly,
@@ -512,11 +519,18 @@ pub(crate) fn setup(state: &mut State, waker: Waker) {
     let _ = state.start_persistence_workers(path, notify);
 }
 
-pub(crate) fn poll(state: &mut State, _: f64, _: &mut Tx) -> bool {
+pub(crate) fn poll(state: &mut State, _: f64, tx: &mut Tx) -> bool {
     let remote_changed = state.poll_remote();
     let persistence_changed = state.poll_reading_persistence();
     let history_persistence_changed = state.poll_history_persistence();
-    remote_changed || persistence_changed || history_persistence_changed
+    let quit_reissued = state.poll_pending_quit();
+    if let Some(action) = quit_reissued {
+        match action {
+            PendingQuitAction::Cancel => tx.cancel_quit(),
+            PendingQuitAction::Reissue(reason) => tx.request_quit_with_reason(reason),
+        }
+    }
+    remote_changed || persistence_changed || history_persistence_changed || quit_reissued.is_some()
 }
 
 pub(crate) use crate::history_state::history_scene;
