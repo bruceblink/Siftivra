@@ -137,7 +137,11 @@ pub struct NewsItem {
     pub mobile_url: Option<String>,
     #[serde(default)]
     pub pub_date: Option<serde_json::Value>,
-    #[serde(default, deserialize_with = "deserialize_optional_non_null")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_optional_non_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub extra: Option<serde_json::Value>,
 }
 

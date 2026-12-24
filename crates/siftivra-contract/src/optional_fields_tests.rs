@@ -1,4 +1,4 @@
-use super::{BatchResponse, SourceItemsResponse};
+use super::{BatchResponse, NewsItem, SourceItemsResponse};
 use serde_json::Value;
 
 fn source_items_with_optional_values() -> Value {
@@ -101,4 +101,31 @@ fn batch_filter_optional_fields_accept_missing_values_as_none() {
         assert_eq!(response.meta.filters.since.is_some(), field != "since");
         assert_eq!(response.meta.filters.limit.is_some(), field != "limit");
     }
+}
+
+#[test]
+fn news_item_omitted_extra_round_trips_without_explicit_null() {
+    let value = serde_json::json!({
+        "id": "article-1",
+        "title": "History article",
+        "url": "https://example.test/article-1"
+    });
+    let item = serde_json::from_value::<NewsItem>(value).expect("missing extra is valid");
+    assert!(item.extra.is_none());
+
+    let serialized = serde_json::to_value(item).expect("news item serializes");
+    assert!(serialized.get("extra").is_none());
+    serde_json::from_value::<NewsItem>(serialized)
+        .expect("serialized news item remains valid for strict cache hydration");
+}
+
+#[test]
+fn news_item_extra_rejects_explicit_null() {
+    let value = serde_json::json!({
+        "id": "article-1",
+        "title": "History article",
+        "url": "https://example.test/article-1",
+        "extra": null
+    });
+    assert!(serde_json::from_value::<NewsItem>(value).is_err());
 }
