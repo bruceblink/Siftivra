@@ -26,7 +26,7 @@ Siftivra 是 LatestNews 的下一代独立 Rust + Rune 信息发现、聚合与�
 
 ## 3. 工作区与交互
 
-- Feed 使用来源与工作区侧栏、中央虚拟列表和右侧详情。刷新保留选择与滚动锚点，新项提示由用户决定是否跳转。来源归属、发布时间、加载、合法空、部分失败、陈旧缓存和错误分别显示。
+- Feed 使用来源与工作区侧栏、中央虚拟列表和右侧详情。刷新保留选择与滚动锚点，新项提示由用户决定是否跳转。来源归属、发布时间、加载、合法空、部分失败、陈旧缓存和错误分别显示。默认刷新离线样本。显式连接成功后，刷新只请求同一规范服务地址的当前来源范围。编辑地址后须重新连接。其他服务的目录在连接成功前不替换当前 Feed 来源。
 - Discover 区分远端目录与本地来源策略。默认展示离线测试数据，打开页面不启动第三方请求。审核状态和用户启用状态分别显示。
 - History 按 term/source/since/limit 查询，显示实际 searchMode 和错误。已登记事件使用服务端游标继续加载。动态分页不保证固定快照。候选事件不提供已登记事件详情入口。
 - Reading 与 Hidden 展示当前范围的状态。用户操作区分 SessionOnly、Saving、DurablyQueued、Applied、Unknown 和 Rejected。旧操作结果不能覆盖较新的操作。
@@ -83,6 +83,8 @@ flowchart TD
 | S6 | 先完成核心产品继承、洞察、来源健康、设置和导出，再评估可选采集与排序，最后审查发行 | 待前置条件和专项批准 |
 
 S2-P0 阅读恢复默认值已批准。P1 存储适配、P2 阅读 Worker 和 P3 macOS 本地跨进程软件切片已有各自候选证据，见 [P1](s2-p1-storage-adapter-acceptance-record.md)、[P2](s2-p2-reading-worker-acceptance-record.md)、[P3](s2-p3-subprocess-acceptance-record.md)。P2 的指定 macOS 保存、退出和重开有原生证据。完整平台矩阵和实际 Force Quit 仍待验证。局部通过不能代替 S2 整体通过。
+
+本次局部证据见 [远端 Feed 刷新](s2-remote-feed-refresh-acceptance-record.md) 和 [History 搜索模式](s2-history-search-mode-acceptance-record.md)。
 
 当前来源联调使用用户选定的 mock 数据。已有合成 crawler 到 Rune 的联调不代表真实来源获批。真实请求须逐端点完成权利审核并由用户显式启用，只允许获准用途的低频只读请求。默认不启动真实采集，不使用维护令牌或生产压力测试。
 
