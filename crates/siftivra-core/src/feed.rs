@@ -449,11 +449,11 @@ fn parse_zone(value: &str) -> Option<(&str, i32)> {
 fn parse_clock(value: &str) -> Option<[u32; 4]> {
     let (hour, minute_and_second) = value.split_once(':')?;
     let (minute, second_and_fraction) = minute_and_second.split_once(':')?;
-    let (second, fraction) = second_and_fraction
-        .split_once('.')
-        .map_or((second_and_fraction, ""), |(second, fraction)| {
-            (second, fraction)
-        });
+    let (second, fraction) = match second_and_fraction.split_once('.') {
+        Some((_, "")) => return None,
+        Some(parts) => parts,
+        None => (second_and_fraction, ""),
+    };
     let hour = u32::try_from(parse_digits(hour.as_bytes())?).ok()?;
     let minute = u32::try_from(parse_digits(minute.as_bytes())?).ok()?;
     let second = u32::try_from(parse_digits(second.as_bytes())?).ok()?;
@@ -463,15 +463,14 @@ fn parse_clock(value: &str) -> Option<[u32; 4]> {
     if !fraction.is_empty() && !fraction.as_bytes().iter().all(u8::is_ascii_digit) {
         return None;
     }
-    let millis = match fraction.as_bytes() {
-        [] => 0,
-        [hundredths] => hundredths - b'0',
-        [tenths, hundredths] => (tenths - b'0') * 10 + hundredths - b'0',
-        [seconds, tenths, hundredths, ..] => {
-            (seconds - b'0') * 100 + (tenths - b'0') * 10 + hundredths - b'0'
-        }
-    };
-    Some([hour, minute, second, u32::from(millis)])
+    // Pad shorter fractions to milliseconds and truncate finer precision.
+    let millis = fraction
+        .bytes()
+        .take(3)
+        .chain(std::iter::repeat_n(b'0', 3))
+        .take(3)
+        .fold(0, |value, digit| value * 10 + u32::from(digit - b'0'));
+    Some([hour, minute, second, millis])
 }
 
 fn parse_digits(value: &[u8]) -> Option<i128> {
