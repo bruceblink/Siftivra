@@ -101,7 +101,9 @@ Feed 时间筛选的本地软件和指定 macOS 窗口检查已通过，见[Feed
 
 API 已支持显式禁用数据请求重定向。History 的节点范围存储准备见[存储准备验收](s2-history-node-scope-acceptance-record.md)。来源目录、Feed 和 History 的节点运行时隔离见[节点运行时隔离验收](s2-node-runtime-scope-acceptance-record.md)。旧地址范围的数据不自动迁移，完整 S2 仍未验收。
 
-来源代表和目录元数据已通过[来源代表与目录元数据验收](s2-source-catalog-metadata-acceptance-record.md)。Feed 保留已知的代表来源和完整来源集合。桌面按节点保存来源与栏目快照，并为显示中的 Feed 保留独立快照。来源条目保留 ID、名称、标题、禁用状态、栏目 ID 和栏目名称。栏目筛选尚未使用这些元数据，完整 S2 仍未验收。
+来源代表和目录元数据已通过[来源代表与目录元数据验收](s2-source-catalog-metadata-acceptance-record.md)。Feed 保留已知的代表来源和完整来源集合。桌面按节点保存来源与栏目快照，并为显示中的 Feed 保留独立快照。来源条目保留 ID、名称、标题、禁用状态、栏目 ID 和栏目名称。
+
+Feed 栏目筛选已通过[栏目筛选验收](s2-feed-column-acceptance-record.md)。筛选只作用于当前已加载的 Feed，按代表来源归入栏目。单源模式不能代表全部来源的栏目内容。选择 All sources 并刷新时，若已发现的启用来源数量不超过刷新上限，客户端会分批请求这些来源。各批次完整成功后才更新 Feed。每个来源仍受请求数量和时间范围限制，结果不包含所有历史文章。完整 S2 仍未验收。
 
 当前来源联调使用用户选定的 mock 数据。已有合成 crawler 到 Rune 的联调不代表真实来源获批。真实请求须逐端点完成权利审核并由用户显式启用，只允许获准用途的低频只读请求。默认不启动真实采集，不使用维护令牌或生产压力测试。
 
