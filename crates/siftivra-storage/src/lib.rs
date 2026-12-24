@@ -170,6 +170,32 @@ pub enum StorageError {
     Aborted,
 }
 
+impl StorageError {
+    /// Returns whether SQLite rejected an operation because of a lock.
+    pub fn is_database_busy(&self) -> bool {
+        matches!(self, Self::Sqlite(rusqlite::Error::SqliteFailure(code, _))
+            if matches!(code.code, rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked))
+    }
+
+    /// Returns whether SQLite reported an unavailable database file or lock.
+    pub fn is_database_unavailable(&self) -> bool {
+        matches!(
+            self,
+            Self::Sqlite(rusqlite::Error::SqliteFailure(code, _))
+                if matches!(
+                    code.code,
+                    rusqlite::ErrorCode::DatabaseBusy
+                        | rusqlite::ErrorCode::DatabaseLocked
+                        | rusqlite::ErrorCode::ReadOnly
+                        | rusqlite::ErrorCode::SystemIoFailure
+                        | rusqlite::ErrorCode::DiskFull
+                        | rusqlite::ErrorCode::CannotOpen
+                        | rusqlite::ErrorCode::PermissionDenied
+                )
+        )
+    }
+}
+
 /// A fixed-size SQLCipher key. The key bytes are zeroized when the value is
 /// dropped and are never included in debug output or storage errors.
 #[derive(Clone, Eq, PartialEq, Zeroize, ZeroizeOnDrop)]
@@ -238,6 +264,26 @@ impl StorageScope {
             .valid()
             .then_some(scope)
             .ok_or(StorageError::InvalidScope)
+    }
+
+    pub fn node_scope(&self) -> &str {
+        &self.node_scope
+    }
+
+    pub fn api_scope(&self) -> &str {
+        &self.api_scope
+    }
+
+    pub fn account_scope(&self) -> &str {
+        &self.account_scope
+    }
+
+    pub fn profile(&self) -> &str {
+        &self.profile
+    }
+
+    pub fn query_fingerprint(&self) -> &str {
+        &self.query_fingerprint
     }
 
     fn valid(&self) -> bool {

@@ -46,6 +46,14 @@ pub(crate) struct HistoryPersistence {
 }
 
 impl HistoryPersistence {
+    /// Opens the already paired main database without creating a replacement.
+    pub(crate) fn open_existing(path: impl AsRef<Path>) -> Result<Self, HistoryPersistenceError> {
+        Ok(Self {
+            storage: Storage::open_existing(path).map_err(HistoryPersistenceError::Storage)?,
+        })
+    }
+
+    #[cfg(test)]
     pub(crate) fn open(path: impl AsRef<Path>) -> Result<Self, HistoryPersistenceError> {
         Ok(Self {
             storage: Storage::open(path).map_err(HistoryPersistenceError::Storage)?,

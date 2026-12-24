@@ -1,0 +1,178 @@
+//! Owns persistence thread handles until a non-UI coordinator joins them.
+//!
+//! A slot is reserved before starting each worker. A timed-out worker keeps its
+//! slot and join owner until it actually exits. UI polling never joins a thread.
+
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+const MAX_WORKERS: usize = 8;
+const RUNNING: u8 = 0;
+const JOINING: u8 = 1;
+const REAPED: u8 = 2;
+const PANICKED: u8 = 3;
+
+static NEXT_TASK: AtomicU64 = AtomicU64::new(1);
+static SLOTS: Mutex<[Option<Slot>; MAX_WORKERS]> = Mutex::new([const { None }; MAX_WORKERS]);
+
+struct Slot {
+    id: u64,
+    join: Option<JoinHandle<()>>,
+}
+
+pub(crate) struct WorkerJoin {
+    slot: usize,
+    id: u64,
+    state: Arc<AtomicU8>,
+    notify: Arc<dyn Fn() + Send + Sync>,
+}
+
+#[derive(Clone)]
+pub(crate) struct JoinWatch {
+    id: u64,
+    state: Arc<AtomicU8>,
+}
+
+fn lock_slots() -> std::sync::MutexGuard<'static, [Option<Slot>; MAX_WORKERS]> {
+    SLOTS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl WorkerJoin {
+    pub(crate) fn spawn(
+        name: &str,
+        notify: Arc<dyn Fn() + Send + Sync>,
+        run: impl FnOnce() + Send + 'static,
+    ) -> Result<Self, String> {
+        let id = NEXT_TASK
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+            .map_err(|_| "persistence task ID exhausted".to_owned())?;
+        let mut slots = lock_slots();
+        let slot = slots
+            .iter()
+            .position(Option::is_none)
+            .ok_or_else(|| "persistence supervisor capacity is full".to_owned())?;
+        let join = thread::Builder::new()
+            .name(format!("siftivra-{name}-{id}"))
+            .spawn(run)
+            .map_err(|error| format!("cannot start {name} worker: {error}"))?;
+        slots[slot] = Some(Slot {
+            id,
+            join: Some(join),
+        });
+        Ok(Self {
+            slot,
+            id,
+            state: Arc::new(AtomicU8::new(RUNNING)),
+            notify,
+        })
+    }
+
+    /// Starts a non-UI join when the worker has exited or shutdown requests it.
+    fn start_join(&self) {
+        let mut slots = lock_slots();
+        let Some(slot) = slots[self.slot].as_mut().filter(|slot| slot.id == self.id) else {
+            return;
+        };
+        let Some(join) = slot.join.take() else { return };
+        self.state.store(JOINING, Ordering::Release);
+        let work = Arc::new(Mutex::new(Some(join)));
+        let worker_work = Arc::clone(&work);
+        let state = Arc::clone(&self.state);
+        let notify = Arc::clone(&self.notify);
+        let index = self.slot;
+        let id = self.id;
+        let started = thread::Builder::new()
+            .name(format!("siftivra-reap-{id}"))
+            .spawn(move || {
+                let join = worker_work
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .take()
+                    .expect("persistence join owner");
+                let result = if join.join().is_ok() {
+                    REAPED
+                } else {
+                    PANICKED
+                };
+                eprintln!("persistence worker joined task_id={id} result={result}");
+                let mut slots = lock_slots();
+                if slots[index].as_ref().is_some_and(|slot| slot.id == id) {
+                    slots[index] = None;
+                }
+                state.store(result, Ordering::Release);
+                drop(slots);
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| notify()));
+            });
+        if started.is_err() {
+            slot.join = work.lock().unwrap_or_else(PoisonError::into_inner).take();
+            self.state.store(RUNNING, Ordering::Release);
+            eprintln!("persistence worker join coordinator could not start task_id={id}");
+        }
+    }
+
+    pub(crate) fn reap_after_terminal(&self) -> bool {
+        self.start_join();
+        self.state.load(Ordering::Acquire) >= REAPED
+    }
+
+    pub(crate) fn watch(&self) -> JoinWatch {
+        JoinWatch {
+            id: self.id,
+            state: Arc::clone(&self.state),
+        }
+    }
+}
+
+impl Drop for WorkerJoin {
+    fn drop(&mut self) {
+        self.start_join();
+    }
+}
+
+/// Waits off the UI thread until a single shared deadline. The join coordinator
+/// retains ownership on timeout, so timeout is never reported as a join.
+pub(crate) fn wait_for_joins(watches: &[JoinWatch], deadline: Instant) -> bool {
+    loop {
+        if watches
+            .iter()
+            .all(|watch| watch.state.load(Ordering::Acquire) >= REAPED)
+        {
+            return watches
+                .iter()
+                .all(|watch| watch.state.load(Ordering::Acquire) == REAPED);
+        }
+        if Instant::now() >= deadline {
+            for watch in watches
+                .iter()
+                .filter(|watch| watch.state.load(Ordering::Acquire) < REAPED)
+            {
+                eprintln!(
+                    "persistence worker unreaped task_id={} reason=quit deadline",
+                    watch.id
+                );
+            }
+            return false;
+        }
+        thread::sleep(Duration::from_millis(2));
+    }
+}
+
+impl crate::state::State {
+    /// Stops admission and transfers both worker handles to their join owners.
+    pub(crate) fn take_persistence_join_watches(&mut self) -> Vec<JoinWatch> {
+        let mut watches = Vec::new();
+        if let Some(worker) = self.reading_persistence.take()
+            && let Some(watch) = worker.shutdown_watch()
+        {
+            watches.push(watch);
+        }
+        if let Some(worker) = self.history_persistence.take()
+            && let Some(watch) = worker.shutdown_watch()
+        {
+            watches.push(watch);
+        }
+        watches
+    }
+}

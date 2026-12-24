@@ -72,6 +72,101 @@ fn pending_ready_updates_defer_quit_and_request_it_once_after_acknowledgement() 
 }
 
 #[test]
+fn durable_outbox_admission_allows_quit_while_main_store_apply_is_pending() {
+    let mut state = pending_state(PersistenceState::OutboxOnly);
+    state
+        .reading_pending_updates
+        .values_mut()
+        .next()
+        .expect("one pending update")
+        .durably_queued = true;
+
+    assert_eq!(
+        request_quit(&mut state, QuitReason::User),
+        QuitResponse::Quit
+    );
+    assert_eq!(state.reading_pending_updates.len(), 1);
+    assert_eq!(state.pending_quit, PendingQuitState::Idle);
+}
+
+#[test]
+fn unknown_write_offers_retry_or_quit_without_waiting_forever() {
+    let mut state = pending_state(PersistenceState::OutboxOnly);
+    state
+        .reading_unknown_operation_ids
+        .insert("synthetic-unknown-operation".to_owned());
+
+    assert_eq!(
+        request_quit(&mut state, QuitReason::User),
+        QuitResponse::Defer
+    );
+    assert!(matches!(
+        state.pending_quit,
+        PendingQuitState::DecisionRequired { .. }
+    ));
+    assert!(state.quit_with_unresolved_reading_state());
+    assert_eq!(
+        state.poll_pending_quit(),
+        Some(PendingQuitAction::Reissue(QuitReason::User))
+    );
+    assert_eq!(
+        state.pending_quit,
+        PendingQuitState::Saving {
+            reason: QuitReason::User,
+            quit_reissue_sent: true,
+        }
+    );
+}
+
+#[test]
+fn admission_deadline_is_not_extended_by_repeated_quit_and_can_be_cancelled() {
+    let mut state = pending_state(PersistenceState::Ready);
+    assert_eq!(
+        request_quit(&mut state, QuitReason::User),
+        QuitResponse::Defer
+    );
+    let deadline = state.pending_quit_deadline.expect("admission deadline");
+    assert_eq!(
+        request_quit(&mut state, QuitReason::User),
+        QuitResponse::Defer
+    );
+    assert_eq!(state.pending_quit_deadline, Some(deadline));
+    state.pending_quit_deadline = Some(std::time::Instant::now());
+    assert_eq!(state.poll_pending_quit(), None);
+    assert_eq!(
+        state.pending_quit,
+        PendingQuitState::AdmissionTimedOut {
+            reason: QuitReason::User
+        }
+    );
+    assert!(state.cancel_pending_quit());
+    assert_eq!(state.poll_pending_quit(), Some(PendingQuitAction::Cancel));
+    assert!(state.reading_actions_enabled());
+    assert_eq!(state.reading_pending_updates.len(), 1);
+}
+
+#[test]
+fn admission_timeout_requires_explicit_quit_and_preserves_durable_updates() {
+    let mut state = pending_state(PersistenceState::Ready);
+    assert_eq!(
+        request_quit(&mut state, QuitReason::User),
+        QuitResponse::Defer
+    );
+    state.pending_quit_deadline = Some(std::time::Instant::now());
+    assert_eq!(state.poll_pending_quit(), None);
+    assert!(state.quit_after_admission_timeout());
+    assert_eq!(
+        state.poll_pending_quit(),
+        Some(PendingQuitAction::Reissue(QuitReason::User))
+    );
+    assert!(state.reading_pending_updates.is_empty());
+    assert_eq!(
+        request_quit(&mut state, QuitReason::User),
+        QuitResponse::Quit
+    );
+}
+
+#[test]
 fn unavailable_updates_offer_cancel_or_explicit_discard_and_quit() {
     let mut state = pending_state(PersistenceState::Unavailable);
     state.reading_persistence_error = Some("storage unavailable".to_owned());

@@ -388,6 +388,24 @@ fn reading_actions(
         .children(controls)
 }
 
+fn reading_persistence_label(item_id: &str, state: &State) -> Option<&'static str> {
+    let key = (state.reading_scope.clone(), item_id.to_owned());
+    if let Some(update) = state.reading_pending_updates.get(&key) {
+        return Some(if update.durably_queued {
+            "Durably queued"
+        } else {
+            "Saving"
+        });
+    }
+    if state.reading_outbox_pending.contains_key(&key) {
+        return Some("Durably queued");
+    }
+    state
+        .reading_persistence_error
+        .as_ref()
+        .map(|_| "Reading state needs attention")
+}
+
 pub(super) fn detail_content(
     selected_item: Option<&FeedItem>,
     state: &State,
@@ -434,14 +452,16 @@ pub(super) fn detail_content(
     if let Some(action) = detail_open_action(item, theme) {
         content = content.child(action);
     }
-    content
-        .child(reading_actions(
-            &item.id,
-            status,
-            state.reading_actions_enabled(),
-            theme,
-        ))
-        .child(article_metadata(item, status, theme))
+    content = content.child(reading_actions(
+        &item.id,
+        status,
+        state.reading_actions_enabled(),
+        theme,
+    ));
+    if let Some(label) = reading_persistence_label(&item.id, state) {
+        content = content.child(text(label).font(ARTICLE_META).color(theme.text_secondary));
+    }
+    content.child(article_metadata(item, status, theme))
 }
 
 pub(super) fn detail_panel(

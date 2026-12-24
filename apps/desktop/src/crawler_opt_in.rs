@@ -6,8 +6,8 @@
 use std::sync::Arc;
 
 use siftivra_crawler::{
-    CrawlerHttpResponse, CrawlerSourceKind, ResponseValidators, SourceEndpointPolicy,
-    SourcePolicy, SourceRegistry, SourceRightsStatus,
+    CrawlerHttpResponse, CrawlerSourceKind, ResponseValidators, SourceEndpointPolicy, SourcePolicy,
+    SourceRegistry, SourceRightsStatus,
 };
 use siftivra_crawler_transport::{CrawlerGet, CrawlerRequestId, CrawlerRuntime, TransportError};
 
@@ -53,9 +53,7 @@ fn approved_opted_in_registry() -> Result<SourceRegistry, String> {
     Ok(registry)
 }
 
-fn synthetic_runtime_with_getter(
-    getter: Arc<dyn CrawlerGet>,
-) -> Result<CrawlerRuntime, String> {
+fn synthetic_runtime_with_getter(getter: Arc<dyn CrawlerGet>) -> Result<CrawlerRuntime, String> {
     CrawlerRuntime::from_registry_with_getter(
         approved_opted_in_registry()?,
         "synthetic-rss",

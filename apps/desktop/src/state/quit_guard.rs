@@ -1,8 +1,13 @@
-use rune::{QuitReason, QuitResponse, Tx};
+use std::time::{Duration, Instant};
+
+use rune::{QuitReason, QuitResponse, Tx, WakeKey};
 
 use crate::crawler_worker::transfer_session_end_worker;
 
 use super::{PersistenceState, State};
+
+const ADMISSION_BUDGET: Duration = Duration::from_secs(2);
+const QUIT_WAKE: WakeKey = WakeKey::new(0x5349_4654_5155_4954);
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) enum PendingQuitState {
@@ -16,6 +21,12 @@ pub(crate) enum PendingQuitState {
     DecisionRequired {
         reason: QuitReason,
     },
+    AdmissionTimedOut {
+        reason: QuitReason,
+    },
+    QuitAfterUnknown {
+        reason: QuitReason,
+    },
     ReissueAfterDiscard {
         reason: QuitReason,
     },
@@ -27,13 +38,20 @@ pub(crate) enum PendingQuitAction {
     Reissue(QuitReason),
 }
 
+/// Window-owned requests lose their UI scope. Application-owned persistence
+/// remains active until the application quit path stops and joins its workers.
+pub(crate) fn on_window_close(state: &mut State, _tx: &mut Tx) {
+    state.cancel_remote_refresh();
+    state.cancel_crawler_refresh();
+}
+
 pub(crate) fn on_quit_request_with_reason(
     state: &mut State,
     reason: QuitReason,
-    _tx: &mut Tx,
+    tx: &mut Tx,
 ) -> QuitResponse {
     let response = if reason == QuitReason::SessionEnd {
-        let pending_count = state.reading_pending_updates.len();
+        let pending_count = state.undurable_reading_updates_count();
         if pending_count > 0 {
             eprintln!(
                 "application session ending with unpersisted reading updates count={pending_count}"
@@ -41,15 +59,25 @@ pub(crate) fn on_quit_request_with_reason(
         }
         state.pending_quit = PendingQuitState::Idle;
         QuitResponse::Quit
-    } else if state.reading_pending_updates.is_empty() {
+    } else if matches!(
+        state.pending_quit,
+        PendingQuitState::AdmissionTimedOut { .. } | PendingQuitState::DecisionRequired { .. }
+    ) {
+        QuitResponse::Defer
+    } else if !state.reading_unknown_operation_ids.is_empty() {
+        state.pending_quit = PendingQuitState::DecisionRequired { reason };
+        QuitResponse::Defer
+    } else if state.undurable_reading_updates_count() == 0 {
         state.pending_quit = PendingQuitState::Idle;
         QuitResponse::Quit
     } else {
         state.pending_quit = match state.persistence_state {
-            PersistenceState::Starting | PersistenceState::Ready => PendingQuitState::Saving {
-                reason,
-                quit_reissue_sent: false,
-            },
+            PersistenceState::Starting | PersistenceState::Ready | PersistenceState::OutboxOnly => {
+                PendingQuitState::Saving {
+                    reason,
+                    quit_reissue_sent: false,
+                }
+            }
             PersistenceState::Unavailable if state.persistence_workers_quiesced() => {
                 PendingQuitState::DecisionRequired { reason }
             }
@@ -64,16 +92,48 @@ pub(crate) fn on_quit_request_with_reason(
     };
 
     if response == QuitResponse::Quit {
+        state.pending_quit_deadline = None;
         if reason == QuitReason::SessionEnd {
             transfer_session_end_worker(state);
         } else {
             state.prepare_crawler_quit();
         }
+    } else if matches!(state.pending_quit, PendingQuitState::Saving { .. }) {
+        let deadline = *state
+            .pending_quit_deadline
+            .get_or_insert_with(|| Instant::now() + ADMISSION_BUDGET);
+        tx.wake_after_key(
+            QUIT_WAKE,
+            deadline.saturating_duration_since(Instant::now()),
+        );
     }
     response
 }
 
 impl State {
+    pub(crate) fn reset_quit_admission_deadline(&mut self) {
+        self.pending_quit_deadline = Some(Instant::now() + ADMISSION_BUDGET);
+    }
+
+    /// Keeps the admission deadline observable when the worker cannot wake the UI.
+    pub(crate) fn schedule_quit_deadline(&self, tx: &mut Tx) {
+        if matches!(
+            self.pending_quit,
+            PendingQuitState::Saving {
+                quit_reissue_sent: false,
+                ..
+            }
+        ) && let Some(deadline) = self.pending_quit_deadline
+        {
+            tx.wake_after_key(
+                QUIT_WAKE,
+                deadline.saturating_duration_since(Instant::now()),
+            );
+        } else {
+            tx.cancel_wake(QUIT_WAKE);
+        }
+    }
+
     pub(crate) fn reading_actions_enabled(&self) -> bool {
         self.pending_quit == PendingQuitState::Idle
     }
@@ -81,9 +141,19 @@ impl State {
     /// Returns the original quit reason once after reading writes finish.
     pub(crate) fn poll_pending_quit(&mut self) -> Option<PendingQuitAction> {
         match self.pending_quit {
-            PendingQuitState::Idle | PendingQuitState::DecisionRequired { .. } => None,
+            PendingQuitState::Idle
+            | PendingQuitState::DecisionRequired { .. }
+            | PendingQuitState::AdmissionTimedOut { .. } => None,
+            PendingQuitState::QuitAfterUnknown { reason } => {
+                self.pending_quit = PendingQuitState::Saving {
+                    reason,
+                    quit_reissue_sent: true,
+                };
+                Some(PendingQuitAction::Reissue(reason))
+            }
             PendingQuitState::CancelDeferredQuit => {
                 self.pending_quit = PendingQuitState::Idle;
+                self.pending_quit_deadline = None;
                 Some(PendingQuitAction::Cancel)
             }
             PendingQuitState::ReissueAfterDiscard { reason } => {
@@ -101,12 +171,23 @@ impl State {
                 reason,
                 quit_reissue_sent: false,
             } => {
-                if self.reading_pending_updates.is_empty() {
+                if !self.reading_unknown_operation_ids.is_empty() {
+                    self.pending_quit = PendingQuitState::DecisionRequired { reason };
+                    return None;
+                }
+                if self.undurable_reading_updates_count() == 0 {
                     self.pending_quit = PendingQuitState::Saving {
                         reason,
                         quit_reissue_sent: true,
                     };
                     return Some(PendingQuitAction::Reissue(reason));
+                }
+                if self
+                    .pending_quit_deadline
+                    .is_some_and(|deadline| Instant::now() >= deadline)
+                {
+                    self.pending_quit = PendingQuitState::AdmissionTimedOut { reason };
+                    return None;
                 }
                 match self.persistence_state {
                     PersistenceState::Unavailable if self.persistence_workers_quiesced() => {
@@ -119,7 +200,8 @@ impl State {
                     }
                     PersistenceState::Unavailable
                     | PersistenceState::Ready
-                    | PersistenceState::Starting => None,
+                    | PersistenceState::Starting
+                    | PersistenceState::OutboxOnly => None,
                 }
             }
         }
@@ -144,10 +226,46 @@ impl State {
             return false;
         }
 
-        let discarded_count = self.reading_pending_updates.len();
-        self.reading_pending_updates.clear();
+        let discarded_count = self.undurable_reading_updates_count();
+        self.reading_pending_updates
+            .retain(|_, update| update.durably_queued);
         self.pending_quit = PendingQuitState::ReissueAfterDiscard { reason };
         eprintln!("user discarded unpersisted reading updates before quit count={discarded_count}");
         true
+    }
+
+    pub(crate) fn quit_with_unresolved_reading_state(&mut self) -> bool {
+        let PendingQuitState::DecisionRequired { reason } = self.pending_quit else {
+            return false;
+        };
+        if self.reading_unknown_operation_ids.is_empty() {
+            return false;
+        }
+        self.reading_pending_updates
+            .retain(|_, update| update.durably_queued);
+        self.reading_unknown_operation_ids.clear();
+        self.rollover_persistence_session();
+        self.pending_quit = PendingQuitState::QuitAfterUnknown { reason };
+        true
+    }
+
+    /// The user explicitly accepts that unconfirmed writes may not survive.
+    pub(crate) fn quit_after_admission_timeout(&mut self) -> bool {
+        let PendingQuitState::AdmissionTimedOut { reason } = self.pending_quit else {
+            return false;
+        };
+        self.reading_pending_updates
+            .retain(|_, update| update.durably_queued);
+        self.reading_unknown_operation_ids.clear();
+        self.rollover_persistence_session();
+        self.pending_quit = PendingQuitState::ReissueAfterDiscard { reason };
+        true
+    }
+
+    fn undurable_reading_updates_count(&self) -> usize {
+        self.reading_pending_updates
+            .values()
+            .filter(|update| !update.durably_queued)
+            .count()
     }
 }

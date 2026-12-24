@@ -74,6 +74,17 @@ impl State {
         }
 
         let updated_at_ms = super::current_time_ms();
+        let previous_status = self
+            .reading_pending_updates
+            .get(&mutation_key)
+            .map(|update| {
+                if update.durably_queued {
+                    update.status
+                } else {
+                    update.previous_status
+                }
+            })
+            .unwrap_or_else(|| self.reading_store.status(&reading_scope, &article));
         let mut pending_update = if persistence_configured {
             let mutation_id = self.next_reading_mutation_id;
             let Some(next_mutation_id) = mutation_id.checked_add(1) else {
@@ -87,6 +98,9 @@ impl State {
                 status,
                 updated_at_ms,
                 queued_generation: None,
+                durably_queued: false,
+                admission_unknown: false,
+                previous_status,
             })
         } else {
             None
@@ -95,7 +109,10 @@ impl State {
         if let Some(worker) = &self.reading_persistence
             && worker.generation() == self.persistence_generation
             && !self.reading_persistence_stop_pending
-            && self.persistence_state == super::PersistenceState::Ready
+            && matches!(
+                self.persistence_state,
+                super::PersistenceState::Ready | super::PersistenceState::OutboxOnly
+            )
             && let Some(update) = pending_update.as_mut()
         {
             match worker.try_set(
@@ -120,6 +137,7 @@ impl State {
         }
         if let Some(update) = pending_update {
             self.reading_pending_updates.insert(mutation_key, update);
+            self.reading_persistence_activity = Some("Saving reading state".to_owned());
         }
         self.reading_store.set(reading_scope, article, status);
         true

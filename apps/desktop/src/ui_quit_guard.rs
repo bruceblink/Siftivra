@@ -17,6 +17,9 @@ fn message(state: &State) -> Option<String> {
     match state.pending_quit {
         PendingQuitState::Idle => None,
         PendingQuitState::CancelDeferredQuit => Some("Canceling the pending quit request.".into()),
+        PendingQuitState::AdmissionTimedOut { .. } => Some(
+            "Reading writes were not confirmed before the quit deadline. Cancel quit or close with unconfirmed writes.".into()
+        ),
         PendingQuitState::Saving {
             quit_reissue_sent: false,
             ..
@@ -28,9 +31,19 @@ fn message(state: &State) -> Option<String> {
         | PendingQuitState::ReissueAfterDiscard { .. } => {
             Some("Closing after the quit decision.".into())
         }
+        PendingQuitState::DecisionRequired { .. }
+            if !state.reading_unknown_operation_ids.is_empty() =>
+        {
+            Some(format!(
+                "A reading write has an unknown result. Retry the original operation or quit with its recovery state preserved. {count} reading {noun} remain."
+            ))
+        }
         PendingQuitState::DecisionRequired { .. } => Some(format!(
             "Storage is unavailable. {count} reading {noun} {not_saved}."
         )),
+        PendingQuitState::QuitAfterUnknown { .. } => {
+            Some("Closing after stopping the unresolved reading worker.".into())
+        }
     }
 }
 
@@ -56,6 +69,9 @@ pub(super) fn pending_quit_notice(state: &State, theme: ThemeTokens) -> Option<E
     match state.pending_quit {
         PendingQuitState::Idle => None,
         PendingQuitState::CancelDeferredQuit => Some(notice),
+        PendingQuitState::AdmissionTimedOut { .. } => {
+            Some(notice.child(admission_timeout_actions(theme)))
+        }
         PendingQuitState::Saving { .. } => Some(notice.child(remote_action_button(
             "quit-cancel",
             "Cancel quit",
@@ -69,6 +85,43 @@ pub(super) fn pending_quit_notice(state: &State, theme: ThemeTokens) -> Option<E
         ))),
         PendingQuitState::DecisionRequired { .. } => {
             let mut actions = col().w_full().gap(3.0);
+            if !state.reading_unknown_operation_ids.is_empty() {
+                actions = actions
+                    .child(remote_action_button(
+                        "quit-retry-unknown-reading",
+                        "Retry reading write",
+                        "Retry the original reading operation ID",
+                        &icons::REFRESH_CW,
+                        true,
+                        theme,
+                        |state| {
+                            state.retry_unknown_reading_writes();
+                        },
+                    ))
+                    .child(remote_action_button(
+                        "quit-cancel",
+                        "Cancel quit",
+                        "Cancel quit and keep pending reading changes",
+                        &icons::REFRESH_CW,
+                        false,
+                        theme,
+                        |state| {
+                            state.cancel_pending_quit();
+                        },
+                    ))
+                    .child(remote_action_button(
+                        "quit-unresolved-reading",
+                        "Quit with unresolved reading write",
+                        "Stop worker and preserve any durable Outbox recovery state",
+                        &icons::REFRESH_CW,
+                        false,
+                        theme,
+                        |state| {
+                            state.quit_with_unresolved_reading_state();
+                        },
+                    ));
+                return Some(notice.child(actions));
+            }
             if state.persistence_path.is_some() {
                 actions = actions.child(remote_action_button(
                     "quit-retry-storage",
@@ -107,8 +160,37 @@ pub(super) fn pending_quit_notice(state: &State, theme: ThemeTokens) -> Option<E
                 ));
             Some(notice.child(actions))
         }
+        PendingQuitState::QuitAfterUnknown { .. } => Some(notice),
         PendingQuitState::ReissueAfterDiscard { .. } => Some(notice),
     }
+}
+
+fn admission_timeout_actions(theme: ThemeTokens) -> El {
+    col()
+        .w_full()
+        .gap(3.0)
+        .child(remote_action_button(
+            "quit-cancel",
+            "Cancel quit",
+            "Cancel quit and continue saving",
+            &icons::REFRESH_CW,
+            false,
+            theme,
+            |state| {
+                state.cancel_pending_quit();
+            },
+        ))
+        .child(remote_action_button(
+            "quit-unconfirmed-reading",
+            "Quit with unconfirmed writes",
+            "Unconfirmed writes may not survive",
+            &icons::REFRESH_CW,
+            false,
+            theme,
+            |state| {
+                state.quit_after_admission_timeout();
+            },
+        ))
 }
 
 #[cfg(test)]

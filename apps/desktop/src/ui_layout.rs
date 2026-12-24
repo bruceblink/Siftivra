@@ -2,7 +2,7 @@ use super::filtered_items_for_state;
 use crate::design_system::ThemeTokens;
 use crate::feed::FeedStatus;
 use crate::reading_ui::feed_item_row;
-use crate::state::{FEED_ROW_HEIGHT, PersistenceState, State, Workspace};
+use crate::state::{FEED_ROW_HEIGHT, State, Workspace};
 use crate::ui_kit::{NoticeTone, status_notice as kit_status_notice, text_field};
 use rune::tok;
 use rune::{Cx, El, GrowthSpec, ScrollSpec, col, el, row, text};
@@ -16,6 +16,8 @@ mod ui_detail_components;
 mod ui_geometry;
 #[path = "ui_history_event_panel.rs"]
 mod ui_history_event_panel;
+#[path = "ui_persistence_controls.rs"]
+mod ui_persistence_controls;
 #[path = "ui_sidebar.rs"]
 mod ui_sidebar;
 use ui_components::{hero_panel, reading_summary, summary_panel};
@@ -25,6 +27,7 @@ use ui_geometry::{
     responsive_geometry, toolbar_stacks,
 };
 use ui_history_event_panel::history_event_panel;
+use ui_persistence_controls::retry_persistence_button;
 use ui_sidebar::sidebar;
 
 const INITIAL_FEED_EMPTY_STATE: &str =
@@ -53,8 +56,9 @@ fn filter_status(state: &State, visible_count: usize) -> String {
         bounded_error_suffix(state.reading_persistence_error.as_deref());
     let history_persistence_status =
         bounded_error_suffix(state.history_persistence_error.as_deref());
+    let reading_activity = state.reading_persistence_activity_suffix();
     format!(
-        "Showing {visible_count} · source: {} · saved: {}{reading_persistence_status}{history_persistence_status}",
+        "Showing {visible_count} · source: {} · saved: {}{reading_persistence_status}{history_persistence_status}{reading_activity}",
         state.selected_source_name(),
         state.saved_count(),
     )
@@ -75,9 +79,9 @@ fn bounded_error_suffix(error: Option<&str>) -> String {
 }
 fn status_notice_label(state: &State) -> Option<(&'static str, String)> {
     let category = match &state.status {
-        FeedStatus::RemoteLoading | FeedStatus::CrawlerLoading | FeedStatus::RemoteSourcesLoading => {
-            "Loading"
-        }
+        FeedStatus::RemoteLoading
+        | FeedStatus::CrawlerLoading
+        | FeedStatus::RemoteSourcesLoading => "Loading",
         FeedStatus::HistoryLoading | FeedStatus::HistoryEventLoading => "Loading",
         FeedStatus::Error(_) | FeedStatus::CrawlerError(_) => "Error",
         FeedStatus::RemoteError(_)
@@ -138,8 +142,8 @@ fn empty_state_label(state: &State) -> Option<&'static str> {
             | (
                 Workspace::Feed | Workspace::Discover,
                 FeedStatus::RemoteLoading
-                    | FeedStatus::CrawlerLoading
-                    | FeedStatus::RemoteSourcesLoading,
+                | FeedStatus::CrawlerLoading
+                | FeedStatus::RemoteSourcesLoading,
             ) => None,
             (Workspace::History, FeedStatus::HistoryError(_)) => {
                 Some("The history request failed before any articles were available.")
@@ -209,22 +213,7 @@ fn status_notice(state: &State, theme: ThemeTokens) -> Option<El> {
 }
 
 fn toolbar(state: &State, filter_status: String, theme: ThemeTokens) -> Option<El> {
-    let retry_persistence_button = (state.persistence_state == PersistenceState::Unavailable
-        && state.persistence_path.is_some())
-    .then(|| {
-        el().key("retry-persistence")
-            .role("button")
-            .label("Retry local storage")
-            .focusable(true)
-            .size(170.0, 36.0)
-            .radius(9.0)
-            .center()
-            .fill(theme.bg)
-            .on_press(|state: &mut State| {
-                state.retry_persistence();
-            })
-            .child(text("Retry local storage").color(theme.text))
-    });
+    let retry_persistence_button = retry_persistence_button(state, theme);
     let history_query_input = (state.workspace == Workspace::History).then(|| {
         text_field(
             &state.history_query,

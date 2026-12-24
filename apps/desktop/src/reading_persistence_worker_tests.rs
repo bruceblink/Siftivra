@@ -15,12 +15,12 @@ use crate::state::{PersistenceState, State};
 
 static TEMP_DATABASE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
-struct TempDatabase {
-    path: PathBuf,
+pub(crate) struct TempDatabase {
+    pub(crate) path: PathBuf,
 }
 
 impl TempDatabase {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let timestamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .expect("clock after epoch")
@@ -45,21 +45,27 @@ impl TempDatabase {
 
 impl Drop for TempDatabase {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
-        let _ = fs::remove_file(self.path.with_extension("sqlite-wal"));
-        let _ = fs::remove_file(self.path.with_extension("sqlite-shm"));
+        for suffix in ["", "-wal", "-shm"].into_iter().chain([
+            ".reading-outbox.sqlite",
+            ".reading-outbox.sqlite-wal",
+            ".reading-outbox.sqlite-shm",
+        ]) {
+            let mut path = self.path.as_os_str().to_owned();
+            path.push(suffix);
+            let _ = fs::remove_file(PathBuf::from(path));
+        }
     }
 }
 
-fn scope() -> StorageScope {
+pub(crate) fn scope() -> StorageScope {
     StorageScope::new("desktop", "v1", "local", "default", "reading").expect("valid worker scope")
 }
 
-fn reading_scope(node_scope: &str) -> ReadingScope {
+pub(crate) fn reading_scope(node_scope: &str) -> ReadingScope {
     ReadingScope::new(node_scope, "local", "default").expect("valid reading scope")
 }
 
-fn notify() -> reading_persistence_worker::Notify {
+pub(crate) fn notify() -> reading_persistence_worker::Notify {
     Arc::new(|| {})
 }
 
@@ -73,7 +79,7 @@ fn blocking_path() -> PathBuf {
     path
 }
 
-fn wait_event(handle: &reading_persistence_worker::Handle) -> Event {
+pub(crate) fn wait_event(handle: &reading_persistence_worker::Handle) -> Event {
     for _ in 0..200 {
         if let Some(event) = handle.try_event() {
             return event.event;
@@ -108,7 +114,7 @@ fn worker_hydrates_and_writes_statuses_on_a_background_thread() {
     );
     let hydrated = match wait_event(&handle) {
         Event::Hydrated(records) => records,
-        other => panic!("unexpected first worker event: {}", event_name(&other)),
+        _ => panic!("unexpected first worker event"),
     };
     assert_eq!(
         hydrated,
@@ -131,7 +137,11 @@ fn worker_hydrates_and_writes_statuses_on_a_background_thread() {
         .unwrap();
     assert!(matches!(
         wait_event(&handle),
-        Event::WriteApplied { mutation_id: 1 }
+        Event::WriteQueued { mutation_id: 1, .. }
+    ));
+    assert!(matches!(
+        wait_event(&handle),
+        Event::WriteApplied { mutation_id: 1, .. }
     ));
     drop(handle);
 
@@ -212,20 +222,22 @@ fn worker_hydrates_and_writes_same_article_key_in_multiple_endpoint_scopes() {
 
     let reopened_local = ReadingPersistence::open_for_profile(&database.path, &local_scope)
         .expect("reopen local scope");
-    let reopened_first =
-        ReadingPersistence::open_for_profile(&database.path, &first_endpoint_scope)
-            .expect("reopen first endpoint scope");
-    let reopened_second =
-        ReadingPersistence::open_for_profile(&database.path, &second_endpoint_scope)
-            .expect("reopen second endpoint scope");
     assert_eq!(
         reopened_local.status("shared-article").unwrap(),
         ReadingStatus::Saved
     );
+    drop(reopened_local);
+    let reopened_first =
+        ReadingPersistence::open_for_profile(&database.path, &first_endpoint_scope)
+            .expect("reopen first endpoint scope");
     assert_eq!(
         reopened_first.status("shared-article").unwrap(),
         ReadingStatus::Hidden
     );
+    drop(reopened_first);
+    let reopened_second =
+        ReadingPersistence::open_for_profile(&database.path, &second_endpoint_scope)
+            .expect("reopen second endpoint scope");
     assert_eq!(
         reopened_second.status("shared-article").unwrap(),
         ReadingStatus::Read
@@ -495,8 +507,6 @@ fn unavailable_storage_retry_preserves_a_user_reading_update() {
     assert!(state.persistence_workers_quiesced());
     let reopened_local =
         ReadingPersistence::open_for_profile(&database.path, &local_scope).unwrap();
-    let reopened_endpoint =
-        ReadingPersistence::open_for_profile(&database.path, &endpoint_scope).unwrap();
     assert_eq!(
         reopened_local.status("retry-save").unwrap(),
         ReadingStatus::Saved
@@ -513,6 +523,9 @@ fn unavailable_storage_retry_preserves_a_user_reading_update() {
         reopened_local.status("shared-article").unwrap(),
         ReadingStatus::Hidden
     );
+    drop(reopened_local);
+    let reopened_endpoint =
+        ReadingPersistence::open_for_profile(&database.path, &endpoint_scope).unwrap();
     assert_eq!(
         reopened_endpoint.status("shared-article").unwrap(),
         ReadingStatus::Read
@@ -526,63 +539,6 @@ fn retry_persistence_requires_an_explicit_unavailable_path() {
 
     state.persistence_state = PersistenceState::Unavailable;
     assert!(!state.retry_persistence());
-}
-
-#[test]
-fn worker_stop_drains_writes_and_rejects_follow_up_commands() {
-    let database = TempDatabase::new();
-    let handle = reading_persistence_worker::spawn(
-        database.path.clone(),
-        reading_scope("desktop"),
-        notify(),
-        0,
-    );
-    assert!(matches!(wait_event(&handle), Event::Hydrated(_)));
-    assert!(matches!(wait_event(&handle), Event::Ready));
-
-    handle
-        .try_set(
-            reading_scope("desktop"),
-            "queued-article".to_owned(),
-            ReadingStatus::Read,
-            20,
-            7,
-        )
-        .expect("write should be queued before stop");
-    assert_eq!(handle.try_stop(), Ok(()));
-    assert_eq!(
-        handle.try_set(
-            reading_scope("desktop"),
-            "after-stop".to_owned(),
-            ReadingStatus::Saved,
-            30,
-            8,
-        ),
-        Err(SendError::WorkerStopped)
-    );
-
-    assert!(matches!(
-        wait_event(&handle),
-        Event::WriteApplied { mutation_id: 7 }
-    ));
-    assert!(matches!(wait_event(&handle), Event::Stopped));
-    assert_eq!(handle.try_stop(), Err(SendError::WorkerStopped));
-    let reopened = ReadingPersistence::open(&database.path, scope()).unwrap();
-    assert_eq!(
-        reopened.status("queued-article").unwrap(),
-        ReadingStatus::Read
-    );
-}
-
-fn event_name(event: &Event) -> &'static str {
-    match event {
-        Event::Hydrated(_) => "hydrated",
-        Event::Ready => "ready",
-        Event::WriteApplied { .. } => "write-applied",
-        Event::WriteFailed { .. } => "write-failed",
-        Event::Stopped => "stopped",
-        Event::Error(_) => "error",
-    }
 }
 
 #[cfg(test)]

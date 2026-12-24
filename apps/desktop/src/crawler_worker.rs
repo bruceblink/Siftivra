@@ -9,15 +9,20 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TryRecvError, TrySendError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rune::{QuitCleanup, Tx, Waker};
 use siftivra_core::refresh::Ticket;
 use siftivra_crawler_transport::{CrawlerRequestId, CrawlerRuntime};
 
 use crate::crawler_batch::{CrawlRequest, CrawlerRequestSpec, execute_request};
+use crate::persistence_lifecycle::{JoinWatch, wait_for_joins};
 use crate::remote_feed_result::RemoteFeedResult;
 use crate::state::State;
+
+#[path = "crawler_worker/cleanup.rs"]
+mod cleanup;
+pub(crate) use cleanup::{on_quit_cleanup, transfer_session_end_worker};
 
 const COMMAND_CAPACITY: usize = 1;
 const RESULT_CAPACITY: usize = 1;
@@ -40,13 +45,14 @@ pub(crate) struct TaskId(u64);
 
 struct UnreapedTask {
     task_id: TaskId,
-    join: JoinHandle<()>,
+    join: Option<JoinHandle<()>>,
 }
 
 enum SupervisorEntry {
     Vacant,
     Active(TaskId),
     Unreaped(UnreapedTask),
+    Joined { task_id: TaskId, succeeded: bool },
 }
 
 enum Command {
@@ -130,13 +136,13 @@ pub(crate) struct CleanupReport {
     pub(crate) task_id: TaskId,
     pub(crate) reaped: bool,
     pub(crate) timed_out: bool,
+    pub(crate) succeeded: bool,
 }
 
 struct CleanupWork {
-    task_id: TaskId,
-    supervisor_slot: usize,
-    terminal: Receiver<WorkerTerminal>,
-    join: JoinHandle<()>,
+    crawler: Option<(TaskId, usize, Receiver<WorkerTerminal>, JoinHandle<()>)>,
+    persistence: Vec<JoinWatch>,
+    deadline: Instant,
     cleanup: QuitCleanup,
     observer: Option<SyncSender<CleanupReport>>,
 }
@@ -230,15 +236,14 @@ impl CrawlerWorker {
                 Ok(Some(event))
             }
             Err(TryRecvError::Empty) => Ok(None),
-            Err(TryRecvError::Disconnected) => Err("crawler worker stopped before publishing a result"),
+            Err(TryRecvError::Disconnected) => {
+                Err("crawler worker stopped before publishing a result")
+            }
         }
     }
 
     #[cfg(test)]
-    pub(crate) fn wait_event(
-        &self,
-        timeout: Duration,
-    ) -> Result<CrawlerWorkerEvent, &'static str> {
+    pub(crate) fn wait_event(&self, timeout: Duration) -> Result<CrawlerWorkerEvent, &'static str> {
         let Some(results) = &self.results else {
             return Err("crawler worker result receiver is closed");
         };
@@ -270,16 +275,17 @@ impl CrawlerWorker {
 
     /// Closes the receiver before returning the join handle. This unblocks a
     /// worker that is trying to publish a terminal result during shutdown.
-    pub(crate) fn into_join(
-        mut self,
-    ) -> (TaskId, usize, Receiver<WorkerTerminal>, JoinHandle<()>) {
+    pub(crate) fn into_join(mut self) -> (TaskId, usize, Receiver<WorkerTerminal>, JoinHandle<()>) {
         self.request_stop();
         self.results.take();
         let terminal = self
             .terminal
             .take()
             .expect("crawler worker owns its terminal receiver");
-        let join = self.join.take().expect("crawler worker owns its join handle");
+        let join = self
+            .join
+            .take()
+            .expect("crawler worker owns its join handle");
         (self.task_id, self.supervisor_slot, terminal, join)
     }
 }
@@ -350,132 +356,7 @@ fn wake(shared_waker: &Mutex<Option<Waker>>) {
     }
 }
 
-/// Rune invokes this only after an accepted interactive quit. The worker
-/// handle moves to a cleanup thread, which owns the bounded quit token while
-/// it waits and records the actual join result.
-pub(crate) fn on_quit_cleanup(state: &mut State, cleanup: QuitCleanup, _tx: &mut Tx) {
-    state.prepare_crawler_quit();
-    let Some((task_id, supervisor_slot, terminal, join)) = state.take_crawler_worker_join() else {
-        cleanup.finish();
-        return;
-    };
-    #[cfg(test)]
-    let observer = state.crawler_cleanup_observer.take();
-    #[cfg(not(test))]
-    let observer = None;
-    let work = Arc::new(Mutex::new(Some(CleanupWork {
-        task_id,
-        supervisor_slot,
-        terminal,
-        join,
-        cleanup,
-        observer,
-    })));
-    let worker_work = Arc::clone(&work);
-    let spawned = thread::Builder::new()
-        .name(format!("siftivra-crawler-cleanup-{}", task_id.0))
-        .spawn(move || {
-            let Some(work) = take_cleanup_work(&worker_work) else {
-                return;
-            };
-            wait_and_join(work);
-        });
-    if spawned.is_err()
-        && let Some(work) = take_cleanup_work(&work)
-    {
-        store_unreaped(
-            work.supervisor_slot,
-            work.task_id,
-            work.join,
-            "interactive cleanup thread could not start",
-        );
-        work.cleanup.finish();
-        notify_cleanup_observer(
-            work.observer,
-            CleanupReport {
-                task_id: work.task_id,
-                reaped: false,
-                timed_out: false,
-            },
-        );
-    }
-}
-
-pub(crate) fn transfer_session_end_worker(state: &mut State) {
-    state.prepare_crawler_quit();
-    if let Some((task_id, supervisor_slot, _terminal, join)) = state.take_crawler_worker_join() {
-        store_unreaped(
-            supervisor_slot,
-            task_id,
-            join,
-            "session end did not wait for crawler worker",
-        );
-    }
-}
-
-fn take_cleanup_work(work: &Mutex<Option<CleanupWork>>) -> Option<CleanupWork> {
-    work.lock().unwrap_or_else(PoisonError::into_inner).take()
-}
-
-fn wait_and_join(work: CleanupWork) {
-    let CleanupWork {
-        task_id,
-        supervisor_slot,
-        terminal,
-        join,
-        cleanup,
-        observer,
-    } = work;
-    match terminal.recv_timeout(INTERACTIVE_QUIT_BUDGET) {
-        Err(RecvTimeoutError::Timeout) => {
-            eprintln!("crawler worker unreaped at quit deadline task_id={}", task_id.0);
-            store_unreaped(
-                supervisor_slot,
-                task_id,
-                join,
-                "interactive quit deadline expired",
-            );
-            cleanup.finish();
-            notify_cleanup_observer(
-                observer,
-                CleanupReport {
-                    task_id,
-                    reaped: false,
-                    timed_out: true,
-                },
-            );
-            return;
-        }
-        Ok(terminal) => {
-            eprintln!(
-                "crawler worker terminal task_id={} exit={:?}",
-                terminal.task_id.0, terminal.exit
-            );
-        }
-        Err(RecvTimeoutError::Disconnected) => {
-            eprintln!("crawler worker terminal channel closed task_id={}", task_id.0);
-        }
-    }
-    match join.join() {
-        Ok(()) => eprintln!("crawler worker reaped task_id={} result=ok", task_id.0),
-        Err(_) => eprintln!("crawler worker reaped task_id={} result=panic", task_id.0),
-    }
-    release_supervisor_slot(supervisor_slot, task_id);
-    cleanup.finish();
-    notify_cleanup_observer(
-        observer,
-        CleanupReport {
-            task_id,
-            reaped: true,
-            timed_out: false,
-        },
-    );
-}
-
-fn notify_cleanup_observer(
-    observer: Option<SyncSender<CleanupReport>>,
-    report: CleanupReport,
-) {
+fn notify_cleanup_observer(observer: Option<SyncSender<CleanupReport>>, report: CleanupReport) {
     if let Some(observer) = observer {
         let _ = observer.try_send(report);
     }
@@ -486,10 +367,44 @@ fn store_unreaped(supervisor_slot: usize, task_id: TaskId, join: JoinHandle<()>,
         "crawler worker unreaped task_id={} reason={reason} owner=process-supervisor slot={supervisor_slot}",
         task_id.0,
     );
+    {
+        let mut supervisor = lock_supervisor();
+        supervisor[supervisor_slot] = SupervisorEntry::Unreaped(UnreapedTask {
+            task_id,
+            join: Some(join),
+        });
+    }
+    // The reserved slot remains occupied until a non-UI coordinator joins
+    // the exact worker. A failed coordinator spawn leaves the handle owned.
+    let started = thread::Builder::new()
+        .name(format!("siftivra-crawler-reap-{}", task_id.0))
+        .spawn(move || reap_unresolved_worker(supervisor_slot, task_id));
+    if started.is_err() {
+        eprintln!(
+            "crawler join coordinator could not start task_id={}",
+            task_id.0
+        );
+    }
+}
+
+fn reap_unresolved_worker(slot: usize, task_id: TaskId) {
+    let join = {
+        let mut supervisor = lock_supervisor();
+        match &mut supervisor[slot] {
+            SupervisorEntry::Unreaped(task) if task.task_id == task_id => task.join.take(),
+            _ => None,
+        }
+    };
+    let Some(join) = join else { return };
+    let succeeded = join.join().is_ok();
+    eprintln!(
+        "crawler worker joined task_id={} succeeded={succeeded}",
+        task_id.0
+    );
     let mut supervisor = lock_supervisor();
-    // `supervisor_slot` is reserved before the thread starts and stays owned
-    // until this exact JoinHandle is joined or stored here.
-    supervisor[supervisor_slot] = SupervisorEntry::Unreaped(UnreapedTask { task_id, join });
+    if matches!(&supervisor[slot], SupervisorEntry::Unreaped(task) if task.task_id == task_id) {
+        supervisor[slot] = SupervisorEntry::Joined { task_id, succeeded };
+    }
 }
 
 fn lock_supervisor() -> MutexGuard<'static, [SupervisorEntry; MAX_SUPERVISED_WORKERS]> {
@@ -500,30 +415,36 @@ fn lock_supervisor() -> MutexGuard<'static, [SupervisorEntry; MAX_SUPERVISED_WOR
 
 fn reserve_supervisor_slot(task_id: TaskId) -> Option<usize> {
     let mut supervisor = lock_supervisor();
-    let Some(slot) = supervisor
-        .iter()
-        .position(|entry| matches!(entry, SupervisorEntry::Vacant))
-    else {
+    let Some(slot) = supervisor.iter().position(|entry| {
+        matches!(
+            entry,
+            SupervisorEntry::Vacant | SupervisorEntry::Joined { .. }
+        )
+    }) else {
         for entry in supervisor.iter() {
             if let SupervisorEntry::Unreaped(task) = entry {
                 eprintln!(
                     "crawler worker start rejected unreaped_task_id={} finished={}",
                     task.task_id.0,
-                    task.join.is_finished()
+                    task.join.as_ref().is_some_and(JoinHandle::is_finished)
                 );
             }
         }
         return None;
     };
+    if let SupervisorEntry::Joined { task_id, succeeded } = supervisor[slot] {
+        eprintln!(
+            "crawler supervisor reclaims joined task_id={} succeeded={succeeded}",
+            task_id.0
+        );
+    }
     supervisor[slot] = SupervisorEntry::Active(task_id);
     Some(slot)
 }
 
 fn release_supervisor_slot(slot: usize, task_id: TaskId) {
     let mut supervisor = lock_supervisor();
-    if matches!(supervisor.get(slot), Some(SupervisorEntry::Active(owner)) if *owner == task_id)
-        || matches!(supervisor.get(slot), Some(SupervisorEntry::Unreaped(task)) if task.task_id == task_id)
-    {
+    if matches!(supervisor.get(slot), Some(SupervisorEntry::Active(owner)) if *owner == task_id) {
         supervisor[slot] = SupervisorEntry::Vacant;
     }
 }

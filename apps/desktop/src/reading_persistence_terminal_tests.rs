@@ -199,13 +199,21 @@ fn failed_open_notification_quiesces_worker_before_retry() {
     }
     let invalid_path = super::blocking_path();
     let (state, notifications) = start_with_inline_poll(invalid_path.clone());
-    let failure = notifications
-        .recv_timeout(Duration::from_secs(2))
-        .expect("worker publishes the storage open failure");
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let failure = loop {
+        let observation = notifications
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .expect("worker publishes the storage failure and actual join");
+        if observation.persistence_state == PersistenceState::Unavailable
+            && observation.workers_quiesced
+        {
+            break observation;
+        }
+    };
 
     assert!(
         failure.worker_terminated,
-        "terminal notification follows worker shutdown"
+        "retry follows the actual worker join"
     );
     assert_eq!(failure.persistence_state, PersistenceState::Unavailable);
     assert!(

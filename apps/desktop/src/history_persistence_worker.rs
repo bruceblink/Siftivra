@@ -4,19 +4,21 @@
 //! delivered through a pollable event channel so Rune state never blocks on
 //! storage or payload parsing.
 
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::thread;
 
 use siftivra_api::ArticleSearchRequest;
 use siftivra_core::refresh::Ticket;
 
 use crate::feed::{HistorySearchResult, history_result_from_payload};
 use crate::history_persistence::{HistoryPersistence, HistoryPersistenceError};
+use crate::persistence_lifecycle::{JoinWatch, WorkerJoin};
 
 const COMMAND_CAPACITY: usize = 32;
+const EVENT_CAPACITY: usize = 32;
 
 pub(crate) type Notify = Arc<dyn Fn() + Send + Sync + 'static>;
 
@@ -61,6 +63,7 @@ pub(crate) struct Handle {
     stop_requested: AtomicBool,
     generation: u64,
     terminated: Arc<AtomicBool>,
+    join: Option<WorkerJoin>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -152,18 +155,43 @@ impl Drop for Handle {
 
 pub(crate) fn spawn(path: PathBuf, notify: Notify, generation: u64) -> Handle {
     let (command_sender, command_receiver) = mpsc::sync_channel(COMMAND_CAPACITY);
-    let (event_sender, event_receiver) = mpsc::channel();
+    let (event_sender, event_receiver) = mpsc::sync_channel(EVENT_CAPACITY);
     let terminated = Arc::new(AtomicBool::new(false));
     let worker_terminated = Arc::clone(&terminated);
-    thread::spawn(move || {
-        run_worker(
-            path,
-            command_receiver,
-            event_sender,
-            notify,
-            worker_terminated,
-        )
+    let failure_sender = event_sender.clone();
+    let failure_notify = Arc::clone(&notify);
+    let failure_terminated = Arc::clone(&terminated);
+    let panic_sender = failure_sender.clone();
+    let panic_notify = Arc::clone(&failure_notify);
+    let join = WorkerJoin::spawn("history", Arc::clone(&failure_notify), move || {
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            run_worker(
+                path,
+                command_receiver,
+                event_sender,
+                notify,
+                worker_terminated,
+            );
+        }));
+        if let Err(panic) = result {
+            send_terminal_event(
+                &panic_sender,
+                &panic_notify,
+                &failure_terminated,
+                Event::Error("history persistence worker panicked".to_owned()),
+            );
+            resume_unwind(panic);
+        }
     });
+    let join = match join {
+        Ok(join) => Some(join),
+        Err(error) => {
+            terminated.store(true, Ordering::Release);
+            let _ = failure_sender.try_send(Event::Error(error));
+            failure_notify();
+            None
+        }
+    };
     Handle {
         sender: command_sender,
         receiver: event_receiver,
@@ -171,6 +199,7 @@ pub(crate) fn spawn(path: PathBuf, notify: Notify, generation: u64) -> Handle {
         stop_requested: AtomicBool::new(false),
         generation,
         terminated,
+        join,
     }
 }
 
@@ -181,17 +210,28 @@ impl Handle {
 
     pub(crate) fn is_terminated(&self) -> bool {
         self.terminated.load(Ordering::Acquire)
+            && self
+                .join
+                .as_ref()
+                .is_none_or(WorkerJoin::reap_after_terminal)
+    }
+
+    pub(crate) fn shutdown_watch(self) -> Option<JoinWatch> {
+        let watch = self.join.as_ref().map(WorkerJoin::watch);
+        let _ = self.try_stop();
+        drop(self);
+        watch
     }
 }
 
 fn run_worker(
     path: PathBuf,
     command_receiver: mpsc::Receiver<Command>,
-    event_sender: mpsc::Sender<Event>,
+    event_sender: SyncSender<Event>,
     notify: Notify,
     terminated: Arc<AtomicBool>,
 ) {
-    let mut persistence = match HistoryPersistence::open(path) {
+    let mut persistence = match open_existing_with_retry(&path) {
         Ok(persistence) => persistence,
         Err(error) => {
             drop(command_receiver);
@@ -204,10 +244,11 @@ fn run_worker(
             return;
         }
     };
-    send_event(&event_sender, &notify, Event::Ready);
+    let mut reporting = send_event(&event_sender, &notify, Event::Ready);
 
     while let Ok(command) = command_receiver.recv() {
-        match command {
+        let event = match command {
+            Command::Hydrate { .. } if !reporting => None,
             Command::Hydrate {
                 ticket,
                 base_url,
@@ -215,20 +256,16 @@ fn run_worker(
             } => match persistence.hydrate_with_timestamp(&base_url, &request) {
                 Ok(Some((fetched_at_ms, payload))) => {
                     let result = history_result_from_payload(&request, &payload).map(Box::new);
-                    send_event(
-                        &event_sender,
-                        &notify,
-                        Event::Hydrated {
-                            ticket,
-                            base_url,
-                            request,
-                            fetched_at_ms,
-                            result,
-                        },
-                    )
+                    Some(Event::Hydrated {
+                        ticket,
+                        base_url,
+                        request,
+                        fetched_at_ms,
+                        result,
+                    })
                 }
-                Ok(None) => {}
-                Err(error) => send_event(&event_sender, &notify, Event::Error(format_error(error))),
+                Ok(None) => None,
+                Err(error) => Some(Event::Error(format_error(error))),
             },
             Command::Save {
                 base_url,
@@ -236,8 +273,8 @@ fn run_worker(
                 fetched_at_ms,
                 payload,
             } => match persistence.save(&base_url, &request, fetched_at_ms, &payload) {
-                Ok(_) => send_event(&event_sender, &notify, Event::WriteApplied),
-                Err(error) => send_event(&event_sender, &notify, Event::Error(format_error(error))),
+                Ok(_) => Some(Event::WriteApplied),
+                Err(error) => Some(Event::Error(format_error(error))),
             },
             Command::Stop => {
                 drop(persistence);
@@ -245,9 +282,30 @@ fn run_worker(
                 send_terminal_event(&event_sender, &notify, &terminated, Event::Stopped);
                 return;
             }
+        };
+        if reporting && let Some(event) = event {
+            reporting = send_event(&event_sender, &notify, event);
         }
     }
     terminated.store(true, Ordering::Release);
+}
+
+/// Reading recovery can briefly hold the main database write lock while the
+/// history worker opens. Retry only that lock failure on the worker thread.
+fn open_existing_with_retry(
+    path: &std::path::Path,
+) -> Result<HistoryPersistence, HistoryPersistenceError> {
+    for attempt in 0..=8 {
+        match HistoryPersistence::open_existing(path) {
+            Err(HistoryPersistenceError::Storage(error))
+                if error.is_database_busy() && attempt < 8 =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(25))
+            }
+            result => return result,
+        }
+    }
+    unreachable!("bounded history open attempts return on the final attempt")
 }
 
 fn map_send_error(error: TrySendError<Command>) -> SendError {
@@ -257,14 +315,17 @@ fn map_send_error(error: TrySendError<Command>) -> SendError {
     }
 }
 
-fn send_event(sender: &mpsc::Sender<Event>, notify: &Notify, event: Event) {
-    if sender.send(event).is_ok() {
-        notify();
+fn send_event(sender: &SyncSender<Event>, notify: &Notify, event: Event) -> bool {
+    if sender.send(event).is_err() {
+        eprintln!("history persistence result receiver disconnected; draining accepted commands");
+        return false;
     }
+    notify();
+    true
 }
 
 fn send_terminal_event(
-    sender: &mpsc::Sender<Event>,
+    sender: &SyncSender<Event>,
     notify: &Notify,
     terminated: &AtomicBool,
     event: Event,
@@ -279,3 +340,7 @@ fn send_terminal_event(
 fn format_error(error: HistoryPersistenceError) -> String {
     format!("history persistence error: {error}")
 }
+
+#[cfg(test)]
+#[path = "history_persistence_worker/lifecycle_tests.rs"]
+mod lifecycle_tests;

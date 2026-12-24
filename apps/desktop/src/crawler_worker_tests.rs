@@ -1,6 +1,6 @@
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rune::{AppSpec, Env, QuitCleanupStatus, QuitReason, QuitResponse};
 use siftivra_crawler::{CrawlerEndpoint, CrawlerHttpResponse, ResponseValidators};
@@ -43,11 +43,16 @@ impl CrawlerGet for BlockingGet {
 }
 
 fn headless_runtime(state: State, cleanup_budget: Duration) -> rune::Runtime<State> {
-    AppSpec::new("Crawler cleanup test", (120.0, 80.0), State::default, |_, _| rune::el())
-        .with_state(state)
-        .on_quit_request_with_reason(on_quit_request_with_reason)
-        .on_quit_cleanup(cleanup_budget, on_quit_cleanup)
-        .headless_runtime((120.0, 80.0), Env::default())
+    AppSpec::new(
+        "Crawler cleanup test",
+        (120.0, 80.0),
+        State::default,
+        |_, _| rune::el(),
+    )
+    .with_state(state)
+    .on_quit_request_with_reason(on_quit_request_with_reason)
+    .on_quit_cleanup(cleanup_budget, on_quit_cleanup)
+    .headless_runtime((120.0, 80.0), Env::default())
 }
 
 #[test]
@@ -57,49 +62,108 @@ fn worker_stops_before_first_command_and_reports_a_joined_terminal() {
     let task_id = worker.task_id();
     worker.request_stop();
 
-    let (joined_task_id, reaped) = join_worker_for_test(worker, WORKER_WAIT)
-        .expect("stop produces a terminal event");
+    let (joined_task_id, reaped) =
+        join_worker_for_test(worker, WORKER_WAIT).expect("stop produces a terminal event");
     assert_eq!(joined_task_id, task_id);
     assert!(reaped);
+}
+
+#[test]
+fn terminal_message_does_not_prove_the_crawler_thread_has_joined() {
+    let task_id = super::next_task_id().expect("allocate test task");
+    let slot = super::reserve_supervisor_slot(task_id).expect("reserve test task");
+    let (terminal_tx, terminal_rx) = mpsc::sync_channel(1);
+    let (release_tx, release_rx) = mpsc::channel();
+    let join = std::thread::spawn(move || {
+        terminal_tx
+            .send(super::WorkerTerminal {
+                task_id,
+                exit: super::WorkerExit::Stopped,
+            })
+            .unwrap();
+        release_rx.recv().unwrap();
+    });
+    let (observer_tx, observer_rx) = mpsc::sync_channel(1);
+    super::cleanup::join_crawler_at_deadline(
+        task_id,
+        slot,
+        terminal_rx,
+        join,
+        Instant::now() + Duration::from_millis(20),
+        Some(observer_tx),
+    );
+    let report = observer_rx.recv_timeout(WORKER_WAIT).unwrap();
+    assert_eq!(report.task_id, task_id);
+    assert!(!report.reaped);
+    assert!(report.timed_out);
+    assert!(!report.succeeded);
+    assert_eq!(unreaped_task_snapshot(), vec![(task_id, false)]);
+    release_tx.send(()).unwrap();
+    assert_eq!(reap_unreaped_for_test(), Some((task_id, true)));
+}
+
+#[test]
+fn crawler_panic_is_joined_without_reporting_success() {
+    let task_id = super::next_task_id().unwrap();
+    let slot = super::reserve_supervisor_slot(task_id).unwrap();
+    let (terminal_tx, terminal_rx) = mpsc::sync_channel(1);
+    let join = std::thread::spawn(move || {
+        drop(terminal_tx);
+        panic!("synthetic crawler panic");
+    });
+    let (observer_tx, observer_rx) = mpsc::sync_channel(1);
+    super::cleanup::join_crawler_at_deadline(
+        task_id,
+        slot,
+        terminal_rx,
+        join,
+        Instant::now() + WORKER_WAIT,
+        Some(observer_tx),
+    );
+    let report = observer_rx.recv_timeout(WORKER_WAIT).unwrap();
+    assert!(report.reaped);
+    assert!(!report.timed_out);
+    assert!(!report.succeeded);
 }
 
 pub(crate) fn unreaped_task_snapshot() -> Vec<(crate::crawler_worker::TaskId, bool)> {
     super::lock_supervisor()
         .iter()
         .filter_map(|entry| match entry {
-            super::SupervisorEntry::Unreaped(task) => {
-                Some((task.task_id, task.join.is_finished()))
-            }
-            super::SupervisorEntry::Vacant | super::SupervisorEntry::Active(_) => None,
+            super::SupervisorEntry::Unreaped(task) => Some((task.task_id, false)),
+            super::SupervisorEntry::Vacant
+            | super::SupervisorEntry::Active(_)
+            | super::SupervisorEntry::Joined { .. } => None,
         })
         .collect()
 }
 
 pub(crate) fn reap_unreaped_for_test() -> Option<(crate::crawler_worker::TaskId, bool)> {
-    let (slot, task) = {
+    let deadline = Instant::now() + WORKER_WAIT;
+    loop {
         let mut supervisor = super::lock_supervisor();
-        let slot = supervisor
+        if let Some(slot) = supervisor
             .iter()
-            .position(|entry| matches!(entry, super::SupervisorEntry::Unreaped(_)))?;
-        let entry = std::mem::replace(
-            &mut supervisor[slot],
-            super::SupervisorEntry::Vacant,
-        );
-        let super::SupervisorEntry::Unreaped(task) = entry else {
+            .position(|entry| matches!(entry, super::SupervisorEntry::Joined { .. }))
+        {
+            let entry = std::mem::replace(&mut supervisor[slot], super::SupervisorEntry::Vacant);
+            if let super::SupervisorEntry::Joined { task_id, succeeded } = entry {
+                return Some((task_id, succeeded));
+            }
+            unreachable!("joined supervisor slot changed under lock");
+        }
+        drop(supervisor);
+        if Instant::now() >= deadline {
             return None;
-        };
-        supervisor[slot] = super::SupervisorEntry::Active(task.task_id);
-        (slot, task)
-    };
-    let reaped = task.join.join().is_ok();
-    super::release_supervisor_slot(slot, task.task_id);
-    Some((task.task_id, reaped))
+        }
+        std::thread::yield_now();
+    }
 }
 
 pub(crate) fn join_worker_for_test(
     worker: CrawlerWorker,
     timeout: Duration,
-    ) -> Result<(super::TaskId, bool), &'static str> {
+) -> Result<(super::TaskId, bool), &'static str> {
     let (task_id, slot, terminal, join) = worker.into_join();
     let terminal_result = terminal.recv_timeout(timeout);
     let join_result = join.join();
@@ -108,9 +172,7 @@ pub(crate) fn join_worker_for_test(
         Ok(_) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
             Ok((task_id, join_result.is_ok()))
         }
-        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-            Err("crawler worker terminal timed out")
-        }
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Err("crawler worker terminal timed out"),
     }
 }
 
@@ -128,16 +190,14 @@ fn rune_headless_quit_cleanup_finishes_after_the_worker_is_joined() {
     let mut runtime = headless_runtime(state, Duration::from_secs(2));
     runtime.frame(0.0);
 
-    assert_eq!(
-        runtime.request_quit(QuitReason::User),
-        QuitResponse::Quit
-    );
+    assert_eq!(runtime.request_quit(QuitReason::User), QuitResponse::Quit);
     let report = observer_rx
         .recv_timeout(WORKER_WAIT)
         .expect("cleanup reports the actual worker join");
     assert_eq!(report.task_id, task_id);
     assert!(report.reaped);
     assert!(!report.timed_out);
+    assert!(report.succeeded);
     runtime.frame(0.0);
     assert_eq!(runtime.quit_cleanup_status(), QuitCleanupStatus::Completed);
     assert!(runtime.window_closed());
@@ -166,10 +226,7 @@ fn rune_headless_quit_cleanup_timeout_reports_unreaped_without_waiting_for_the_g
     let mut runtime = headless_runtime(state, Duration::from_millis(40));
     runtime.frame(0.0);
 
-    assert_eq!(
-        runtime.request_quit(QuitReason::User),
-        QuitResponse::Quit
-    );
+    assert_eq!(runtime.request_quit(QuitReason::User), QuitResponse::Quit);
     let report = observer_rx
         .recv_timeout(WORKER_WAIT)
         .expect("cleanup deadline reports the unresolved worker");
@@ -181,6 +238,8 @@ fn rune_headless_quit_cleanup_timeout_reports_unreaped_without_waiting_for_the_g
     assert_eq!(runtime.quit_cleanup_status(), QuitCleanupStatus::Completed);
     assert!(runtime.window_closed());
 
-    release_tx.send(()).expect("release GET after app cleanup completes");
+    release_tx
+        .send(())
+        .expect("release GET after app cleanup completes");
     assert_eq!(reap_unreaped_for_test(), Some((task_id, true)));
 }

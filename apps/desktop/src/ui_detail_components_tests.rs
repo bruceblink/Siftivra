@@ -2,8 +2,12 @@ use rune::{Cx, Env, Runtime};
 use siftivra_core::feed::FeedItem;
 use siftivra_core::reading::ReadingStatus;
 
-use super::{ReadingActionState, detail_open_url, detail_panel, detail_reading_action_state};
+use super::{
+    ReadingActionState, detail_open_url, detail_panel, detail_reading_action_state,
+    reading_persistence_label,
+};
 use crate::design_system::ThemeTokens;
+use crate::reading_persistence::ReadingOutboxPending;
 use crate::state::{PendingQuitState, State};
 
 struct ExpectedReadingAction {
@@ -63,6 +67,62 @@ fn detail_reading_actions_toggle_the_existing_mutually_exclusive_status() {
             glyph_name: "lucide-eye-off",
             selected: true,
         },
+    );
+}
+
+#[test]
+fn selected_article_exposes_saving_durable_queue_and_failure_states() {
+    let mut state = State {
+        persistence_path: Some("synthetic-reading.sqlite".into()),
+        persistence_state: crate::state::PersistenceState::Starting,
+        ..State::default()
+    };
+    assert!(state.set_reading_status("status-article", ReadingStatus::Saved));
+    assert_eq!(
+        state.reading_persistence_activity.as_deref(),
+        Some("Saving reading state")
+    );
+    assert_eq!(
+        reading_persistence_label("status-article", &state),
+        Some("Saving")
+    );
+    state
+        .reading_pending_updates
+        .values_mut()
+        .next()
+        .expect("one synthetic pending update")
+        .durably_queued = true;
+    assert_eq!(
+        reading_persistence_label("status-article", &state),
+        Some("Durably queued")
+    );
+    state.reading_pending_updates.clear();
+    let pending_scope = state.reading_scope.clone();
+    state.reading_outbox_pending.insert(
+        (pending_scope.clone(), "status-article".to_owned()),
+        ReadingOutboxPending {
+            scope: pending_scope,
+            article_key: "status-article".to_owned(),
+            status: ReadingStatus::Saved,
+            operation_id: "synthetic-operation".to_owned(),
+        },
+    );
+    assert_eq!(
+        reading_persistence_label("status-article", &state),
+        Some("Durably queued"),
+        "startup hydration keeps durable pending visible after restart"
+    );
+    state.reading_outbox_pending.clear();
+    state.reading_persistence_error = Some("synthetic write error".to_owned());
+    assert_eq!(
+        reading_persistence_label("status-article", &state),
+        Some("Reading state needs attention"),
+        "a cleared pending record cannot be presented as durable"
+    );
+    state.reading_pending_updates.clear();
+    assert_eq!(
+        reading_persistence_label("status-article", &state),
+        Some("Reading state needs attention")
     );
 }
 

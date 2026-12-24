@@ -10,6 +10,8 @@ mod integrity;
 mod path;
 #[cfg(unix)]
 mod schema;
+#[cfg(not(unix))]
+mod unsupported;
 
 use super::*;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
@@ -82,6 +84,38 @@ pub struct ReadingOutbox {
 }
 
 impl Storage {
+    /// Opens an existing main database after the caller has independently opened its Outbox.
+    ///
+    /// This path never creates a missing main file or sidecar. The caller keeps the Outbox
+    /// connection if opening the main store fails, so a later admission can remain durable.
+    pub fn open_paired_with_outbox(
+        storage_path: impl AsRef<Path>,
+        outbox: &ReadingOutbox,
+    ) -> Result<Self, StorageError> {
+        #[cfg(unix)]
+        {
+            let (storage_path, expected_outbox_path) =
+                prepare_profile_paths(storage_path.as_ref())?;
+            if outbox.path != expected_outbox_path {
+                return Err(StorageError::OutboxPairMismatch);
+            }
+            let main_pair = read_existing_pairing(&storage_path, "reading_pairing")?;
+            if main_pair != Some(outbox.pairing.clone()) {
+                return Err(StorageError::OutboxPairMismatch);
+            }
+            let storage = Self::open_existing(&storage_path)?;
+            if storage.read_pairing()? != Some(outbox.pairing.clone()) {
+                return Err(StorageError::OutboxPairMismatch);
+            }
+            Ok(storage)
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = (storage_path, outbox);
+            Err(StorageError::OutboxUnsupportedPlatform)
+        }
+    }
+
     /// Opens the explicit profile database and its separately committed Outbox.
     ///
     /// The profile directory must already exist and meet the private-path
@@ -432,6 +466,7 @@ impl ReadingOutbox {
     }
 
     /// Removes only a pending row with the exact operation ID and revision.
+    #[cfg(unix)]
     pub(super) fn acknowledge_exact(
         &mut self,
         operation: &ReadingOutboxOperation,
@@ -525,6 +560,7 @@ impl ReadingOutbox {
     }
 }
 
+#[cfg(unix)]
 pub(super) fn check_transaction_budget(
     transaction: &rusqlite::Transaction<'_>,
     path: &Path,

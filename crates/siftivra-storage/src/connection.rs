@@ -10,6 +10,13 @@ impl Storage {
         Self::open_connection(Connection::open(path)?, None)
     }
 
+    /// Opens an existing database without creating a replacement for a missing file.
+    pub fn open_existing(path: impl AsRef<Path>) -> Result<Self, StorageError> {
+        let connection =
+            Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        Self::open_connection(connection, None)
+    }
+
     pub fn open_in_memory() -> Result<Self, StorageError> {
         Self::open_connection(Connection::open_in_memory()?, None)
     }

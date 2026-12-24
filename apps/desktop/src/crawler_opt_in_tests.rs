@@ -5,7 +5,7 @@ use std::time::Duration;
 use rune::{QuitReason, QuitResponse, Tx};
 use siftivra_core::feed::FeedItem;
 use siftivra_crawler::{
-    CrawlerHttpResponse, CrawlerEndpoint, ResponseValidators, SourceRightsStatus,
+    CrawlerEndpoint, CrawlerHttpResponse, ResponseValidators, SourceRightsStatus,
 };
 use siftivra_crawler_transport::{CrawlerGet, CrawlerRequestId, TransportError};
 
@@ -52,9 +52,7 @@ impl MockGet {
         )
     }
 
-    fn blocking(
-        response: CrawlerHttpResponse,
-    ) -> BlockingMock {
+    fn blocking(response: CrawlerHttpResponse) -> BlockingMock {
         let calls = Arc::new(Mutex::new(Vec::new()));
         let (entered_tx, entered_rx) = mpsc::channel();
         let (release_tx, release_rx) = mpsc::channel();
@@ -162,14 +160,12 @@ fn approved_endpoint_requires_review_and_exact_opt_in_before_schedule() {
         ))
         .expect("synthetic endpoint policy is valid");
     let mut registry = SourceRegistry::default();
-    registry.register(source).expect("synthetic source is valid");
+    registry
+        .register(source)
+        .expect("synthetic source is valid");
 
     assert!(matches!(
-        registry.endpoint_for_schedule(
-            "synthetic-rss",
-            "release-fixture",
-            SYNTHETIC_NOW_MILLIS,
-        ),
+        registry.endpoint_for_schedule("synthetic-rss", "release-fixture", SYNTHETIC_NOW_MILLIS,),
         Err(siftivra_crawler::RegistryError::RightsNotApproved { .. })
     ));
     registry
@@ -179,11 +175,7 @@ fn approved_endpoint_requires_review_and_exact_opt_in_before_schedule() {
         .transition_status("synthetic-rss", SourceRightsStatus::Approved)
         .expect("approval transition is valid");
     assert!(matches!(
-        registry.endpoint_for_schedule(
-            "synthetic-rss",
-            "release-fixture",
-            SYNTHETIC_NOW_MILLIS,
-        ),
+        registry.endpoint_for_schedule("synthetic-rss", "release-fixture", SYNTHETIC_NOW_MILLIS,),
         Err(siftivra_crawler::RegistryError::NotOptedIn { .. })
     ));
     registry
@@ -208,16 +200,24 @@ fn synthetic_scene_enters_loading_then_projects_mock_rss_into_feed() {
     assert_eq!(state.crawler_catalog[0].source_id, "synthetic-rss");
     assert_eq!(state.workspace, Workspace::Feed);
 
-    assert!(state
-        .wait_and_poll_crawler_worker(WORKER_WAIT)
-        .expect("worker publishes RSS result"));
+    assert!(
+        state
+            .wait_and_poll_crawler_worker(WORKER_WAIT)
+            .expect("worker publishes RSS result")
+    );
     assert_eq!(state.status, FeedStatus::Refreshed);
     assert_eq!(state.feed_items.len(), 1);
     assert_eq!(state.feed_items[0].id, "synthetic-rss-1");
-    assert_eq!(state.feed_items[0].title, "Collected from a synthetic RSS source");
+    assert_eq!(
+        state.feed_items[0].title,
+        "Collected from a synthetic RSS source"
+    );
     assert!(state.feed_items[0].source_ids.contains("synthetic-rss"));
     assert_eq!(state.source_options[0].id, "synthetic-rss");
-    let calls = calls.lock().unwrap_or_else(|error| error.into_inner()).clone();
+    let calls = calls
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .clone();
     assert_eq!(calls.len(), 1);
     assert_eq!(calls[0].url, SYNTHETIC_ENDPOINT_URL);
     assert!(calls[0].request_id.is_some());
@@ -231,9 +231,11 @@ fn empty_result_clears_feed_while_http_and_parse_errors_keep_previous_feed() {
     let (getter, _) = MockGet::immediate(response(empty));
     let mut empty_state = state_with_previous_feed();
     begin_refresh(&mut empty_state, getter);
-    assert!(empty_state
-        .wait_and_poll_crawler_worker(WORKER_WAIT)
-        .expect("empty RSS result arrives"));
+    assert!(
+        empty_state
+            .wait_and_poll_crawler_worker(WORKER_WAIT)
+            .expect("empty RSS result arrives")
+    );
     assert!(empty_state.feed_items.is_empty());
     assert_eq!(empty_state.status, FeedStatus::Refreshed);
     assert!(stop_and_reap(&mut empty_state).1);
@@ -243,24 +245,31 @@ fn empty_result_clears_feed_while_http_and_parse_errors_keep_previous_feed() {
     let mut failed_state = state_with_previous_feed();
     let previous = failed_state.feed_items.clone();
     begin_refresh(&mut failed_state, getter);
-    assert!(failed_state
-        .wait_and_poll_crawler_worker(WORKER_WAIT)
-        .expect("HTTP error result arrives"));
+    assert!(
+        failed_state
+            .wait_and_poll_crawler_worker(WORKER_WAIT)
+            .expect("HTTP error result arrives")
+    );
     assert_eq!(failed_state.feed_items, previous);
     let FeedStatus::RemoteDegraded(degraded) = &failed_state.status else {
         panic!("HTTP status must be a degraded result");
     };
     assert_eq!(degraded.items, previous);
-    assert_eq!(degraded.errors[0].code.as_deref(), Some("CRAWLER_UNREACHABLE"));
+    assert_eq!(
+        degraded.errors[0].code.as_deref(),
+        Some("CRAWLER_UNREACHABLE")
+    );
     assert!(stop_and_reap(&mut failed_state).1);
 
     let (getter, _) = MockGet::immediate(response(b"<broken"));
     let mut parse_state = state_with_previous_feed();
     let previous = parse_state.feed_items.clone();
     begin_refresh(&mut parse_state, getter);
-    assert!(parse_state
-        .wait_and_poll_crawler_worker(WORKER_WAIT)
-        .expect("parse error result arrives"));
+    assert!(
+        parse_state
+            .wait_and_poll_crawler_worker(WORKER_WAIT)
+            .expect("parse error result arrives")
+    );
     assert_eq!(parse_state.feed_items, previous);
     assert!(matches!(parse_state.status, FeedStatus::RemoteDegraded(_)));
     assert!(stop_and_reap(&mut parse_state).1);
@@ -278,7 +287,9 @@ fn queue_full_is_reported_and_superseded_successes_cannot_replace_feed() {
     let mut state = state_with_previous_feed();
     let previous = state.feed_items.clone();
     begin_refresh(&mut state, Arc::clone(&getter));
-    entered.recv_timeout(WORKER_WAIT).expect("first mock GET starts");
+    entered
+        .recv_timeout(WORKER_WAIT)
+        .expect("first mock GET starts");
     begin_refresh(&mut state, Arc::clone(&getter));
     assert_eq!(state.crawler_controls.len(), 2);
     begin_refresh(&mut state, getter);
@@ -328,18 +339,22 @@ fn cancellation_before_completion_fences_result_and_late_cancel_keeps_accepted_f
     entered.recv_timeout(WORKER_WAIT).expect("mock GET starts");
     cancelled.cancel_crawler_refresh();
     release.send(()).expect("release cancelled mock GET");
-    assert!(!cancelled
-        .wait_and_poll_crawler_worker(WORKER_WAIT)
-        .expect("cancelled response arrives"));
+    assert!(
+        !cancelled
+            .wait_and_poll_crawler_worker(WORKER_WAIT)
+            .expect("cancelled response arrives")
+    );
     assert_eq!(cancelled.feed_items, previous);
     assert!(stop_and_reap(&mut cancelled).1);
 
     let (getter, _) = MockGet::immediate(response(SYNTHETIC_RSS));
     let mut completed = state_with_previous_feed();
     begin_refresh(&mut completed, getter);
-    assert!(completed
-        .wait_and_poll_crawler_worker(WORKER_WAIT)
-        .expect("valid response arrives"));
+    assert!(
+        completed
+            .wait_and_poll_crawler_worker(WORKER_WAIT)
+            .expect("valid response arrives")
+    );
     let accepted = completed.feed_items.clone();
     completed.cancel_crawler_refresh();
     assert_eq!(completed.feed_items, accepted);
@@ -370,7 +385,9 @@ fn session_end_before_first_poll_is_nonblocking_and_reopen_uses_a_new_task() {
     );
     assert!(state.crawler_worker.is_none());
     assert_eq!(unreaped_task_snapshot(), vec![(first_task, false)]);
-    release.send(()).expect("release mock GET after nonblocking quit");
+    release
+        .send(())
+        .expect("release mock GET after nonblocking quit");
     assert_eq!(reap_unreaped_for_test(), Some((first_task, true)));
 
     let (getter, _) = MockGet::immediate(response(SYNTHETIC_RSS));
@@ -382,9 +399,11 @@ fn session_end_before_first_poll_is_nonblocking_and_reopen_uses_a_new_task() {
         .expect("reopened scene starts a new worker")
         .task_id();
     assert_ne!(first_task, second_task);
-    assert!(reopened
-        .wait_and_poll_crawler_worker(WORKER_WAIT)
-        .expect("reopened worker returns RSS"));
+    assert!(
+        reopened
+            .wait_and_poll_crawler_worker(WORKER_WAIT)
+            .expect("reopened worker returns RSS")
+    );
     assert!(reopened.feed_items[0].source_ids.contains("synthetic-rss"));
     assert!(stop_and_reap(&mut reopened).1);
 }

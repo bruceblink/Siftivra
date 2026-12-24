@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::sync::atomic::AtomicUsize;
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
@@ -16,19 +17,20 @@ use siftivra_core::virtual_feed::ScrollAnchor;
 
 use crate::crawler_all_sources::load_all_crawler_fixture_items;
 use crate::crawler_catalog::{CrawlerSourceSummary, reviewed_sources};
-use crate::crawler_worker::{CrawlerRequestControl, CrawlerWorker};
 use crate::crawler_fixture::load_mixed_language_fixture_items;
+use crate::crawler_worker::{CrawlerRequestControl, CrawlerWorker};
 use crate::design_system::Appearance;
 use crate::feed::{
     ALL_SOURCES, DEFAULT_HISTORY_QUERY, FeedStatus, HistorySearchResult, SourceOption,
     apply_fixture_result, fixture_sources, load_fixture_items, source_options_for_items,
 };
 use crate::history_persistence_worker;
+use crate::reading_persistence::ReadingOutboxPending;
 use crate::reading_persistence_worker::{self, STORAGE_PATH_ENV};
 use crate::remote_feed_result::RemoteFeedResult;
 
-mod feed_scroll;
 mod crawler_state;
+mod feed_scroll;
 mod quit_guard;
 mod reading_scope;
 mod remote_feed;
@@ -44,8 +46,9 @@ mod remote_worker_tests;
 #[cfg(test)]
 mod reading_scope_tests;
 
-pub(crate) use quit_guard::{PendingQuitAction, PendingQuitState, on_quit_request_with_reason};
 pub(crate) use crate::crawler_worker::on_quit_cleanup;
+pub(crate) use quit_guard::on_window_close;
+pub(crate) use quit_guard::{PendingQuitAction, PendingQuitState, on_quit_request_with_reason};
 #[cfg(test)]
 pub(crate) use remote_feed::discover_remote_sources_with_base_url;
 pub(crate) use remote_feed::{discover_remote_sources_scene, refresh_remote_scene};
@@ -134,6 +137,10 @@ pub(crate) struct PendingReadingUpdate {
     pub(crate) status: ReadingStatus,
     pub(crate) updated_at_ms: i64,
     pub(crate) queued_generation: Option<u64>,
+    /// The Outbox COMMIT completed, so this update survives application exit.
+    pub(crate) durably_queued: bool,
+    pub(crate) admission_unknown: bool,
+    pub(crate) previous_status: ReadingStatus,
 }
 
 pub(crate) struct State {
@@ -155,9 +162,8 @@ pub(crate) struct State {
     pub(crate) crawler_previous_status: Option<FeedStatus>,
     pub(crate) crawler_select_first: bool,
     #[cfg(test)]
-    pub(crate) crawler_cleanup_observer: Option<
-        std::sync::mpsc::SyncSender<crate::crawler_worker::CleanupReport>,
-    >,
+    pub(crate) crawler_cleanup_observer:
+        Option<std::sync::mpsc::SyncSender<crate::crawler_worker::CleanupReport>>,
     pub(crate) refreshed: bool,
     pub(crate) feed_items: Vec<FeedItem>,
     pub(crate) status: FeedStatus,
@@ -203,6 +209,10 @@ pub(crate) struct State {
     pub(crate) reading_store: ReadingStore,
     pub(crate) reading_persistence: Option<reading_persistence_worker::Handle>,
     pub(crate) reading_persistence_error: Option<String>,
+    pub(crate) reading_persistence_activity: Option<String>,
+    pub(crate) reading_outbox_pending: BTreeMap<(ReadingScope, String), ReadingOutboxPending>,
+    pub(crate) reading_unknown_operation_ids: BTreeSet<String>,
+    pub(crate) reading_outbox_pair_verified: bool,
     pub(crate) reading_hydration_pending: bool,
     pub(crate) reading_pending_updates: BTreeMap<(ReadingScope, String), PendingReadingUpdate>,
     pub(crate) next_reading_mutation_id: u64,
@@ -212,6 +222,7 @@ pub(crate) struct State {
     pub(crate) history_pending_snapshot: Option<crate::feed::HistorySnapshotWrite>,
     pub(crate) persistence_generation: u64,
     pub(crate) pending_quit: PendingQuitState,
+    pub(crate) pending_quit_deadline: Option<std::time::Instant>,
     pub(crate) reading_persistence_stop_pending: bool,
     pub(crate) history_persistence_stop_pending: bool,
     pub(crate) persistence_state: PersistenceState,
@@ -281,6 +292,10 @@ impl Default for State {
             reading_store: ReadingStore::default(),
             reading_persistence: None,
             reading_persistence_error: None,
+            reading_persistence_activity: None,
+            reading_outbox_pending: BTreeMap::new(),
+            reading_unknown_operation_ids: BTreeSet::new(),
+            reading_outbox_pair_verified: false,
             reading_hydration_pending: false,
             reading_pending_updates: BTreeMap::new(),
             next_reading_mutation_id: 1,
@@ -290,6 +305,7 @@ impl Default for State {
             history_pending_snapshot: None,
             persistence_generation: 0,
             pending_quit: PendingQuitState::Idle,
+            pending_quit_deadline: None,
             reading_persistence_stop_pending: false,
             history_persistence_stop_pending: false,
             persistence_state: PersistenceState::SessionOnly,
@@ -545,6 +561,7 @@ pub(crate) fn poll(state: &mut State, _: f64, tx: &mut Tx) -> bool {
     let persistence_changed = state.poll_reading_persistence();
     let history_persistence_changed = state.poll_history_persistence();
     let quit_reissued = state.poll_pending_quit();
+    state.schedule_quit_deadline(tx);
     if let Some(action) = quit_reissued {
         match action {
             PendingQuitAction::Cancel => tx.cancel_quit(),

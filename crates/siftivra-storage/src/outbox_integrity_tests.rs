@@ -171,6 +171,82 @@ fn pair_backup_rechecks_outbox_revision_integrity() {
 }
 
 #[test]
+fn paired_main_store_attaches_to_an_already_open_outbox() {
+    let profile = PrivateProfile::new();
+    {
+        let (_storage, _outbox) =
+            Storage::open_with_outbox(&profile.database).expect("create initial pair");
+    }
+
+    let outbox = ReadingOutbox::open_for_profile(&profile.database)
+        .expect("open Outbox independently before main store");
+    let storage = Storage::open_paired_with_outbox(&profile.database, &outbox)
+        .expect("attach matching main store to the existing Outbox handle");
+    assert!(storage.read_pairing().expect("read main pairing").is_some());
+}
+
+#[test]
+fn paired_main_store_rejects_outbox_from_another_profile_path() {
+    let original = PrivateProfile::new();
+    {
+        let (_storage, _outbox) =
+            Storage::open_with_outbox(&original.database).expect("create original pair");
+    }
+    let outbox = ReadingOutbox::open_for_profile(&original.database)
+        .expect("open original Outbox independently");
+    let copy = PrivateProfile::new();
+    fs::copy(&original.database, &copy.database).expect("copy matching main database file");
+
+    assert!(matches!(
+        Storage::open_paired_with_outbox(&copy.database, &outbox),
+        Err(StorageError::OutboxPairMismatch)
+    ));
+    assert!(copy.database.exists());
+}
+
+#[test]
+fn paired_main_store_refuses_missing_or_mismatched_pair_without_mutation() {
+    let profile = PrivateProfile::new();
+    {
+        let (_storage, _outbox) =
+            Storage::open_with_outbox(&profile.database).expect("create initial pair");
+    }
+    let outbox = ReadingOutbox::open_for_profile(&profile.database)
+        .expect("open existing Outbox independently");
+    let main_before = fs::read(&profile.database).expect("read main before mismatch");
+    let sidecar = outbox_path(&profile.database);
+    let sidecar_before = fs::read(&sidecar).expect("read Outbox before mismatch");
+    let other_profile = PrivateProfile::new();
+    let other_origin = {
+        let (_storage, other_outbox) =
+            Storage::open_with_outbox(&other_profile.database).expect("create other pair");
+        other_outbox.origin_id().to_string()
+    };
+    Connection::open(&profile.database)
+        .expect("open main for mismatch setup")
+        .execute(
+            "UPDATE reading_pairing SET origin_id = ?1 WHERE singleton = 1",
+            [other_origin],
+        )
+        .expect("change main pairing identity");
+    let mismatched_main = fs::read(&profile.database).expect("read mismatched main");
+
+    assert!(matches!(
+        Storage::open_paired_with_outbox(&profile.database, &outbox),
+        Err(StorageError::OutboxPairMismatch)
+    ));
+    assert_eq!(
+        fs::read(&profile.database).expect("read main after mismatch rejection"),
+        mismatched_main
+    );
+    assert_eq!(
+        fs::read(&sidecar).expect("read Outbox after mismatch rejection"),
+        sidecar_before
+    );
+    assert_ne!(mismatched_main, main_before);
+}
+
+#[test]
 fn standalone_outbox_admits_during_main_lock_and_later_rejects_pair_mismatch() {
     let profile = PrivateProfile::new();
     let other_profile = PrivateProfile::new();

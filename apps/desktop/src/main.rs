@@ -22,6 +22,7 @@ mod history_persistence_worker;
 mod history_state;
 #[cfg(test)]
 mod key_provider;
+mod persistence_lifecycle;
 mod persistence_session;
 pub mod reading_persistence;
 mod reading_persistence_worker;
@@ -39,7 +40,15 @@ mod history_scope_tests;
 #[cfg(test)]
 mod history_tests;
 #[cfg(test)]
+mod persistence_lifecycle_tests;
+#[cfg(test)]
+mod reading_persistence_outbox_worker_tests;
+#[cfg(test)]
+mod reading_persistence_recovery_tests;
+#[cfg(test)]
 mod reading_persistence_tests;
+#[cfg(test)]
+mod reading_persistence_worker_shutdown_tests;
 #[cfg(test)]
 mod reading_persistence_worker_tests;
 #[cfg(test)]
@@ -61,7 +70,7 @@ use history_state::history_fixture_scene;
 use rune::AppSpec;
 use state::{
     State, discover_remote_sources_scene, history_scene, on_quit_cleanup,
-    on_quit_request_with_reason, poll, refresh_remote_scene, setup,
+    on_quit_request_with_reason, on_window_close, poll, refresh_remote_scene, setup,
 };
 use ui::{gallery_scene, on_key, view};
 
@@ -109,6 +118,7 @@ fn main() {
     };
     rune::App::new(spec)
         .on_quit_request_with_reason(on_quit_request_with_reason)
+        .on_close(on_window_close)
         .on_quit_cleanup(std::time::Duration::from_secs(2), on_quit_cleanup)
         .run();
 }

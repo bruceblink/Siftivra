@@ -6,6 +6,9 @@ use crate::history_persistence_worker;
 use crate::reading_persistence_worker;
 use crate::state::{PendingQuitState, State};
 
+#[path = "persistence_session/events.rs"]
+mod events;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum PersistenceState {
     SessionOnly,
@@ -13,10 +16,19 @@ pub(crate) enum PersistenceState {
     Starting,
     /// Both persistence workers are ready for bounded reads and writes.
     Ready,
+    /// The Outbox is durable, while the paired main database is unavailable.
+    OutboxOnly,
     Unavailable,
 }
 
 impl State {
+    pub(crate) fn reading_persistence_activity_suffix(&self) -> String {
+        self.reading_persistence_activity
+            .as_deref()
+            .map(|activity| format!(" · {activity}"))
+            .unwrap_or_default()
+    }
+
     pub(crate) fn poll_reading_persistence(&mut self) -> bool {
         let mut changed = false;
         let current_worker_terminated = self
@@ -43,8 +55,7 @@ impl State {
             match worker.try_stop() {
                 Ok(()) => self.reading_persistence_stop_pending = true,
                 Err(reading_persistence_worker::SendError::WorkerStopped) => {
-                    self.reading_persistence = None;
-                    changed = true;
+                    self.reading_persistence_stop_pending = true;
                 }
                 Err(reading_persistence_worker::SendError::QueueFull) => {}
             }
@@ -75,60 +86,7 @@ impl State {
                 }
                 continue;
             }
-            match event.event {
-                reading_persistence_worker::Event::Hydrated(records) => {
-                    for (scope, article_key, status) in records {
-                        if self
-                            .reading_pending_updates
-                            .contains_key(&(scope.clone(), article_key.clone()))
-                        {
-                            continue;
-                        }
-                        if let Some(article) = ArticleKey::new(article_key) {
-                            self.reading_store.set(scope, article, status);
-                        }
-                    }
-                    changed = true;
-                }
-                reading_persistence_worker::Event::Ready => {
-                    self.reading_persistence_error = None;
-                    self.reading_hydration_pending = false;
-                    self.mark_reading_persistence_ready();
-                    changed = true;
-                }
-                reading_persistence_worker::Event::WriteApplied { mutation_id } => {
-                    changed |= self.acknowledge_reading_update(mutation_id);
-                }
-                reading_persistence_worker::Event::WriteFailed { mutation_id, error } => {
-                    self.reading_persistence_error =
-                        Some(format!("{error} (update {mutation_id})"));
-                    self.mark_persistence_unavailable();
-                    changed = true;
-                }
-                reading_persistence_worker::Event::Stopped => {
-                    if self
-                        .reading_persistence
-                        .as_ref()
-                        .is_some_and(reading_persistence_worker::Handle::is_terminated)
-                    {
-                        self.reading_persistence = None;
-                        self.reading_persistence_stop_pending = false;
-                    } else {
-                        self.reading_persistence_stop_pending = true;
-                    }
-                    self.reading_persistence_error =
-                        Some("reading persistence worker stopped".to_owned());
-                    self.reading_hydration_pending = false;
-                    self.mark_persistence_unavailable();
-                    changed = true;
-                }
-                reading_persistence_worker::Event::Error(error) => {
-                    self.reading_persistence_error = Some(error);
-                    self.reading_hydration_pending = false;
-                    self.mark_persistence_unavailable();
-                    changed = true;
-                }
-            }
+            changed |= self.apply_reading_persistence_event(event.event);
         }
         changed |= self.queue_pending_reading_updates();
         changed
@@ -143,19 +101,118 @@ impl State {
         mutation_key.is_some_and(|key| self.reading_pending_updates.remove(&key).is_some())
     }
 
+    fn mark_reading_update_durably_queued(&mut self, mutation_id: u64) {
+        if let Some(update) = self
+            .reading_pending_updates
+            .values_mut()
+            .find(|update| update.mutation_id == mutation_id)
+        {
+            update.durably_queued = true;
+            update.admission_unknown = false;
+        }
+    }
+
+    fn rollback_rejected_reading_update(&mut self, mutation_id: u64) {
+        let key = self
+            .reading_pending_updates
+            .iter()
+            .find(|(_, update)| {
+                update.mutation_id == mutation_id
+                    && !update.durably_queued
+                    && !update.admission_unknown
+            })
+            .map(|(key, _)| key.clone());
+        if let Some((scope, article_key)) = key
+            && let Some(update) = self
+                .reading_pending_updates
+                .remove(&(scope.clone(), article_key.clone()))
+            && let Some(article) = ArticleKey::new(article_key)
+        {
+            self.reading_store
+                .set(scope, article, update.previous_status);
+        }
+    }
+
+    pub(crate) fn retry_unknown_reading_writes(&mut self) -> bool {
+        if self.reading_unknown_operation_ids.is_empty() {
+            return false;
+        }
+        let Some(worker) = self.reading_persistence.as_ref().filter(|worker| {
+            worker.generation() == self.persistence_generation
+                && !self.reading_persistence_stop_pending
+        }) else {
+            return false;
+        };
+        match worker.try_retry_unknowns() {
+            Ok(()) => {
+                self.reading_persistence_error = None;
+                self.reading_persistence_activity =
+                    Some("Retrying the original reading operation".to_owned());
+                true
+            }
+            Err(reading_persistence_worker::SendError::QueueFull) => {
+                self.reading_persistence_error =
+                    Some("reading persistence queue is full".to_owned());
+                false
+            }
+            Err(reading_persistence_worker::SendError::WorkerStopped) => {
+                self.reading_persistence_error =
+                    Some("reading persistence worker stopped before retry".to_owned());
+                false
+            }
+        }
+    }
+
+    fn remove_reading_outbox_pending(&mut self, operation_id: &str) -> bool {
+        let key = self
+            .reading_outbox_pending
+            .iter()
+            .find(|(_, pending)| pending.operation_id == operation_id)
+            .map(|(key, _)| key.clone());
+        key.is_some_and(|key| self.reading_outbox_pending.remove(&key).is_some())
+    }
+
+    fn apply_replayed_reading_state(
+        &mut self,
+        pending: crate::reading_persistence::ReadingOutboxPending,
+    ) -> bool {
+        let key = (pending.scope.clone(), pending.article_key.clone());
+        let had_pending = self.remove_reading_outbox_pending(&pending.operation_id);
+        if let Some(update) = self.reading_pending_updates.get(&key) {
+            if update.durably_queued && update.status == pending.status {
+                self.reading_pending_updates.remove(&key);
+            } else {
+                return had_pending;
+            }
+        }
+        let Some(article) = ArticleKey::new(pending.article_key) else {
+            return had_pending;
+        };
+        self.reading_store
+            .set(pending.scope, article, pending.status);
+        true
+    }
+
     fn queue_pending_reading_updates(&mut self) -> bool {
-        let worker_stopped = {
+        let (worker_stopped, queue_full) = {
             let Some(worker) = self.reading_persistence.as_ref().filter(|worker| {
                 worker.generation() == self.persistence_generation
                     && !self.reading_persistence_stop_pending
-                    && self.persistence_state == PersistenceState::Ready
+                    && matches!(
+                        self.persistence_state,
+                        PersistenceState::Ready | PersistenceState::OutboxOnly
+                    )
             }) else {
                 return false;
             };
             let generation = worker.generation();
             let mut worker_stopped = false;
+            let mut queue_full = false;
             for ((scope, article_key), update) in &mut self.reading_pending_updates {
-                if update.queued_generation == Some(generation) {
+                if update.durably_queued
+                    || update.admission_unknown
+                    || update.queued_generation == Some(generation)
+                {
                     continue;
                 }
                 match worker.try_set(
@@ -166,21 +223,27 @@ impl State {
                     update.mutation_id,
                 ) {
                     Ok(()) => update.queued_generation = Some(generation),
-                    Err(reading_persistence_worker::SendError::QueueFull) => break,
+                    Err(reading_persistence_worker::SendError::QueueFull) => {
+                        queue_full = true;
+                        break;
+                    }
                     Err(reading_persistence_worker::SendError::WorkerStopped) => {
                         worker_stopped = true;
                         break;
                     }
                 }
             }
-            worker_stopped
+            (worker_stopped, queue_full)
         };
+        if queue_full {
+            self.reading_persistence_error = Some("reading persistence queue is full".to_owned());
+        }
         if worker_stopped {
             self.reading_persistence_error =
                 Some("reading persistence worker stopped before retry".to_owned());
             self.mark_persistence_unavailable();
         }
-        worker_stopped
+        worker_stopped || queue_full
     }
 
     pub(crate) fn persistence_workers_quiesced(&self) -> bool {
@@ -201,7 +264,7 @@ impl State {
     pub(crate) fn mark_persistence_unavailable(&mut self) {
         if matches!(
             self.persistence_state,
-            PersistenceState::Starting | PersistenceState::Ready
+            PersistenceState::Starting | PersistenceState::Ready | PersistenceState::OutboxOnly
         ) {
             self.persistence_state = PersistenceState::Unavailable;
             self.rollover_persistence_session();
@@ -258,6 +321,7 @@ impl State {
         self.history_persistence_error = None;
         let started = self.start_persistence_workers(path, notify);
         if started && let PendingQuitState::DecisionRequired { reason } = self.pending_quit {
+            self.reset_quit_admission_deadline();
             self.pending_quit = PendingQuitState::Saving {
                 reason,
                 quit_reissue_sent: false,
@@ -284,6 +348,15 @@ impl State {
     }
 
     pub(crate) fn rollover_persistence_session(&mut self) -> u64 {
+        for update in self.reading_pending_updates.values_mut() {
+            if update.queued_generation.is_some() && !update.durably_queued {
+                // A previous worker may have committed before its event was observed.
+                update.admission_unknown = true;
+                self.reading_persistence_error = Some(
+                    "Reading admission was not confirmed before the worker stopped".to_owned(),
+                );
+            }
+        }
         self.persistence_generation = self
             .persistence_generation
             .checked_add(1)
@@ -299,7 +372,7 @@ impl State {
             match worker.try_stop() {
                 Ok(()) => self.reading_persistence_stop_pending = true,
                 Err(reading_persistence_worker::SendError::WorkerStopped) => {
-                    self.reading_persistence = None;
+                    self.reading_persistence_stop_pending = true;
                 }
                 Err(reading_persistence_worker::SendError::QueueFull) => {}
             }
@@ -308,7 +381,7 @@ impl State {
             match worker.try_stop() {
                 Ok(()) => self.history_persistence_stop_pending = true,
                 Err(history_persistence_worker::SendError::WorkerStopped) => {
-                    self.history_persistence = None;
+                    self.history_persistence_stop_pending = true;
                 }
                 Err(history_persistence_worker::SendError::QueueFull) => {}
             }

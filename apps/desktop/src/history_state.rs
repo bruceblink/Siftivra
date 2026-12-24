@@ -349,8 +349,7 @@ impl State {
             match worker.try_stop() {
                 Ok(()) => self.history_persistence_stop_pending = true,
                 Err(history_persistence_worker::SendError::WorkerStopped) => {
-                    self.history_persistence = None;
-                    changed = true;
+                    self.history_persistence_stop_pending = true;
                 }
                 Err(history_persistence_worker::SendError::QueueFull) => {}
             }
