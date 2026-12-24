@@ -1505,3 +1505,11 @@ macOS `27.2.1` ARM64、Rust `1.100.1` 上，根工作区和桌面格式检查、
 本地回环来源目录边界测试为 `2/2`。根工作区与桌面格式、全目标检查、严格 Clippy、构建和串行测试均通过。桌面测试为 `265/265`。Python visual 为 `53/53`，UI token audit 扫描 `66` 个非注册表 Rust 文件并通过。`git diff --check` 通过。完整检查日志 SHA-256 为 `c5a1efd10a3b1a86823fd2955da7dc13b428a2a23077e60c126642f9936ba796`。定向日志 SHA-256 为 `9f0c8ee5a4bcbf87872e109c7a205ea49f4973b0713b050f662515ed487ffa9b`。日志位于 `/tmp/siftivra-s2-source-cap-reviewed.5lJJfZ/`。测试只使用合成数据和本地回环 HTTP。未访问真实服务，也未新增原生窗口验收。
 
 测试提交 `f653257d173fa9ab9285969ba919f932a9fc8e9e` 已推送到 `origin/main`，远端读回相同 SHA。本节只锁定来源数量边界，不表示完整 S2、U5 或 U6 已验收。
+
+## 2026-12-24 History 缓存时钟回退
+
+测试提交 `b1da23e03fa28c7c24f7e73d0602d451f3b9cdb6` 已推送到 `origin/main`，父提交为 `5d115fa3845b75e6b1b6ad01f61c54a5180ab82a`。新增回归 `clock_rollback_rejects_future_cache_without_replacing_previous_history` 使用固定时间，把当前时间设为 History 缓存 `fetched_at_ms` 的前一天，以验证墙上时钟回退。测试确认超出 future-skew 范围的缓存会被拒绝，已有 History rows 不会被替换，缓存不会显示为 fresh，且 `HistoryError` 会保留。
+
+macOS `27.2.1` ARM64、Rust `1.100.1` 上，桌面格式检查、全目标检查、严格 Clippy、构建和串行测试通过，桌面测试为 `266/266`。`cargo fmt --all -- --check` 和 `git diff --check` 通过。此次改动只新增桌面测试，因此新增测试后没有重跑 workspace check、build 和 test。完整验证日志 SHA-256 为 `0db8e7cb1afd2fd7eedf443990cdccd321224dfe1cb6b774b8cedfc95b231124`，定向日志 SHA-256 为 `6d9970af506c617c1610dc65ae648b562f99c024f57be2d872c9714981cd8764`。日志位于 `/tmp/siftivra-clock-rollback-reviewed.VBCBUG/`。
+
+本节只记录这一项 History 缓存时钟回退行为。其他缓存和阅读状态的时钟语义，以及完整 S2，仍未全部验收。真实服务、原生 UI 和 CI 不适用于本项测试，也未作为通过证据。
