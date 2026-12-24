@@ -30,6 +30,10 @@
 
 ## 全来源离线联调场景
 
+在 `crawler-all-sources` 和 `crawler-opt-in-fixture` 中，Feed 的 Refresh 使用当前合成场景的端点。选择单个来源时只请求该来源，保留目录、选中项和其他来源文章。空结果后仍可重试该来源。失败保留旧 Feed。返回 Feed 时恢复场景目录和文章，迟到的请求不能覆盖远端或其他场景。默认离线 Feed 与 Discover 的行为保持不变。
+
+定向测试通过 Rune 的 `refresh` 按钮触发请求，并核对 URL、请求 ID、目录、空结果重试和文章保留。多端点来源收到 304 时，由于当前没有端点级旧文章，刷新会报错并保留旧 Feed。详细边界见 [Crawler Runtime 设计](crawler-runtime.md)。
+
 独立的 `crawler-all-sources` Rune scene 在后台 worker 中采集合成响应。默认 `refreshed` 场景和 UI-015 视觉基线保持不变。该场景依次执行下列步骤。
 
 1. Hacker News 两个 item 请求。独立的离线测试继续覆盖 `topstories` 和 `HackerNewsRequestPlan`；
@@ -76,6 +80,14 @@ cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -
 ```
 
 当前桌面测试为 169/169。真实 HTTPS/TLS、DNS/IP rebinding、真实来源显式 opt-in、原生窗口手工操作和真实服务 UI 联调仍未执行。
+
+## 来源刷新增量的原生窗口验收
+
+代码提交 `8425cbdabef0b01761e95885ef6cc09937ae450f` 在 macOS `27.2.1` ARM64 原生窗口中使用 `crawler-all-sources` 合成场景验收。选择 `rust-blog` 后显示 1 篇。点击 Refresh 后，目录仍有 5 个来源，选中来源仍显示 1 篇。再选择 `All sources` 后显示 6 篇。
+
+空结果后重试原来源、失败保留旧 Feed、切换远端和拒收过期结果由软件测试验证。desktop 测试 `335/335`，视觉测试 `53/53`，token 审计通过。根工作区和 desktop 的格式、严格 Clippy、构建与测试均通过。完整日志位于 `/tmp/siftivra-final-refresh.0MFe36`。锁文件和二进制摘要见 [Crawler Runtime 设计](crawler-runtime.md)。
+
+本次原生窗口操作只使用合成数据。真实来源授权、真实网络和生产配额仍未验证。
 
 ## 当前提交的 Rune headless 验收
 
