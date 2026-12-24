@@ -18,6 +18,8 @@ use crate::state::{
     Workspace,
 };
 
+mod search_mode;
+
 #[derive(Clone, Debug)]
 /// Ties one local cache lookup to the same refresh that requested the network.
 pub(crate) struct HistoryCacheAttempt {
@@ -153,6 +155,7 @@ impl State {
                 self.history_cache_attempt = None;
                 self.history_cache_display = None;
                 let dropped_rows = result.dropped_rows;
+                self.history_search_mode = result.search_mode;
                 self.apply_history_rows(base_url, result.items, result.event_ids);
                 self.history_results_query = Some(query);
                 self.status = if dropped_rows == 0 {
@@ -239,6 +242,7 @@ impl State {
             return false;
         };
 
+        self.history_search_mode = result.search_mode;
         self.apply_history_rows(base_url.clone(), result.items, result.event_ids);
         self.history_cache_display = Some(HistoryCacheDisplay {
             base_url,
@@ -538,6 +542,7 @@ pub(crate) fn history_fixture_scene(state: &mut State) {
     state.history_event_ids = BTreeMap::from([(ARTICLE_ID.to_owned(), EVENT_ID.to_owned())]);
     state.history_results_base_url = None;
     state.history_results_query = None;
+    state.history_search_mode = None;
     state.history_results_previous = false;
     state.history_event_session = None;
     state.history_event_id = Some(EVENT_ID.to_owned());

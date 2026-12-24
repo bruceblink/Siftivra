@@ -22,6 +22,8 @@ mod cache_fallback;
 mod event_projection;
 #[path = "history_tests/event_tests.rs"]
 mod event_tests;
+#[path = "history_tests/search_mode.rs"]
+mod search_mode;
 #[path = "history_tests/source_attribution.rs"]
 mod source_attribution;
 #[path = "history_tests/workspace_view.rs"]
@@ -340,7 +342,7 @@ fn unavailable_history_search_is_an_error_for_remote_and_saved_responses() {
         crate::feed::load_remote_history_snapshot(&base_url, "rust")
             .err()
             .expect("unavailable is not a successful empty search"),
-        "history index is unavailable"
+        "history index is unavailable (search mode: unavailable)"
     );
     worker.join().expect("fixture worker finishes");
     assert_eq!(

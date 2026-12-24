@@ -8,6 +8,17 @@ use super::{empty_state_label, status_message, status_notice_label};
 use crate::feed::{FeedStatus, HistorySearchResult};
 use crate::state::{State, Workspace};
 
+#[test]
+fn history_toolbar_reports_only_the_displayed_results_search_mode() {
+    let mut state = state_with_live_result(true);
+    assert!(!super::super::filter_status(&state, 0).contains("search mode"));
+    state.history_search_mode = Some(siftivra_contract::ArticleSearchMode::Like);
+    state.history_query.text = "cargo".into();
+    assert!(super::super::filter_status(&state, 0).contains("Results search mode: LIKE"));
+    state.set_workspace(Workspace::Feed);
+    assert!(!super::super::filter_status(&state, 0).contains("search mode"));
+}
+
 fn state_with_live_result(empty: bool) -> State {
     let mut state = State {
         workspace: Workspace::History,

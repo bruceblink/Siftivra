@@ -30,6 +30,7 @@ pub(crate) const REMOTE_HISTORY_EVENT_REQUEST_ID: RequestId = RequestId::new(4);
 
 pub(crate) struct HistorySearchResult {
     pub(crate) items: Vec<FeedItem>,
+    pub(crate) search_mode: Option<siftivra_contract::ArticleSearchMode>,
     pub(crate) event_ids: BTreeMap<String, String>,
     pub(crate) snapshot: Option<HistorySnapshotWrite>,
     pub(crate) dropped_rows: usize,
@@ -67,6 +68,7 @@ impl HistorySearchResult {
     pub(crate) fn session_only(items: Vec<FeedItem>) -> Self {
         Self {
             items,
+            search_mode: None,
             event_ids: BTreeMap::new(),
             snapshot: None,
             dropped_rows: 0,

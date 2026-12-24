@@ -66,6 +66,7 @@ pub(crate) fn load_remote_history_snapshot_with_transport(
     reduce_items(Scope::from("remote-history"), items, "remote history").map(|items| {
         HistorySearchResult {
             event_ids,
+            search_mode: Some(response.data.search_mode),
             snapshot: snapshot.map(|payload| HistorySnapshotWrite {
                 base_url: base_url.trim_end_matches('/').to_owned(),
                 request,
@@ -86,7 +87,7 @@ fn history_search_error(error: HistoryClientError) -> String {
             ..
         })
     ) {
-        "history index is unavailable".to_owned()
+        "history index is unavailable (search mode: unavailable)".to_owned()
     } else {
         format!("history request failed: {error}")
     }
@@ -112,6 +113,7 @@ pub(crate) fn history_result_from_payload(
     )
     .map(|items| HistorySearchResult {
         items,
+        search_mode: Some(response.data.search_mode),
         event_ids,
         snapshot: None,
         dropped_rows: 0,

@@ -413,6 +413,7 @@ fn opted_in_state_writes_successful_history_search_through_worker() {
     };
     state.begin_history_refresh_with_snapshot("rust", move |_, _| {
         Ok(HistorySearchResult {
+            search_mode: None,
             items: vec![history_item("history-state")],
             event_ids: std::collections::BTreeMap::new(),
             snapshot: Some(snapshot),

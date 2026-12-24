@@ -79,6 +79,7 @@ fn history_search_does_not_replace_the_saved_feed_view_or_reading_scope() {
         assert_eq!(base_url, "https://history.example");
         assert_eq!(query, "rust");
         Ok(HistorySearchResult {
+            search_mode: None,
             items: vec![history_item("shared-id")],
             event_ids: [("shared-id".to_owned(), "history-event".to_owned())].into(),
             snapshot: None,

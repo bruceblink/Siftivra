@@ -175,6 +175,7 @@ pub(crate) struct State {
     pub(crate) remote_base_url: TextEdit,
     pub(crate) history_results_base_url: Option<String>,
     pub(crate) history_results_query: Option<String>,
+    pub(crate) history_search_mode: Option<siftivra_contract::ArticleSearchMode>,
     pub(crate) history_results_previous: bool,
     pub(crate) remote_result: Option<RemoteReceiver>,
     pub(crate) remote_waker: SharedWaker,
@@ -271,6 +272,7 @@ impl Default for State {
             remote_base_url: TextEdit::new(crate::feed::DEFAULT_REMOTE_BASE_URL),
             history_results_base_url: None,
             history_results_query: None,
+            history_search_mode: None,
             history_results_previous: false,
             remote_result: None,
             remote_waker: Arc::new(Mutex::new(None)),
@@ -523,6 +525,7 @@ impl State {
     pub(crate) fn clear_history_results(&mut self) {
         self.history_results_base_url = None;
         self.history_results_query = None;
+        self.history_search_mode = None;
         self.history_results_previous = false;
         self.history_cache_display = None;
         self.history_event_ids.clear();

@@ -213,6 +213,7 @@ fn explicit_starting_persistence_keeps_success_until_history_worker_is_ready() {
 
     state.begin_history_refresh_with_snapshot("rust", move |_, _| {
         Ok(HistorySearchResult {
+            search_mode: None,
             items: Vec::new(),
             event_ids: std::collections::BTreeMap::new(),
             snapshot: Some(snapshot),
@@ -237,6 +238,7 @@ fn explicit_starting_persistence_keeps_success_until_history_worker_is_ready() {
     };
     state.begin_history_refresh_with_snapshot("rust", move |_, _| {
         Ok(HistorySearchResult {
+            search_mode: None,
             items: Vec::new(),
             event_ids: std::collections::BTreeMap::new(),
             snapshot: Some(latest_snapshot),

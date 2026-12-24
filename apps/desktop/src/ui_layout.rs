@@ -57,8 +57,11 @@ fn filter_status(state: &State, visible_count: usize) -> String {
     let history_persistence_status =
         bounded_error_suffix(state.history_persistence_error.as_deref());
     let reading_activity = state.reading_persistence_activity_suffix();
+    let search_mode = state
+        .history_search_mode_label()
+        .map_or_else(String::new, |mode| format!(" · {mode}"));
     format!(
-        "Showing {visible_count} · source: {} · saved: {}{reading_persistence_status}{history_persistence_status}{reading_activity}",
+        "Showing {visible_count} · source: {} · saved: {}{search_mode}{reading_persistence_status}{history_persistence_status}{reading_activity}",
         state.selected_source_name(),
         state.saved_count(),
     )
