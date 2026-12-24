@@ -68,6 +68,84 @@ fn search_validates_echoes_and_unavailable_mode() {
 }
 
 #[test]
+fn search_rows_must_match_the_requested_source() {
+    let mut row = item("outside-requested-source");
+    row.source_ids = vec!["hackernews".into(), "rss".into()];
+    let mut response = search(ArticleSearchStatus::Ok, ArticleSearchMode::Fts, vec![row]);
+    response.meta.item_count = 1;
+
+    let request = ArticleSearchRequest {
+        query: "rust".into(),
+        source_id: Some("rss".into()),
+        since: None,
+        limit: 20,
+    };
+
+    assert_eq!(response.validate(&request), Ok(()));
+
+    response.data.items[0].source_ids = vec!["hackernews".into()];
+    assert_eq!(
+        response.validate(&request),
+        Err(HistoryValidationError::InvalidSearchItem)
+    );
+}
+
+#[test]
+fn search_rows_must_match_since_using_published_at() {
+    let mut response = search(
+        ArticleSearchStatus::Ok,
+        ArticleSearchMode::Fts,
+        vec![item("since-boundary")],
+    );
+    response.meta.item_count = 1;
+    response.meta.since = Some(serde_json::json!(1_781_956_800_000_u64));
+    let request = ArticleSearchRequest {
+        query: "rust".into(),
+        source_id: Some("rss".into()),
+        since: Some(serde_json::json!("2026-06-20T12:00:00+00:00")),
+        limit: 20,
+    };
+
+    response.data.items[0].published_at = Some(serde_json::json!(1_781_956_800_000_u64));
+    assert_eq!(response.validate(&request), Ok(()));
+
+    response.data.items[0].published_at = Some(serde_json::json!(1_781_956_799_999_u64));
+    assert_eq!(
+        response.validate(&request),
+        Err(HistoryValidationError::InvalidSearchItem)
+    );
+
+    response.data.items[0].published_at = None;
+    response.data.items[0].item.pub_date = Some(serde_json::json!(1_781_956_800_000_u64));
+    assert_eq!(
+        response.validate(&request),
+        Err(HistoryValidationError::InvalidSearchItem)
+    );
+
+    response.data.items[0].published_at = Some(serde_json::json!("2026-06-20T12:00:00+00:00"));
+    assert_eq!(response.validate(&request), Ok(()));
+
+    response.data.items[0].published_at = Some(serde_json::json!("2026-06-20T11:59:59+00:00"));
+    assert_eq!(
+        response.validate(&request),
+        Err(HistoryValidationError::InvalidSearchItem)
+    );
+
+    response.data.items[0].published_at = Some(serde_json::json!("unknown date"));
+    assert_eq!(
+        response.validate(&request),
+        Err(HistoryValidationError::InvalidSearchItem)
+    );
+
+    response.data.items[0].published_at = Some(serde_json::json!(1_781_956_800_u64));
+    assert_eq!(
+        response.validate(&request),
+        Err(HistoryValidationError::InvalidSearchItem),
+        "numeric JSON publication dates are already UTC milliseconds"
+    );
+}
+
+#[test]
 fn search_rejects_utf16_overlong_query_and_invalid_mode() {
     let response = search(
         ArticleSearchStatus::Ok,
@@ -145,6 +223,8 @@ fn search_echo_validates_normalized_since_value() {
     );
     response.meta.item_count = 1;
     response.meta.since = Some(serde_json::json!(1_781_956_800_000_u64));
+    response.data.items[0].published_at = Some(serde_json::json!(1_781_956_800_000_u64));
+    response.data.items[0].item.pub_date = Some(serde_json::json!(1_781_956_800_000_u64));
     let request = ArticleSearchRequest {
         query: "rust".into(),
         source_id: Some("rss".into()),
@@ -165,6 +245,7 @@ fn search_source_echo_matches_service_query_limit() {
 
     let valid_source = "a".repeat(MAX_ARTICLE_SEARCH_SOURCE_ID_LENGTH);
     response.meta.source_id = Some(valid_source.clone());
+    response.data.items[0].source_ids = vec![valid_source.clone()];
     let valid_request = ArticleSearchRequest {
         query: "rust".into(),
         source_id: Some(valid_source),

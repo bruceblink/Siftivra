@@ -216,3 +216,51 @@ fn history_contract_failures_are_reported_at_decode_boundary() {
         })
     );
 }
+
+#[test]
+fn article_search_decoder_rejects_rows_outside_echoed_source_and_since() {
+    let source_request = search_request();
+    let mut source_body: serde_json::Value =
+        serde_json::from_str(&search_body("ok", "fts", &item_json("a"), 1)).expect("search JSON");
+    source_body["data"]["items"][0]["sourceIds"] = serde_json::json!(["hackernews"]);
+    assert_eq!(
+        decode_article_search(
+            response(
+                10,
+                200,
+                serde_json::to_vec(&source_body).expect("source JSON")
+            ),
+            &source_request,
+        ),
+        Err(DecodeError::HistoryContractViolation {
+            request_id: RequestId::new(10),
+            error: HistoryValidationError::InvalidSearchItem,
+        })
+    );
+
+    let since_ms = 1_781_956_800_000_u64;
+    let since_request = ArticleSearchRequest {
+        query: "rust".into(),
+        source_id: Some("rss".into()),
+        since: Some(serde_json::json!("2026-06-20T12:00:00+00:00")),
+        limit: 20,
+    };
+    let mut since_body: serde_json::Value =
+        serde_json::from_str(&search_body("ok", "fts", &item_json("b"), 1)).expect("search JSON");
+    since_body["meta"]["since"] = serde_json::json!(since_ms);
+    since_body["data"]["items"][0]["publishedAt"] = serde_json::json!(since_ms - 1);
+    assert_eq!(
+        decode_article_search(
+            response(
+                11,
+                200,
+                serde_json::to_vec(&since_body).expect("since JSON")
+            ),
+            &since_request,
+        ),
+        Err(DecodeError::HistoryContractViolation {
+            request_id: RequestId::new(11),
+            error: HistoryValidationError::InvalidSearchItem,
+        })
+    );
+}

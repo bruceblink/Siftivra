@@ -197,20 +197,19 @@ impl ArticleSearchResponse {
     pub fn validate(&self, request: &ArticleSearchRequest) -> Result<(), HistoryValidationError> {
         let query = request.query.trim();
         let source_id = request.source_id.as_deref().map(str::trim);
+        let since = normalized_since(request.since.as_ref());
         if !valid_query(query)
             || self.data.query != query
             || self.meta.source_id.as_deref() != source_id
-            || normalized_since(request.since.as_ref()) != self.meta.since
+            || since != self.meta.since
             || self.meta.limit != request.limit
             || !(1..=100).contains(&request.limit)
             || source_id.is_some_and(|source| !valid_search_source_id(source))
-            || request
-                .since
-                .as_ref()
-                .is_some_and(|since| normalize_history_since(since).is_none())
+            || (request.since.is_some() && since.is_none())
         {
             return Err(HistoryValidationError::InvalidSearchEcho);
         }
+        let since_ms = since.as_ref().and_then(serde_json::Value::as_u64);
         if !valid_generated_at(self.meta.generated_at)
             || self.meta.item_count != self.data.items.len()
             || self.meta.item_count > self.meta.limit
@@ -232,6 +231,9 @@ impl ArticleSearchResponse {
         for item in &self.data.items {
             item.validate()
                 .map_err(|_| HistoryValidationError::InvalidSearchItem)?;
+            if !item.matches_search_scope(source_id, since_ms) {
+                return Err(HistoryValidationError::InvalidSearchItem);
+            }
         }
         Ok(())
     }
@@ -242,6 +244,21 @@ fn normalized_since(value: Option<&serde_json::Value>) -> Option<serde_json::Val
 }
 
 impl ArticleSearchItem {
+    /// Enforces the same source and publication filters as the indexed search.
+    /// A returned article can retain additional source IDs beyond the filter.
+    fn matches_search_scope(&self, source_id: Option<&str>, since_ms: Option<u64>) -> bool {
+        if source_id.is_some_and(|source| !self.source_ids.iter().any(|id| id == source)) {
+            return false;
+        }
+        let Some(since_ms) = since_ms else {
+            return true;
+        };
+        self.published_at
+            .as_ref()
+            .and_then(published_at_milliseconds)
+            .is_some_and(|published_at_ms| published_at_ms >= since_ms as f64)
+    }
+
     fn validate(&self) -> Result<(), ()> {
         if !valid_archive_key(&self.article_key)
             || self.title.trim().is_empty()
@@ -288,6 +305,21 @@ impl ArticleSearchItem {
             return Err(());
         }
         Ok(())
+    }
+}
+
+fn published_at_milliseconds(value: &serde_json::Value) -> Option<f64> {
+    match value {
+        serde_json::Value::Number(number) => {
+            let milliseconds = number.as_f64()?;
+            (milliseconds.is_finite()
+                && (1.0..=MAX_ARTICLE_MILLISECONDS as f64).contains(&milliseconds))
+            .then_some(milliseconds)
+        }
+        serde_json::Value::String(_) => normalize_history_since(value)
+            .and_then(|normalized| normalized.as_u64())
+            .map(|milliseconds| milliseconds as f64),
+        _ => None,
     }
 }
 

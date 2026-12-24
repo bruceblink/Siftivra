@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use siftivra_api::{DecodeError, HistoryClient, HistoryClientError, RequestId, UreqTransport};
-use siftivra_contract::{ArticleEventRequest, ArticleSearchRequest};
+use siftivra_contract::{ArticleEventRequest, ArticleSearchRequest, HistoryValidationError};
 
 mod support;
 
@@ -92,4 +92,72 @@ fn native_history_client_hides_query_and_response_body_on_non_success() {
     assert!(!error.to_string().contains("sensitive"));
     fixture.wait_until_accepted();
     fixture.join();
+}
+
+#[test]
+fn native_history_client_rejects_a_row_outside_source_and_since_filters() {
+    let since_ms = 1_781_956_800_000_u64;
+    let body = serde_json::json!({
+        "data": {
+            "status": "ok",
+            "searchMode": "fts",
+            "query": "rust",
+            "items": [{
+                "articleKey": "out-of-scope",
+                "canonicalUrl": "https://example.test/out-of-scope",
+                "title": "Out of scope article",
+                "publishedAt": since_ms - 1,
+                "sourceIds": ["hackernews"],
+                "item": {
+                    "id": "out-of-scope",
+                    "title": "Out of scope article",
+                    "url": "https://example.test/out-of-scope",
+                    "pubDate": since_ms
+                }
+            }]
+        },
+        "meta": {
+            "generatedAt": since_ms,
+            "itemCount": 1,
+            "sourceId": "rss",
+            "since": since_ms,
+            "limit": 20
+        },
+        "errors": []
+    });
+    let fixture = HttpFixture::start(
+        200,
+        serde_json::to_vec(&body).expect("search response JSON"),
+        Duration::ZERO,
+    );
+    let base_url = fixture.url.strip_suffix("/fixture").expect("fixture path");
+    let mut client = HistoryClient::new(base_url, UreqTransport::new()).unwrap();
+    let request = ArticleSearchRequest {
+        query: "rust".into(),
+        source_id: Some("rss".into()),
+        since: Some(serde_json::json!("2026-06-20T12:00:00+00:00")),
+        limit: 20,
+    };
+
+    let error = client
+        .search(RequestId::new(204), &request)
+        .expect_err("out-of-scope history row must fail at response validation");
+    assert_eq!(error.to_string(), "history response validation failed");
+    assert!(matches!(
+        error,
+        HistoryClientError::Decode(DecodeError::HistoryContractViolation {
+            request_id,
+            error: HistoryValidationError::InvalidSearchItem,
+        }) if request_id == RequestId::new(204)
+    ));
+
+    fixture.wait_until_accepted();
+    let captured = String::from_utf8(fixture.join()).expect("request is valid HTTP text");
+    let request_line = captured.lines().next().expect("HTTP request line");
+    assert_eq!(
+        request_line,
+        "GET /api/v1/articles/search?q=rust&limit=20&source=rss&since=1781956800000 HTTP/1.1"
+    );
+    assert_eq!(request_line.matches("source=").count(), 1);
+    assert_eq!(request_line.matches("since=").count(), 1);
 }
