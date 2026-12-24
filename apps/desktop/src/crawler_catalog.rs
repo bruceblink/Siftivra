@@ -43,8 +43,8 @@ const REVIEWED_SOURCES: [CrawlerSourceSummary; 3] = [
 ];
 
 const SYNTHETIC_APPROVED_OPTED_IN_SOURCES: [CrawlerSourceSummary; 1] = [CrawlerSourceSummary {
-    source_id: "synthetic-github",
-    label: "Synthetic GitHub",
+    source_id: "synthetic-rss",
+    label: "Synthetic RSS",
     endpoint_id: "release-fixture",
     host: "fixture.example",
     status: "Approved",

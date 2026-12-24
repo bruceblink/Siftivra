@@ -1,5 +1,7 @@
 use rune::{QuitReason, QuitResponse, Tx};
 
+use crate::crawler_worker::transfer_session_end_worker;
+
 use super::{PersistenceState, State};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -30,7 +32,7 @@ pub(crate) fn on_quit_request_with_reason(
     reason: QuitReason,
     _tx: &mut Tx,
 ) -> QuitResponse {
-    if reason == QuitReason::SessionEnd {
+    let response = if reason == QuitReason::SessionEnd {
         let pending_count = state.reading_pending_updates.len();
         if pending_count > 0 {
             eprintln!(
@@ -38,28 +40,37 @@ pub(crate) fn on_quit_request_with_reason(
             );
         }
         state.pending_quit = PendingQuitState::Idle;
-        return QuitResponse::Quit;
-    }
-
-    if state.reading_pending_updates.is_empty() {
+        QuitResponse::Quit
+    } else if state.reading_pending_updates.is_empty() {
         state.pending_quit = PendingQuitState::Idle;
-        return QuitResponse::Quit;
-    }
-
-    state.pending_quit = match state.persistence_state {
-        PersistenceState::Starting | PersistenceState::Ready => PendingQuitState::Saving {
-            reason,
-            quit_reissue_sent: false,
-        },
-        PersistenceState::Unavailable if state.persistence_workers_quiesced() => {
-            PendingQuitState::DecisionRequired { reason }
-        }
-        PersistenceState::SessionOnly | PersistenceState::Unavailable => PendingQuitState::Saving {
-            reason,
-            quit_reissue_sent: false,
-        },
+        QuitResponse::Quit
+    } else {
+        state.pending_quit = match state.persistence_state {
+            PersistenceState::Starting | PersistenceState::Ready => PendingQuitState::Saving {
+                reason,
+                quit_reissue_sent: false,
+            },
+            PersistenceState::Unavailable if state.persistence_workers_quiesced() => {
+                PendingQuitState::DecisionRequired { reason }
+            }
+            PersistenceState::SessionOnly | PersistenceState::Unavailable => {
+                PendingQuitState::Saving {
+                    reason,
+                    quit_reissue_sent: false,
+                }
+            }
+        };
+        QuitResponse::Defer
     };
-    QuitResponse::Defer
+
+    if response == QuitResponse::Quit {
+        if reason == QuitReason::SessionEnd {
+            transfer_session_end_worker(state);
+        } else {
+            state.prepare_crawler_quit();
+        }
+    }
+    response
 }
 
 impl State {

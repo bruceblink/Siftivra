@@ -11,6 +11,7 @@ mod crawler_fixture;
 mod crawler_opt_in;
 mod crawler_outcome;
 mod crawler_projection;
+mod crawler_worker;
 mod design_system;
 mod feed;
 mod history_event;
@@ -58,8 +59,8 @@ use crawler_opt_in::crawler_opt_in_fixture_scene;
 use history_state::history_fixture_scene;
 use rune::AppSpec;
 use state::{
-    State, discover_remote_sources_scene, history_scene, on_quit_request_with_reason, poll,
-    refresh_remote_scene, setup,
+    State, discover_remote_sources_scene, history_scene, on_quit_cleanup,
+    on_quit_request_with_reason, poll, refresh_remote_scene, setup,
 };
 use ui::{gallery_scene, on_key, view};
 
@@ -107,5 +108,6 @@ fn main() {
     };
     rune::App::new(spec)
         .on_quit_request_with_reason(on_quit_request_with_reason)
+        .on_quit_cleanup(std::time::Duration::from_secs(2), on_quit_cleanup)
         .run();
 }

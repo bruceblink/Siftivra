@@ -2,7 +2,7 @@
 
 当前仍处于 S2。S1 阶段验收已通过，原项目继续运行。S2 整体验收尚未通过。
 
-阅读状态跨进程恢复研究与 S2-P1–P3 子切片见 [独立 Outbox ADR](04-reading-state-durable-outbox-adr.md)。独立研究的 480/480 场景和仓库研究回放的 48/48 场景没有验证产品代码。维护者已于 2026-12-24 批准 S2-P0 默认值。S2-P1 本地存储适配已在候选提交 `c513481640263dbf1a500725f86dbc8dd4afd855` 通过软件验收，详见 [S2-P1 存储适配验收记录](s2-p1-storage-adapter-acceptance-record.md)。S2-P2 Rune Worker 尚未开始。S2-P3 与 macOS 原生、Windows、Linux 和发布验收尚未执行。S2 整体验收仍未通过。
+阅读状态跨进程恢复研究与 S2-P1–P3 子切片见 [独立 Outbox ADR](04-reading-state-durable-outbox-adr.md)。独立研究的 480/480 场景和仓库研究回放的 48/48 场景没有验证产品代码。维护者已于 2026-12-24 批准 S2-P0 默认值。S2-P1 本地存储适配已在候选提交 `c513481640263dbf1a500725f86dbc8dd4afd855` 通过软件验收，详见 [S2-P1 存储适配验收记录](s2-p1-storage-adapter-acceptance-record.md)。阅读状态 Outbox 的 S2-P2 Rune Worker 尚未开始。本次新增的专用 crawler worker 只服务合成来源采集，不实现 Outbox。S2-P3 与 macOS 原生、Windows、Linux 和发布验收尚未执行。S2 整体验收仍未通过。
 
 以下验收计数记录于 `707f31b`（当时的运行时代码基线，远端 `origin/main` 已同步），属于该候选的历史结果。该基线的软件计数为 API `77/77`、contract `61/61`、core `45/45`、storage `61/61`、crawler `81/81`、crawler-transport `12/12`、desktop `169/169`。`b040577` 已完成 SourceBatch builder→FixtureTransport→request-aware decoder 本地闭环；`25a5fad` 已完成 SourceItems `latest=true` GET 本地闭环；`a898223` 已完成 SourceBatch/SourceItems raw `limit=101` clamp round-trip；`c54754e` 已完成 SourceItems degraded/error round-trip，保留结构化诊断并拒绝错误的 limit echo；`650ecb5` 将 Article detail 及 reading action 从 `ui_components.rs` 拆到 `ui_detail_components.rs`；`98f819a` 将响应式几何类型、阈值和计算移到 `ui_geometry.rs`；`c84e220` 将侧栏、来源列表、工作区导航、全局搜索和远程 opt-in 控件移到 `ui_sidebar.rs`；`c5c76d0` 和 `9b9f935` 让窄 Feed 宽度下的 toolbar 与 hero 内容自动堆叠；`8b2c156` 新增 `crawler-opt-in-fixture`，把合成 SourceRegistry approved+explicit opt-in 边界接入 Rune Feed；`707f31b` 让 synthetic fixture 的 approved/explicit opt-in 状态在侧栏正文可见。默认来源目录仍保持 Reviewed/approval required。这些结果只使用本地合成 fixture、headless 软件检查或本地质量门禁，不代表真实服务、release/native 验收或 S2 整体完成。当前 UI-015 软件基线为三栏参考布局代码 `2ecd9bc`，旧 `b37b056` 与 manifest SHA `f481d4ffbe2dac8234de8dccf3626e48c98b5842449a6f6fcd52efd94118e36e` 保留为历史 golden 证据；新基线不包含真实窗口、字体回退、IME、VoiceOver、Retina、GPU 或发布签核。UI-038 当前候选仍保持 `NOT_RUN`，因为缺少 release SHA、仓库 baseline 和原生检查。
 
@@ -76,7 +76,7 @@ UI 窗口控件修复候选为 `d144cce45f8af971640a43e6a4c3139abeffb3ef`，PR `
 2. **再实现数据源爬虫**：通用 RSS/Atom、Hacker News 官方 API、GitHub 官方 Atom/API 的有界解析器已完成。当前工作树还完成了 policy-only HTTP adapter、最小内存 Source Registry 和独立的 `siftivra-crawler-transport`，用于统一端点、重定向、响应上限、条件请求头、状态分类、rights 状态、显式 endpoint opt-in 和有界 GET。后续只对已完成权限审核的一手来源增加独立 source policy；每个 adapter 都要有权限记录、边界、限速、fixture 和错误回归。
 3. **最后做爬虫与 UI 联调**：本地 crawler fixture 已通过 contract/core 和 Feed reducer 进入 Rune UI；真实来源仍需明确 opt-in 的低频只读服务复核，不能把 LatestNews `remote_node` 适配误称为爬虫。
 
-当前 UI 第一阶段已收口，主线进入第二步的爬虫准备与实现；不提前实现爬虫与 UI 联调。P2 未授权来源不开发；用户 RSS/Atom/OPML 使用预览、确认和显式订阅流程。
+当前 UI 第一阶段已收口，主线进入爬虫开发。单源合成 RSS 已通过独立后台 worker 进入 Feed。该软件切片没有批准任何真实来源，也没有改变默认离线场景。P2 未授权来源不开发；用户 RSS/Atom/OPML 使用预览、确认和显式订阅流程。
 
 ### 2026-12-23 代码与计划复审后的优化顺序
 
@@ -131,6 +131,15 @@ UI 窗口控件修复候选为 `d144cce45f8af971640a43e6a4c3139abeffb3ef`，PR `
 - crawler transport 测试为 `14/14`，desktop 测试为 `278/278`，desktop runtime 定向测试为 `2/2`。transport strict Clippy、desktop strict Clippy 和 `cargo fmt --all -- --check` 均通过。主会话另行复跑 `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --locked -- -D warnings` 和 `cargo test --workspace --locked -- --test-threads=1`，结果均通过。
 - 主会话独立验收环境为 macOS `27.2.1`（BuildVersion `26B131`）、arm64、Rust `1.100.1`。代码提交 `29e8efb0fb3e7835749170884be544208cc5710f` 已推送，且 `origin/main` 读回相同 SHA。
 - 该切片不实现 crawler 后台 worker、持久化健康状态或真实来源 opt-in。真实 HTTP/TLS/DNS、来源授权、生产配额和原生窗口联调仍未执行。
+
+### 合成 RSS 后台采集进入 Feed（2026-12-24）
+
+- `crawler-opt-in-fixture` 现在为合成 RSS endpoint 创建 approved+explicit-opt-in `SourceRegistry`，再通过 `CrawlerRuntime::from_registry_with_getter` 注入本地只读 GET。只有这个场景使用注入 getter。默认 `refreshed` 和 `crawler-all-sources` 场景保持原行为。
+- `State` 持有独立的 `CrawlerWorker`。一个 worker 线程串行运行 `CrawlerRuntime::run_once`、解析、contract 校验、core Feed 映射和 `FeedItem` 构造。命令与结果通道各有一个槽位。State 最多跟踪三项请求控制。队列满时显示错误并保留现有 Feed。Rune poll 只尝试读取结果，不运行网络或解析，也不 join。
+- 合法 RSS 替换 Feed。合法空响应清空 Feed。HTTP 与解析失败保留旧 Feed。取消请求只表达协作取消。测试 mock 不支持中断时，`RefreshGate` 仍会拒绝旧结果。
+- `on_quit_cleanup` 在后台清理线程等待 worker 终态，再 join 并完成 Rune token。两秒内未到终态时报告 `Unreaped`，进程级固定容量 supervisor 保留句柄。SessionEnd 不等待 UI。L1 Rune headless 测试实触发 cleanup hook，验证 Reaped 和 Unreaped 两种结果。真实窗口退出仍是 `NOT_RUN`。
+- 定向测试中，crawler opt-in worker 为 `6/6`，Rune `App::headless_runtime` 退出清理为 `3/3`。完整回归在 macOS ARM64、Rust `1.100.1` 通过。`cargo fmt --all -- --check`、workspace strict Clippy 和 desktop strict Clippy 均通过。workspace tests 为 `454/454`，desktop tests 为 `285/285`。候选 commit SHA 待主会话提交后补录。
+- 本切片不推进 Outbox、阅读状态跨进程恢复、真实来源授权、来源目录持久化、生产配额、真实 TLS/DNS 或原生窗口验收。
 
 ### Rune UI 第一批 OpenCode 风格重构增量（2026-12-22）
 

@@ -75,12 +75,12 @@ fn bounded_error_suffix(error: Option<&str>) -> String {
 }
 fn status_notice_label(state: &State) -> Option<(&'static str, String)> {
     let category = match &state.status {
-        FeedStatus::RemoteLoading
-        | FeedStatus::RemoteSourcesLoading
-        | FeedStatus::HistoryLoading
-        | FeedStatus::HistoryEventLoading => "Loading",
-        FeedStatus::Error(_)
-        | FeedStatus::RemoteError(_)
+        FeedStatus::RemoteLoading | FeedStatus::CrawlerLoading | FeedStatus::RemoteSourcesLoading => {
+            "Loading"
+        }
+        FeedStatus::HistoryLoading | FeedStatus::HistoryEventLoading => "Loading",
+        FeedStatus::Error(_) | FeedStatus::CrawlerError(_) => "Error",
+        FeedStatus::RemoteError(_)
         | FeedStatus::RemoteSourcesError(_)
         | FeedStatus::HistoryError(_)
         | FeedStatus::HistoryEventError(_) => "Error",
@@ -137,7 +137,9 @@ fn empty_state_label(state: &State) -> Option<&'static str> {
             (Workspace::History, FeedStatus::HistoryLoading | FeedStatus::HistoryEventLoading)
             | (
                 Workspace::Feed | Workspace::Discover,
-                FeedStatus::RemoteLoading | FeedStatus::RemoteSourcesLoading,
+                FeedStatus::RemoteLoading
+                    | FeedStatus::CrawlerLoading
+                    | FeedStatus::RemoteSourcesLoading,
             ) => None,
             (Workspace::History, FeedStatus::HistoryError(_)) => {
                 Some("The history request failed before any articles were available.")

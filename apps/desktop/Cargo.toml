@@ -12,6 +12,7 @@ publish = false
 [dependencies]
 siftivra-api = { path = "../../crates/siftivra-api" }
 siftivra-crawler = { path = "../../crates/siftivra-crawler" }
+siftivra-crawler-transport = { path = "../../crates/siftivra-crawler-transport" }
 siftivra-contract = { path = "../../crates/siftivra-contract" }
 siftivra-core = { path = "../../crates/siftivra-core" }
 siftivra-storage = { path = "../../crates/siftivra-storage" }
@@ -21,7 +22,6 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "32ca207562f0f043d0077
 
 [dev-dependencies]
 rusqlite = { version = "0.44.0", features = ["bundled-sqlcipher-vendored-openssl", "hooks"] }
-siftivra-crawler-transport = { path = "../../crates/siftivra-crawler-transport" }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 getrandom = "0.4.4"

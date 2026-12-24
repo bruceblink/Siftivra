@@ -16,6 +16,7 @@ use siftivra_core::virtual_feed::ScrollAnchor;
 
 use crate::crawler_all_sources::load_all_crawler_fixture_items;
 use crate::crawler_catalog::{CrawlerSourceSummary, reviewed_sources};
+use crate::crawler_worker::{CrawlerRequestControl, CrawlerWorker};
 use crate::crawler_fixture::load_mixed_language_fixture_items;
 use crate::design_system::Appearance;
 use crate::feed::{
@@ -27,6 +28,7 @@ use crate::reading_persistence_worker::{self, STORAGE_PATH_ENV};
 use crate::remote_feed_result::RemoteFeedResult;
 
 mod feed_scroll;
+mod crawler_state;
 mod quit_guard;
 mod reading_scope;
 mod remote_feed;
@@ -43,6 +45,7 @@ mod remote_worker_tests;
 mod reading_scope_tests;
 
 pub(crate) use quit_guard::{PendingQuitAction, PendingQuitState, on_quit_request_with_reason};
+pub(crate) use crate::crawler_worker::on_quit_cleanup;
 #[cfg(test)]
 pub(crate) use remote_feed::discover_remote_sources_with_base_url;
 pub(crate) use remote_feed::{discover_remote_sources_scene, refresh_remote_scene};
@@ -146,6 +149,14 @@ pub(crate) struct State {
     /// scope, reading state, workers, or remote request authorization.
     pub(crate) appearance: Appearance,
     pub(crate) refresh: RefreshGate,
+    pub(crate) crawler_refresh: RefreshGate,
+    pub(crate) crawler_worker: Option<CrawlerWorker>,
+    pub(crate) crawler_controls: Vec<CrawlerRequestControl>,
+    pub(crate) crawler_previous_status: Option<FeedStatus>,
+    #[cfg(test)]
+    pub(crate) crawler_cleanup_observer: Option<
+        std::sync::mpsc::SyncSender<crate::crawler_worker::CleanupReport>,
+    >,
     pub(crate) refreshed: bool,
     pub(crate) feed_items: Vec<FeedItem>,
     pub(crate) status: FeedStatus,
@@ -229,6 +240,12 @@ impl Default for State {
             gallery_last_action: "No gallery action".to_owned(),
             appearance: Appearance::Dark,
             refresh: RefreshGate::default(),
+            crawler_refresh: RefreshGate::default(),
+            crawler_worker: None,
+            crawler_controls: Vec::new(),
+            crawler_previous_status: None,
+            #[cfg(test)]
+            crawler_cleanup_observer: None,
             refreshed: false,
             feed_items: Vec::new(),
             status: FeedStatus::default(),
@@ -445,6 +462,7 @@ impl State {
             self.workspace == Workspace::Discover && workspace == Workspace::Feed;
         if self.workspace != workspace {
             self.cancel_remote_refresh();
+            self.cancel_crawler_refresh();
             self.prepare_workspace_transition(workspace);
             self.workspace = workspace;
         }
@@ -521,6 +539,7 @@ pub(crate) fn setup(state: &mut State, waker: Waker) {
 
 pub(crate) fn poll(state: &mut State, _: f64, tx: &mut Tx) -> bool {
     let remote_changed = state.poll_remote();
+    let crawler_changed = state.poll_crawler_worker();
     let persistence_changed = state.poll_reading_persistence();
     let history_persistence_changed = state.poll_history_persistence();
     let quit_reissued = state.poll_pending_quit();
@@ -530,7 +549,11 @@ pub(crate) fn poll(state: &mut State, _: f64, tx: &mut Tx) -> bool {
             PendingQuitAction::Reissue(reason) => tx.request_quit_with_reason(reason),
         }
     }
-    remote_changed || persistence_changed || history_persistence_changed || quit_reissued.is_some()
+    remote_changed
+        || crawler_changed
+        || persistence_changed
+        || history_persistence_changed
+        || quit_reissued.is_some()
 }
 
 pub(crate) use crate::history_state::history_scene;

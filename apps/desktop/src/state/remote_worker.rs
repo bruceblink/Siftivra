@@ -70,7 +70,9 @@ impl State {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
             *current_waker = Some(waker.clone());
-            self.remote_result.is_some() || self.pending_remote_request.is_some()
+            self.remote_result.is_some()
+                || self.pending_remote_request.is_some()
+                || self.crawler_waker_ready()
         };
         if wake_now {
             waker();
