@@ -92,7 +92,7 @@ impl State {
         if let Some(worker) = &self.reading_persistence
             && worker.generation() == self.persistence_generation
             && !self.reading_persistence_stop_pending
-            && self.persistence_state != super::PersistenceState::Unavailable
+            && self.persistence_state == super::PersistenceState::Ready
             && let Some(update) = pending_update.as_mut()
         {
             match worker.try_set(

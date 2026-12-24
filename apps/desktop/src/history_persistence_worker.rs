@@ -194,8 +194,13 @@ fn run_worker(
     let mut persistence = match HistoryPersistence::open(path) {
         Ok(persistence) => persistence,
         Err(error) => {
-            send_event(&event_sender, &notify, Event::Error(format_error(error)));
-            terminated.store(true, Ordering::Release);
+            drop(command_receiver);
+            send_terminal_event(
+                &event_sender,
+                &notify,
+                &terminated,
+                Event::Error(format_error(error)),
+            );
             return;
         }
     };
@@ -235,8 +240,9 @@ fn run_worker(
                 Err(error) => send_event(&event_sender, &notify, Event::Error(format_error(error))),
             },
             Command::Stop => {
-                send_event(&event_sender, &notify, Event::Stopped);
-                terminated.store(true, Ordering::Release);
+                drop(persistence);
+                drop(command_receiver);
+                send_terminal_event(&event_sender, &notify, &terminated, Event::Stopped);
                 return;
             }
         }
@@ -253,6 +259,19 @@ fn map_send_error(error: TrySendError<Command>) -> SendError {
 
 fn send_event(sender: &mpsc::Sender<Event>, notify: &Notify, event: Event) {
     if sender.send(event).is_ok() {
+        notify();
+    }
+}
+
+fn send_terminal_event(
+    sender: &mpsc::Sender<Event>,
+    notify: &Notify,
+    terminated: &AtomicBool,
+    event: Event,
+) {
+    let sent = sender.send(event).is_ok();
+    terminated.store(true, Ordering::Release);
+    if sent {
         notify();
     }
 }

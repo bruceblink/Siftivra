@@ -163,6 +163,10 @@ fn worker_hydrates_and_writes_same_article_key_in_multiple_endpoint_scopes() {
 
     let mut state = State {
         reading_scope: second_endpoint_scope.clone(),
+        persistence_state: PersistenceState::Ready,
+        persistence_path: Some(database.path.clone()),
+        reading_persistence_ready: true,
+        history_persistence_ready: true,
         reading_persistence: Some(reading_persistence_worker::spawn(
             database.path.clone(),
             local_scope.clone(),
@@ -177,6 +181,7 @@ fn worker_hydrates_and_writes_same_article_key_in_multiple_endpoint_scopes() {
     for _ in 0..200 {
         state.poll_reading_persistence();
         if !state.reading_hydration_pending
+            && state.reading_pending_updates.is_empty()
             && state.reading_status("shared-article") == ReadingStatus::Read
         {
             break;
@@ -237,6 +242,10 @@ fn hydration_does_not_override_a_pre_ready_user_update() {
             .unwrap();
     }
     let mut state = State {
+        persistence_state: PersistenceState::Ready,
+        persistence_path: Some(database.path.clone()),
+        reading_persistence_ready: true,
+        history_persistence_ready: true,
         reading_persistence: Some(reading_persistence_worker::spawn(
             database.path.clone(),
             reading_scope("desktop"),
@@ -250,7 +259,7 @@ fn hydration_does_not_override_a_pre_ready_user_update() {
 
     for _ in 0..200 {
         state.poll_reading_persistence();
-        if !state.reading_hydration_pending {
+        if !state.reading_hydration_pending && state.reading_pending_updates.is_empty() {
             break;
         }
         thread::sleep(Duration::from_millis(1));
@@ -259,6 +268,7 @@ fn hydration_does_not_override_a_pre_ready_user_update() {
         state.reading_status("article-existing"),
         ReadingStatus::Read
     );
+    assert!(state.reading_pending_updates.is_empty());
 }
 
 #[test]
@@ -574,3 +584,7 @@ fn event_name(event: &Event) -> &'static str {
         Event::Error(_) => "error",
     }
 }
+
+#[cfg(test)]
+#[path = "reading_persistence_terminal_tests.rs"]
+mod terminal_tests;

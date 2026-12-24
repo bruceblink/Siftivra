@@ -167,24 +167,27 @@ fn run_worker(
     let mut persistence = match ReadingPersistence::open_for_profile(path, &scope) {
         Ok(persistence) => persistence,
         Err(error) => {
-            send_event(
+            drop(command_receiver);
+            send_terminal_event(
                 &event_sender,
                 &notify,
+                &terminated,
                 Event::Error(format_storage_error(error)),
             );
-            terminated.store(true, Ordering::Release);
             return;
         }
     };
     match persistence.hydrate_all_nodes(&scope) {
         Ok(records) => send_event(&event_sender, &notify, Event::Hydrated(records)),
         Err(error) => {
-            send_event(
+            drop(persistence);
+            drop(command_receiver);
+            send_terminal_event(
                 &event_sender,
                 &notify,
+                &terminated,
                 Event::Error(format_storage_error(error)),
             );
-            terminated.store(true, Ordering::Release);
             return;
         }
     }
@@ -201,21 +204,24 @@ fn run_worker(
             } => match persistence.set_for_scope(&scope, &article_key, status, updated_at_ms) {
                 Ok(()) => send_event(&event_sender, &notify, Event::WriteApplied { mutation_id }),
                 Err(error) => {
-                    send_event(
+                    drop(persistence);
+                    drop(command_receiver);
+                    send_terminal_event(
                         &event_sender,
                         &notify,
+                        &terminated,
                         Event::WriteFailed {
                             mutation_id,
                             error: format_storage_error(error),
                         },
                     );
-                    terminated.store(true, Ordering::Release);
                     return;
                 }
             },
             Command::Stop => {
-                send_event(&event_sender, &notify, Event::Stopped);
-                terminated.store(true, Ordering::Release);
+                drop(persistence);
+                drop(command_receiver);
+                send_terminal_event(&event_sender, &notify, &terminated, Event::Stopped);
                 return;
             }
         }
@@ -232,6 +238,19 @@ fn map_send_error(error: TrySendError<Command>) -> SendError {
 
 fn send_event(sender: &mpsc::Sender<Event>, notify: &Notify, event: Event) {
     if sender.send(event).is_ok() {
+        notify();
+    }
+}
+
+fn send_terminal_event(
+    sender: &mpsc::Sender<Event>,
+    notify: &Notify,
+    terminated: &AtomicBool,
+    event: Event,
+) {
+    let sent = sender.send(event).is_ok();
+    terminated.store(true, Ordering::Release);
+    if sent {
         notify();
     }
 }

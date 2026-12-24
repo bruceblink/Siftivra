@@ -148,7 +148,7 @@ impl State {
             let Some(worker) = self.reading_persistence.as_ref().filter(|worker| {
                 worker.generation() == self.persistence_generation
                     && !self.reading_persistence_stop_pending
-                    && self.persistence_state != PersistenceState::Unavailable
+                    && self.persistence_state == PersistenceState::Ready
             }) else {
                 return false;
             };
@@ -214,6 +214,7 @@ impl State {
             && self.history_persistence_ready
         {
             self.persistence_state = PersistenceState::Ready;
+            self.queue_pending_reading_updates();
         }
     }
 

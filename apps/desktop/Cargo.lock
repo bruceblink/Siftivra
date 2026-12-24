@@ -1575,6 +1575,7 @@ dependencies = [
  "keyring",
  "ring",
  "rune",
+ "rusqlite",
  "serde_json",
  "siftivra-api",
  "siftivra-contract",
