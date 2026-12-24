@@ -1513,3 +1513,9 @@ macOS `27.2.1` ARM64、Rust `1.100.1` 上，根工作区和桌面格式检查、
 macOS `27.2.1` ARM64、Rust `1.100.1` 上，桌面格式检查、全目标检查、严格 Clippy、构建和串行测试通过，桌面测试为 `266/266`。`cargo fmt --all -- --check` 和 `git diff --check` 通过。此次改动只新增桌面测试，因此新增测试后没有重跑 workspace check、build 和 test。完整验证日志 SHA-256 为 `0db8e7cb1afd2fd7eedf443990cdccd321224dfe1cb6b774b8cedfc95b231124`，定向日志 SHA-256 为 `6d9970af506c617c1610dc65ae648b562f99c024f57be2d872c9714981cd8764`。日志位于 `/tmp/siftivra-clock-rollback-reviewed.VBCBUG/`。
 
 本节只记录这一项 History 缓存时钟回退行为。其他缓存和阅读状态的时钟语义，以及完整 S2，仍未全部验收。真实服务、原生 UI 和 CI 不适用于本项测试，也未作为通过证据。
+
+## 2026-12-24 来源目录单源刷新与空结果重试
+
+测试提交 `05e61404582f6597ebef188259d84f8c19abd912` 扩展了本地 HTTP 回环测试。`discovered_directory_survives_single_source_refresh_and_empty_retry` 先发现来源目录，再执行全部来源刷新、非空单来源刷新、合法空结果和同一来源重试。测试确认单来源刷新后目录、来源名称和选择保持不变，并检查三次单来源 POST 都使用 `rust-blog`。服务切换隔离由 `a_different_endpoint_cannot_reuse_discovered_names_or_sources` 和 `a_changed_endpoint_does_not_send_an_old_explicit_source_id` 覆盖。第二服务没有复用第一服务的来源名称或目录 ID，也没有收到第一服务独有的显式来源 ID。本次没有修改运行时代码。
+
+macOS `27.2.1` ARM64、Rust `1.100.1` 上，来源目录测试组通过 `9/9`，桌面串行测试通过 `266/266`。根工作区与桌面的格式、全目标检查、严格 Clippy、构建和串行测试均通过，`git diff --check` 通过。完整验证日志 SHA-256 为 `a2ce2c6d1ab1d49ddafb0da5bc079159d8a820be5f0f4d0551956c12ae2a0e5c`，位于 `/tmp/siftivra-source-directory-reviewed.pqjlWQ/validation.log`。测试只使用本地 mock，没有访问真实服务。本次未新增原生窗口验收。代码提交已推送至 `origin/main`，完整 S2 仍未验收。
