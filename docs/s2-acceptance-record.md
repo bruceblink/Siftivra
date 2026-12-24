@@ -1372,3 +1372,27 @@ API 格式与严格 Clippy 通过，API 全套测试为 `108/108`。另将全部
 正式软件离屏矩阵均通过，且均绑定 `app_commit=59367d6d501f0104d221cc6b974998b2893348df`、`native=NOT_RUN`。U3 工作区、主题与尺寸矩阵为 `50/50`，manifest SHA-256 为 `8ef4caf99bd02632ef7a83f69a6bfc3440c77207f93b0bf61371493f614a2eb6`。U4 detail 为 `4/4`，manifest SHA-256 为 `40ebc7ba3360347bea9e25768522283eaf6f9d2af543da56139231f1fc3e5e79`。U3 mixed 为 `4/4`，manifest SHA-256 为 `77d3038af1f8a662cbb5a3b6271d34d8a04b6f17bb8d396d4da5fd3c025e10a1`。文件分别位于 `/tmp/siftivra-s2-history-search.mSO9VqU1/final-visual-u3/`、`final-visual-u4/` 和 `final-visual-mixed/`。矩阵只证明指定离屏场景；最终候选原生窗口尚未验收。
 
 最终 History 修复提交 `59367d6d501f0104d221cc6b974998b2893348df` 已推送到 `origin/main`，远端分支返回相同 SHA。以上结果只关闭所列的来源请求矩阵、History 缓存序列化、缓存删除范围和搜索结果逐条校验切片。完整 S2、U5 和 U6 仍未完成。
+
+## 2026-12-24 History 日期规范与时钟回退
+
+`16af0901c8807ae81f991b6e0f2ff8c95dc96ac7` 补充缓存时钟回退和阅读操作存储回归。Siftivra core 全套测试为 `30/30`，storage 全套测试为 `65/65`。时钟向后跳过大于允许的未来偏差时，已保存缓存仍保留，分类为 `Invalid` 并提示重新加载。时间回到快照时间之前 `60,000 ms` 的容许边界后，快照分类恢复为 `Fresh`；向前超过 7 天后分类为 `Stale`。本次变更限于回归测试。
+
+同一项 SQLite 回归使用临时数据库记录 `Saved@1900 ms`、`Read@1800 ms`、`Hidden@1700 ms`。数据库关闭重开后，当前范围保留最后一次 `Hidden` 操作和原始更新时间，邻近节点中同 ID 的 `Read@1750 ms` 保持不变。工作区格式、全目标检查、严格 Clippy、build 和锁定串行测试通过，顶层测试为 `389/389`。该计数不含一个嵌套恢复 helper。提交 `16af0901c8807ae81f991b6e0f2ff8c95dc96ac7` 已推送并读取远端 SHA。
+
+`d49850707cb7f18f29a306a8ae2710b8d5bf5485` 修复了 History 中数字发布时间按毫秒契约处理的问题。固定 LatestNews revision 的文章搜索响应以 Unix 毫秒整数提供数字 `publishedAt`。此前桌面将整数转成通用 Feed 时间字符串后，再由通用排序规则推测秒或毫秒，早于阈值的规范毫秒值会被错误地视为秒。现在 History 搜索和事件行在转换为 Feed 行时按毫秒显示。RFC3339 及数字字符串继续按照 LatestNews 时间归一化规则转换为 UTC 秒或毫秒。缺失和无法显示的日期显示 `unknown`，超过四位年份显示范围的有效毫秒值保留原数字文本供排序使用。
+
+固定 LatestNews TypeScript 时间归一化 oracle 结果 SHA-256 为 `3dcc5e726a05681f21440a4c9bbe4c659c616a389c6aee05d905195962d323eb`。其中 `newest-millis` 为 `2026-05-28T20:26:40.123Z`，`later-rfc3339` 为 `1973-01-01T00:00:00Z`，`raw-early-millis` 为 `1972-01-01T00:00:00Z`，并按此顺序排列。真实 Ureq 客户端通过本地 Docker HTTP 服务加载合成文章。History 搜索行顺序结果 SHA-256 为 `b2d06c803e33bfa033a40f2ab74e5e8e5b4b9a788fc62d063d38cd3ac308d9de`。选中文章后实际加载注册事件，文章详情和事件行均显示 UTC 时间。事件详情结构树 SHA-256 为 `b7d078199666ba1a388344edd4dd9472532954dd0611d02eb7716be030fa0bae`，事件行结果 SHA-256 为 `cdf314a0f583e9b2778854125928ce7d75dbef9ed8264d04d27b6cbae496363f`。
+
+日期修复提交 `d49850707cb7f18f29a306a8ae2710b8d5bf5485` 的桌面格式、全目标检查、严格 Clippy、build 和锁定串行测试通过，桌面测试为 `245/245`。Python visual 为 `53/53`，token audit 扫描 `62` 个非注册表 Rust 文件并通过。U4 detail 离屏矩阵通过 `4/4`，manifest SHA-256 为 `bd7846ad30f5a27181a1bb91eb4e8f8261ea1e7a602e76a3288366ccea1096e4`。该提交已推送并读取远端 SHA。上述日期和时钟检查使用本地合成响应与临时 SQLite，没有访问真实来源。macOS 锁屏期间没有进行真实窗口验收。
+
+`87b28434708cb93d7c020cce3ead101bec0936b0` 为远端桌面请求增加了全局 `2` 个在途工作线程上限。界面仍可向调度器提交新的远端操作。达到上限时只保留最新的待处理操作。用户切换工作区后，已不适用的待处理操作会被丢弃；已取消线程会继续占用其实际资源槽位，直到请求真正退出。线程异常退出时会释放槽位并唤醒界面。该实现复用现有请求编号和响应 fencing，旧结果仍不能写入当前界面。
+
+修复前的实际桌面 Ureq 回环回放使用本地 `nginx:1.31.9-alpine` 慢响应。快速连续执行 History 搜索时，基线发出 `initial`、`second`、`third`、`latest` 四个请求，最大并发为 `4`；界面最后仍显示最新文章。基线回放摘要 SHA-256 为 `1badfdc8efb0a0486ea85ea3dfc179e4d1672b69739d67d21baaffd786ce502f`。候选只发出 `initial`、`second`、`latest` 三个请求，最大并发为 `2`；`third` 在发出前被更新查询替代，界面最终显示 `item-latest`。候选摘要 SHA-256 为 `b215f3eb5147d1d65df8b158aef3804d2213763a9ff4da746130766f319018a1`。
+
+跨工作区回放先搜索 History 首屏 `eventstart`，选择该文章后请求注册事件第一页。随后启动来源发现并排队 Feed 批量请求，再返回 History 并发起 `latest` 搜索。修复前基线发出 `eventstart`、`loopback-event`、`sources`、`batch`、`latest` 五个请求，最大并发为 `4`；界面最终显示最新 History 行。候选发出 `eventstart`、`loopback-event`、`sources`、`latest` 四个请求，最大并发为 `2`。返回 History 后，未开始的 Feed 批量请求被取消，`latest` History 搜索在槽位释放后启动；界面最终显示 `item-latest`。candidate cross 结果 SHA-256 为 `fd5ebaee15b5ddb07087e5b3bff71bf21927ff206e14186a76b3ee7135104b59`。
+
+两个 loopback 的每个实际 HTTP 响应均返回 `200`。Compose 容器、网络和 `127.0.0.1:61016` 监听端口在各次回放后均已清理。候选 rapid 结果 JSON SHA-256 为 `b215f3eb5147d1d65df8b158aef3804d2213763a9ff4da746130766f319018a1`，cross 结果 JSON SHA-256 为 `fd5ebaee15b5ddb07087e5b3bff71bf21927ff206e14186a76b3ee7135104b59`。主会话对候选的独立 HTTP 日志 SHA-256 分别为 rapid `d812ed77701bbc14a8380079b0cd3496a3bd43966f475329af46f6848eb2c922` 和 cross `ee23b69fd6462499b4266930ecccd40f7df061b84bf665c06af9ac7d989fbf8f`。候选输入、应用和日志位于 `/tmp/siftivra-remote-worker-harness/`，基线和主会话回放位于 `/tmp/siftivra-s2-remote-bound.d8c7t0Ji/`。
+
+提交 `87b28434708cb93d7c020cce3ead101bec0936b0` 的直接父提交为 `27632f7`。本切片九个文件的候选内容摘要为 `d3e178b6aec1b71162643794628a7d3e9c99f2bcc8b9bf4a9f32ee9f780241fb`。桌面格式、全目标检查、严格 Clippy、锁定构建和串行测试通过，desktop 为 `250/250`，其中包括三个 barrier 测试。三项测试分别验证并发上限与最新待处理请求、切换工作区时取消待处理请求，以及工作线程异常退出后的槽位释放和界面唤醒。网络检查仅访问回环测试服务。
+
+提交 `87b28434708cb93d7c020cce3ead101bec0936b0` 的正式软件离屏矩阵均通过，且均绑定该 `app_commit` 与 `native=NOT_RUN`。U3 工作区、主题与尺寸矩阵为 `50/50`，manifest SHA-256 为 `5a8c065618cd47774d6190b77abfbfbfae83834c0d42d1366f87e634272c1219`。候选程序 SHA-256 为 `d52273d9c1822e9d45b6faf90c1035cb2c93ae0900746ea7f93d28d0f9de46a7`。U4 detail 为 `4/4`，manifest SHA-256 为 `d25b06cc2e67f8bb45cb2f8fd0a207d6fb8119e94677fbf8d6fafcb8365892b6`。U3 mixed 为 `4/4`，manifest SHA-256 为 `881be5f283a57cd3924d18df3959780cfa674b47facae82af0c18ca8d9035da6`。远端 `origin/main` 返回相同 SHA，本地和远端分叉计数为 `0 0`。矩阵记录位于 `/tmp/siftivra-s2-remote-bound.d8c7t0Ji/bounds-u3/`、`bounds-u4/` 和 `bounds-mixed/`。这些矩阵只验证指定软件场景，原生验收仍未执行。
