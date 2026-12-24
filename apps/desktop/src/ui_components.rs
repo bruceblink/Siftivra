@@ -49,13 +49,23 @@ pub(super) fn source_button(source: &SourceOption, state: &State, theme: ThemeTo
         .radius(7.0)
         .fill(if selected { theme.selected } else { theme.card })
         .on_press(move |state: &mut State| state.selected_source = source_id.clone())
-        .child(icon(&icons::NEWSPAPER, 14.0).color(theme.accent))
+        .child(icon(&icons::NEWSPAPER, 14.0).color(if theme.dark {
+            theme.accent
+        } else if selected {
+            theme.focus
+        } else {
+            theme.text_secondary
+        }))
         .child(
             text(bounded_display_label(
                 &source.name,
                 SOURCE_BUTTON_DISPLAY_CHARS,
             ))
-            .font(SOURCE_STYLE)
+            .font(if selected && !theme.dark {
+                TextStyle::new(13.0, 600.0)
+            } else {
+                SOURCE_STYLE
+            })
             .color(text_color)
             .shrink()
             .min_w(0.0)
@@ -97,10 +107,18 @@ pub(super) fn workspace_nav_button(
         .center_y()
         .radius(7.0)
         .fill(if active { theme.selected } else { theme.card })
-        .child(icon(icon_asset, 16.0).color(theme.text_secondary))
+        .child(icon(icon_asset, 16.0).color(if active && !theme.dark {
+            theme.focus
+        } else {
+            theme.text_secondary
+        }))
         .child(
             text(display_label)
-                .font(NAV_STYLE)
+                .font(if active && !theme.dark {
+                    TextStyle::new(13.0, 600.0)
+                } else {
+                    NAV_STYLE
+                })
                 .color(text_color)
                 .min_w(0.0)
                 .wrap_anywhere(),

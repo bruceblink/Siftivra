@@ -24,7 +24,7 @@ pub(crate) enum NoticeTone {
 /// Returns the shared inspector surface for an article, event or summary.
 pub(crate) fn inspector_card(key: impl Into<String>, theme: ThemeTokens) -> El {
     let key = key.into();
-    col()
+    let card = col()
         .key(key)
         .w_full()
         .min_w(0.0)
@@ -32,9 +32,18 @@ pub(crate) fn inspector_card(key: impl Into<String>, theme: ThemeTokens) -> El {
         .px(if theme.dark { theme.spacing.lg } else { 0.0 })
         .py(theme.spacing.lg)
         .gap(theme.spacing.sm)
-        .radius(theme.radius.surface)
+        .radius(if theme.dark {
+            theme.radius.surface
+        } else {
+            0.0
+        })
         .border(1.0, theme.card_border)
-        .fill(theme.card)
+        .fill(theme.card);
+    if theme.dark {
+        card
+    } else {
+        card.border_sides([1.0, 0.0, 0.0, 0.0], theme.separator)
+    }
 }
 
 /// Builds an inspector action with the same size, border and focus states.

@@ -151,33 +151,34 @@ impl ThemeTokens {
                     oklcha(0.230805, 0.010112, 268.242, 1.0),
                 )
             } else {
+                let paper = oklcha(0.975, 0.003, 265.0, 1.0);
                 (
-                    base.bg,
-                    base.bg,
-                    base.bg,
+                    paper,
+                    paper,
+                    paper,
                     base.text,
                     base.text_secondary,
-                    oklcha(0.948445, 0.004566, 258.324_95, 1.0),
-                    base.bg,
-                    base.bg,
-                    base.bg,
+                    oklcha(0.89, 0.008, 260.0, 1.0),
+                    paper,
+                    paper,
+                    paper,
                 )
             };
         let control_border = if dark {
             separator
         } else {
-            oklcha(0.617, 0.018, 259.190_92, 1.0)
+            oklcha(0.627, 0.018, 259.190_92, 1.0)
         };
         let accent = if dark {
             oklcha(0.692303, 0.068296, 260.677, 1.0)
         } else {
-            oklcha(0.540766, 0.140126, 255.185, 1.0)
+            oklcha(0.50, 0.13, 255.185, 1.0)
         };
         let accent_text = if dark { bg } else { oklcha(1.0, 0.0, 0.0, 1.0) };
         let selected = if dark {
             oklcha(0.339271, 0.023180, 274.901, 1.0)
         } else {
-            oklcha(0.93, 0.035, 256.0, 1.0)
+            oklcha(0.949, 0.015, 256.0, 1.0)
         };
         let focus = if dark {
             oklcha(0.752054, 0.094462, 272.510, 1.0)
@@ -215,7 +216,11 @@ impl ThemeTokens {
             indicator: base.indicator,
             knob: base.knob,
             hover: base.hover,
-            press: base.press,
+            press: if dark {
+                base.press
+            } else {
+                oklcha(0.2, 0.01, 265.0, 0.08)
+            },
             shadow: base.shadow,
             shadow_soft: base.shadow_soft,
             edge: base.edge,
@@ -314,7 +319,7 @@ mod tests {
     fn light_surface_ramp_softens_planes_and_keeps_text_and_controls_readable() {
         let tokens = ThemeTokens::for_mode(Appearance::Light);
 
-        assert_eq!(tokens.bg, oklcha(0.958, 0.004, 265.0, 1.0));
+        assert_eq!(tokens.bg, oklcha(0.975, 0.003, 265.0, 1.0));
         assert_eq!(tokens.card, tokens.bg);
         assert_eq!(tokens.card_border, tokens.bg);
         assert_eq!(tokens.sidebar, tokens.bg);
@@ -356,8 +361,41 @@ mod tests {
             assert!(contrast_ratio(tokens.text, surface) >= 4.5);
             assert!(contrast_ratio(tokens.text_secondary, surface) >= 4.5);
             assert!(contrast_ratio(tokens.control_border, surface) >= 3.0);
-            assert!(contrast_ratio(tokens.control_border, surface) <= 3.3);
+            assert!(contrast_ratio(tokens.control_border, surface) <= 3.35);
             assert!(contrast_ratio(tokens.focus, surface) >= 3.0);
+        }
+    }
+
+    #[test]
+    fn light_hierarchy_keeps_selection_and_controls_readable() {
+        let tokens = ThemeTokens::for_mode(Appearance::Light);
+
+        // Structural lines separate adjacent regions without resembling controls.
+        let divider_contrast = contrast_ratio(tokens.separator, tokens.bg);
+        assert!((1.15..=1.5).contains(&divider_contrast));
+        let selection_contrast = contrast_ratio(tokens.selected, tokens.bg);
+        assert!((1.07..=1.09).contains(&selection_contrast));
+
+        for surface in [tokens.bg, tokens.selected] {
+            assert!(contrast_ratio(tokens.text, surface) >= 4.5);
+            assert!(contrast_ratio(tokens.text_secondary, surface) >= 4.5);
+            assert!(contrast_ratio(tokens.accent, surface) >= 4.5);
+            assert!(contrast_ratio(tokens.focus, surface) >= 3.0);
+            assert!(contrast_ratio(tokens.control_border, surface) >= 3.0);
+        }
+        for overlay in [tokens.hover, tokens.press] {
+            let surface = composite(overlay, tokens.bg);
+            assert!(contrast_ratio(tokens.control_border, surface) >= 3.0);
+            assert!(contrast_ratio(tokens.text, surface) >= 4.5);
+        }
+    }
+
+    fn composite(overlay: Color, background: Color) -> Color {
+        Color {
+            r: overlay.r * overlay.a + background.r * (1.0 - overlay.a),
+            g: overlay.g * overlay.a + background.g * (1.0 - overlay.a),
+            b: overlay.b * overlay.a + background.b * (1.0 - overlay.a),
+            a: 1.0,
         }
     }
 

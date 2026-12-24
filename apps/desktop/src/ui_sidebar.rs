@@ -280,12 +280,20 @@ fn all_sources_button(state: &State, theme: ThemeTokens) -> El {
         .on_press(|state: &mut State| state.selected_source = ALL_SOURCES.to_owned())
         .child(
             icon(&icons::NEWSPAPER, 15.0)
-                .color(theme.text_secondary)
+                .color(if selected && !theme.dark {
+                    theme.focus
+                } else {
+                    theme.text_secondary
+                })
                 .a11y_hidden(),
         )
         .child(
             text("All sources")
-                .font(SIDEBAR_BODY_STYLE)
+                .font(if selected && !theme.dark {
+                    TextStyle::new(13.0, 600.0)
+                } else {
+                    SIDEBAR_BODY_STYLE
+                })
                 .color(theme.text)
                 .shrink()
                 .min_w(0.0)
