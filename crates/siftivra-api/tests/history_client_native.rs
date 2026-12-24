@@ -83,13 +83,14 @@ fn native_history_client_hides_query_and_response_body_on_non_success() {
     assert!(matches!(
         error,
         HistoryClientError::Decode(DecodeError::UnexpectedStatus {
-            request_id: RequestId { .. },
+            request_id,
             status: 503,
-        })
+        }) if request_id == RequestId::new(203)
     ));
-    assert_eq!(error.to_string(), "history response validation failed");
+    assert_eq!(error.to_string(), "history service returned HTTP 503");
     assert!(!error.to_string().contains("private"));
     assert!(!error.to_string().contains("sensitive"));
+    assert!(!error.to_string().contains(base_url));
     fixture.wait_until_accepted();
     fixture.join();
 }

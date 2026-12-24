@@ -39,6 +39,9 @@ impl fmt::Display for HistoryClientError {
         match self {
             Self::Request(error) => write!(formatter, "history request rejected: {error}"),
             Self::Transport(_) => formatter.write_str("history transport request failed"),
+            Self::Decode(DecodeError::UnexpectedStatus { status, .. }) => {
+                write!(formatter, "history service returned HTTP {status}")
+            }
             Self::Decode(_) => formatter.write_str("history response validation failed"),
         }
     }

@@ -199,11 +199,34 @@ fn client_keeps_transport_and_decode_errors_structured_without_input_text() {
     assert!(matches!(
         error,
         HistoryClientError::Decode(DecodeError::UnexpectedStatus {
-            request_id: RequestId { .. },
+            request_id,
             status: 503,
-        })
+        }) if request_id == RequestId::new(9)
     ));
-    assert_eq!(error.to_string(), "history response validation failed");
+    assert_eq!(error.to_string(), "history service returned HTTP 503");
+}
+
+#[test]
+fn client_event_page_reports_non_success_without_exposing_request_or_response() {
+    let transport = RecordingTransport::new(response(19, 429, b"sensitive response body"));
+    let mut client = HistoryClient::new("https://news.example.test", transport).unwrap();
+    let request = ArticleEventRequest {
+        event_id: "private-event".into(),
+        after: Some("private-cursor".into()),
+        expected_identity: None,
+    };
+    let error = client.event_page(RequestId::new(19), &request).unwrap_err();
+    assert!(matches!(
+        error,
+        HistoryClientError::Decode(DecodeError::UnexpectedStatus { request_id, status: 429 })
+            if request_id == RequestId::new(19)
+    ));
+    let message = error.to_string();
+    assert_eq!(message, "history service returned HTTP 429");
+    assert!(!message.contains("private"));
+    assert!(!message.contains("sensitive"));
+    assert!(!message.contains("news.example.test"));
+    assert_eq!(client.transport_mut().requests.len(), 1);
 }
 
 #[test]
@@ -225,6 +248,7 @@ fn client_propagates_history_contract_and_old_cursor_errors() {
             ..
         })
     ));
+    assert_eq!(error.to_string(), "history response validation failed");
 
     let transport = RecordingTransport::new(response(
         13,
