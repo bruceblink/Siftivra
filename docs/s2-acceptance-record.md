@@ -1276,3 +1276,19 @@ S2 窗口回归在同一轮包含进入空 History、同一 article ID 的 Feed/
 相同桌面候选的离屏前后对照在宽窗 `1920×1080` 和紧凑窗 `960×640` 执行。每个候选各有四组结果，结构树无 warnings。基线结果 SHA-256 为 `a35998d4ce3674ff307f7b780891cdedc95c8af33d1ccf4d635f4701e1bada90`，修复后结果 SHA-256 为 `63d0167adcdc3bff435b641c514e8de10fc3302467923181f8a5ecc3b00506d3`。完整代码候选绑定 U3 `50/50`，manifest SHA-256 为 `1e91549776f0b74cd2312d4f2c39c634b54914c4279ae8ddbe8e78a06ad7df3c`；U4 `4/4`，manifest SHA-256 为 `9f2e078a999c925503eca2a21f79ada7c1b2a4b26d851feb4c3d48bc262248d7`。两份离屏 manifest 的 native 字段均为 `NOT_RUN`。上述原生窗口交互有独立的 Computer Use 证据，不修改 manifest 的状态。
 
 复跑代码质量检查使用本记录开头所列根工作区、桌面和视觉命令。离屏差异可以使用本机验收目录中的 `verify-workspace-offscreen.py` 和默认离线文章样本复查。该离屏脚本不访问 HTTP。目录为 `/var/folders/w4/9yt8jwwd0_55l5fcs1j14hc80000gn/T/siftivra-workspace-scope-7bweri2q/`。需要独立回退桌面隔离可以运行 `git revert e841bfc1955164e2a7e507cb0ee190f4390dbf5f`，需要独立回退 History 行范围验证可以运行 `git revert 14b3c01d04e8a3e7b7a4b6a66c6a52a902dae704`。本节只记录以上 History 范围，不代表 S2、U5 或 U6 整体完成。其他系统及辅助技术检查仍需单独验收。
+
+## 2026-12-24 History 多来源归属与 since 时间单位
+
+两个实现提交已推送至 `origin/main`。`19bbcc93130ab9dd623e3bfa98c772eb32391cfa` 让 History 搜索文章和注册事件文章保留响应中的全部已验证来源。之前，同一文章属于两个来源时，映射只留下第一个来源，用户按第二个来源筛选会漏掉文章。修复后，侧栏和详情显示完整来源，第二来源也能筛选出共享文章。两项回归测试在修复前复现问题，修复后通过。该映射也用于已保存搜索结果的恢复。
+
+`a8177828b876edd543ad8b9791b45d6473e8b6f7` 修复 `since` 请求中的时间单位。固定 LatestNews 代码把小于 `100000000000` 的数值解释为秒。Siftivra 原来将所有已归一化毫秒值都作为数字发送，因此早期时间会被服务再次按秒放大。History GET、SourceItems GET 和 SourceBatch POST 现在对小于该分界的时间发送带毫秒精度的 UTC 日期字符串。分界值及更大的时间继续发送整数毫秒。响应回显仍使用规范化后的整数毫秒核验。归一化结果若截断为 `0` 毫秒则拒绝。日期、正数秒、毫秒输入和响应 echo 语义得到保留。
+
+独立 oracle 从只读固定 LatestNews revision `de296df70c427be159539793e03f533a9208a96a` 读取 `shared/article-time.ts`，并将解析函数用于三种请求构建器实际生成的 wire 值。`14` 组输入乘以 History GET、SourceItems GET 和 SourceBatch POST，共 `42/42` 匹配。输入覆盖 `1` 毫秒、早期日期、分界值前后、现代带时区日期、正数秒和截断为零的亚毫秒值。修复前同一 oracle 检出 `21/42` 项不匹配。上游解析器 SHA-256 为 `696eec0d41c0188a630673905a10ac77a276b4dd49c1dd19f6097768e8168e0f`。最终结果 SHA-256 为 `a05ec0f68aaf520a856789ab099e0cceb072e7cfd9e2a76ddf4b29c59c0c5f57`。该检查运行固定解析函数，不代表运行了上游完整 Vitest 套件。本轮没有访问真实 LatestNews 服务。
+
+完整代码候选桌面程序 SHA-256 为 `dcbe20fe4936cd37ddbb0ca527a71d7e8fbf6571bcb22f923d91d2d620e1b936`。环境为 macOS `27.2.1`（build `26B131`）ARM64、Rust `1.100.1`、Node `24.22.2` 和固定 Rune revision `32ca207562f0f043d00773373f914f389ac7dc34`。根工作区格式、全目标检查、严格 Clippy、构建和串行测试均通过，测试为 `358/358`，其中 contract `67/67`、API `89/89`。桌面格式、全目标检查、严格 Clippy、构建和串行测试均通过，测试为 `228/228`。视觉 Python 测试为 `53/53`。UI token 审核扫描 `59` 个非注册表 Rust 文件并通过。没有依赖或 Cargo.lock 改动。
+
+History 来源归属原生验收绑定桌面提交 `19bbcc9` 的程序 SHA-256 `745a0a3b7d566f2f5ee479a756be057add1e84685f752b5d9bcd0b69bd6c09d0`，使用 SessionOnly 阅读状态和深色主题。macOS 实机基线在第二来源筛选时只显示该来源独有文章。修复候选列表行和文章详情均显示 `alpha-feed`、`beta-feed`，按第二来源筛选后仍显示共享文章。注册事件详情显示共享文章标题。原生界面没有显示注册事件行的来源字段，该映射由桌面回归测试核验。原生请求日志记录基线与修复候选合计三次请求，包含一条基线搜索、候选 History 搜索和候选事件详情。SHA-256 为 `24dad443ac8a5c2a5c54fb6d8486291b6febc5d40531b776993a5996a438a306`。mock 使用 ARM64 `nginx:1.31.9-alpine`，镜像摘要为 `sha256:fb4658584bd9a916ffb6f6e365f97c25cfdb2923801f551ea08356e695f14ff7`，只监听 `127.0.0.1:61010`。离屏前后对照在暗色宽窗和浅色紧凑窗执行，共 `4/4`，无 Rune warnings。结果 SHA-256 为 `550c95cf70b4c074148e9f26ec7cfcd6d63975865167a1f0c56b012669ab0de9`。四次离屏请求日志 SHA-256 为 `bb8d165526ca6d1d90b46801e041a5cc857126e52826ea8ff140971264b6e228`。本轮结束时，两个应用实例已退出，mock 容器和网络已删除，本地端口已关闭。`a817782` 合并后的程序没有进行 Computer Use 验收。
+
+合并候选绑定 U3 `50/50`，manifest SHA-256 为 `3374345def1177b930c002f33cc8b8832f6c3828e51a22b44aa921d05b120ce6`；U4 `4/4`，manifest SHA-256 为 `13d66f40e6d04361a160c16d278dd09c65394d7688cbb2e7a472a53cecf2a0c4`。两份离屏 manifest 的 `native` 字段均为 `NOT_RUN`。这些结果只表示对应离屏矩阵通过。
+
+实现和请求 oracle 脚本位于本地验收目录 `/var/folders/w4/9yt8jwwd0_55l5fcs1j14hc80000gn/T/siftivra-history-coverage-rnu9hxqj/`。`verify-since.mjs` 和 `since-probe.rs` 复查时间单位。`verify-source-attribution.py` 对照多来源离屏结果。两个实现提交可分别用 `git revert 19bbcc93130ab9dd623e3bfa98c772eb32391cfa` 和 `git revert a8177828b876edd543ad8b9791b45d6473e8b6f7` 回退。本节仅记录多来源映射与 `since` 请求时间单位的实现和本地证据。完整 S2、U5 和 U6 验收继续单独跟踪。
