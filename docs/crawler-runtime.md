@@ -19,6 +19,14 @@
 
 `registry_mut` 用于显式 revoke、block 或 opt-out。`start` 和 `finish` 都重新核验 registry；策略撤销后，新任务和旧 lease 写回都会失败，旧状态保持不变。
 
+## 注入 GET 请求与单源 mock 验证
+
+`CrawlerGet` 定义只读 GET 请求入口。`CrawlerRuntime::from_registry_with_getter` 仍先要求 `SourceRegistry` 验证来源已批准、未过期、端点启用且用户已显式 opt-in。请求实现只接收 scheduler 提供的 `CrawlerEndpoint`、请求 ID 和条件请求头，不接收原始 URL、HTTP 方法或凭据。默认 `from_registry` 继续使用原生 `CrawlerTransport`。
+
+返回的 `CrawlerHttpResponse` 继续经过 scheduler 和 crawler policy 检查。解析入口再次检查响应体和条目上限。mock 只在本地测试中使用，测试不得打开 socket。
+
+桌面单源测试用合成 RSS 响应经过 `run_once`、现有 parser、contract 校验和 core Feed 映射。测试还核对请求 URL、请求 ID、条件请求头和失败后的旧状态保留。这证明单源数据可以从 crawler runtime 进入现有 Feed 数据模型，不证明真实来源授权、真实 HTTP、后台 worker、持久化健康状态或原生窗口验收。
+
 ## 本地回归
 
 runtime fixture 覆盖：

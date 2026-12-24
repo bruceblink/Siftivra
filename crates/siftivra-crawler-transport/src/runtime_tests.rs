@@ -1,8 +1,11 @@
 use super::*;
 use siftivra_crawler::{
-    CrawlerHttpResponse, CrawlerOutcome, CrawlerSourceKind, RegistryError, SchedulerError,
-    SourceEndpointPolicy, SourcePolicy, SourceRegistry, SourceRightsStatus,
+    CrawlerEndpoint, CrawlerHttpResponse, CrawlerOutcome, CrawlerRequestPolicy, CrawlerSourceKind,
+    RegistryError, ResponseValidators, SchedulerError, SourceEndpointPolicy, SourcePolicy,
+    SourceRegistry, SourceRightsStatus,
 };
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex, PoisonError};
 
 const NOW: u64 = 1_700_000_000_000;
 const RSS: &[u8] = br#"<rss version="2.0"><channel><item><guid>item-1</guid><title>One</title><link>https://example.test/one</link></item></channel></rss>"#;
@@ -45,6 +48,64 @@ fn runtime() -> CrawlerRuntime {
         .expect("approved endpoint creates runtime")
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct GetCall {
+    request_id: Option<CrawlerRequestId>,
+    url: String,
+    validators: ResponseValidators,
+}
+
+#[derive(Debug)]
+struct FixtureGet {
+    calls: Mutex<Vec<GetCall>>,
+    responses: Mutex<VecDeque<Result<CrawlerHttpResponse, TransportError>>>,
+}
+
+impl FixtureGet {
+    fn new(
+        responses: impl IntoIterator<Item = Result<CrawlerHttpResponse, TransportError>>,
+    ) -> Self {
+        Self {
+            calls: Mutex::new(Vec::new()),
+            responses: Mutex::new(responses.into_iter().collect()),
+        }
+    }
+
+    fn calls(&self) -> Vec<GetCall> {
+        self.calls
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
+impl CrawlerGet for FixtureGet {
+    fn get(
+        &self,
+        request_id: Option<CrawlerRequestId>,
+        endpoint: &CrawlerEndpoint,
+        validators: &ResponseValidators,
+    ) -> Result<CrawlerHttpResponse, TransportError> {
+        self.calls
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(GetCall {
+                request_id,
+                url: endpoint.url.clone(),
+                validators: validators.clone(),
+            });
+        self.responses
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop_front()
+            .unwrap_or(Err(TransportError::InvalidUrl))
+    }
+
+    fn cancel(&self, _request_id: CrawlerRequestId) {}
+
+    fn fence(&self, _request_id: CrawlerRequestId) {}
+}
+
 #[test]
 fn runtime_rejects_unapproved_endpoint_at_construction() {
     let mut candidate = SourceRegistry::default();
@@ -59,7 +120,7 @@ fn runtime_rejects_unapproved_endpoint_at_construction() {
         .expect("endpoint policy is valid");
     candidate.register(source).expect("source policy is valid");
     assert!(matches!(
-        CrawlerRuntime::from_registry(candidate, "source-a", "rss", NOW),
+        CrawlerRuntime::from_registry(candidate.clone(), "source-a", "rss", NOW),
         Err(RuntimeError::Scheduler(SchedulerError::Registry(
             RegistryError::RightsNotApproved {
                 source_id,
@@ -67,6 +128,24 @@ fn runtime_rejects_unapproved_endpoint_at_construction() {
             }
         ))) if source_id == "source-a"
     ));
+    let getter = Arc::new(FixtureGet::new([]));
+    let getter_port: Arc<dyn CrawlerGet> = getter.clone();
+    assert!(matches!(
+        CrawlerRuntime::from_registry_with_getter(
+            candidate,
+            "source-a",
+            "rss",
+            NOW,
+            getter_port
+        ),
+        Err(RuntimeError::Scheduler(SchedulerError::Registry(
+            RegistryError::RightsNotApproved {
+                source_id,
+                status: SourceRightsStatus::Candidate,
+            }
+        ))) if source_id == "source-a"
+    ));
+    assert!(getter.calls().is_empty());
 }
 
 #[test]
@@ -209,6 +288,101 @@ fn transport_error_releases_lease_without_advancing_state() {
     assert_eq!(state.cursor.as_deref(), Some("cursor-1"));
     assert_eq!(state.last_success_at_millis, Some(NOW));
     assert_eq!(state.last_batch.as_ref().unwrap().items.len(), 1);
+}
+
+#[test]
+fn injected_get_runs_the_bounded_rss_path_and_keeps_previous_state_on_failure() {
+    let mut success = response(200, RSS);
+    success.headers.etag = Some("\"version-1\"".to_owned());
+    let getter = Arc::new(FixtureGet::new([Ok(success), Ok(response(503, &[]))]));
+    let getter_port: Arc<dyn CrawlerGet> = getter.clone();
+    let mut runtime =
+        CrawlerRuntime::from_registry_with_getter(registry(), "source-a", "rss", NOW, getter_port)
+            .expect("approved synthetic endpoint creates the injected runtime");
+
+    let first = runtime
+        .run_once("source-a", "rss", NOW, Some(41), Some("cursor-1"))
+        .expect("bounded mock GET should complete");
+    assert!(matches!(first, CrawlerOutcome::Parsed { .. }));
+    let state = runtime.state("source-a", "rss").expect("runtime state");
+    assert_eq!(state.cursor.as_deref(), Some("cursor-1"));
+    assert_eq!(state.last_success_at_millis, Some(NOW));
+    assert_eq!(state.last_batch.as_ref().unwrap().items.len(), 1);
+
+    let second = runtime
+        .run_once("source-a", "rss", NOW + 120_000, Some(42), Some("cursor-2"))
+        .expect("HTTP failure is classified as a crawler result");
+    assert_eq!(
+        second,
+        CrawlerOutcome::Unreachable {
+            reason: siftivra_crawler::UnreachableReason::Server { status: 503 },
+        }
+    );
+    let state = runtime.state("source-a", "rss").expect("runtime state");
+    assert_eq!(state.cursor.as_deref(), Some("cursor-1"));
+    assert_eq!(state.last_success_at_millis, Some(NOW));
+    assert_eq!(state.last_batch.as_ref().unwrap().items.len(), 1);
+
+    let calls = getter.calls();
+    assert_eq!(calls.len(), 2);
+    assert_eq!(calls[0].request_id, Some(41));
+    assert_eq!(calls[0].url, endpoint_url("source-a"));
+    assert_eq!(calls[0].validators, ResponseValidators::default());
+    assert_eq!(calls[1].request_id, Some(42));
+    assert_eq!(calls[1].url, endpoint_url("source-a"));
+    assert_eq!(calls[1].validators.etag.as_deref(), Some("\"version-1\""));
+}
+
+#[test]
+fn injected_response_still_obeys_endpoint_body_limit() {
+    let mut source = SourcePolicy::new("source-a", "Source A");
+    source
+        .add_endpoint(
+            SourceEndpointPolicy::new(
+                "source-a",
+                "rss",
+                endpoint_url("source-a"),
+                CrawlerSourceKind::Rss,
+            )
+            .with_request_policy(CrawlerRequestPolicy {
+                max_response_bytes: 4,
+                ..CrawlerRequestPolicy::default()
+            }),
+        )
+        .expect("limited endpoint policy is valid");
+    let mut limited_registry = SourceRegistry::default();
+    limited_registry
+        .register(source)
+        .expect("limited source policy is valid");
+    limited_registry
+        .transition_status("source-a", SourceRightsStatus::Reviewed)
+        .expect("review transition is valid");
+    limited_registry
+        .transition_status("source-a", SourceRightsStatus::Approved)
+        .expect("approval transition is valid");
+    limited_registry
+        .opt_in("source-a", "rss", NOW)
+        .expect("endpoint opt-in is valid");
+
+    let getter = Arc::new(FixtureGet::new([Ok(response(200, b"12345"))]));
+    let getter_port: Arc<dyn CrawlerGet> = getter.clone();
+    let mut runtime = CrawlerRuntime::from_registry_with_getter(
+        limited_registry,
+        "source-a",
+        "rss",
+        NOW,
+        getter_port,
+    )
+    .expect("approved limited endpoint creates runtime");
+    let outcome = runtime
+        .run_once("source-a", "rss", NOW, None, Some("too-large"))
+        .expect("oversized mock response is classified as crawler output");
+
+    assert_eq!(outcome, CrawlerOutcome::BodyTooLarge { actual: 5, max: 4 });
+    let state = runtime.state("source-a", "rss").expect("runtime state");
+    assert_eq!(state.cursor, None);
+    assert_eq!(state.last_success_at_millis, None);
+    assert_eq!(state.last_batch, None);
 }
 
 #[test]

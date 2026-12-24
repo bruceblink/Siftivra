@@ -10,8 +10,9 @@ use siftivra_crawler::{
     CrawlLease, CrawlerHttpResponse, CrawlerOutcome, CrawlerScheduler, CrawlerState,
     SchedulerError, SourceRegistry,
 };
+use std::sync::Arc;
 
-use crate::{CrawlerRequestId, CrawlerTransport, TransportError};
+use crate::{CrawlerGet, CrawlerRequestId, CrawlerTransport, TransportError};
 
 /// The runtime can fail before a crawler response reaches the scheduler.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -48,7 +49,7 @@ impl From<TransportError> for RuntimeError {
 pub struct CrawlerRuntime {
     registry: SourceRegistry,
     scheduler: CrawlerScheduler,
-    transport: CrawlerTransport,
+    getter: Arc<dyn CrawlerGet>,
 }
 
 impl CrawlerRuntime {
@@ -60,12 +61,33 @@ impl CrawlerRuntime {
         endpoint_id: &str,
         now_millis: u64,
     ) -> Result<Self, RuntimeError> {
+        Self::from_registry_with_getter(
+            registry,
+            source_id,
+            endpoint_id,
+            now_millis,
+            Arc::new(CrawlerTransport::new()),
+        )
+    }
+
+    /// Creates a runtime with an injected, read-only GET implementation.
+    ///
+    /// The source policy and scheduler still validate every endpoint before
+    /// and after a request. This boundary supports bounded local test services
+    /// without changing the default native transport.
+    pub fn from_registry_with_getter(
+        registry: SourceRegistry,
+        source_id: &str,
+        endpoint_id: &str,
+        now_millis: u64,
+        getter: Arc<dyn CrawlerGet>,
+    ) -> Result<Self, RuntimeError> {
         let scheduler =
             CrawlerScheduler::from_registry(&registry, source_id, endpoint_id, now_millis)?;
         Ok(Self {
             registry,
             scheduler,
-            transport: CrawlerTransport::new(),
+            getter,
         })
     }
 
@@ -82,12 +104,12 @@ impl CrawlerRuntime {
 
     /// Marks a request as cancelled before or during transport work.
     pub fn cancel_request(&self, request_id: CrawlerRequestId) {
-        self.transport.cancel(request_id);
+        self.getter.cancel(request_id);
     }
 
     /// Marks a request as superseded before or during transport work.
     pub fn fence_request(&self, request_id: CrawlerRequestId) {
-        self.transport.fence(request_id);
+        self.getter.fence(request_id);
     }
 
     /// Starts one bounded request lease after live registry validation.
@@ -144,8 +166,8 @@ impl CrawlerRuntime {
     ) -> Result<CrawlerOutcome, RuntimeError> {
         let lease = self.start(source_id, endpoint_id, now_millis)?;
         let response = match self
-            .transport
-            .fetch(request_id, lease.endpoint(), lease.validators())
+            .getter
+            .get(request_id, lease.endpoint(), lease.validators())
         {
             Ok(response) => response,
             Err(error) => {

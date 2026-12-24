@@ -206,6 +206,43 @@ impl CrawlerTransport {
     }
 }
 
+/// Read-only GET boundary used by the crawler runtime.
+///
+/// Implementations receive only a validated endpoint and conditional
+/// validators. They do not receive credentials, a method selector, or a raw
+/// URL argument. Responses must respect the endpoint deadline and body limit.
+pub trait CrawlerGet: fmt::Debug + Send + Sync {
+    fn get(
+        &self,
+        request_id: Option<CrawlerRequestId>,
+        endpoint: &CrawlerEndpoint,
+        validators: &ResponseValidators,
+    ) -> Result<CrawlerHttpResponse, TransportError>;
+
+    fn cancel(&self, request_id: CrawlerRequestId);
+
+    fn fence(&self, request_id: CrawlerRequestId);
+}
+
+impl CrawlerGet for CrawlerTransport {
+    fn get(
+        &self,
+        request_id: Option<CrawlerRequestId>,
+        endpoint: &CrawlerEndpoint,
+        validators: &ResponseValidators,
+    ) -> Result<CrawlerHttpResponse, TransportError> {
+        self.fetch(request_id, endpoint, validators)
+    }
+
+    fn cancel(&self, request_id: CrawlerRequestId) {
+        CrawlerTransport::cancel(self, request_id);
+    }
+
+    fn fence(&self, request_id: CrawlerRequestId) {
+        CrawlerTransport::fence(self, request_id);
+    }
+}
+
 fn lock_set(set: &Mutex<BTreeSet<CrawlerRequestId>>) -> MutexGuard<'_, BTreeSet<CrawlerRequestId>> {
     set.lock().unwrap_or_else(PoisonError::into_inner)
 }

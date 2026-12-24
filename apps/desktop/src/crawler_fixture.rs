@@ -104,11 +104,14 @@ fn parse_batches(rss: &[u8], hackernews: &[u8]) -> Result<Vec<CrawlBatch>, Strin
 mod tests {
     use siftivra_core::feed::FeedItem;
     use siftivra_crawler::{
-        CrawlHealth, CrawlStatus, CrawlerHttpResponse, CrawlerSourceKind, SourceEndpointPolicy,
-        SourcePolicy, SourceRegistry, SourceRightsStatus, parse_github_release_api,
-        project_source_responses,
+        CrawlHealth, CrawlStatus, CrawlerHttpResponse, CrawlerSourceKind, ResponseValidators,
+        SourceEndpointPolicy, SourcePolicy, SourceRegistry, SourceRightsStatus,
+        parse_github_release_api, project_source_responses,
     };
-    use siftivra_crawler_transport::CrawlerRuntime;
+    use siftivra_crawler_transport::{
+        CrawlerGet, CrawlerRequestId, CrawlerRuntime, TransportError,
+    };
+    use std::sync::{Arc, Mutex, PoisonError};
 
     use super::*;
     use crate::crawler_outcome::outcome_to_feed_result;
@@ -138,6 +141,51 @@ mod tests {
             "2026-12-20T00:00:00Z",
             "fixture",
         )
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    struct GetCall {
+        request_id: Option<CrawlerRequestId>,
+        url: String,
+        validators: ResponseValidators,
+    }
+
+    #[derive(Debug)]
+    struct FixtureGet {
+        calls: Mutex<Vec<GetCall>>,
+        response: CrawlerHttpResponse,
+    }
+
+    impl FixtureGet {
+        fn calls(&self) -> Vec<GetCall> {
+            self.calls
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone()
+        }
+    }
+
+    impl CrawlerGet for FixtureGet {
+        fn get(
+            &self,
+            request_id: Option<CrawlerRequestId>,
+            endpoint: &siftivra_crawler::CrawlerEndpoint,
+            validators: &ResponseValidators,
+        ) -> Result<CrawlerHttpResponse, TransportError> {
+            self.calls
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(GetCall {
+                    request_id,
+                    url: endpoint.url.clone(),
+                    validators: validators.clone(),
+                });
+            Ok(self.response.clone())
+        }
+
+        fn cancel(&self, _request_id: CrawlerRequestId) {}
+
+        fn fence(&self, _request_id: CrawlerRequestId) {}
     }
 
     #[test]
@@ -241,6 +289,84 @@ mod tests {
                 .state("github", "release-api")
                 .and_then(|state| state.cursor.as_deref()),
             Some("page-1")
+        );
+    }
+
+    #[test]
+    fn crawler_runtime_mock_get_projects_rss_into_feed() {
+        const NOW: u64 = 1_797_735_600_000;
+        const ENDPOINT_URL: &str = "https://fixture.example/rust-blog.xml";
+
+        let mut policy = SourcePolicy::new("synthetic-rust-blog", "Synthetic Rust Blog");
+        policy
+            .add_endpoint(SourceEndpointPolicy::new(
+                "synthetic-rust-blog",
+                "rss",
+                ENDPOINT_URL,
+                CrawlerSourceKind::Rss,
+            ))
+            .expect("synthetic RSS endpoint policy should be valid");
+        let mut registry = SourceRegistry::default();
+        registry
+            .register(policy)
+            .expect("synthetic source policy should register");
+        registry
+            .transition_status("synthetic-rust-blog", SourceRightsStatus::Reviewed)
+            .expect("synthetic review status should be accepted");
+        registry
+            .transition_status("synthetic-rust-blog", SourceRightsStatus::Approved)
+            .expect("synthetic approval status should be accepted");
+        registry
+            .opt_in("synthetic-rust-blog", "rss", NOW)
+            .expect("synthetic endpoint should be explicitly opted in");
+
+        let getter = Arc::new(FixtureGet {
+            calls: Mutex::new(Vec::new()),
+            response: CrawlerHttpResponse::ok(ENDPOINT_URL, RSS_FIXTURE),
+        });
+        let getter_port: Arc<dyn CrawlerGet> = getter.clone();
+        let mut runtime = CrawlerRuntime::from_registry_with_getter(
+            registry,
+            "synthetic-rust-blog",
+            "rss",
+            NOW,
+            getter_port,
+        )
+        .expect("approved synthetic endpoint should create a runtime");
+        let outcome = runtime
+            .run_once(
+                "synthetic-rust-blog",
+                "rss",
+                NOW,
+                Some(71),
+                Some("feed-revision-1"),
+            )
+            .expect("runtime should execute the synthetic RSS GET");
+        let RemoteFeedResult::Complete(items) =
+            outcome_to_feed_result(&outcome, &[], OBSERVED_AT_MILLIS)
+                .expect("runtime outcome should cross the desktop feed boundary")
+        else {
+            panic!("successful runtime outcome should produce a complete feed");
+        };
+
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].id, "fixture-filter-composition");
+        assert_eq!(items[0].title, "Traits make filters composable");
+        assert!(items[0].source_ids.contains("synthetic-rust-blog"));
+        assert_eq!(items[0].published_at, "2026-12-20T02:20:00Z");
+        assert_eq!(
+            runtime
+                .state("synthetic-rust-blog", "rss")
+                .and_then(|state| state.cursor.as_deref()),
+            Some("feed-revision-1")
+        );
+        assert_eq!(
+            getter.calls(),
+            vec![GetCall {
+                request_id: Some(71),
+                url: ENDPOINT_URL.to_owned(),
+                validators: ResponseValidators::default(),
+            }]
         );
     }
 
