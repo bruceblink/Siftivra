@@ -112,7 +112,10 @@ fn search_field(state: &State, theme: ThemeTokens) -> El {
             .min_w(0.0)
             .color(theme.text)
             .on_edit(|state: &mut State| &mut state.filter_text)
-            .on_input_change(|state: &mut State, _| state.clear_feed_new_items()),
+            .on_input_change(|state: &mut State, _| {
+                state.clear_feed_new_items();
+                state.restore_feed_scroll_after_items_change();
+            }),
         )
 }
 

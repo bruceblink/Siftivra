@@ -65,10 +65,14 @@ impl State {
             FeedColumnFilter::Column(id) if id.trim().is_empty() => FeedColumnFilter::Unknown,
             filter => filter,
         };
-        if self.feed_column_filter != filter {
+        let changed = self.feed_column_filter != filter;
+        if changed {
             self.clear_feed_new_items();
         }
         self.feed_column_filter = filter;
+        if changed {
+            self.restore_feed_scroll_after_items_change();
+        }
         self.retain_visible_feed_selection();
     }
 

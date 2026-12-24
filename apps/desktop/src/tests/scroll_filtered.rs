@@ -69,6 +69,136 @@ fn focused_key(runtime: &Runtime<State>) -> Option<String> {
 }
 
 #[test]
+fn scope_change_then_refresh_keeps_the_rendered_anchor() {
+    for steps in 1..=4 {
+        for filter in ["column-tech", "column-world", "type", "source", "search"] {
+            let mut state = filtered_state(false);
+            state.selected_source = "all".into();
+            state.displayed_source_catalog.as_mut().unwrap().sources[1].source_type =
+                "hottest".into();
+            let mut runtime = Runtime::new(
+                state,
+                crate::ui::view,
+                (1920.0, 1080.0),
+                Env::new(true, 1.0),
+            );
+            frame(&mut runtime);
+            runtime.update(|_, tx| {
+                tx.scroll_to_instant("feed-items", 0.0, (30.0 * FEED_ROW_HEIGHT + 17.0) as f32)
+            });
+            frame(&mut runtime);
+            match filter {
+                "column-tech" => runtime.update(|state, _| {
+                    state.select_feed_column(FeedColumnFilter::Column("tech".into()))
+                }),
+                "column-world" => runtime.update(|state, _| {
+                    state.select_feed_column(FeedColumnFilter::Column("world".into()))
+                }),
+                "type" => runtime.update(|state, _| {
+                    state.select_feed_type(crate::state::FeedTypeFilter::Hottest)
+                }),
+                "source" => runtime.update(|state, _| state.select_source("b")),
+                "search" => {
+                    runtime.click("global-search");
+                    runtime.paste("Article 3");
+                }
+                _ => unreachable!(),
+            }
+            if matches!(filter, "column-world" | "type" | "source") {
+                assert_eq!(
+                    runtime.state.feed_scroll_anchor_id.as_deref(),
+                    Some("item-31")
+                );
+            } else if filter == "column-tech" {
+                assert_eq!(
+                    runtime.state.feed_scroll_anchor_id.as_deref(),
+                    Some("item-30")
+                );
+            }
+            for _ in 0..steps {
+                runtime.frame(1.0 / 60.0);
+            }
+            let before = runtime
+                .elements()
+                .iter()
+                .find(|e| e.key.as_deref() == Some("feed-rows"))
+                .unwrap()
+                .scrolled[1] as f64;
+            let visible = crate::state::filtered_items_for_state(&runtime.state);
+            let actual_id = visible[(before / FEED_ROW_HEIGHT) as usize].id.clone();
+            assert!((before - runtime.state.feed_scroll_offset).abs() < 1.0);
+            runtime.update(|state, _| {
+                state
+                    .feed_items
+                    .splice(0..0, [article(100, "b"), article(101, "a")]);
+                state.restore_feed_scroll_after_items_change();
+            });
+            frame(&mut runtime);
+            let after = runtime
+                .elements()
+                .iter()
+                .find(|e| e.key.as_deref() == Some("feed-rows"))
+                .unwrap()
+                .scrolled[1] as f64;
+            let visible = crate::state::filtered_items_for_state(&runtime.state);
+            let actual_after_id = &visible[(after / FEED_ROW_HEIGHT) as usize].id;
+            assert_eq!(
+                actual_after_id, &actual_id,
+                "refresh moved the visible article after {steps} frames, {filter}"
+            );
+            assert!((before % FEED_ROW_HEIGHT - after % FEED_ROW_HEIGHT).abs() < 1.0);
+        }
+    }
+}
+
+#[test]
+fn empty_scope_then_restore_and_scroll_uses_the_new_viewport() {
+    let mut state = filtered_state(false);
+    state.selected_source = "all".into();
+    let mut runtime = Runtime::new(
+        state,
+        crate::ui::view,
+        (1920.0, 1080.0),
+        Env::new(true, 1.0),
+    );
+    frame(&mut runtime);
+    runtime.update(|_, tx| {
+        tx.scroll_to_instant("feed-items", 0.0, (30.0 * FEED_ROW_HEIGHT + 17.0) as f32)
+    });
+    frame(&mut runtime);
+    runtime.update(|state, _| state.select_feed_column(FeedColumnFilter::Unknown));
+    frame(&mut runtime);
+    assert!(runtime.state.feed_scroll_anchor.is_none());
+    assert!(runtime.state.feed_scroll_anchor_id.is_none());
+    runtime.update(|state, _| state.select_feed_column(FeedColumnFilter::All));
+    frame(&mut runtime);
+    runtime.update(|_, tx| {
+        tx.scroll_to_instant("feed-items", 0.0, (10.0 * FEED_ROW_HEIGHT + 17.0) as f32)
+    });
+    frame(&mut runtime);
+    let actual = runtime
+        .elements()
+        .iter()
+        .find(|e| e.key.as_deref() == Some("feed-rows"))
+        .unwrap()
+        .scrolled[1] as f64;
+    assert_eq!(actual, runtime.state.feed_scroll_offset);
+    assert_eq!(
+        runtime.state.feed_scroll_anchor_id.as_deref(),
+        Some("item-10")
+    );
+    runtime.update(|state, _| {
+        state.feed_items.insert(0, article(101, "a"));
+        state.restore_feed_scroll_after_items_change();
+    });
+    frame(&mut runtime);
+    assert_eq!(
+        runtime.state.feed_scroll_anchor_id.as_deref(),
+        Some("item-10")
+    );
+}
+
+#[test]
 fn filtered_refresh_restores_visible_anchor_and_intra_row_offset() {
     for by_column in [false, true] {
         let mut runtime = Runtime::new(

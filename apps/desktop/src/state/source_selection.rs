@@ -12,6 +12,7 @@ impl State {
         self.clear_feed_new_items();
         self.selected_source = source.to_owned();
         self.retained_feed_source_fallback = false;
+        self.restore_feed_scroll_after_items_change();
         if self.has_feed_request() {
             self.cancel_remote_refresh();
             if self.status == FeedStatus::RemoteLoading {

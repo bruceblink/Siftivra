@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use siftivra_core::feed::FeedItem;
 use siftivra_core::virtual_feed::{RowKey, ScrollAnchor, VirtualFeedWindow};
 
@@ -140,6 +142,11 @@ impl State {
             .feed_scroll_anchor_id
             .as_deref()
             .and_then(|id| visible_items.iter().position(|item| item.id == id))
+            .or_else(|| {
+                self.feed_scroll_anchor_id
+                    .as_deref()
+                    .and_then(|id| self.nearest_visible_feed_index(id, &visible_items))
+            })
             .unwrap_or_else(|| {
                 anchor
                     .row
@@ -174,5 +181,19 @@ impl State {
             self.feed_scroll_anchor_id = None;
             self.feed_scroll_offset = 0.0;
         }
+    }
+
+    /// Find the closest surviving row in the original feed order when a
+    /// filter hides the anchor. Prefer the following row on a tie.
+    fn nearest_visible_feed_index(&self, id: &str, visible: &[&FeedItem]) -> Option<usize> {
+        let old_index = self.feed_items.iter().position(|item| item.id == id)?;
+        let ids: HashSet<&str> = visible.iter().map(|item| item.id.as_str()).collect();
+        let (_, nearest) = self
+            .feed_items
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| ids.contains(item.id.as_str()))
+            .min_by_key(|(index, _)| (index.abs_diff(old_index), *index < old_index))?;
+        visible.iter().position(|item| item.id == nearest.id)
     }
 }
