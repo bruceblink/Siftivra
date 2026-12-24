@@ -1451,3 +1451,15 @@ python3 "$scratch/verify_historical_wal.py" "$evidence/audited-siftivra"
 API 测试 `110/110` 通过。工作区格式、锁定全目标检查、严格 Clippy、构建和串行测试通过，含嵌套辅助测试共 `393` 项。桌面格式、锁定全目标检查、严格 Clippy、构建和测试 `256/256` 通过。Python visual `53/53` 和扫描 `65` 个 Rust 文件的 UI token audit 通过。候选程序 SHA-256 为 `9f0e842be2dba486b2b7083aad5407dd214d1c9305603a72ada14302b4091fb3`。
 
 远端 `origin/main` 已读回 `60aa7777e1278bea1dcd663fb73ab9618cf212ee`，本地和远端分叉数为 `0 0`。三份离屏 manifest 均绑定该提交，`native=NOT_RUN`。U3 为 `50/50`，SHA-256 为 `24b7607423071790e49b723b7e18c5392e81aa9d34df51d0f059776983f769f5`。U4 detail 为 `4/4`，SHA-256 为 `639886a83b91c981e3e6b76cdfeecc2f3755095abf2f4af9b75d0e7366a189c4`。U3 mixed 为 `4/4`，SHA-256 为 `d4a8356609001543e958895db3dbe7ed1b00c0f4745987ca67153916d1be2fad`。文件位于 `combined-u3/`、`combined-u4/` 和 `combined-mixed/`。本次 History 修改的真实窗口检查尚未执行，完整 S2 和平台发布验收仍未完成。
+
+## 2026-12-24 SQLite 导出快照一致性
+
+基线 `106ee4a61dab86b834793dae8ff7b44a470f3e98` 在导出缓存后，另一 SQLite 连接提交完整导入。导出中的缓存、阅读状态和 History 分别来自第 `1、2、2` 代。回归期望三表均为第 `1` 代，定向测试失败。测试通过 SQLite authorizer 在准备第二张表的查询时触发导入。基线结果位于 `/tmp/siftivra-s2-history-display.dEAClCsJ/coherent-export-baseline.json`，SHA-256 为 `722b9118d66b46453a3e45212faf4569bb7bd9a3c39335bd7c21cdfcc2b9a5c9`。
+
+修复提交 `1178626987b4f6bac22a54720e2639f47e9efbea` 在一个延迟读事务内读取三表。读取完成后结束事务，再校验和序列化。读取失败时事务自动回滚。两个回归测试确认并发导入期间导出保留完整旧代，下一次导出读取新代，导出可导入新库并在重开后保持一致。读取失败后可再次导出。数据库 schema、导出版本和字段格式保持原样。
+
+macOS `27.2.1` ARM64、Rust `1.100.1` 上，`cargo fmt --all -- --check`、`cargo check --workspace --all-targets --locked`、`cargo clippy --workspace --all-targets --locked -- -D warnings`、`cargo build --workspace --locked` 和 `cargo test --workspace --locked -- --test-threads=1` 通过。工作区顶层测试 `394/394`，另有一个嵌套辅助测试通过。storage 为 `69/69`。桌面格式、锁定全目标检查、严格 Clippy、构建和串行测试 `257/257` 通过。Python visual 为 `53/53`，UI token audit 扫描 `65` 个文件并通过。
+
+工作区日志 `coherent-export-workspace.log` 的 SHA-256 为 `4e09404b5a1fe0b042600ec54d4950ea895a77cc43d2f6014bf076b2a3434128`。桌面日志 `coherent-export-desktop-desktop.log` 的 SHA-256 为 `64876e9c7142088cfe27b74c30ce42a96e17d3bd975d575ccc6630f6caa5a00b`。日志位于上述临时目录。测试使用隔离的 SQLite 数据。此项验证不包含真实服务、原生窗口或用户备份流程，完整 S2 仍未通过。
+
+修复已通过普通快进推送到 `origin/main`。远端读回 `1178626987b4f6bac22a54720e2639f47e9efbea`，本地和远端分叉数为 `0 0`。
