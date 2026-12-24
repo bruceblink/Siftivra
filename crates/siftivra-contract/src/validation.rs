@@ -136,7 +136,7 @@ impl SourceItemsResponse {
         self.validate()?;
         let expected_source_id = request.expected_source_id.trim();
         if !valid_id(expected_source_id)
-            || self.data.id != expected_source_id
+            || self.data.id != canonical_source_id(expected_source_id)
             || normalized_filter_since(request.since.as_ref()) != self.meta.since
             || self.meta.limit != request.effective_limit()
             || request.limit.is_some_and(|limit| limit == 0)
@@ -256,7 +256,12 @@ impl SourceBatchResponse {
         request: &SourceBatchRequest,
     ) -> Result<(), ValidationError> {
         self.validate()?;
-        let expected_source_ids = normalize_source_ids(&request.source_ids)?;
+        let requested_source_ids = normalize_source_ids(&request.source_ids)?;
+        let expected_source_ids: std::collections::BTreeSet<String> = requested_source_ids
+            .iter()
+            .map(|source_id| canonical_batch_source_id(source_id))
+            .map(str::to_owned)
+            .collect();
         let returned_source_ids = normalize_source_ids(&self.meta.filters.source_ids)?;
         let diagnosed_source_ids: std::collections::BTreeSet<&str> = self
             .errors
@@ -271,10 +276,18 @@ impl SourceBatchResponse {
             expected_source_ids.difference(&returned_source_ids).count();
         let has_undocumented_missing_source = expected_source_ids
             .difference(&returned_source_ids)
-            .any(|source_id| !diagnosed_source_ids.contains(source_id.as_str()));
+            .any(|canonical_id| {
+                !diagnosed_source_ids.contains(canonical_id.as_str())
+                    && !requested_source_ids.iter().any(|requested_id| {
+                        canonical_batch_source_id(requested_id) == canonical_id
+                            && diagnosed_source_ids.contains(requested_id.as_str())
+                    })
+            });
         let has_unrelated_source_error = self.errors.iter().any(|error| {
             error.source_id.as_deref().is_some_and(|source_id| {
-                !expected_source_ids.contains(source_id) && !returned_source_ids.contains(source_id)
+                !requested_source_ids.contains(source_id)
+                    && !expected_source_ids.contains(source_id)
+                    && !returned_source_ids.contains(source_id)
             })
         });
         // Column/type selectors are expanded by the remote catalog. In that
@@ -341,6 +354,48 @@ fn normalize_source_ids(
         }
     }
     Ok(normalized)
+}
+
+/// Resolves the pinned LatestNews redirect IDs at the response-validation
+/// boundary. SourceItems accepts these redirects even when batch selection
+/// excludes a disabled canonical source.
+fn canonical_source_id(value: &str) -> &str {
+    latestnews_source_redirect(value).map_or(value, |(canonical_id, _)| canonical_id)
+}
+
+/// Batch redirects must point to a selectable source in the pinned LatestNews
+/// catalog. The qqvideo redirect remains diagnosed as invalid because its
+/// target source is disabled for batch selection.
+fn canonical_batch_source_id(value: &str) -> &str {
+    match latestnews_source_redirect(value) {
+        Some((canonical_id, true)) => canonical_id,
+        Some((_, false)) | None => value,
+    }
+}
+
+fn latestnews_source_redirect(value: &str) -> Option<(&'static str, bool)> {
+    // Identifier redirects from the pinned LatestNews source directory
+    // (de296df70c427be159539793e03f533a9208a96a), not a source catalog copy.
+    let (canonical_id, batch_selectable) = match value {
+        "v2ex" => ("v2ex-share", true),
+        "wallstreetcn" => ("wallstreetcn-quick", true),
+        "36kr" => ("36kr-quick", true),
+        "pcbeta" => ("pcbeta-windows11", true),
+        "cls" => ("cls-telegraph", true),
+        "xueqiu" => ("xueqiu-hotstock", true),
+        "fastbull" => ("fastbull-express", true),
+        "github" => ("github-trending-today", true),
+        "bilibili" => ("bilibili-hot-search", true),
+        "chongbuluo" => ("chongbuluo-latest", true),
+        "tencent" => ("tencent-hot", true),
+        "qqvideo" => ("qqvideo-cartoon", false),
+        "iqiyi" => ("iqiyi-hot-ranklist", true),
+        "youku" => ("youku-webcomic-today", true),
+        "amz123" => ("amz123-kx", true),
+        "epic" => ("epic-free-game", true),
+        _ => return None,
+    };
+    Some((canonical_id, batch_selectable))
 }
 
 fn normalize_selector_echo(values: &[String]) -> Vec<String> {

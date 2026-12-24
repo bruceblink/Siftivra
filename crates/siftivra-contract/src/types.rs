@@ -175,7 +175,9 @@ pub struct SourceItemsResponse {
 
 /// Caller-owned context for validating one source-items response.
 ///
-/// `expected_source_id` is the canonical source selected for the URL path.
+/// `expected_source_id` is the source ID selected for the URL path. Legacy
+/// aliases are resolved against the pinned LatestNews redirect IDs when the
+/// validated response echoes its canonical ID.
 /// `since` and `limit` are the values sent by the caller before response echo
 /// validation. They are kept as wire JSON so the shared since normalizer can
 /// apply the same seconds/date rules used by request construction.
