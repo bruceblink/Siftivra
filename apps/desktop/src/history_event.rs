@@ -49,11 +49,6 @@ pub(crate) fn history_items_with_events(
 }
 
 fn history_item(item: ArticleSearchItem) -> FeedItem {
-    let source_id = item
-        .source_ids
-        .first()
-        .cloned()
-        .unwrap_or_else(|| "history".to_owned());
     let published_at = item
         .published_at
         .map(|value| {
@@ -63,12 +58,12 @@ fn history_item(item: ArticleSearchItem) -> FeedItem {
                 .unwrap_or_else(|| value.to_string())
         })
         .unwrap_or_else(|| "unknown".to_owned());
-    FeedItem::new(
+    FeedItem::with_sources(
         item.article_key,
         item.title,
         item.canonical_url,
         published_at,
-        source_id,
+        item.source_ids,
     )
 }
 
