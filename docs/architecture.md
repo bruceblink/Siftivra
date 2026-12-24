@@ -41,7 +41,7 @@ flowchart TD
 
 SQLite WAL、单写任务与原子事务；schema_version、profile、node_scope、feed_snapshot、feed_source、article、reading_state、local_action、migration_log 等为逻辑表提案。所有查询带 node/profile；事务提交前完整校验，失败不改变有效快照。缓存默认 7 天 freshness，未来 >60 秒 invalid，在线 reload 30 分钟；最多 12 个快照先沿用，压测再定容量，LRU 不清理阅读数据。记录 fresh/stale/invalid/missing 与降级来源；端点切换不得串读、绝不静默把旧 scope 拿作新 scope。SQLite 不直接移入浏览器，Web 独立持久适配；测试 quota、事务、重启、私密窗口。用户数据只显式导入导出，不双写旧客户端；同步冻结，后续需幂等 operation ID、outbox、冲突策略及恢复验证。
 
-本地用户操作在主库不可用期间的恢复方案见 [阅读状态独立 Outbox 与跨进程恢复 ADR（已批准）](04-reading-state-durable-outbox-adr.md)。S2-P1 存储适配软件验收已通过，详见 [S2-P1 存储适配验收记录](s2-p1-storage-adapter-acceptance-record.md)。本地 Outbox 不启用远端同步。默认 SessionOnly、已批准接口、产品依赖与后台任务生命周期规则保持不变。S2-P2 Worker 尚未开始，S2 整体尚未通过。
+本地用户操作在主库不可用期间的恢复方案见 [阅读状态独立 Outbox 与跨进程恢复 ADR（已批准）](04-reading-state-durable-outbox-adr.md)。S2-P1 存储适配软件验收已通过，详见 [S2-P1 存储适配验收记录](s2-p1-storage-adapter-acceptance-record.md)。本地 Outbox 不启用远端同步。默认 SessionOnly、已批准接口、产品依赖与后台任务生命周期规则保持不变。S2-P2 阅读 Worker 的软件验证和 macOS 原生保存、Cmd+Q、重开证据见 [S2-P2 Worker 验收记录](s2-p2-reading-worker-acceptance-record.md)。阅读任务先提交独立 Outbox，再核验主库 receipt 并确认同一操作。S2-P3 的 macOS 本地软件验收见 [跨进程恢复记录](s2-p3-subprocess-acceptance-record.md)。完整平台矩阵和实际 Force Quit 仍待验收，S2 整体尚未通过。
 
 ## 平台
 

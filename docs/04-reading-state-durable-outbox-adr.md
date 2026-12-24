@@ -1,6 +1,6 @@
 # ADR：阅读状态独立 Outbox 与跨进程恢复
 
-状态：S2-P0 已于 2026-12-24 获维护者批准。S2-P1 本地存储适配软件验收已在 `c513481640263dbf1a500725f86dbc8dd4afd855` 通过。该结果不包含 Rune Worker、UI 或平台原生验收。S2-P2 尚未开始，S2 整体验收尚未通过。本 ADR 不批准生产数据迁移或正式发布。
+状态：S2-P0 已于 2026-12-24 获维护者批准。S2-P1 本地存储适配软件验收已在 `c513481640263dbf1a500725f86dbc8dd4afd855` 通过。该结果不包含 Rune Worker、UI 或平台原生验收。S2-P2 Rune Worker 的软件验证见 [S2-P2 Worker 验收记录](s2-p2-reading-worker-acceptance-record.md)。S2-P3 的 macOS 本地软件验收见 [跨进程恢复记录](s2-p3-subprocess-acceptance-record.md)。P2 的 macOS 原生保存、Cmd+Q 和重开已复核。完整平台矩阵和实际 Force Quit 尚未完成，S2 整体验收尚未通过。本 ADR 不批准生产数据迁移或正式发布。
 
 ## 名称与边界
 
@@ -81,8 +81,8 @@ S2-P1 产品存储适配已在 [S2-P1 存储适配验收记录](s2-p1-storage-ad
 
 - S2-P0（已批准，2026-12-24）：维护者确认以上默认值。该阶段完成设计批准，不代表产品实现或验收通过。研究代码保留独立 workspace，不接入产品。
 - S2-P1（本地存储适配软件验收通过）：候选 SHA 为 `c513481640263dbf1a500725f86dbc8dd4afd855`。以合成 profile 验证 admission commit、主库锁定/缺失时独立 Outbox admission、配对不符时拒绝 apply、sidecar 自身失败、目录和文件权限、ACL、symlink、空间预算、事务中断、ACK 不确定和删除失败、重复 ID 冲突、迟到 revision、Unread tombstone、容量拒绝、迁移重开、归档恢复和范围隔离。`ReadingOutbox::open_for_profile` 只为 Outbox admission 打开现存 sidecar，不报告配对 Ready，也不允许主库应用操作。只有主库和 Outbox 配对键匹配时才可 apply。验收结果见 [S2-P1 存储适配验收记录](s2-p1-storage-adapter-acceptance-record.md)。代码只包含 Storage adapter 与测试，没有 P2 UI/worker 接入。
-- S2-P2（未开始）：Rune Worker 接入并复用现有 generation 和 mutation_id。测试启动 hydration+pending overlay、旧 ACK、窗口关闭/取消与 app quit、队列满、两个存储均不可写、退出期间入队未知状态和真实 join/await 终态。关闭/退出不伪报保存或回收。软件层测试与 headless 验收分别记录。NOT_RUN。
-- S2-P3：绑定真实候选 SHA、Rune revision、lock、合成数据，执行 L0 真实 storage/worker 和 L1 Rune 离屏跨进程正常退出、SIGKILL、路径阻塞、写入失败、确认丢失、幂等重放；重开核对所有已承诺接受的目标状态和 scope，记录 quick_check、raw logs、原始命令和退出/回收证据。主库不可用期间的持久承诺不得静默丢失；已有其它 S2 门禁仍全部适用。NOT_RUN。
+- S2-P2（本地软件验证通过）：Rune Worker 接入并复用现有 generation 和 mutation_id。测试启动 hydration+pending overlay、旧 ACK、窗口关闭/取消与 app quit、队列满、两个存储均不可写、退出期间入队未知状态和真实 join/await 终态。关闭/退出不伪报保存或回收。软件层测试与 Rune 离屏验收见 [S2-P2 Worker 验收记录](s2-p2-reading-worker-acceptance-record.md)。macOS 原生保存、Cmd+Q 和重开已复核。完整平台矩阵和实际 Force Quit 仍需独立验收。
+- S2-P3（macOS 本地软件验收通过）：绑定真实候选 SHA、Rune revision、lock、合成数据，执行 L0 真实 storage/worker 和 L1 Rune 离屏跨进程正常退出、SIGKILL、路径阻塞、写入失败、确认丢失、幂等重放；重开核对所有已承诺接受的目标状态和 scope，记录 quick_check、raw logs、原始命令和退出/回收证据。主库不可用期间的持久承诺不得静默丢失；已有其它 S2 门禁仍全部适用。候选与证据见 [S2-P3 跨进程恢复记录](s2-p3-subprocess-acceptance-record.md)。真实原生和平台验收仍按独立条件执行。
 - 平台后续（保持现有非阻塞边界）：L2 macOS 原生优先、Windows/Linux 及移动端实际关闭重开、真实硬件/断电/完整主机恢复、发布与性能预算。认证、加密、跨设备恢复属于另行批准能力；不把它们变成当前软件 S2 硬门槛。NOT_RUN。
 
 回退：本 ADR 仅有设计文档与独立研究代码，可以整体 revert，不改变产品 schema 或数据。后续实现若在映射、恢复或队列边界失败，保留原库和所有已持久化 pending，不静默删除 sidecar。冻结候选，按配对和恢复要求修复。不得直接以旧 reader 读取未经批准迁移的新状态。
