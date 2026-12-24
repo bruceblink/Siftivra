@@ -1396,3 +1396,17 @@ API 格式与严格 Clippy 通过，API 全套测试为 `108/108`。另将全部
 提交 `87b28434708cb93d7c020cce3ead101bec0936b0` 的直接父提交为 `27632f7`。本切片九个文件的候选内容摘要为 `d3e178b6aec1b71162643794628a7d3e9c99f2bcc8b9bf4a9f32ee9f780241fb`。桌面格式、全目标检查、严格 Clippy、锁定构建和串行测试通过，desktop 为 `250/250`，其中包括三个 barrier 测试。三项测试分别验证并发上限与最新待处理请求、切换工作区时取消待处理请求，以及工作线程异常退出后的槽位释放和界面唤醒。网络检查仅访问回环测试服务。
 
 提交 `87b28434708cb93d7c020cce3ead101bec0936b0` 的正式软件离屏矩阵均通过，且均绑定该 `app_commit` 与 `native=NOT_RUN`。U3 工作区、主题与尺寸矩阵为 `50/50`，manifest SHA-256 为 `5a8c065618cd47774d6190b77abfbfbfae83834c0d42d1366f87e634272c1219`。候选程序 SHA-256 为 `d52273d9c1822e9d45b6faf90c1035cb2c93ae0900746ea7f93d28d0f9de46a7`。U4 detail 为 `4/4`，manifest SHA-256 为 `d25b06cc2e67f8bb45cb2f8fd0a207d6fb8119e94677fbf8d6fafcb8365892b6`。U3 mixed 为 `4/4`，manifest SHA-256 为 `881be5f283a57cd3924d18df3959780cfa674b47facae82af0c18ca8d9035da6`。远端 `origin/main` 返回相同 SHA，本地和远端分叉计数为 `0 0`。矩阵记录位于 `/tmp/siftivra-s2-remote-bound.d8c7t0Ji/bounds-u3/`、`bounds-u4/` 和 `bounds-mixed/`。这些矩阵只验证指定软件场景，原生验收仍未执行。
+
+## 2026-12-24 工作区取消与断网重连
+
+基线 `60aa2198495022b36a86e5dda0db6ef01134f3cf` 的程序 SHA-256 为 `d52273d9c1822e9d45b6faf90c1035cb2c93ae0900746ea7f93d28d0f9de46a7`。本地慢响应回放中，Feed 刷新期间切换到 Reading list，或来源发现期间切换到 Hidden，等待 `6.6` 秒后界面仍显示对应 Loading 提示。服务日志分别记录 `POST /api/v1/sources/batch` 和 `GET /api/v1/sources` 返回 HTTP `200`，耗时约 `4.02` 秒。基线 Feed 和来源发现结果 JSON 的 SHA-256 分别为 `2f35a2f8fff8b40843509dc2e47af2cdbb83613ae4eb2a55b12a58ef4b3b3a84` 和 `74888c4e27b653c0119a99338639c03abdac48d078e0ec44d5341e29366057b7`。
+
+候选 `df6b0e3dc5df04f1e57d9e8a93201467d212af2d` 在切换工作区时恢复取消前的 Feed 状态。两个回放均显示 `Local fixture refreshed`，没有 Loading 提示。Reading list 保留 Saved 文章，Hidden 显示 `0 visible`。旧请求完成后没有覆盖当前状态。候选 Feed 和来源发现结果 JSON 的 SHA-256 分别为 `9f2acc789b6181076ad10784e26700536bb132b13495be6d0ba03d7ec6822a4c` 和 `812cd3311b84bf49ffec88eb1d22064b2c6416a7e584efc91d7208bc2e736d24`。程序 SHA-256 为 `3587047da16c3cb474dc7fbc19b4c734e0df7dd79e46bdda2c314f688e24bb4d`。
+
+同一程序另做本地断网重连回放。首次 HTTP `200` 加载两条合成文章并保存其中一条。停止 Compose 服务并确认 TCP 拒绝连接后，回放触发显式刷新，界面显示 Connection 错误，保留两条旧文章及 Saved 状态。修改同 ID 测试文章标题并在同一端口启动服务后，回放再次触发显式刷新，界面显示新标题和 Saved 状态，错误提示消失。应用有序退出后，新进程重新请求模拟服务并显示新标题，同时从同一临时 plain SQLite 恢复 Saved 状态。回放通过 Rune headless 结构树检查，结果 JSON SHA-256 为 `013b850b963dd852b3b5fa0d7647c76d9fb44c5c94042170ba5c857853be7fef`，HTTP 日志 SHA-256 为 `03e2c5d94978b901d8c1111152f81464fd86587d8299b79c00ab4081f0b08080`。日志记录三次 POST HTTP `200`，断网期间 TCP 连接未到达 HTTP 服务。
+
+环境为 macOS `27.2.1` ARM64、Rust `1.100.1`、Docker `29.10.1`。回环服务使用 ARM64 `nginx:1.31.9-alpine`，端口 `61026` 和 `61028`。回放结束后已清理 Compose 容器和网络。结果和日志位于 `/tmp/siftivra-s2-cancel.V1dTytBB/`。两个新增回归测试在修复前失败，修复后通过。桌面 fmt、锁定全目标 check、严格 Clippy、build 和串行测试通过，desktop `252/252`。Python visual `53/53` 和扫描 `64` 个 Rust 文件的 token audit 通过。当前 macOS 锁屏，原生窗口检查尚未执行。断网恢复由回放触发显式刷新。
+
+重连的断网、恢复和重开结构树 SHA-256 分别为 `18576133d66c95a09034b70348b9ae4b34980c5132a7a70a832ddd1d1ae0b1e5`、`03d668a0fb8cb8295862f48aa7c365c0d237e5d5e06d5860cc0500c16f9fdec8` 和 `04529f6571ec2983b8f91291cd89a7f73b545827fb4ef9a9483b7ddd22c7bdbc`。结构树采集通过中性指针输入推进 Rune 帧。工作区格式、锁定全目标检查、严格 Clippy、构建和串行测试通过，顶层测试 `389/389`，另有一个嵌套恢复辅助测试通过。
+
+软件离屏矩阵均绑定 `df6b0e3dc5df04f1e57d9e8a93201467d212af2d`，`native=NOT_RUN`。U3 为 `50/50`，manifest SHA-256 为 `35ea0e1faf6ba52320f7318226cdcf385931b7d1d72fb86b427a58e0334b815a`。U4 detail 为 `4/4`，SHA-256 为 `6ae9a7c89052e1cf926aa7524895e0296249efe7195a3f47ea67920c88d575ca`。U3 mixed 为 `4/4`，SHA-256 为 `237b608c6b9f84c0028e5a88557654b87356e4e97267d67c59a3050d5c8e1f9a`。三份 manifest 位于上述目录的 `u3/`、`u4/` 和 `mixed/`。远端 `origin/main` 已读回相同提交，本地和远端分叉计数为 `0 0`。完整 S2 和平台发布验收仍未完成。
