@@ -47,4 +47,4 @@
 
 维护本矩阵时，为每项记录固定候选 SHA、上游 SHA、fixture/原始对照、PASS/FAIL/NOT_RUN/NOT_APPLICABLE（理由）、差异 ADR 及回退方案。产品级等价不能以局部 PASS 推断。LP-01–04 的 S2 软件切片按原门禁推进；S6 完整产品交接前 LP-01–06/08 对承诺平台和范围均通过或由维护者明确批准缩减；LP-07/09 的未实现能力需明确提示，不默认激活。不进行真实数据迁移或旧客户端退出；正式替换另行批准。
 
-具体门禁见 [验收标准](acceptance-criteria.md)；S0–S6 顺序见 [开发计划](development-plan.md)。
+具体验收条件见 [验收标准](acceptance-criteria.md)，S0–S6 顺序见 [主线开发计划与产品设计](01-development-and-design-plan.md)。

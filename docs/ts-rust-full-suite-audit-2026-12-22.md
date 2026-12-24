@@ -42,6 +42,6 @@ pnpm exec vitest -c vitest.config.ts run
 - event endpoint、真实账户、写入接口、真实硬件操作和平台故障不属于本审计；公开样本的 `event_ids=0` 范围保持不变。
 - 未保存响应正文、Cookie、token、账户数据或测试生成的真实内容；临时 archive 和依赖目录已清理。
 
-完整上游套件通过不代表 S2 整体完成。跨版本/跨设备恢复、平台故障和其他计划中未执行的软件维度仍按 `docs/development-plan.md` 与 `docs/s2-acceptance-record.md` 记录。
+完整上游套件通过不代表 S2 整体完成。跨版本/跨设备恢复、平台故障和其他计划中未执行的软件维度仍按 `docs/01-development-and-design-plan.md` 与 `docs/s2-acceptance-record.md` 记录。
 
 检查：`git diff --check`、UTF-8 和 LF 行尾检查通过。

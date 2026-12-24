@@ -119,5 +119,5 @@
 ## 关联文档
 
 - [`docs/02-storage-encryption-adr.md`](02-storage-encryption-adr.md)：整库加密、KeyProvider 和恢复基础。
-- [`docs/development-plan.md`](development-plan.md)：S2 当前计划和未完成项。
+- [`docs/01-development-and-design-plan.md`](01-development-and-design-plan.md)：S2 当前计划和未完成项。
 - [`docs/s2-acceptance-record.md`](s2-acceptance-record.md)：已执行证据和验收边界。

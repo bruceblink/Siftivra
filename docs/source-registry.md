@@ -1,6 +1,6 @@
 # Source Registry 数据规范（提案 v1）
 
-本规范定义 Siftivra 独立来源目录。当前已实现最小的内存 policy boundary：`siftivra-crawler::SourceRegistry` 只负责来源状态、端点身份和用户显式 opt-in 检查，不持久化目录、不执行网络请求，也不替代远端 API。完整的持久化 catalog、RightsReview 存储和迁移仍需通过 [阶段计划](information-pipeline-plan.md) 的门槛和 ADR。现有 LatestNews SourceMetadataItem 与 wire DTO 不变。Registry 是本地、独立、版本化的目录与权限控制层，不是远端 API 的替代。
+本规范定义 Siftivra 独立来源目录。当前已实现最小的内存 policy boundary：`siftivra-crawler::SourceRegistry` 只负责来源状态、端点身份和用户显式 opt-in 检查，不持久化目录、不执行网络请求，也不替代远端 API。完整的持久化 catalog、RightsReview 存储和迁移仍需通过 [候选研究与指标](information-pipeline-research.md) 的验收条件和独立 ADR。现有 LatestNews SourceMetadataItem 与 wire DTO 不变。Registry 是本地、独立、版本化的目录与权限控制层，不是远端 API 的替代。
 
 ## 1. 数据对象及身份
 

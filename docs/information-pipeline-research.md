@@ -1,14 +1,20 @@
-# Siftivra 信息采集与筛选独立实现方案及验收计划
+# Siftivra 信息采集与筛选研究及候选指标
+
+本文保留 S6 可选研究的技术方案和候选验收指标。当前阶段顺序与批准边界见 [主线开发计划与产品设计](01-development-and-design-plan.md)。
 
 ## 2026-12-24 路线范围更新
-本文件保留历史 R0–R6 研究提案；以下旧状态是提案形成时的记录。当前 `44bd9290c298afc1d508d7a7bb28410a3b1aa964` 已有 crawler、transport、Registry 和合成 Rune UI 联调（见 [证据](crawler-ui-integration.md)），并非全部未实现，亦非真实端点获批。S2 产品路径现为显式启用 plain SQLite/Outbox；Keychain/产品加密仍非当前 S2 门槛。以 [继承矩阵](latestnews-product-parity.md) 与 [当前阶段计划](development-plan.md) 为准：LatestNews 已实现候选聚类、事件治理、索引、洞察、来源健康，必须优先复用这些服务。R1–R6 后续是 S6 有条件的独立候选机制，不按编号从零重做已通过的合成切片；无需求实证/独立 ADR/来源批准/授权 opt-in 时 defer。学习 Sip 的机制与测试思想，按自己契约实现；禁止复制实现、fixture/素材、批量目录或绕过访问授权。
+本文件保留历史 R0–R6 研究提案；以下旧状态是提案形成时的记录。当前 `44bd9290c298afc1d508d7a7bb28410a3b1aa964` 已有 crawler、transport、Registry 和合成 Rune UI 联调（见 [证据](crawler-ui-integration.md)），并非全部未实现，亦非真实端点获批。S2 产品路径现为显式启用 plain SQLite/Outbox；Keychain/产品加密仍非当前 S2 门槛。以 [继承矩阵](latestnews-product-parity.md) 与 [当前阶段计划](01-development-and-design-plan.md) 为准：LatestNews 已实现候选聚类、事件治理、索引、洞察、来源健康，必须优先复用这些服务。R1–R6 后续是 S6 有条件的独立候选机制，不按编号从零重做已通过的合成切片；无需求实证/独立 ADR/来源批准/授权 opt-in 时 defer。学习 Sip 的机制与测试思想，按自己契约实现；禁止复制实现、fixture/素材、批量目录或绕过访问授权。
 
 
-历史状态（提案形成时）：研究提案，未实现、未验收。`3ab550b` 和 `d203437` 是提案形成时的历史文档与运行时代码基线；当前阶段以 [development-plan.md](development-plan.md) 和 [s2-acceptance-record.md](s2-acceptance-record.md) 为准，该记录的运行时代码基线为 `9a23254`。当时记录的 S2 决策是：未知 error code 保持 opaque forward-compatible；采用 macOS Keychain + 可移植 `KeyProvider` 的整库加密方向；不启用自动 TTL；恢复验收使用隔离、可重复的真实磁盘故障和崩溃重开检查。该历史记录中的完整信息采集提案尚未实现、未验收，不得因此扩大当前 S2 范围。参考 [Sip 源码研究](sip-source-research.md)、[候选目录及授权](source-rights-and-catalog.md)、[Source Registry](source-registry.md)。
+历史状态（提案形成时）：研究提案，未实现、未验收。`3ab550b` 和 `d203437` 是提案形成时的历史文档与运行时代码基线；当前阶段以 [01-development-and-design-plan.md](01-development-and-design-plan.md) 和 [s2-acceptance-record.md](s2-acceptance-record.md) 为准，该记录的运行时代码基线为 `9a23254`。当时记录的 S2 决策是：未知 error code 保持 opaque forward-compatible；采用 macOS Keychain + 可移植 `KeyProvider` 的整库加密方向；不启用自动 TTL；恢复验收使用隔离、可重复的真实磁盘故障和崩溃重开检查。该历史记录中的完整信息采集提案尚未实现、未验收，不得因此扩大当前 S2 范围。参考 [Sip 源码研究](sip-source-research.md)、[候选目录及授权](source-rights-and-catalog.md)、[Source Registry](source-registry.md)。
+
+## 历史研究正文
+
+以下组件状态、计划和指标记录研究形成时的判断。当前实现和验收状态以 [主线开发计划与产品设计](01-development-and-design-plan.md) 和对应候选的专项记录为准。
 
 ## 1. 与现有产品和工程的边界
 
-当前开发阶段以 development-plan.md 为准：S1 已过，S2 尚未完成。现有 siftivra-contract 有 NodeData/SourceMetadataItem/NewsItem DTO 和严格验证，siftivra-api 实现远端读 transport，siftivra-core 纯逻辑含 feed/refresh/archive/reading/virtual_feed，siftivra-storage 负责 SQLite/WAL、历史和 export；apps/desktop 已有 Rune 窗口、状态、后台 reading persistence 和显式 opt-in History archive worker。`d9b5231` 在 `SIFTIVRA_STORAGE_PATH` 非空时保存已通过 contract 验证的 `ArticleSearchResponse` opaque payload，执行有界 write-through 和 reopen hydration，按 scope/query/source/since/limit 隔离；无 opt-in 时仍 session-only，不在 UI 线程执行 IO。动态事件分页不持久化。`f319b2f` 收紧 export v1/v2 字段边界并补 schema v1→v2 关闭重开回归；`4adbdec` 补 history 导入写入失败时三表原子回滚和关闭重开回归；`a44221b` 补 schema 迁移失败时保持数据库字节和旧数据；`d203437` 提供显式按 scope 的过期删除边界，时间相等保留且不设自动 TTL 或默认保留期限；完整 export/import 迁移与恢复、已批准 retention/encryption 的运行时实现和真实故障验收仍待完成。现存 archive Session 仍是动态分页，不是严格快照。
+当前开发阶段以 01-development-and-design-plan.md 为准：S1 已过，S2 尚未完成。现有 siftivra-contract 有 NodeData/SourceMetadataItem/NewsItem DTO 和严格验证，siftivra-api 实现远端读 transport，siftivra-core 纯逻辑含 feed/refresh/archive/reading/virtual_feed，siftivra-storage 负责 SQLite/WAL、历史和 export；apps/desktop 已有 Rune 窗口、状态、后台 reading persistence 和显式 opt-in History archive worker。`d9b5231` 在 `SIFTIVRA_STORAGE_PATH` 非空时保存已通过 contract 验证的 `ArticleSearchResponse` opaque payload，执行有界 write-through 和 reopen hydration，按 scope/query/source/since/limit 隔离；无 opt-in 时仍 session-only，不在 UI 线程执行 IO。动态事件分页不持久化。`f319b2f` 收紧 export v1/v2 字段边界并补 schema v1→v2 关闭重开回归；`4adbdec` 补 history 导入写入失败时三表原子回滚和关闭重开回归；`a44221b` 补 schema 迁移失败时保持数据库字节和旧数据；`d203437` 提供显式按 scope 的过期删除边界，时间相等保留且不设自动 TTL 或默认保留期限；完整 export/import 迁移与恢复、已批准 retention/encryption 的运行时实现和真实故障验收仍待完成。现存 archive Session 仍是动态分页，不是严格快照。
 
 目标是在 LatestNews 远端节点之外，逐步形成可选择的独立来源、可追踪本地阅读、可信事件发现及解释排序。保持单一 Rust/Rune 技术路线，保留现有桌面原型布局；不引入 NSH、React 运行时、电子书、英语学习、视频创作、全文重新发布、生产双写、跨端同步或建设新服务端。既有 LatestNews、Rune 和生产部署只读。MVP 仍是现有 S1/S2 范围；新增 local collector 需要 S6 受控本地采集的独立 ADR 批准，不能越过当前 S2 及现行平台门禁。可以按独立 PR 先制定纯数据契约/合成 fixture，但未获批准不得启动新网络请求、改变阶段或永久存储行为。S3–S5 平台研究继续原计划，不被本提案代替。
 

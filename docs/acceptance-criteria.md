@@ -1,5 +1,7 @@
 # 验收标准与性能基准
 
+本文定义专项验收条件。产品范围与阶段顺序统一见 [主线开发计划与产品设计](01-development-and-design-plan.md)。
+
 ## V2.0 产品继承专项增量验收
 
 新增用例初始均为 NOT_RUN，现有 S2/U0–U6 门禁及专项 PASS 不变。每项使用固定 LatestNews `de296df70c427be159539793e03f533a9208a96a` 与 Siftivra 候选、Rune revision、lock、fixture SHA、命令、原始日志、机器/OS、PASS/FAIL/NOT_RUN 及差异 ADR。从 [继承矩阵](latestnews-product-parity.md) 追溯。先合成/mock 与差分，真实低频只读联调另授权。以下不是本次运行结果。

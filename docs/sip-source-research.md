@@ -47,4 +47,4 @@
 
 最高价值是可审计的 Source Registry、协议适配、可降级提取、可追踪剪藏、分层去重与可解释排序。原独立博客目录可以作为具有明确目录许可的候选输入；其余服务和内容不能一揽子授权。先登记候选，不自动采集，不复制 Sip 的 AGPL 源码、测试、资产、提示词、静态目录或规则字典。
 
-独立落地见 [Source Registry 规范](source-registry.md) 和 [独立实现与阶段验收](information-pipeline-plan.md)。目录准入详见 [授权核查与候选来源](source-rights-and-catalog.md)。
+独立来源设计见 [Source Registry 规范](source-registry.md) 和 [候选研究与指标](information-pipeline-research.md)。目录准入详见 [授权核查与候选来源](source-rights-and-catalog.md)。

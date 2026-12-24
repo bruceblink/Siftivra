@@ -1,5 +1,7 @@
 # Siftivra 总体架构 V2.0
 
+本文保留组件、数据流和平台的详细技术说明。产品范围与阶段顺序统一维护在 [主线开发计划与产品设计](01-development-and-design-plan.md)。
+
 核查基线 `44bd9290c298afc1d508d7a7bb28410a3b1aa964`。采用既有 LatestNews 服务端 + 独立 Rune 客户端 + 可选受控本地采集的渐进替换架构。以 [兼容契约](latestnews-contract.md) 和 [产品继承矩阵](latestnews-product-parity.md) 为准，不修改 LatestNews、Rune 上游、生产部署或接口。以下目标不等同运行时全部完成。
 
 ## 系统边界与实际 Workspace

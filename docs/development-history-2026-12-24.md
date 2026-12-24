@@ -1,8 +1,12 @@
-# Siftivra 分阶段开发计划
+# Siftivra 开发历史与验收记录
 
-## 2026-12-24 产品继承路线修订（当前执行入口）
+本文保留历次开发、验收和决策的历史记录。下列日期、阶段状态和执行顺序属于各自记录时的版本。当前产品范围与阶段顺序统一见 [主线开发计划与产品设计](01-development-and-design-plan.md)。
 
-基线 `44bd9290c298afc1d508d7a7bb28410a3b1aa964`，保留 S0–S6 与 U0–U6 编号、S2 软件/原生分层、已批准 ADR 和现阶段门禁。本文其余较早 SHA、计数及执行顺序属于历史证据；当前裁决以既有专项验收记录与本节为准。具体 [产品设计](product-design.md)、[总体架构](architecture.md)、[继承矩阵](latestnews-product-parity.md)、[验收标准](acceptance-criteria.md)。
+原统一计划中的历史原生测试、截图清单摘要和 CI 运行编号可在 [固定提交的原统一计划](https://github.com/bruceblink/Siftivra/blob/875c7e94bc150bbc1e778be92a6ed0cedc05ac3a/docs/01-development-and-design-plan.md) 中查询。该记录只证明对应候选和环境的结果。
+
+## 2026-12-24 产品继承路线修订（当时执行入口）
+
+基线 `44bd9290c298afc1d508d7a7bb28410a3b1aa964`，保留 S0–S6 与 U0–U6 编号、S2 软件/原生分层、已批准 ADR 和现阶段门禁。本文其余较早 SHA、计数及执行顺序属于历史证据；当前裁决以既有专项验收记录与本节为准。具体 [产品设计](01-development-and-design-plan.md)、[总体架构](architecture.md)、[继承矩阵](latestnews-product-parity.md)、[验收标准](acceptance-criteria.md)。
 
 - S0/S1 已验收；不重做。S2 整体未通过；P0 已批准，P1 存储适配软件 PASS，P2 阅读 Worker 软件和指定 macOS 原生保存/退出重开有证据，P3 macOS 本地跨进程软件 PASS。P2/P3 记录的 129/129 storage、325/325 desktop、53/53 visual 和 5/5 子进程为各自候选结果；不是当前重新运行。现有独立 Outbox 已接入产品 Worker，正式 account/login、Keychain 与本机加密不属于当前 S2 门槛。
 - **S2 剩余**：复核尚未通过的契约/真实兼容范围、scope/动态 event cursor、版本导入导出/恢复、时钟倒退与软件故障边界、Worker 生命周期、未确认写入；逐项 PASS 或保留 FAIL/NOT_RUN，按原门禁裁决。以 mock/loopback 保持当前合成联调；真实请求需明确授权。有 P1–P3 既有证据，不重复已通过的同版实验，不以报告代替执行。P2/P3 当前已记录的局部原生证据不提升全平台阶段。
@@ -443,4 +447,4 @@ S2-P1 本地存储适配软件验收已在候选 `c513481640263dbf1a500725f86dbc
 
 ## 信息源与筛选能力扩展（S6 独立提案）
 
-PR #1 已在 `8314cc8` 合并，形成基于 Sip 固定源码研究的 R0 文档基线：[独立实现与阶段验收](information-pipeline-plan.md)、[Source Registry 规范](source-registry.md)、[候选来源目录与授权审核](source-rights-and-catalog.md) 和 [源码证据](sip-source-research.md)。R0 只完成文档研究；R1–R6 是 S6 的候选子路线，必须等待 S2 通过、独立 ADR 和授权审核，不改变当前 S2 状态、Rune 锁定版本、LatestNews 远端契约或正式发布条件，不启动任何第三方采集。
+PR #1 已在 `8314cc8` 合并，形成基于 Sip 固定源码研究的 R0 文档基线：[独立实现与阶段验收](information-pipeline-research.md)、[Source Registry 规范](source-registry.md)、[候选来源目录与授权审核](source-rights-and-catalog.md) 和 [源码证据](sip-source-research.md)。R0 只完成文档研究；R1–R6 是 S6 的候选子路线，必须等待 S2 通过、独立 ADR 和授权审核，不改变当前 S2 状态、Rune 锁定版本、LatestNews 远端契约或正式发布条件，不启动任何第三方采集。

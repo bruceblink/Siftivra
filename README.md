@@ -29,11 +29,11 @@ cargo run --locked -- --snap probe.png --scene refreshed
 
 ## 文档
 
-- [产品设计](docs/product-design.md)
-- [架构](docs/architecture.md)
+- [主线开发计划与产品设计](docs/01-development-and-design-plan.md)
+- [架构技术说明](docs/architecture.md)
 - [LatestNews 产品继承与三方源码证据矩阵](docs/latestnews-product-parity.md)
 - [LatestNews 兼容契约与联调](docs/latestnews-contract.md)
-- [开发计划](docs/development-plan.md)
+- [开发历史与候选验收记录](docs/development-history-2026-12-24.md)
 - [验收标准与性能研究](docs/acceptance-criteria.md)
 - [源码证据与基线](docs/upstream-evidence.md)
 - [许可证决策](docs/licensing.md)
@@ -41,7 +41,7 @@ cargo run --locked -- --snap probe.png --scene refreshed
 - [Sip 信息源与信息处理源码研究](docs/sip-source-research.md)
 - [候选来源目录与授权审核](docs/source-rights-and-catalog.md)
 - [Source Registry 数据规范](docs/source-registry.md)
-- [信息采集与筛选独立实现及验收计划](docs/information-pipeline-plan.md)
+- [信息采集与筛选研究及候选指标](docs/information-pipeline-research.md)
 - [Storage 本地数据加密研究 ADR](docs/02-storage-encryption-adr.md)
 
-当前核查基线 `44bd9290c298afc1d508d7a7bb28410a3b1aa964`，默认 SessionOnly；正式账户/Keychain/产品加密不属于当前 S2 门槛。P2/P3 局部证据见 [阅读 Worker](docs/s2-p2-reading-worker-acceptance-record.md) 和 [跨进程恢复](docs/s2-p3-subprocess-acceptance-record.md)。已有合成采集到 UI 联调，不代表真实来源已获批。最新阶段及历史证据以 [开发计划](docs/development-plan.md) 和专项记录为准，旧应用及服务继续独立运行。正式切换须另行批准。
+默认 SessionOnly。正式账户、Keychain 和产品加密不属于当前 S2 门槛。P2/P3 局部证据见 [阅读 Worker](docs/s2-p2-reading-worker-acceptance-record.md) 和 [跨进程恢复](docs/s2-p3-subprocess-acceptance-record.md)。已有合成采集到 UI 联调，不代表真实来源已获批。阶段顺序以 [主线开发计划与产品设计](docs/01-development-and-design-plan.md) 为准。旧应用及服务继续独立运行，正式切换须另行批准。
