@@ -37,7 +37,7 @@ pub(crate) struct HistorySearchResult {
 }
 
 pub(crate) struct HistorySnapshotWrite {
-    pub(crate) base_url: String,
+    pub(crate) location: crate::history_persistence::HistoryCacheLocation,
     pub(crate) request: ArticleSearchRequest,
     pub(crate) payload: Vec<u8>,
     pub(crate) fetched_at_ms: i64,

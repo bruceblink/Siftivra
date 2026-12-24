@@ -7,7 +7,7 @@
 use std::fmt;
 use std::path::Path;
 
-use siftivra_api::ArticleSearchRequest;
+use siftivra_api::{ArticleSearchRequest, RemoteNodeIdentity};
 use siftivra_contract::{ArticleSearchResponse, HistoryValidationError, normalize_history_since};
 use siftivra_storage::{
     CacheWriteOutcome, HistorySearchScope, HistorySearchScopeInput, HistorySearchSnapshot, Storage,
@@ -17,6 +17,48 @@ use siftivra_storage::{
 const NODE_SCOPE: &str = "desktop";
 const ACCOUNT_SCOPE: &str = "local";
 const PROFILE: &str = "default";
+const NODE_API_SCOPE: &str = "latestnews-v1";
+
+/// Identifies the service that supplied a history snapshot. Legacy entries
+/// retain their original scope and are never inferred to belong to a node.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum HistoryCacheLocation {
+    Legacy(String),
+    Node(RemoteNodeIdentity),
+}
+
+impl HistoryCacheLocation {
+    pub(crate) fn base_url(&self) -> &str {
+        match self {
+            Self::Legacy(base_url) => base_url,
+            Self::Node(identity) => identity.endpoint(),
+        }
+    }
+}
+
+impl From<String> for HistoryCacheLocation {
+    fn from(base_url: String) -> Self {
+        Self::Legacy(base_url)
+    }
+}
+
+impl From<RemoteNodeIdentity> for HistoryCacheLocation {
+    fn from(identity: RemoteNodeIdentity) -> Self {
+        Self::Node(identity)
+    }
+}
+
+impl From<&str> for HistoryCacheLocation {
+    fn from(base_url: &str) -> Self {
+        Self::Legacy(base_url.to_owned())
+    }
+}
+
+impl From<&HistoryCacheLocation> for HistoryCacheLocation {
+    fn from(location: &HistoryCacheLocation) -> Self {
+        location.clone()
+    }
+}
 
 #[derive(Debug)]
 pub(crate) enum HistoryPersistenceError {
@@ -63,10 +105,10 @@ impl HistoryPersistence {
     #[cfg(test)]
     pub(crate) fn hydrate(
         &self,
-        base_url: &str,
+        location: impl Into<HistoryCacheLocation>,
         request: &ArticleSearchRequest,
     ) -> Result<Option<Vec<u8>>, HistoryPersistenceError> {
-        let Some(snapshot) = self.read_complete_snapshot(base_url, request)? else {
+        let Some(snapshot) = self.read_complete_snapshot(&location.into(), request)? else {
             return Ok(None);
         };
         validate_payload(request, &snapshot.payload)?;
@@ -77,10 +119,10 @@ impl HistoryPersistence {
     /// The worker validates and converts the payload away from the UI thread.
     pub(crate) fn hydrate_with_timestamp(
         &self,
-        base_url: &str,
+        location: &HistoryCacheLocation,
         request: &ArticleSearchRequest,
     ) -> Result<Option<(i64, Vec<u8>)>, HistoryPersistenceError> {
-        let Some(snapshot) = self.read_complete_snapshot(base_url, request)? else {
+        let Some(snapshot) = self.read_complete_snapshot(location, request)? else {
             return Ok(None);
         };
         Ok(Some((snapshot.fetched_at_ms, snapshot.payload)))
@@ -88,10 +130,10 @@ impl HistoryPersistence {
 
     fn read_complete_snapshot(
         &self,
-        base_url: &str,
+        location: &HistoryCacheLocation,
         request: &ArticleSearchRequest,
     ) -> Result<Option<HistorySearchSnapshot>, HistoryPersistenceError> {
-        let scope = history_scope(base_url, request)?;
+        let scope = history_scope(location, request)?;
         let Some(snapshot) = self
             .storage
             .get_history_search_snapshot(&scope)
@@ -107,13 +149,13 @@ impl HistoryPersistence {
 
     pub(crate) fn save(
         &mut self,
-        base_url: &str,
+        location: impl Into<HistoryCacheLocation>,
         request: &ArticleSearchRequest,
         fetched_at_ms: i64,
         payload: &[u8],
     ) -> Result<CacheWriteOutcome, HistoryPersistenceError> {
         validate_payload(request, payload)?;
-        let scope = history_scope(base_url, request)?;
+        let scope = history_scope(location, request)?;
         self.storage
             .put_history_search_snapshot(&scope, fetched_at_ms, payload, true)
             .map_err(HistoryPersistenceError::Storage)
@@ -121,18 +163,25 @@ impl HistoryPersistence {
 }
 
 pub(crate) fn history_scope(
-    base_url: &str,
+    location: impl Into<HistoryCacheLocation>,
     request: &ArticleSearchRequest,
 ) -> Result<HistorySearchScope, HistoryPersistenceError> {
-    let base_url = base_url.trim();
-    if base_url.is_empty() || base_url != base_url.trim_end_matches('/') {
-        return Err(HistoryPersistenceError::InvalidRequest);
-    }
+    let location = location.into();
+    let (node_scope, api_scope) = match &location {
+        HistoryCacheLocation::Legacy(base_url) => {
+            let base_url = base_url.trim();
+            if base_url.is_empty() || base_url != base_url.trim_end_matches('/') {
+                return Err(HistoryPersistenceError::InvalidRequest);
+            }
+            (NODE_SCOPE.to_owned(), base_url)
+        }
+        HistoryCacheLocation::Node(identity) => (identity.scope_key(), NODE_API_SCOPE),
+    };
     let limit =
         u32::try_from(request.limit).map_err(|_| HistoryPersistenceError::InvalidRequest)?;
     let mut input = HistorySearchScopeInput::new(
-        NODE_SCOPE,
-        base_url,
+        node_scope,
+        api_scope,
         ACCOUNT_SCOPE,
         PROFILE,
         request.query.trim(),

@@ -21,6 +21,8 @@ static TEMP_DATABASE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 #[path = "history_persistence_worker_tests/cache_hydration.rs"]
 mod cache_hydration;
+#[path = "history_persistence_worker_tests/node_scope.rs"]
+mod node_scope;
 
 const HISTORY_SEARCH_JSON: &[u8] = br#"{
     "data": {
@@ -330,7 +332,7 @@ fn retry_persistence_starts_history_worker_and_reopens_snapshot() {
     assert!(state.history_persistence.is_some());
 
     state.persist_history_snapshot(HistorySnapshotWrite {
-        base_url: "https://fixture.test".to_owned(),
+        location: "https://fixture.test".into(),
         request: request("rust"),
         payload: HISTORY_SEARCH_JSON.to_vec(),
         fetched_at_ms: 1_780_000_000_000,
@@ -406,7 +408,7 @@ fn opted_in_state_writes_successful_history_search_through_worker() {
         ..State::default()
     };
     let snapshot = HistorySnapshotWrite {
-        base_url: "https://fixture.test".to_owned(),
+        location: "https://fixture.test".into(),
         request: request("rust"),
         payload: HISTORY_SEARCH_JSON.to_vec(),
         fetched_at_ms: 1_780_000_000_000,

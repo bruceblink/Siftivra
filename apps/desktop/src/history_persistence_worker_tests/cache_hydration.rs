@@ -80,13 +80,13 @@ fn worker_saves_and_hydrates_validated_snapshot_after_reopen() {
     match wait_event(&reopened) {
         Event::Hydrated {
             ticket,
-            base_url,
+            location,
             request,
             fetched_at_ms,
             result,
         } => {
             assert_eq!(ticket, expected_ticket);
-            assert_eq!(base_url, "https://fixture.test");
+            assert_eq!(location.base_url(), "https://fixture.test");
             assert_eq!(request.query, "rust");
             assert_eq!(fetched_at_ms, 1_780_000_000_000);
             assert_eq!(
@@ -180,12 +180,12 @@ fn worker_keeps_base_urls_isolated() {
         match wait_event(&worker) {
             Event::Hydrated {
                 ticket,
-                base_url: hydrated_base_url,
+                location,
                 result,
                 ..
             } => {
                 assert_eq!(ticket, expected_ticket);
-                assert_eq!(hydrated_base_url, base_url);
+                assert_eq!(location.base_url(), base_url);
                 assert_eq!(
                     result.expect("history payload validates").items[0].url,
                     expected_url
@@ -245,7 +245,7 @@ fn explicit_starting_persistence_keeps_success_until_history_worker_is_ready() {
     let latest_payload = empty_history_payload(1_780_000_000_001);
     let notify = notify();
     let snapshot = HistorySnapshotWrite {
-        base_url: "https://fixture.test".to_owned(),
+        location: "https://fixture.test".into(),
         request: request("rust"),
         payload: first_payload,
         fetched_at_ms: 1_780_000_000_000,
@@ -281,7 +281,7 @@ fn explicit_starting_persistence_keeps_success_until_history_worker_is_ready() {
     assert!(state.history_pending_snapshot.is_some());
 
     let latest_snapshot = HistorySnapshotWrite {
-        base_url: "https://fixture.test".to_owned(),
+        location: "https://fixture.test".into(),
         request: request("rust"),
         payload: latest_payload.clone(),
         fetched_at_ms: 1_780_000_000_001,
@@ -342,7 +342,7 @@ fn explicit_starting_persistence_keeps_success_until_history_worker_is_ready() {
 
     let mut session_only = State::default();
     session_only.persist_history_snapshot(HistorySnapshotWrite {
-        base_url: "https://fixture.test".to_owned(),
+        location: "https://fixture.test".into(),
         request: request("rust"),
         payload: latest_payload,
         fetched_at_ms: 1_780_000_000_001,

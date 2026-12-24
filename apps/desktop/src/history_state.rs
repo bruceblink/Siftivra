@@ -297,7 +297,7 @@ impl State {
             return;
         };
         if let Err(error) = worker.try_save(
-            snapshot.base_url.clone(),
+            snapshot.location.clone(),
             snapshot.request.clone(),
             snapshot.fetched_at_ms,
             snapshot.payload.clone(),
@@ -363,11 +363,26 @@ impl State {
         match event.event {
             history_persistence_worker::Event::Hydrated {
                 ticket,
-                base_url,
+                location,
                 request,
                 fetched_at_ms,
                 result,
-            } => self.apply_history_cache_event(ticket, base_url, request, fetched_at_ms, result),
+            } => {
+                // This view still uses legacy scopes until node discovery is connected.
+                if !matches!(
+                    location,
+                    crate::history_persistence::HistoryCacheLocation::Legacy(_)
+                ) {
+                    return false;
+                }
+                self.apply_history_cache_event(
+                    ticket,
+                    location.base_url().to_owned(),
+                    request,
+                    fetched_at_ms,
+                    result,
+                )
+            }
             history_persistence_worker::Event::Ready => {
                 self.mark_history_persistence_ready();
                 if let Some(snapshot) = self.history_pending_snapshot.take() {

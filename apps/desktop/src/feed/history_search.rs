@@ -63,7 +63,7 @@ pub(crate) fn load_remote_history_snapshot_with_transport(
             event_ids,
             search_mode: Some(response.data.search_mode),
             snapshot: snapshot.map(|payload| HistorySnapshotWrite {
-                base_url: base_url.trim_end_matches('/').to_owned(),
+                location: base_url.trim_end_matches('/').into(),
                 request: request.clone(),
                 payload,
                 fetched_at_ms,

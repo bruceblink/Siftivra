@@ -14,7 +14,9 @@ use siftivra_api::ArticleSearchRequest;
 use siftivra_core::refresh::Ticket;
 
 use crate::feed::{HistorySearchResult, history_result_from_payload};
-use crate::history_persistence::{HistoryPersistence, HistoryPersistenceError};
+use crate::history_persistence::{
+    HistoryCacheLocation, HistoryPersistence, HistoryPersistenceError,
+};
 use crate::persistence_lifecycle::{JoinWatch, WorkerJoin};
 
 const COMMAND_CAPACITY: usize = 32;
@@ -25,11 +27,11 @@ pub(crate) type Notify = Arc<dyn Fn() + Send + Sync + 'static>;
 enum Command {
     Hydrate {
         ticket: Ticket,
-        base_url: String,
+        location: HistoryCacheLocation,
         request: ArticleSearchRequest,
     },
     Save {
-        base_url: String,
+        location: HistoryCacheLocation,
         request: ArticleSearchRequest,
         fetched_at_ms: i64,
         payload: Vec<u8>,
@@ -40,7 +42,7 @@ enum Command {
 pub(crate) enum Event {
     Hydrated {
         ticket: Ticket,
-        base_url: String,
+        location: HistoryCacheLocation,
         request: ArticleSearchRequest,
         fetched_at_ms: i64,
         result: Result<Box<HistorySearchResult>, String>,
@@ -76,7 +78,7 @@ impl Handle {
     pub(crate) fn try_hydrate(
         &self,
         ticket: Ticket,
-        base_url: String,
+        location: impl Into<HistoryCacheLocation>,
         request: ArticleSearchRequest,
     ) -> Result<(), SendError> {
         let _command_gate = self
@@ -89,7 +91,7 @@ impl Handle {
         self.sender
             .try_send(Command::Hydrate {
                 ticket,
-                base_url,
+                location: location.into(),
                 request,
             })
             .map_err(map_send_error)
@@ -97,7 +99,7 @@ impl Handle {
 
     pub(crate) fn try_save(
         &self,
-        base_url: String,
+        location: impl Into<HistoryCacheLocation>,
         request: ArticleSearchRequest,
         fetched_at_ms: i64,
         payload: Vec<u8>,
@@ -111,7 +113,7 @@ impl Handle {
         }
         self.sender
             .try_send(Command::Save {
-                base_url,
+                location: location.into(),
                 request,
                 fetched_at_ms,
                 payload,
@@ -251,14 +253,14 @@ fn run_worker(
             Command::Hydrate { .. } if !reporting => None,
             Command::Hydrate {
                 ticket,
-                base_url,
+                location,
                 request,
-            } => match persistence.hydrate_with_timestamp(&base_url, &request) {
+            } => match persistence.hydrate_with_timestamp(&location, &request) {
                 Ok(Some((fetched_at_ms, payload))) => {
                     let result = history_result_from_payload(&request, &payload).map(Box::new);
                     Some(Event::Hydrated {
                         ticket,
-                        base_url,
+                        location,
                         request,
                         fetched_at_ms,
                         result,
@@ -268,11 +270,11 @@ fn run_worker(
                 Err(error) => Some(Event::Error(format_error(error))),
             },
             Command::Save {
-                base_url,
+                location,
                 request,
                 fetched_at_ms,
                 payload,
-            } => match persistence.save(&base_url, &request, fetched_at_ms, &payload) {
+            } => match persistence.save(&location, &request, fetched_at_ms, &payload) {
                 Ok(_) => Some(Event::WriteApplied),
                 Err(error) => Some(Event::Error(format_error(error))),
             },

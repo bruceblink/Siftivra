@@ -71,7 +71,7 @@ fn full_result_queue_unblocks_on_shutdown_and_drains_accepted_saves() {
     assert!(wait_for_joins(&[watch], deadline));
     let persistence = HistoryPersistence::open_existing(&database.path).unwrap();
     let (timestamp, _) = persistence
-        .hydrate_with_timestamp("https://fixture.test", &request())
+        .hydrate_with_timestamp(&"https://fixture.test".into(), &request())
         .unwrap()
         .expect("accepted history saves survive receiver shutdown");
     assert_eq!(timestamp, 1_780_000_000_000 + EVENT_CAPACITY as i64);
