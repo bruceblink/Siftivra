@@ -58,6 +58,8 @@ mod remote_feed_tests;
 #[cfg(test)]
 mod remote_transport_tests;
 #[cfg(test)]
+mod s2p3_subprocess_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod theme_tests;
