@@ -1,6 +1,6 @@
 # ADR：阅读状态独立 Outbox 与跨进程恢复
 
-状态：提案，待审查。日期：2026-12-24。此文档不改变当前 S2 完成状态，不批准生产迁移或正式发布。
+状态：提案；S2-P0 初审未通过，待补充后复审。日期：2026-12-24。此文档不改变当前 S2 完成状态，不批准生产迁移或正式发布。
 
 ## 背景与证据
 
@@ -38,7 +38,22 @@
 
 以下是当前 S2 软件恢复缺口的候选子切片，不新增并行产品阶段；每片独立 PR、审查、CI 通过后变基合并。保持 [验收标准](acceptance-criteria.md) 和 [开发计划](development-plan.md) 当前软件优先、默认 SessionOnly、原生与发布边界。
 
-- S2-P0（当前提案）：审查并批准格式、持久身份、scope、单写者/锁、资源预算、配对、导入备份清理与可见错误契约。研究代码保留独立 workspace，不接入产品。产品实现 NOT_RUN。
+### S2-P0 初审结论（2026-12-24）
+
+当前不批准 S2-P0。方案选择和状态名称已经列出，但以下决策仍需补充。
+
+1. 明确 SQLite journal、`synchronous` 设置和持久接纳的确认时点。说明事务提交或确认结果不明确时，客户端怎样用 `operation_id` 查询并恢复。
+2. 明确 `origin_id` 和 store/profile pairing epoch 的创建、保存、轮换及恢复规则。定义主库或 Outbox 被复制、替换、导入、清理或单独丢失时的处理。
+3. 选择单写者文件锁，或定义多写者版本分配和冲突处理。当前研究实验只覆盖单一逻辑写者。
+4. 定义持久 backlog 的最大条数、总字节数、单项大小、同键合并范围和超限后的用户可见结果。现有 256 项内存限制不能作为持久 backlog 的容量结论。
+5. 定义备份、导出、导入、恢复和清理是否包含 Outbox。说明旧备份恢复后怎样核验配对，并防止旧操作被错误重放。
+6. 分别说明普通退出、`SessionEnd` 和 Force Quit 对 Volatile、DurablyQueued、Applied、Acknowledged、Failed、Unknown 状态的用户提示和后台任务回收结果。
+
+独立研究的 `480/480` 场景和仓库研究回放的 `48/48` 场景只验证研究代码与合成数据。它们没有验证产品 Storage adapter、Rune worker、产品锁定依赖或产品运行时。研究结果不能替代 S2-P1 产品测试。
+
+现有 `541d584` 只在普通交互退出时等待已启用 SQLite 的待确认阅读操作。它不保证系统会话结束或强制结束时保留操作，也没有证明所有后台任务已经回收。
+
+- S2-P0（待复审）：补齐以上决策并由维护者审查。研究代码保留独立 workspace，不接入产品。产品实现保持 NOT_RUN。
 - S2-P1：独立 Rust 存储 adapter 与真实 Siftivra Storage 集成，以合成 profile 验证 admission commit、主库锁/路径错误与 sidecar 自身失败、事务中断、ACK 丢失/删除失败、重复 ID 冲突、迟到版本、Unread tombstone、容量拒绝、迁移重开、磁盘满、恢复配对和范围隔离。真实产品依赖与 lock 固定；不得借研究 crate 通过代替产品测试。NOT_RUN。
 - S2-P2：Rune Worker 接入并复用现有 generation 和 mutation_id。测试启动 hydration+pending overlay、旧 ACK、窗口关闭/取消与 app quit、队列满、两个存储均不可写、退出期间入队未知状态和真实 join/await 终态。关闭/退出不伪报保存或回收；软件层测试与现有 headless 适用用例分开记录。NOT_RUN。
 - S2-P3：绑定真实候选 SHA、Rune revision、lock、合成数据，执行 L0 真实 storage/worker 和 L1 Rune 离屏跨进程正常退出、SIGKILL、路径阻塞、写入失败、确认丢失、幂等重放；重开核对所有已承诺接受的目标状态和 scope，记录 quick_check、raw logs、原始命令和退出/回收证据。主库不可用期间的持久承诺不得静默丢失；已有其它 S2 门禁仍全部适用。NOT_RUN。
