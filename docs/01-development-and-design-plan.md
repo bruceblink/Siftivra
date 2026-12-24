@@ -124,7 +124,9 @@ Feed 新文章提示已通过[新增提示验收](s2-feed-new-items-acceptance-r
 
 当前来源联调使用用户选定的 mock 数据。已有合成 crawler 到 Rune 的联调不代表真实来源获批。真实请求须逐端点完成权利审核并由用户显式启用，只允许获准用途的低频只读请求。默认不启动真实采集，不使用维护令牌或生产压力测试。
 
-合成 Hacker News 动态发现已通过[模拟动态采集验收](s2-mock-crawler-discovery-acceptance-record.md)。专用测试场景从 `topstories` 选择已单独批准的文章端点，核验响应 ID 后更新 Feed。真实来源、跨刷新调度状态和条件请求仍未验收，完整 S2 尚未通过。
+合成 Hacker News 动态发现已通过[模拟动态采集验收](s2-mock-crawler-discovery-acceptance-record.md)。专用测试场景从 `topstories` 选择已单独批准的文章端点，核验响应 ID 后更新 Feed。真实来源和动态发现的跨刷新状态仍未验收，完整 S2 尚未通过。
+
+合成单源 RSS 的跨刷新状态已通过[模拟 RSS 刷新验收](s2-mock-rss-refresh-acceptance-record.md)。同一次场景安装中，Worker 保留已启动请求的间隔和已接受的快照。未到刷新时间时保留当前文章并显示提示。到期后的 304 复用已接受的快照。跨进程持久化和多来源场景仍待验收。
 
 S6 的 LP-01–09 继承范围见 [产品继承矩阵](latestnews-product-parity.md)。其中 LP-01–04 的契约和恢复缺口在 S2 收口，完整产品等价在 S6 核验。LP-05/06 优先复用现有服务。LP-07/09 的本地采集和同步需要独立决策。LP-08 按平台验收。旧客户端退出和真实数据迁移须另行批准。
 
