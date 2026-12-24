@@ -101,6 +101,36 @@ PYTHONDONTWRITEBYTECODE=1 python3 apps/desktop/tests/visual/capture_u3.py \
 
 需要回退这项布局提交时可运行 `git revert 2a7716164fd3c400f3371d7de3cb9e0c37139903`。
 
+## 2026-12-24 History 检视区样式统一
+
+桌面提交 `7c515faa4d91e1cb575e827cbf1d1a5fb795fa4d` 将 History 中的 Article、注册事件、Reading 和 Sources 卡片统一到同一组内容边距、表面颜色、边框、圆角和间距。窄窗的滚动和纵向排列保持原样。宽窗的 Article 栏头仍从原生标题区下方 `y=36pt` 开始。空状态保留居中呈现。
+
+提交前以同一篇本地文章和相同滚动位置采集六组画面，覆盖 `1280×720` 与 `960×640` 以及浅色和深色。Article 选中与未选中状态均在宽窗覆盖两种主题；紧凑窗在选中状态覆盖两种主题。Article 元数据卡片的左边缘比事件和摘要卡片多缩进 `18pt`。事件按钮高 `34pt` 且纵向排列，文章阅读按钮高 `36pt`。候选将文章、事件、阅读和来源卡片边缘对齐。事件列表内容改用扁平行和分隔线。上一组、下一组和加载下一页操作放到同一行，按钮高度统一为 `36pt`。焦点样式和受限 Tab、Enter 操作保留。
+
+候选程序 SHA-256 为 `5ee7fb788289dc42de76b0a7146d341a80830bfe1de45687de2e3b1df0bec1f6`。环境为 macOS `27.2.1`（build `26B131`）ARM64、Rust `1.100.1` 和 Rune revision `32ca207562f0f043d00773373f914f389ac7dc34`。桌面格式、全 target 检查、严格 Clippy、构建和串行测试通过，桌面测试为 `219/219`。视觉 Python 测试为 `53/53`。UI token 审核扫描 `55` 个非注册表 Rust 文件并通过。U3 工作区、主题和窗口尺寸离屏矩阵为 `50/50`。文章详情与阅读操作离屏矩阵为 `4/4`。混合语言与长文本离屏矩阵为 `4/4`。三份矩阵均绑定本节候选提交，原生状态在 manifest 中单独记录为 `NOT_RUN`。
+
+本地几何回放使用 ARM64 `nginx:1.31.9-alpine` 模拟服务，只监听 `127.0.0.1:61008`。六组同状态对照检查选中与空状态、浅色与深色、宽窗与紧凑窗。结构检查确认 Article、事件、摘要卡片的内容边缘相差不超过 `1pt`，共享内容内距为 `18pt`，宽窗 Article 栏头顶边为 `y=36pt`，事件按钮同排且均为 `36pt`。浅色与深色布局坐标一致。对照结果位于本机验收目录 `/var/folders/w4/9yt8jwwd0_55l5fcs1j14hc80000gn/T/siftivra-event-pages-ub14349h/`。调整前后的几何摘要 SHA-256 分别为 `0dd4224cbf688cb5f7487f6252d5f3c88d4987b33ebc9c6ee75003bfb7949290` 和 `1193bf16e8e819cb7d4a0c22a498c117649a3b8180b287c4c6df523747332ad1`。对照页面为 `inspector-after-comparison/review.html`，SHA-256 为 `d56ed9be0aefcf6ade8dde9244bd31b2399b28f84a24f76a811e22eb2c3eb3cc`。
+
+同一最终候选程序通过 Computer Use 在真实 macOS 窗口中切换主题。深浅模式之间切换后，选中的 History 文章和事件页均保留。Tab 可以聚焦事件分页操作，Enter 可以翻页。复核后窗口已退出。受限键盘设置没有改动，检查没有访问真实服务。模拟 Compose 容器、网络和本地端口已确认清理。
+
+复跑几何回放需要先启动本地 mock，并使用新的输出目录。
+
+```sh
+cargo fmt --manifest-path apps/desktop/Cargo.toml -- --check
+cargo check --manifest-path apps/desktop/Cargo.toml --all-targets --locked
+cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -D warnings
+cargo test --manifest-path apps/desktop/Cargo.toml --locked --quiet -- --test-threads=1
+cargo build --manifest-path apps/desktop/Cargo.toml --locked --target-dir apps/desktop/target
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s apps/desktop/tests/visual -q
+PYTHONDONTWRITEBYTECODE=1 python3 apps/desktop/tests/visual/audit_ui_tokens.py
+
+docker compose -p siftivra-event-pages -f /var/folders/w4/9yt8jwwd0_55l5fcs1j14hc80000gn/T/siftivra-event-pages-ub14349h/compose.yaml up -d --pull never --wait --wait-timeout 35
+python3 /var/folders/w4/9yt8jwwd0_55l5fcs1j14hc80000gn/T/siftivra-event-pages-ub14349h/compare-history-inspector.py apps/desktop/target/debug/siftivra-desktop /tmp/siftivra-history-style-recheck --require-aligned
+docker compose -p siftivra-event-pages -f /var/folders/w4/9yt8jwwd0_55l5fcs1j14hc80000gn/T/siftivra-event-pages-ub14349h/compose.yaml down --remove-orphans -t 2
+```
+
+需要回退该样式提交时可运行 `git revert 7c515faa4d91e1cb575e827cbf1d1a5fb795fa4d`。本节记录 History 检视区的离屏与 macOS 实机证据，不代表 S2、U5 或 U6 整体完成。其他系统和辅助技术仍需单独验收。
+
 ## 2026-12-24 栏头对齐与状态诊断换行
 
 桌面 UI 提交 `5d813bb77f6aedf1104f47c0e939e1d142247937` 统一了侧栏品牌、工作区和文章栏头。栏头在宽窗中从 `y=36pt` 开始，高度均为 `46pt`，标题左对齐，操作靠右。宽窗侧栏采用窗口宽度的 `17%`，并限制在 `216–320pt`。窄窗保留原有侧栏比例和文章纵向排列。三栏顶底边缘继续对齐。
