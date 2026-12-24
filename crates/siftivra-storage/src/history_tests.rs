@@ -72,14 +72,9 @@ fn assert_history_snapshots_preserved(storage: &Storage, scopes: &[HistorySearch
     }
 }
 
-#[test]
-fn schema_v1_migrates_and_preserves_existing_rows() {
-    let database = TempDatabase::new();
-    let scope = scope("feed");
-    {
-        let connection = rusqlite::Connection::open(&database.path).unwrap();
-        connection
-            .execute_batch(
+pub(super) fn create_schema_v1_database(path: &std::path::Path) {
+    let connection = rusqlite::Connection::open(path).unwrap();
+    connection.execute_batch(
                 "CREATE TABLE schema_version (version INTEGER PRIMARY KEY, applied_at_ms INTEGER NOT NULL); \
                  INSERT INTO schema_version (version, applied_at_ms) VALUES (1, 0); \
                  CREATE TABLE cache_snapshot ( \
@@ -94,9 +89,15 @@ fn schema_v1_migrates_and_preserves_existing_rows() {
                  ); \
                  INSERT INTO cache_snapshot VALUES ('node', 'v1', 'account', 'feed', 10, X'6F6C64', 1); \
                  INSERT INTO reading_state VALUES ('node', 'account', 'profile', 'article-old', 'read', 10);",
-            )
-            .unwrap();
-    }
+        )
+        .unwrap();
+}
+
+#[test]
+fn schema_v1_migrates_and_preserves_existing_rows() {
+    let database = TempDatabase::new();
+    let scope = scope("feed");
+    create_schema_v1_database(&database.path);
 
     let storage = Storage::open(&database.path).unwrap();
     assert_eq!(storage.schema_version().unwrap(), SCHEMA_VERSION);

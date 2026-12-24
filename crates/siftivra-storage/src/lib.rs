@@ -299,6 +299,8 @@ mod export_version_tests;
 mod history_tests;
 #[cfg(test)]
 mod migration_publish_tests;
+#[cfg(all(test, unix))]
+mod migration_recovery_tests;
 #[cfg(test)]
 mod reading_scope_tests;
 #[cfg(test)]
