@@ -101,6 +101,8 @@ Feed 时间筛选的本地软件和指定 macOS 窗口检查已通过，见[Feed
 
 API 已支持显式禁用数据请求重定向。History 的节点范围存储准备见[存储准备验收](s2-history-node-scope-acceptance-record.md)。来源目录、Feed 和 History 的节点运行时隔离见[节点运行时隔离验收](s2-node-runtime-scope-acceptance-record.md)。旧地址范围的数据不自动迁移，完整 S2 仍未验收。
 
+来源代表和目录元数据已通过[来源代表与目录元数据验收](s2-source-catalog-metadata-acceptance-record.md)。Feed 保留已知的代表来源和完整来源集合。桌面按节点保存来源与栏目快照，并为显示中的 Feed 保留独立快照。来源条目保留 ID、名称、标题、禁用状态、栏目 ID 和栏目名称。栏目筛选尚未使用这些元数据，完整 S2 仍未验收。
+
 当前来源联调使用用户选定的 mock 数据。已有合成 crawler 到 Rune 的联调不代表真实来源获批。真实请求须逐端点完成权利审核并由用户显式启用，只允许获准用途的低频只读请求。默认不启动真实采集，不使用维护令牌或生产压力测试。
 
 S6 的 LP-01–09 继承范围见 [产品继承矩阵](latestnews-product-parity.md)。其中 LP-01–04 的契约和恢复缺口在 S2 收口，完整产品等价在 S6 核验。LP-05/06 优先复用现有服务。LP-07/09 的本地采集和同步需要独立决策。LP-08 按平台验收。旧客户端退出和真实数据迁移须另行批准。
