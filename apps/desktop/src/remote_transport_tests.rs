@@ -17,6 +17,8 @@ use crate::state::{State, Workspace};
 
 #[path = "remote_transport_tests/connected_refresh.rs"]
 mod connected_refresh;
+#[path = "remote_transport_tests/empty_directory.rs"]
+mod empty_directory;
 #[path = "remote_transport_tests/source_directory.rs"]
 mod source_directory;
 

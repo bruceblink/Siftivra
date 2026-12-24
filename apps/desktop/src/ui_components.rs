@@ -184,6 +184,8 @@ pub(super) fn refresh_action(state: &State, theme: ThemeTokens) -> El {
         "Refresh synthetic crawler source"
     } else if enabled && state.remote_feed_endpoint.is_some() {
         "Refresh connected remote feed"
+    } else if enabled && state.has_empty_remote_directory() {
+        "Refresh discovered remote feed"
     } else if enabled {
         "Refresh local fixture"
     } else {

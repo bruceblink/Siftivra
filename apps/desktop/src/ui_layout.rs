@@ -178,6 +178,9 @@ fn empty_state_label(state: &State) -> Option<&'static str> {
             (Workspace::Feed | Workspace::Discover, FeedStatus::RemoteRefreshed) => {
                 Some("The selected service returned no articles.")
             }
+            (Workspace::Feed | Workspace::Discover, FeedStatus::RemoteNoSources) => Some(
+                "No enabled sources are available for this service. Discover sources again after the service enables a source.",
+            ),
             (Workspace::Feed | Workspace::Discover, FeedStatus::RemoteError(_)) => {
                 Some("No earlier articles are available while the service request is failing.")
             }
@@ -307,15 +310,18 @@ fn empty_state_panel(state: &State, theme: ThemeTokens) -> Option<El> {
                 .wrap_anywhere(),
         );
     }
-    Some(
-        row()
-            .key("empty-state")
-            .w_full()
-            .grow(1.0)
-            .min_h(160.0)
-            .center()
-            .child(copy),
-    )
+    let panel = row()
+        .key("empty-state")
+        .w_full()
+        .grow(1.0)
+        .min_h(160.0)
+        .center()
+        .child(copy);
+    Some(if matches!(state.status, FeedStatus::RemoteNoSources) {
+        panel.role("status").label(empty_label)
+    } else {
+        panel
+    })
 }
 
 fn feed_panel(

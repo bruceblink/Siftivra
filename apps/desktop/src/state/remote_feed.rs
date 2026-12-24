@@ -17,6 +17,10 @@ impl State {
     /// An edited endpoint requires a new explicit Connect action.
     pub(crate) fn refresh_connected_feed(&mut self) -> bool {
         let Some(endpoint) = self.remote_feed_endpoint.clone() else {
+            if self.has_empty_remote_directory() {
+                self.begin_remote_refresh();
+                return true;
+            }
             return false;
         };
         if validate_remote_base_url(&self.remote_base_url.text).as_deref() != Ok(endpoint.as_str())
@@ -34,6 +38,19 @@ impl State {
     pub(crate) fn begin_remote_refresh(&mut self) {
         self.activate_feed_workspace_for_remote_action();
         let base_url = validate_remote_base_url(&self.remote_base_url.text);
+        if let Ok(endpoint) = &base_url
+            && self.empty_remote_directory_for(endpoint)
+        {
+            self.cancel_remote_refresh();
+            self.remote_previous_status = None;
+            self.apply_complete_remote_feed(
+                Vec::new(),
+                FeedStatus::RemoteNoSources,
+                super::reading_scope::endpoint_reading_scope(endpoint),
+                endpoint,
+            );
+            return;
+        }
         let source_ids = self.remote_source_ids(base_url.as_ref().ok().map(String::as_str));
         let mut transport = UreqTransport::new();
         let control = RemoteTransportControl::new(transport.clone(), REMOTE_FEED_REQUEST_ID);
@@ -44,6 +61,20 @@ impl State {
             Some(control),
             base_url,
         );
+    }
+
+    /// An empty discovered catalog is a valid scope and needs no batch request.
+    fn empty_remote_directory_for(&self, base_url: &str) -> bool {
+        (self.remote_feed_endpoint.as_deref() == Some(base_url) && self.source_options.is_empty())
+            || self
+                .remote_source_directory
+                .as_ref()
+                .is_some_and(|(endpoint, sources)| endpoint == base_url && sources.is_empty())
+    }
+
+    pub(crate) fn has_empty_remote_directory(&self) -> bool {
+        validate_remote_base_url(&self.remote_base_url.text)
+            .is_ok_and(|endpoint| self.empty_remote_directory_for(&endpoint))
     }
 
     fn remote_source_ids(&self, base_url: Option<&str>) -> Vec<String> {

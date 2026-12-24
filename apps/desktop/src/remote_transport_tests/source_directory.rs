@@ -38,7 +38,7 @@ pub(super) fn updated_catalog() -> Vec<u8> {
     serde_json::to_vec(&body).unwrap()
 }
 
-fn empty_catalog() -> Vec<u8> {
+pub(super) fn empty_catalog() -> Vec<u8> {
     let mut body: Value = serde_json::from_slice(&catalog()).unwrap();
     for source in body["data"]["sources"].as_array_mut().unwrap() {
         source["disabled"] = json!(true);
@@ -293,7 +293,7 @@ fn all_source_partial_batch_keeps_the_previous_feed() {
 }
 
 #[test]
-fn empty_enabled_directory_does_not_fall_back_or_replace_the_feed() {
+fn empty_enabled_directory_clears_the_feed_without_posting_a_default_source() {
     let (url, server) = directory_server(vec![empty_catalog()]);
     let previous_item = FeedItem::new(
         "old-item",
@@ -315,18 +315,12 @@ fn empty_enabled_directory_does_not_fall_back_or_replace_the_feed() {
     assert_eq!(state.selected_source, ALL_SOURCES);
 
     state.begin_remote_refresh();
-    assert!(poll_until_changed(&mut state, Duration::from_secs(3)));
     let requests = server.join().unwrap();
 
     assert_eq!(requests, [Value::Null]);
-    assert_eq!(state.feed_items, vec![previous_item]);
-    let FeedStatus::RemoteError(error) = &state.status else {
-        panic!(
-            "expected a visible remote request error, got {:?}",
-            state.status
-        );
-    };
-    assert!(error.contains("at least one source selector is required"));
+    assert!(state.feed_items.is_empty());
+    assert!(state.source_options.is_empty());
+    assert_eq!(state.status, FeedStatus::RemoteNoSources);
 }
 
 #[test]

@@ -496,6 +496,14 @@ fn empty_feed_states_explain_offline_empty_result_filters_and_failures() {
         Some("The selected service returned no articles.")
     );
 
+    state.status = FeedStatus::RemoteNoSources;
+    assert_eq!(
+        empty_state_label(&state),
+        Some(
+            "No enabled sources are available for this service. Discover sources again after the service enables a source."
+        )
+    );
+
     state.status = FeedStatus::RemoteLoading;
     assert_eq!(empty_state_label(&state), None);
 
