@@ -41,7 +41,7 @@
 场景输出 6 条文章，覆盖 `hackernews`、`rust-blog`、`rust-blog-inside-rust`、
 `github-release` 和 `github-commit` 五个来源身份。测试确认文章 ID 不重复、来源选项完整、首条文章可选中。worker 在全部端点完成后只发送一个结果。合法空端点不贡献文章，失败时保留旧 Feed 并显示来源错误。场景使用本地 GET 实现，不打开 socket。三项真实来源仍是 `reviewed`，逐端点授权、真实网络和显式来源 UI opt-in 尚未执行。
 
-多来源批次定向测试为 `6/6`。测试核对六个 URL 和独立请求 ID，并验证七端点拒绝、取消后的后续端点不启动、过期结果不修改 Feed。desktop 全量测试为 `289/289`。验证环境为 macOS ARM64 和 Rust `1.100.1`。这些结果属于软件测试，原生窗口验收仍未执行。
+多来源代码候选为 `cc5fabc0e68b5f73ae3475436ec834483f70fe24`。本地 mock 批次定向测试为 `6/6`。测试核对六个 URL 和独立请求 ID，并验证七端点拒绝、取消后的后续端点不启动、过期结果不修改 Feed。workspace 测试为 `454/454`，desktop 测试为 `289/289`。格式、严格 Clippy 和构建均通过。验证环境为 macOS ARM64 和 Rust `1.100.1`。真实来源与原生窗口仍未验证。
 
 Rust Blog 的 `Tag("async")` 也有独立的 parser→contract 回归。测试验证 `source_id` 为
 `rust-blog-tag-async`、官方 URL 规范化、元数据保留以及 summary、author、descendants 清除。

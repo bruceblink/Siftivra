@@ -143,6 +143,13 @@ UI 窗口控件修复候选为 `d144cce45f8af971640a43e6a4c3139abeffb3ef`，PR `
 - 定向测试中，crawler opt-in worker 为 `6/6`，Rune `App::headless_runtime` 退出清理为 `3/3`。完整回归在 macOS ARM64、Rust `1.100.1` 通过。`cargo fmt --all -- --check`、workspace strict Clippy 和 desktop strict Clippy 均通过。workspace tests 为 `454/454`，desktop tests 为 `285/285`。候选 commit SHA 为 `400ffeffc04891e263dd6b1543b3377640788a2d`。
 - 本切片不推进 Outbox、阅读状态跨进程恢复、真实来源授权、来源目录持久化、生产配额、真实 TLS/DNS 或原生窗口验收。
 
+### 合成多来源后台采集进入 Feed（2026-12-24）
+
+- `crawler-all-sources` 使用本地注入 GET，在专用 worker 中依次采集六个合成端点，覆盖五个来源身份。每个端点使用独立请求 ID，全部成功后汇总并只更新一次 Feed。默认 `refreshed` 场景和真实来源目录保持不变。
+- 每批最多六个端点。合法空端点不贡献文章，全部为空时清空 Feed。任一端点失败或批次文章 ID 重复时保留旧 Feed。取消会阻止后续端点开始，过期结果由 `RefreshGate` 拒收。
+- 候选提交为 `cc5fabc0e68b5f73ae3475436ec834483f70fe24`。macOS ARM64、Rust `1.100.1` 上的多来源定向测试为 `6/6`，workspace 测试为 `454/454`，desktop 测试为 `289/289`。格式、workspace 和 desktop 严格 Clippy 与构建均通过。
+- 本次只验证本地合成数据。真实来源授权、HTTP/TLS/DNS、生产配额和原生窗口验收仍未执行。
+
 ### Rune UI 第一批 OpenCode 风格重构增量（2026-12-22）
 
 - 公开 OpenCode Rune 只作为交互原则参考。Siftivra 没有复制其源码、测试、素材或品牌；Siftivra 继续使用 AGPL-3.0-only。

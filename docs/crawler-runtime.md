@@ -62,7 +62,7 @@
 
 ## 多来源批次软件验证
 
-工作树基线为 `ed5daecc01bb62115fbfe83649a14d233be637e3`。环境为 macOS `27.2.1`（`26B131`）、ARM64、Rust `1.100.1`。多来源定向测试为 `6/6`。workspace 测试为 `454/454`，desktop 测试为 `289/289`。格式、workspace 和 desktop 构建、严格 Clippy、`git diff --check` 均通过。
+多来源代码候选为 `cc5fabc0e68b5f73ae3475436ec834483f70fe24`，工作树基线为 `ed5daecc01bb62115fbfe83649a14d233be637e3`。环境为 macOS `27.2.1`（`26B131`）、ARM64、Rust `1.100.1`。多来源定向测试为 `6/6`。workspace 测试为 `454/454`，desktop 测试为 `289/289`。格式、workspace 和 desktop 构建、严格 Clippy、`git diff --check` 均通过。
 
 本次只使用合成 GET。真实来源授权、HTTP/TLS/DNS、持久化健康状态、生产配额和原生窗口退出仍未验证。
 
