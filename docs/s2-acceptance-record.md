@@ -1410,3 +1410,30 @@ API 格式与严格 Clippy 通过，API 全套测试为 `108/108`。另将全部
 重连的断网、恢复和重开结构树 SHA-256 分别为 `18576133d66c95a09034b70348b9ae4b34980c5132a7a70a832ddd1d1ae0b1e5`、`03d668a0fb8cb8295862f48aa7c365c0d237e5d5e06d5860cc0500c16f9fdec8` 和 `04529f6571ec2983b8f91291cd89a7f73b545827fb4ef9a9483b7ddd22c7bdbc`。结构树采集通过中性指针输入推进 Rune 帧。工作区格式、锁定全目标检查、严格 Clippy、构建和串行测试通过，顶层测试 `389/389`，另有一个嵌套恢复辅助测试通过。
 
 软件离屏矩阵均绑定 `df6b0e3dc5df04f1e57d9e8a93201467d212af2d`，`native=NOT_RUN`。U3 为 `50/50`，manifest SHA-256 为 `35ea0e1faf6ba52320f7318226cdcf385931b7d1d72fb86b427a58e0334b815a`。U4 detail 为 `4/4`，SHA-256 为 `6ae9a7c89052e1cf926aa7524895e0296249efe7195a3f47ea67920c88d575ca`。U3 mixed 为 `4/4`，SHA-256 为 `237b608c6b9f84c0028e5a88557654b87356e4e97267d67c59a3050d5c8e1f9a`。三份 manifest 位于上述目录的 `u3/`、`u4/` 和 `mixed/`。远端 `origin/main` 已读回相同提交，本地和远端分叉计数为 `0 0`。完整 S2 和平台发布验收仍未完成。
+
+## 2026-12-24 SQLite 迁移中断与重启
+
+测试提交 `5a43d5c414976dd4456e272ae38b4c284c6c1446` 的父提交为 `cca122ab2650ac3fd2c179262eae3527d52cd08c`。测试使用仓库支持的 plain SQLite schema v1。父进程持有读事务，子进程通过 `Storage::open` 执行迁移。观察到回滚日志后，测试终止该子进程，释放读锁并重新打开数据库。检查 v1 数据完整、History 表尚未创建，再由 `Storage::open` 完成 v2 迁移。随后写入 History snapshot 并重新打开，核对缓存、阅读状态和版本记录。
+
+macOS `27.2.1` ARM64、Rust `1.100.1` 上，定向测试重复 `25/25` 次通过。工作区格式、锁定全目标检查、严格 Clippy、锁定构建和串行测试通过。工作区顶层测试 `391/391`，另有一个嵌套恢复辅助测试。storage 为 `67/67`。桌面检查、严格 Clippy、构建和测试 `252/252`、Python visual `53/53`、UI token audit `64` 个文件均通过。
+
+桌面程序 SHA-256 为 `b26bf3ccfea7e210d8cb65db9d115f31ae8dba8ee4795ee7461a72eb2262aa70`。使用隔离 profile 和离屏实时渲染加载本地测试文章。合成的临时 v1 数据库含三条阅读状态和一条缓存。持有读事务时，应用写出 `8720` 字节回滚日志。测试终止该应用子进程后，数据库仍为 v1，完整性检查为 `ok`，History 表不存在。恢复后的数据库 SHA-256 与初始值同为 `51b1082da1e1646200639c6a41014d935cb0d2cd440d02f333edace04cd23d02`。重新启动应用后，数据库迁移到版本记录 `[1,2]` 并使用 WAL。Reading list 和 Hidden 均显示对应旧文章，邻近范围的阅读状态和旧缓存保留。再次打开没有新增版本行。结果 SHA-256 为 `5ab52492ca83d48a80851add44505c0557e5c1ede7f0d54ed70e2481da8f4999`。Reading list 和 Hidden 结构树 SHA-256 分别为 `d41b779e584bd7c591b9bf9bcda972c872b8f46d5a310f406de9517ee4260568` 和 `db54c555fe77cc013f6d00c9fe929db336cc20c684c44ac10c09eea2f031debf`。
+
+另一份临时 v1 数据库由测试进程持有排他锁。应用约 `5.475` 秒后显示 Retry local storage。锁定期间在内存中保存文章，释放锁后在同一进程触发重试。迁移成功，重新打开后旧 Saved、Hidden、缓存和重试期间的新 Saved 均保留，完整性检查为 `ok`。结果 SHA-256 为 `1e4ae384c53bf318208a8c17cbe34239ecd6874c1f7ed12a3def1c51fcab45d8`。结构树回放通过中性指针输入推进 Rune 帧。
+
+另用仓库历史提交 `2cd5c84dd19f581449ab6de9fc574761c3822ecd` 的 v1 SQL 创建 WAL 数据库。SQL SHA-256 为 `a0ce314f698a30a96203ad0e6ca3fc417c5bc0c67814a777e188f17c14b91e0c`。旧读事务在应用迁移期间继续读取 v1，新的读连接看到版本 `[1,2]` 和两条 Saved 状态。完整性检查通过。结果 SHA-256 为 `ef5660c1ef5db034754ca0611e624ad397d0b782f291d42912603978b1b669dc`。证据位于 `/tmp/siftivra-s2-migrate.o0qCFnPh/`。本项覆盖仓库已有 v1 格式的本地软件恢复，完整 S2、原生窗口和平台发布验收仍未完成。
+
+远端 `origin/main` 已读回 `5a43d5c414976dd4456e272ae38b4c284c6c1446`，本地与远端分叉数为 `0 0`。U3 工作区矩阵为 `50/50`，manifest SHA-256 为 `063eebdbfdd4b4e8177c96a1369b3cd8a88c9c0780322641121d5495ff28b96f`。U4 detail 为 `4/4`，SHA-256 为 `bc065dd77f7285fecee04d4334121775adce6def9c478f94f422b1c4f0f24834`。U3 mixed 为 `4/4`，SHA-256 为 `8c419be310db7593e6dc19a028e97729c99d5ab44a2f7688754f37dd017e0ca0`。三份 manifest 均绑定该提交，`native=NOT_RUN`。
+
+回放脚本和输入保存在 `/tmp/siftivra-s2-migrate.o0qCFnPh/`。`verify_desktop_migration.py` 执行中断与重启，`verify_locked_retry.py` 执行锁定后重试，`verify_historical_wal.py` 使用 `historical-v1.sql` 和 `historical-v1-revision.txt` 检查旧读事务。复跑时使用新的临时目录，脚本会创建独立数据库和输出目录。命令如下。
+
+```sh
+evidence=/tmp/siftivra-s2-migrate.o0qCFnPh
+scratch=$(mktemp -d)
+cp "$evidence/verify_desktop_migration.py" "$evidence/verify_locked_retry.py" \
+  "$evidence/verify_historical_wal.py" "$evidence/historical-v1.sql" \
+  "$evidence/historical-v1-revision.txt" "$scratch/"
+python3 "$scratch/verify_desktop_migration.py" "$evidence/audited-siftivra"
+python3 "$scratch/verify_locked_retry.py" "$evidence/audited-siftivra"
+python3 "$scratch/verify_historical_wal.py" "$evidence/audited-siftivra"
+```
