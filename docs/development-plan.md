@@ -1,5 +1,19 @@
 # Siftivra 分阶段开发计划
 
+## 2026-12-24 产品继承路线修订（当前执行入口）
+
+基线 `44bd9290c298afc1d508d7a7bb28410a3b1aa964`，保留 S0–S6 与 U0–U6 编号、S2 软件/原生分层、已批准 ADR 和现阶段门禁。本文其余较早 SHA、计数及执行顺序属于历史证据；当前裁决以既有专项验收记录与本节为准。具体 [产品设计](product-design.md)、[总体架构](architecture.md)、[继承矩阵](latestnews-product-parity.md)、[验收标准](acceptance-criteria.md)。
+
+- S0/S1 已验收；不重做。S2 整体未通过；P0 已批准，P1 存储适配软件 PASS，P2 阅读 Worker 软件和指定 macOS 原生保存/退出重开有证据，P3 macOS 本地跨进程软件 PASS。P2/P3 记录的 129/129 storage、325/325 desktop、53/53 visual 和 5/5 子进程为各自候选结果；不是当前重新运行。现有独立 Outbox 已接入产品 Worker，正式 account/login、Keychain 与本机加密不属于当前 S2 门槛。
+- **S2 剩余**：复核尚未通过的契约/真实兼容范围、scope/动态 event cursor、版本导入导出/恢复、时钟倒退与软件故障边界、Worker 生命周期、未确认写入；逐项 PASS 或保留 FAIL/NOT_RUN，按原门禁裁决。以 mock/loopback 保持当前合成联调；真实请求需明确授权。有 P1–P3 既有证据，不重复已通过的同版实验，不以报告代替执行。P2/P3 当前已记录的局部原生证据不提升全平台阶段。
+- **S3**：同设备 LatestNews Electron 对照，macOS 优先、Windows/Linux 独立构建/原生验收；保留既有性能候选预算，不把编译/离屏测试当作真机。失败按回退规则裁决。
+- **S4**：iOS/Android Rune host 分别探索与真机门禁；先实现核心阅读与本地恢复，不承诺与桌面同功能。保留旧 PWA。
+- **S5**：Web/WASM 适配探索，CORS/权限不允许则暂停，不变更原服务器。单平台未通过保留未验证状态，不声称发布，更不绕过对应门禁。
+- **S6-A 产品功能等价**：先建立 LP-01–06/08 的承诺平台能力矩阵，补齐 LatestNews 阅读/收藏/以后读/已读/隐藏、历史、设置、导出等缺口；按已有服务端契约完成 Insights → 已登记事件的闭环及健康诊断，contract fixture → API worker → reducer → Rune 单独 PR。不得自行注册事件、创建新服务。S6-B：有权使用的来源、研究主题/解释排序/剪藏等候选按 R0–R6 独立 ADR 和对照实验，证明实际收益才继续。S6-C：同步或旧数据迁移、加密/Keychain、升级、发布/回滚按独立 ADR 和用户批准；不默认切换或停用旧客户端。适用软件、平台、UI、许可、发布门禁全部通过后方可申请正式替代。
+
+无新增运行时实现授权；不改变当前任务顺序，不提前执行 S6 或真实网络。文档 PR 仅检查链接、一致性与范围，不当成运行时 PASS。运行时代码 PR 继续既有 CI、严格审查及变基合并规则。
+
+
 当前仍处于 S2。S1 阶段验收已通过，原项目继续运行。S2 整体验收尚未通过。
 
 阅读状态跨进程恢复研究与 S2-P1–P3 子切片见 [独立 Outbox ADR](04-reading-state-durable-outbox-adr.md)。独立研究的 480/480 场景和仓库研究回放的 48/48 场景没有验证产品代码。维护者已于 2026-12-24 批准 S2-P0 默认值。S2-P1 本地存储适配已在候选提交 `c513481640263dbf1a500725f86dbc8dd4afd855` 通过软件验收，详见 [S2-P1 存储适配验收记录](s2-p1-storage-adapter-acceptance-record.md)。S2-P2 Rune Worker 的本地软件验收结果见 [S2-P2 Worker 验收记录](s2-p2-reading-worker-acceptance-record.md)。本次新增的专用 crawler worker 只服务合成来源采集，不实现 Outbox。S2-P3 的 macOS 本地软件验收见 [跨进程恢复记录](s2-p3-subprocess-acceptance-record.md)。P2 的 macOS 原生保存、Cmd+Q 和重开已复核。完整平台矩阵、实际 Force Quit 和发布验收仍待执行。S2 整体验收仍未通过。
@@ -421,7 +435,7 @@ S2-P1 本地存储适配软件验收已在候选 `c513481640263dbf1a500725f86dbc
 
 ## S6 产品功能对齐及发布（按差距估算）
 
-洞察、关注、导出、来源健康、设置、升级、受控本地采集可选。同步、local/auto 或服务端演进必须另立 ADR。独立 app identity / profile，先并行试用；许可、商标及签名正式发行门禁齐备。不得默认替换旧客户端、移动旧 tag 或修改旧安装包。退出需用户批准。
+按本文件开头 S6-A/B/C 及产品继承矩阵裁决：核心阅读等价、洞察、来源健康、设置与必要导出优先；关注、受控本地采集等增量按实际需求与独立 ADR 决定。同步、local/auto 或服务端演进必须另立 ADR。独立 app identity / profile，先并行试用；许可、商标及签名正式发行门禁齐备。不得默认替换旧客户端、移动旧 tag 或修改旧安装包。退出需用户批准。
 
 ## 变更控制
 

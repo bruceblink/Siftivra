@@ -1,5 +1,28 @@
 # 验收标准与性能基准
 
+## V2.0 产品继承专项增量验收
+
+新增用例初始均为 NOT_RUN，现有 S2/U0–U6 门禁及专项 PASS 不变。每项使用固定 LatestNews `de296df70c427be159539793e03f533a9208a96a` 与 Siftivra 候选、Rune revision、lock、fixture SHA、命令、原始日志、机器/OS、PASS/FAIL/NOT_RUN 及差异 ADR。从 [继承矩阵](latestnews-product-parity.md) 追溯。先合成/mock 与差分，真实低频只读联调另授权。以下不是本次运行结果。
+
+| 用例 | 必须检查的输入与结果 | 阶段 |
+| --- | --- | --- |
+| LP-T01 | 显式 source/sources 完整分区、未知 ID/selector 组合、limit/since/columns/types echo、空/partial/503/错误；遗漏必须有专属诊断，失败保留同 scope 旧数据，合法空不回填；差分 100% 或记录获批差异 | S2 |
+| LP-T02 | URL 变体、同条多来源、排序 tie、源切换及迟到响应；保留来源集合与稳定 key，不污染其他 endpoint/node/account/profile，刷新不跳动 | S2 |
+| LP-T03 | q/source/since/limit、FTS/LIKE、503 与空结果；registered/candidate、alias/registeredAt、游标倒退/错误计数、动态变更和重载；禁止候选 event GET、禁止声称固定快照 | S2 |
+| LP-T04 | pending/ACK 丢失、Unknown/Rejected、较新 revision、主库锁/缺失、paired restore、错误 scope、取消/退出及 2 秒交互期限；重启只能按原操作幂等恢复，不把 OutboxOnly 标为已应用；已确认持久接纳不可静默丢失 | S2 |
+| LP-T05 | 用户状态语义矩阵 (later/favorite/hidden/read/history)、独立标志组合、迁移版本/冲突/重复导入/回滚；合成 export 无损，未知映射拒绝，不写旧目录；真实迁移仅另行审批 | S6 |
+| LP-T06 | insights 选择范围、limit、计数、generatedAt、partial/errors、已登记/候选/冲突、来源集合且可跳转验证过的 event ID；坏行不能污染兄弟；合法空与 unavailable 分离，缓存不冒充实时，不写入事件注册表 | S6 |
+| LP-T07 | 来源健康/设置/导出；明确展示可用/缺失/陈旧、权限、失败原因和更新时间；无能力控件禁用，不泄露诊断中的凭据；授权时合成导出 round-trip | S6 |
+| LP-T08 | Registry Candidate→Reviewed→Approved、到期/撤销、opt-in、host/redirect/限速/响应上限、重复条目；不允许未审查端点进入真实调度；正文许可/存储限额/删除可追溯 | S6 可选 ADR |
+| LP-T09 | 同一合法标注集固定版本与种子，基线为 LatestNews 现有算法：报告去重 precision/recall、事件误合并/漏合并、相关性 NDCG@K、有效来源占比及 p95 处理延迟；候选不注册，禁止以减少覆盖获得虚假收益，先冻结样本/门槛，达不到即 defer | S6 可选 ADR |
+| LP-T10 | 同平台原生窗口、安装/升级/卸载和回滚、中文 IME/a11y、网络切换/睡眠/退出、本地恢复/内存；按下文既有性能与平台门禁，不拿 Rune headless 与 Electron 端到端值直接比较 | S3–S6 |
+| LP-T11 | 同步仅独立 ADR；操作重放、断网、时钟回拨、删除 tombstone、重复/乱序、账号切换、回滚；跨端收敛/no silent data loss，未批准不启用 | S6 可选 ADR |
+
+LP-T01–04 不取代现有 S2 验收条件。S6 正式发布还需承诺范围 LP-01–06/08 等价、LP-T05–07/10 相关条件通过及所有适用 UI/平台/许可/发行门禁；可选 LP-T08/09/11 未实施明确 NOT_APPLICABLE 或 NOT_RUN（理由），不得宣称有功能。旧端退出需用户另行批准。实际设备断电/内核崩溃未测试不得写为 PASS。
+
+仅文档修改按范围、链接、基线一致性审查，不声称运行时通过；代码 PR 执行既有 CI。
+
+
 所有数值是初始候选预算，待相同条件实测校准后固化；不以目标值当结果。
 
 ## UI 重构专项门禁（2026-12-23）
