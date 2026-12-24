@@ -45,6 +45,8 @@ impl From<&Scope> for Scope {
 }
 
 /// One feed row before or after reduction. `source_ids` is kept sorted and unique.
+/// `representative_source_id` identifies the source of the displayed row when
+/// known. An already aggregated row may not provide that information.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FeedItem {
     pub id: String,
@@ -52,6 +54,7 @@ pub struct FeedItem {
     pub url: String,
     pub published_at: String,
     pub source_ids: BTreeSet<String>,
+    pub representative_source_id: Option<String>,
 }
 
 impl FeedItem {
@@ -65,14 +68,16 @@ impl FeedItem {
         let source_id = source_id.into();
         let mut source_ids = BTreeSet::new();
         if !source_id.is_empty() {
-            source_ids.insert(source_id);
+            source_ids.insert(source_id.clone());
         }
+        let representative_source_id = (!source_id.is_empty()).then_some(source_id);
         Self {
             id: id.into(),
             title: title.into(),
             url: url.into(),
             published_at: published_at.into(),
             source_ids,
+            representative_source_id,
         }
     }
 
@@ -87,16 +92,23 @@ impl FeedItem {
         I: IntoIterator<Item = S>,
         S: Into<String>,
     {
+        let source_ids: BTreeSet<_> = source_ids
+            .into_iter()
+            .map(Into::into)
+            .filter(|source_id| !source_id.is_empty())
+            .collect();
+        let representative_source_id = if source_ids.len() == 1 {
+            source_ids.first().cloned()
+        } else {
+            None
+        };
         Self {
             id: id.into(),
             title: title.into(),
             url: url.into(),
             published_at: published_at.into(),
-            source_ids: source_ids
-                .into_iter()
-                .map(Into::into)
-                .filter(|source_id| !source_id.is_empty())
-                .collect(),
+            source_ids,
+            representative_source_id,
         }
     }
 }
@@ -184,6 +196,10 @@ fn canonicalize_item(mut item: FeedItem) -> Option<FeedItem> {
             .source_ids
             .iter()
             .any(|source_id| !valid_identifier(source_id))
+        || item
+            .representative_source_id
+            .as_deref()
+            .is_some_and(|source_id| !valid_identifier(source_id))
         || !valid_published_at(&item.published_at)
     {
         return None;
@@ -251,23 +267,24 @@ fn reduce_items(items: Vec<FeedItem>) -> Vec<FeedItem> {
 }
 
 fn prefer_item(candidate: &FeedItem, current: &FeedItem) -> bool {
-    let candidate_source = candidate
-        .source_ids
-        .iter()
-        .next()
-        .map(String::as_str)
-        .unwrap_or_default();
-    let current_source = current
-        .source_ids
-        .iter()
-        .next()
-        .map(String::as_str)
-        .unwrap_or_default();
-    compare_published_at(&candidate.published_at, &current.published_at)
-        .then_with(|| candidate_source.cmp(current_source))
+    let candidate_source = candidate.representative_source_id.as_deref();
+    let current_source = current.representative_source_id.as_deref();
+    // Equal instants must reach the source tie-break even when their text differs.
+    let time_order = match (
+        parse_published_at(&candidate.published_at),
+        parse_published_at(&current.published_at),
+    ) {
+        (Some(left), Some(right)) => right.cmp(&left),
+        _ => compare_published_at(&candidate.published_at, &current.published_at),
+    };
+    time_order
+        // An unknown representative follows a known one at the same instant.
+        .then_with(|| candidate_source.is_none().cmp(&current_source.is_none()))
+        .then_with(|| candidate_source.cmp(&current_source))
         .then_with(|| candidate.id.cmp(&current.id))
         .then_with(|| candidate.title.cmp(&current.title))
         .then_with(|| candidate.url.cmp(&current.url))
+        .then_with(|| candidate.published_at.cmp(&current.published_at))
         == Ordering::Less
 }
 
