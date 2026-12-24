@@ -158,7 +158,10 @@ fn detail_open_url(item: &FeedItem) -> Option<&str> {
     safe_external_url(&item.url)
 }
 
-fn detail_header(selected: Option<(&FeedItem, ReadingStatus)>, theme: ThemeTokens) -> El {
+pub(super) fn detail_header(
+    selected: Option<(&FeedItem, ReadingStatus)>,
+    theme: ThemeTokens,
+) -> El {
     let mut actions = row().gap(6.0);
     if let Some((item, status)) = selected {
         actions = actions.child(detail_bookmark_action(&item.id, status, theme));
@@ -367,44 +370,34 @@ fn reading_actions(item_id: &str, status: ReadingStatus, theme: ThemeTokens) -> 
         .children(controls)
 }
 
-pub(super) fn detail_panel(
+pub(super) fn detail_content(
     selected_item: Option<&FeedItem>,
     state: &State,
     theme: ThemeTokens,
+    fill_available_space: bool,
 ) -> El {
     let selected = selected_item.map(|item| (item, state.reading_status(&item.id)));
-    let panel = col()
-        .key("article-detail")
+    let mut content = col()
+        .key("article-detail-content")
         .w_full()
-        .grow(1.0)
         .min_w(0.0)
-        .fill(theme.bg)
-        .child(detail_header(selected, theme));
+        .padding(DETAIL_CONTENT_INSET)
+        .gap(15.0);
+    if fill_available_space {
+        content = content.grow(1.0);
+    }
+
     let Some((item, status)) = selected else {
-        return panel.child(
-            col()
-                .key("article-detail-content")
-                .w_full()
-                .grow(1.0)
-                .min_w(0.0)
-                .padding(DETAIL_CONTENT_INSET)
-                .gap(15.0)
-                .child(detail_empty_state(theme)),
-        );
+        return content.child(detail_empty_state(theme));
     };
+
     let sources = item
         .source_ids
         .iter()
         .map(String::as_str)
         .collect::<Vec<_>>()
         .join(", ");
-    let mut content = col()
-        .key("article-detail-content")
-        .w_full()
-        .grow(1.0)
-        .min_w(0.0)
-        .padding(DETAIL_CONTENT_INSET)
-        .gap(15.0)
+    content = content
         .child(
             text(sources)
                 .font(ARTICLE_SOURCE)
@@ -423,11 +416,25 @@ pub(super) fn detail_panel(
     if let Some(action) = detail_open_action(item, theme) {
         content = content.child(action);
     }
-    panel.child(
-        content
-            .child(reading_actions(&item.id, status, theme))
-            .child(article_metadata(item, status, theme)),
-    )
+    content
+        .child(reading_actions(&item.id, status, theme))
+        .child(article_metadata(item, status, theme))
+}
+
+pub(super) fn detail_panel(
+    selected_item: Option<&FeedItem>,
+    state: &State,
+    theme: ThemeTokens,
+) -> El {
+    let selected = selected_item.map(|item| (item, state.reading_status(&item.id)));
+    let panel = col()
+        .key("article-detail")
+        .w_full()
+        .grow(1.0)
+        .min_w(0.0)
+        .fill(theme.bg)
+        .child(detail_header(selected, theme));
+    panel.child(detail_content(selected_item, state, theme, true))
 }
 #[cfg(test)]
 mod tests {

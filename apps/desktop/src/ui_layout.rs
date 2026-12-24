@@ -19,7 +19,7 @@ mod ui_history_event_panel;
 #[path = "ui_sidebar.rs"]
 mod ui_sidebar;
 use ui_components::{hero_panel, reading_summary, summary_panel};
-use ui_detail_components::detail_panel;
+use ui_detail_components::{detail_content, detail_header, detail_panel};
 use ui_geometry::{
     DETAIL_CONTENT_INSET, MAIN_PADDING, ResponsiveGeometry, WORKSPACE_DIVIDER_WIDTH, WORKSPACE_GAP,
     responsive_geometry, toolbar_stacks,
@@ -399,28 +399,88 @@ fn right_rail(
         .selected_item
         .as_deref()
         .and_then(|id| visible_items.iter().find(|item| item.id == id));
+    if state.workspace == Workspace::History {
+        return history_rail(state, selected_item, visible_items, theme, geometry);
+    }
+
     let mut rail = col()
         .key("detail-inspector")
         .w(geometry.detail_width)
         .min_w(200.0)
         .gap(10.0)
         .child(detail_panel(selected_item, state, theme))
-        .children((state.workspace == Workspace::History).then(|| {
-            inspector_content_inset("history-event-inset", history_event_panel(state, theme))
-        }))
         .child(inspector_summaries(state, visible_items, theme));
     if compact_width {
-        // Give compact inspector cards a measurable outer scroll height.
-        let min_height = if state.workspace == Workspace::History {
-            geometry.history_rail_min_height
-        } else {
-            geometry.rail_min_height
-        };
-        rail = rail.w_full().min_w(0.0).min_h(min_height);
+        rail = rail.w_full().min_w(0.0).min_h(geometry.rail_min_height);
     } else {
         rail = rail.shrink().h_full().scroll(ScrollSpec::default());
     }
     rail
+}
+
+fn history_rail(
+    state: &State,
+    selected_item: Option<&FeedItem>,
+    visible_items: &[FeedItem],
+    theme: ThemeTokens,
+    geometry: ResponsiveGeometry,
+) -> El {
+    let selected = selected_item.map(|item| (item, state.reading_status(&item.id)));
+    let header = detail_header(selected, theme)
+        .sticky_top(0.0)
+        .fill(theme.bg);
+    let article = detail_content(selected_item, state, theme, selected_item.is_none());
+    let event = inspector_content_inset("history-event-inset", history_event_panel(state, theme));
+    let summaries = inspector_summaries(state, visible_items, theme);
+
+    if geometry.layout.compact_width {
+        let detail = col()
+            .key("article-detail")
+            .w_full()
+            .min_w(0.0)
+            .min_h(geometry.history_rail_min_height)
+            .gap(10.0)
+            .child(header)
+            .child(article)
+            .child(event)
+            .child(el().key("history-inspector-spacer").grow(1.0).min_h(0.0))
+            .child(summaries);
+        return col()
+            .key("detail-inspector")
+            .w_full()
+            .min_w(0.0)
+            .min_h(geometry.history_rail_min_height)
+            .child(detail);
+    }
+
+    let body = col()
+        .key("history-inspector-scroll")
+        .w_full()
+        .min_w(0.0)
+        .grow(1.0)
+        .shrink()
+        .min_h(0.0)
+        .scroll(ScrollSpec::default())
+        .child(article)
+        .child(event);
+    let detail = col()
+        .key("article-detail")
+        .w_full()
+        .min_w(0.0)
+        .grow(1.0)
+        .min_h(0.0)
+        .gap(10.0)
+        .child(header)
+        .child(body);
+    col()
+        .key("detail-inspector")
+        .w(geometry.detail_width)
+        .min_w(200.0)
+        .h_full()
+        .min_h(0.0)
+        .gap(10.0)
+        .child(detail)
+        .child(summaries)
 }
 
 fn inspector_summaries(state: &State, items: &[FeedItem], theme: ThemeTokens) -> El {
