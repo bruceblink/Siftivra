@@ -64,6 +64,7 @@ impl State {
         self.feed_scroll_anchor = None;
         self.feed_scroll_anchor_id = None;
         self.feed_scroll_offset = 0.0;
+        self.feed_scroll_restore = None;
         self.feed_scroll_scope.clear();
     }
 

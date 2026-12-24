@@ -1,11 +1,10 @@
 use super::filtered_items_for_state;
 use crate::design_system::ThemeTokens;
 use crate::feed::FeedStatus;
-use crate::reading_ui::feed_item_row;
-use crate::state::{FEED_ROW_HEIGHT, State, Workspace};
+use crate::state::{State, Workspace};
 use crate::ui_kit::{NoticeTone, status_notice as kit_status_notice};
 use rune::tok;
-use rune::{Cx, El, GrowthSpec, ScrollSpec, col, el, row, text};
+use rune::{Cx, El, ScrollSpec, col, el, row, text};
 use siftivra_core::feed::FeedItem;
 use std::sync::Arc;
 #[path = "ui_components.rs"]
@@ -14,6 +13,8 @@ mod ui_components;
 mod ui_detail_components;
 #[path = "ui_feed_column.rs"]
 mod ui_feed_column;
+#[path = "ui_feed_scroll.rs"]
+mod ui_feed_scroll;
 #[path = "ui_feed_time.rs"]
 mod ui_feed_time;
 #[path = "ui_feed_type.rs"]
@@ -34,6 +35,7 @@ mod ui_sidebar;
 mod ui_source_diagnostics;
 use ui_components::{hero_panel, reading_summary, summary_panel};
 use ui_detail_components::{detail_content, detail_header, detail_panel};
+use ui_feed_scroll::{feed_hero, feed_rows};
 use ui_filter_status::filter_status;
 use ui_geometry::{
     DETAIL_CONTENT_INSET, MAIN_PADDING, ResponsiveGeometry, WORKSPACE_DIVIDER_WIDTH, WORKSPACE_GAP,
@@ -269,23 +271,6 @@ fn toolbar(
     )
 }
 
-fn feed_rows(items: Arc<Vec<FeedItem>>, selected_id: Option<String>, theme: ThemeTokens) -> El {
-    let item_keys = Arc::clone(&items);
-    let item_rows = items;
-    col()
-        .key("feed-rows")
-        .w_full()
-        .growth(GrowthSpec::default())
-        .virtual_rows(
-            item_keys.len(),
-            FEED_ROW_HEIGHT as f32,
-            move |_: &State, index| format!("item-{}", item_keys[index].id).into(),
-            move |state: &State, index| {
-                feed_item_row(&item_rows[index], selected_id.as_deref(), state, theme)
-            },
-        )
-}
-
 fn empty_state_panel(state: &State, theme: ThemeTokens) -> Option<El> {
     let empty_label = empty_state_label(state)?;
     let (title, hint) = if empty_label == INITIAL_FEED_EMPTY_STATE {
@@ -350,6 +335,7 @@ fn feed_panel(
         Arc::clone(&visible_items),
         state.selected_item.clone(),
         theme,
+        state.feed_scroll_restore.is_some(),
     );
     let empty_state = visible_items
         .is_empty()
@@ -361,7 +347,7 @@ fn feed_panel(
         .shrink()
         .min_w(0.0)
         .gap(6.0)
-        .child(hero_panel(state, visible_count, theme, stack_toolbar_rows))
+        .child(feed_hero(state, visible_count, theme, stack_toolbar_rows))
         .children(status_notice(state, theme))
         .children(toolbar(state, status, theme, stack_toolbar_rows))
         .child(

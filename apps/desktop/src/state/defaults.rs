@@ -57,6 +57,7 @@ impl Default for State {
             feed_scroll_anchor: None,
             feed_scroll_anchor_id: None,
             feed_scroll_offset: 0.0,
+            feed_scroll_restore: None,
             feed_scroll_viewport_height: FEED_ROW_HEIGHT,
             feed_scroll_scope: String::new(),
             workspace: Workspace::Feed,

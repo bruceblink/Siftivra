@@ -83,6 +83,8 @@ impl State {
                 .map(|(_, catalog)| catalog.clone());
             self.remote_feed_node = Some(data.node);
             self.displayed_feed_time_range = Some(time_range);
+            // Rebind only after the new catalog and filters are in place.
+            self.restore_feed_scroll_after_items_change();
             self.retain_visible_feed_selection();
         } else {
             self.remote_source_directory = previous_directory;

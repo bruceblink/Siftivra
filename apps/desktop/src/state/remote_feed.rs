@@ -432,7 +432,6 @@ impl State {
         };
         self.refreshed = false;
         self.status = status;
-        self.restore_feed_scroll_after_items_change();
         self.retain_selected_item();
     }
 

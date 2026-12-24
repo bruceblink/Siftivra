@@ -139,6 +139,7 @@ impl State {
     }
 
     fn restore_workspace_selection(&mut self, selection: WorkspaceSelection) {
+        self.feed_scroll_restore = None;
         self.selected_item = selection.item;
         self.feed_scroll_anchor = selection.anchor;
         self.feed_scroll_anchor_id = selection.anchor_id;
@@ -191,6 +192,7 @@ impl State {
         self.feed_scroll_anchor = None;
         self.feed_scroll_anchor_id = None;
         self.feed_scroll_offset = 0.0;
+        self.feed_scroll_restore = None;
         self.feed_scroll_viewport_height = FEED_ROW_HEIGHT;
         self.feed_scroll_scope.clear();
     }

@@ -1,7 +1,7 @@
 use siftivra_core::feed::FeedItem;
 use siftivra_core::virtual_feed::{RowKey, ScrollAnchor, VirtualFeedWindow};
 
-use super::{FEED_OVERSCAN_ROWS, FEED_ROW_HEIGHT, State};
+use super::{FEED_OVERSCAN_ROWS, FEED_ROW_HEIGHT, State, filtered_items_for_state};
 
 impl State {
     /// Records the scroll anchor emitted by the actual Rune feed viewport.
@@ -110,6 +110,7 @@ impl State {
     /// changing the current filter scope. The article ID wins when present;
     /// an old row index is the deterministic fallback after deletion.
     pub(crate) fn restore_feed_scroll_after_items_change(&mut self) {
+        self.feed_scroll_restore = None;
         let Some(anchor) = self.feed_scroll_anchor else {
             return;
         };
@@ -120,8 +121,11 @@ impl State {
         } else {
             FEED_ROW_HEIGHT
         };
+        // The viewport indexes the filtered rows, including source, column,
+        // type and reading-state filters. Use the same rows when rebinding.
+        let visible_items = filtered_items_for_state(self);
         let Some(window) = VirtualFeedWindow::new(
-            self.feed_items.len(),
+            visible_items.len(),
             FEED_ROW_HEIGHT,
             viewport_height,
             0.0,
@@ -135,19 +139,19 @@ impl State {
         let index = self
             .feed_scroll_anchor_id
             .as_deref()
-            .and_then(|id| self.feed_items.iter().position(|item| item.id == id))
+            .and_then(|id| visible_items.iter().position(|item| item.id == id))
             .unwrap_or_else(|| {
                 anchor
                     .row
                     .index()
-                    .min(self.feed_items.len().saturating_sub(1))
+                    .min(visible_items.len().saturating_sub(1))
             });
         let offset = window.restore_anchor(ScrollAnchor::new(
             RowKey::new(index),
             anchor.intra_row_offset,
         ));
         let remapped = VirtualFeedWindow::new(
-            self.feed_items.len(),
+            visible_items.len(),
             FEED_ROW_HEIGHT,
             viewport_height,
             offset,
@@ -155,14 +159,14 @@ impl State {
         )
         .and_then(|window| {
             let anchor = window.anchor()?;
-            let article_id = self
-                .feed_items
+            let article_id = visible_items
                 .get(anchor.row.index())
                 .map(|item| item.id.clone());
             Some((window.normalized_scroll_offset(), anchor, article_id))
         });
         if let Some((offset, anchor, article_id)) = remapped {
             self.feed_scroll_offset = offset;
+            self.feed_scroll_restore = Some(offset);
             self.feed_scroll_anchor = Some(anchor);
             self.feed_scroll_anchor_id = article_id;
         } else {

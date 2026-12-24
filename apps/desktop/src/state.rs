@@ -265,6 +265,8 @@ pub(crate) struct State {
     /// not.
     pub(crate) feed_scroll_anchor_id: Option<String>,
     pub(crate) feed_scroll_offset: f64,
+    /// One-time viewport correction after replacing the visible feed rows.
+    pub(crate) feed_scroll_restore: Option<f64>,
     pub(crate) feed_scroll_viewport_height: f64,
     pub(crate) feed_scroll_scope: String,
     pub(crate) workspace: Workspace,
