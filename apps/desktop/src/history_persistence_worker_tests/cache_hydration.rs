@@ -2,6 +2,56 @@ use super::*;
 use siftivra_storage::Storage;
 
 #[test]
+fn persisted_history_filters_have_separate_cache_scopes() {
+    let database = TempDatabase::new();
+    let mut persistence = HistoryPersistence::open(&database.path).unwrap();
+    let mut request = request("rust");
+    request.source_id = Some("history-source".into());
+    request.since = Some(serde_json::json!("2025-01-01"));
+    request.limit = 7;
+    let mut payload: serde_json::Value = serde_json::from_slice(HISTORY_SEARCH_JSON).unwrap();
+    payload["meta"]["sourceId"] = serde_json::json!("history-source");
+    payload["meta"]["since"] = serde_json::json!(1_735_689_600_000_u64);
+    payload["meta"]["limit"] = serde_json::json!(7);
+    payload["data"]["items"][0]["publishedAt"] = serde_json::json!(1_780_000_000_000_u64);
+    let payload = serde_json::to_vec(&payload).unwrap();
+    persistence
+        .save(
+            "https://fixture.test",
+            &request,
+            1_780_000_000_000,
+            &payload,
+        )
+        .unwrap();
+    assert!(
+        persistence
+            .hydrate("https://fixture.test", &request)
+            .unwrap()
+            .is_some()
+    );
+    let mut source = request.clone();
+    source.source_id = Some("other-source".into());
+    let mut since = request.clone();
+    since.since = Some(serde_json::json!("2025-02-01"));
+    let mut limit = request.clone();
+    limit.limit = 8;
+    for other in [source, since, limit] {
+        assert!(
+            persistence
+                .hydrate("https://fixture.test", &other)
+                .unwrap()
+                .is_none()
+        );
+    }
+    assert!(
+        persistence
+            .hydrate("https://other.test", &request)
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
 fn worker_saves_and_hydrates_validated_snapshot_after_reopen() {
     let database = TempDatabase::new();
     let first = history_persistence_worker::spawn(database.path.clone(), notify(), 0);

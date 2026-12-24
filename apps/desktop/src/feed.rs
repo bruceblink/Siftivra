@@ -43,16 +43,23 @@ pub(crate) struct HistorySnapshotWrite {
     pub(crate) fetched_at_ms: i64,
 }
 
+/// Reduces a validated page within the core's 100-row batch limit. The core
+/// accepts at most 30 rows per group, including pages from a single source.
 pub(crate) fn reduce_items(
     scope: Scope,
     items: Vec<FeedItem>,
     label: &str,
 ) -> Result<Vec<FeedItem>, String> {
+    let groups = if items.is_empty() {
+        vec![SourceResult::empty()]
+    } else {
+        items
+            .chunks(30)
+            .map(|rows| SourceResult::complete(rows.to_vec()))
+            .collect()
+    };
     let mut reducer = Reducer::default();
-    if !matches!(
-        reducer.apply(scope.clone(), SourceResult::complete(items)),
-        ApplyOutcome::Applied
-    ) {
+    if reducer.apply_batch(scope.clone(), groups) != ApplyOutcome::Applied {
         return Err(format!(
             "{label} feed reducer rejected the validated response"
         ));

@@ -56,8 +56,8 @@ impl State {
         let control = RemoteTransportControl::new(transport.clone(), REMOTE_HISTORY_REQUEST_ID);
         self.begin_history_refresh_with_payload(
             query,
-            move |base_url, query| {
-                load_remote_history_snapshot_with_transport(base_url, query, &mut transport)
+            move |base_url, request| {
+                load_remote_history_snapshot_with_transport(base_url, request, &mut transport)
             },
             Some(control),
         );
@@ -229,9 +229,9 @@ impl State {
             }
             RemotePayload::History {
                 base_url,
-                query,
+                request,
                 result,
-            } => self.apply_history_request_result(ticket, base_url, query, result),
+            } => self.apply_history_search_request_result(ticket, base_url, request, result),
             RemotePayload::HistoryEvent {
                 base_url,
                 request,

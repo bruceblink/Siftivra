@@ -3,7 +3,7 @@ use crate::design_system::ThemeTokens;
 use crate::feed::FeedStatus;
 use crate::reading_ui::feed_item_row;
 use crate::state::{FEED_ROW_HEIGHT, State, Workspace};
-use crate::ui_kit::{NoticeTone, status_notice as kit_status_notice, text_field};
+use crate::ui_kit::{NoticeTone, status_notice as kit_status_notice};
 use rune::tok;
 use rune::{Cx, El, GrowthSpec, ScrollSpec, col, el, row, text};
 use siftivra_core::feed::FeedItem;
@@ -16,6 +16,8 @@ mod ui_detail_components;
 mod ui_geometry;
 #[path = "ui_history_event_panel.rs"]
 mod ui_history_event_panel;
+#[path = "ui_history_filters.rs"]
+mod ui_history_filters;
 #[path = "ui_persistence_controls.rs"]
 mod ui_persistence_controls;
 #[path = "ui_sidebar.rs"]
@@ -153,7 +155,8 @@ fn empty_state_label(state: &State) -> Option<&'static str> {
                 Some("The history request failed before any articles were available.")
             }
             (Workspace::History, FeedStatus::HistoryRefreshed) => Some(
-                if state.history_results_query.is_some() && state.history_result_notice().is_some()
+                if state.history_results_request.is_some()
+                    && state.history_result_notice().is_some()
                 {
                     "The previous history search returned no articles."
                 } else {
@@ -216,27 +219,15 @@ fn status_notice(state: &State, theme: ThemeTokens) -> Option<El> {
     Some(kit_status_notice("status-notice", label, tone, theme))
 }
 
-fn toolbar(state: &State, filter_status: String, theme: ThemeTokens) -> Option<El> {
+fn toolbar(
+    state: &State,
+    filter_status: String,
+    theme: ThemeTokens,
+    stack_rows: bool,
+) -> Option<El> {
     let retry_persistence_button = retry_persistence_button(state, theme);
-    let history_query_input = (state.workspace == Workspace::History).then(|| {
-        text_field(
-            &state.history_query,
-            tok::type_::BODY,
-            "history-query",
-            "History query (explicit opt-in)",
-            "Search remote history",
-            theme,
-        )
-        .w_full()
-        .h(36.0)
-        .px(10.0)
-        .py(6.0)
-        .color(theme.text)
-        .radius(8.0)
-        .border(1.0, theme.control_border)
-        .fill(theme.card)
-        .on_edit(|state: &mut State| &mut state.history_query)
-    });
+    let history_query_input = (state.workspace == Workspace::History)
+        .then(|| ui_history_filters::fields(state, theme, stack_rows));
     let mut action_buttons = Vec::new();
     if let Some(retry_persistence_button) = retry_persistence_button {
         action_buttons.push(retry_persistence_button);
@@ -358,7 +349,7 @@ fn feed_panel(
         .gap(6.0)
         .child(hero_panel(state, visible_count, theme, stack_toolbar_rows))
         .children(status_notice(state, theme))
-        .children(toolbar(state, status, theme))
+        .children(toolbar(state, status, theme, stack_toolbar_rows))
         .child(
             col()
                 .key("feed-items")

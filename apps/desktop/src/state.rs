@@ -68,7 +68,7 @@ pub(crate) enum RemotePayload {
     },
     History {
         base_url: String,
-        query: String,
+        request: siftivra_api::ArticleSearchRequest,
         result: Result<HistorySearchResult, String>,
     },
     HistoryEvent {
@@ -172,9 +172,10 @@ pub(crate) struct State {
     pub(crate) selected_item: Option<String>,
     pub(crate) filter_text: TextEdit,
     pub(crate) history_query: TextEdit,
+    pub(crate) history_filters: crate::history_state::HistoryFilters,
     pub(crate) remote_base_url: TextEdit,
     pub(crate) history_results_base_url: Option<String>,
-    pub(crate) history_results_query: Option<String>,
+    pub(crate) history_results_request: Option<siftivra_api::ArticleSearchRequest>,
     pub(crate) history_search_mode: Option<siftivra_contract::ArticleSearchMode>,
     pub(crate) history_results_previous: bool,
     pub(crate) remote_result: Option<RemoteReceiver>,
@@ -272,9 +273,10 @@ impl Default for State {
             selected_item: None,
             filter_text: TextEdit::default(),
             history_query: TextEdit::new(DEFAULT_HISTORY_QUERY),
+            history_filters: Default::default(),
             remote_base_url: TextEdit::new(crate::feed::DEFAULT_REMOTE_BASE_URL),
             history_results_base_url: None,
-            history_results_query: None,
+            history_results_request: None,
             history_search_mode: None,
             history_results_previous: false,
             remote_result: None,
@@ -498,9 +500,7 @@ impl State {
             return None;
         }
         if let Some(display) = &self.history_cache_display {
-            let same_scope = self.history_query.text == display.request.query
-                && crate::feed::validate_remote_base_url(&self.remote_base_url.text).as_deref()
-                    == Ok(display.base_url.as_str());
+            let same_scope = self.history_scope_matches(&display.base_url, &display.request);
             return Some(match (display.freshness, same_scope) {
                 (HistoryCacheFreshness::Saved, true) => "Showing saved history",
                 (HistoryCacheFreshness::Stale, true) => "Showing stale saved history",
@@ -508,16 +508,15 @@ impl State {
                 (HistoryCacheFreshness::Stale, false) => "Showing previous stale history",
             });
         }
-        let query = self.history_results_query.as_ref()?;
-        let same_scope = self.history_query.text == *query
-            && crate::feed::validate_remote_base_url(&self.remote_base_url.text).as_deref()
-                == Ok(self.history_results_base_url.as_deref()?);
+        let request = self.history_results_request.as_ref()?;
+        let same_scope =
+            self.history_scope_matches(self.history_results_base_url.as_deref()?, request);
         (!same_scope || self.history_results_previous).then_some("Showing previous history results")
     }
 
     pub(crate) fn clear_history_results(&mut self) {
         self.history_results_base_url = None;
-        self.history_results_query = None;
+        self.history_results_request = None;
         self.history_search_mode = None;
         self.history_results_previous = false;
         self.history_cache_display = None;

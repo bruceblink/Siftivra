@@ -9,8 +9,8 @@ use siftivra_core::feed::FeedItem;
 use siftivra_core::refresh::Ticket;
 
 use crate::feed::{
-    DEFAULT_HISTORY_QUERY, FeedStatus, HistorySearchResult, history_request,
-    source_options_for_items, validate_remote_base_url,
+    DEFAULT_HISTORY_QUERY, FeedStatus, HistorySearchResult, source_options_for_items,
+    validate_remote_base_url,
 };
 use crate::history_persistence_worker;
 use crate::state::{
@@ -19,6 +19,10 @@ use crate::state::{
 };
 
 mod search_mode;
+mod search_scope;
+pub(crate) use search_scope::HistoryFilters;
+#[cfg(test)]
+mod test_helpers;
 
 #[derive(Clone, Debug)]
 /// Ties one local cache lookup to the same refresh that requested the network.
@@ -63,39 +67,18 @@ fn current_unix_ms() -> Option<i64> {
 }
 
 impl State {
-    #[cfg(test)]
-    pub(crate) fn begin_history_refresh_with<F>(&mut self, query: impl Into<String>, loader: F)
-    where
-        F: FnOnce(&str, &str) -> Result<Vec<FeedItem>, String> + Send + 'static,
-    {
-        self.begin_history_refresh_with_payload(
-            query,
-            move |base_url, query| loader(base_url, query).map(HistorySearchResult::session_only),
-            None,
-        );
-    }
-
-    #[cfg(test)]
-    pub(crate) fn begin_history_refresh_with_snapshot<F>(
-        &mut self,
-        query: impl Into<String>,
-        loader: F,
-    ) where
-        F: FnOnce(&str, &str) -> Result<HistorySearchResult, String> + Send + 'static,
-    {
-        self.begin_history_refresh_with_payload(query, loader, None);
-    }
-
     pub(crate) fn begin_history_refresh_with_payload<F>(
         &mut self,
         query: impl Into<String>,
         loader: F,
         control: Option<RemoteTransportControl>,
     ) where
-        F: FnOnce(&str, &str) -> Result<HistorySearchResult, String> + Send + 'static,
+        F: FnOnce(&str, &ArticleSearchRequest) -> Result<HistorySearchResult, String>
+            + Send
+            + 'static,
     {
         self.cancel_remote_refresh();
-        self.history_results_previous = self.history_results_query.is_some();
+        self.history_results_previous = self.history_results_request.is_some();
         let base_url = match validate_remote_base_url(&self.remote_base_url.text) {
             Ok(url) => url,
             Err(error) => {
@@ -110,11 +93,17 @@ impl State {
         }
         let query = query.trim().to_owned();
         self.history_query = TextEdit::new(query.clone());
+        let request = match self.history_request_from_inputs(&query, &base_url) {
+            Ok(request) => request,
+            Err(error) => {
+                self.status = FeedStatus::HistoryError(error);
+                return;
+            }
+        };
         let Some(ticket) = self.refresh.start() else {
             self.status = FeedStatus::HistoryError("refresh sequence exhausted".into());
             return;
         };
-        let request = history_request(&query);
         self.history_cache_attempt = Some(HistoryCacheAttempt {
             ticket,
             base_url: base_url.clone(),
@@ -123,28 +112,26 @@ impl State {
         self.status = FeedStatus::HistoryLoading;
         self.request_history_hydration(&base_url, &request, ticket);
         let operation: RemoteWorkerOperation = Box::new(move || {
-            let result = loader(&base_url, &query);
+            let result = loader(&base_url, &request);
             RemotePayload::History {
                 base_url,
-                query,
+                request,
                 result,
             }
         });
         self.queue_remote_worker(ticket, RemoteRequestKind::History, operation, control);
     }
 
-    pub(crate) fn apply_history_result(
+    fn apply_history_search_result(
         &mut self,
         base_url: String,
-        query: String,
+        request: ArticleSearchRequest,
         result: Result<HistorySearchResult, String>,
     ) {
         if self.workspace != Workspace::History {
             return;
         }
-        if validate_remote_base_url(&self.remote_base_url.text).as_deref() != Ok(base_url.as_str())
-            || self.history_query.text != query
-        {
+        if !self.history_scope_matches(&base_url, &request) {
             self.status =
                 FeedStatus::HistoryError("history request scope changed; search again".to_owned());
             return;
@@ -157,7 +144,7 @@ impl State {
                 let dropped_rows = result.dropped_rows;
                 self.history_search_mode = result.search_mode;
                 self.apply_history_rows(base_url, result.items, result.event_ids);
-                self.history_results_query = Some(query);
+                self.history_results_request = Some(request);
                 self.status = if dropped_rows == 0 {
                     FeedStatus::HistoryRefreshed
                 } else {
@@ -173,25 +160,23 @@ impl State {
         }
     }
 
-    pub(crate) fn apply_history_request_result(
+    pub(crate) fn apply_history_search_request_result(
         &mut self,
         ticket: Ticket,
         base_url: String,
-        query: String,
+        request: ArticleSearchRequest,
         result: Result<HistorySearchResult, String>,
     ) {
         if let Some(attempt) = self.history_cache_attempt.as_ref()
             && attempt.ticket == ticket
             && (self.workspace != Workspace::History
-                || self.history_query.text != attempt.request.query
+                || !self.history_scope_matches(&attempt.base_url, &attempt.request)
                 || base_url != attempt.base_url
-                || query != attempt.request.query
-                || validate_remote_base_url(&self.remote_base_url.text).as_deref()
-                    != Ok(attempt.base_url.as_str()))
+                || request != attempt.request)
         {
             self.history_cache_attempt = None;
         }
-        self.apply_history_result(base_url, query, result);
+        self.apply_history_search_result(base_url, request, result);
     }
 
     fn apply_history_rows(
@@ -205,7 +190,7 @@ impl State {
         self.history_event_ids = event_ids;
         self.history_event_session = None;
         self.history_results_base_url = Some(base_url);
-        self.history_results_query = None;
+        self.history_results_request = None;
         self.history_results_previous = false;
         self.history_event_id = None;
         self.history_event_article_id = None;
@@ -265,8 +250,7 @@ impl State {
                     && attempt.base_url == base_url
                     && &attempt.request == request
             })
-            && self.history_query.text == request.query
-            && validate_remote_base_url(&self.remote_base_url.text).as_deref() == Ok(base_url)
+            && self.history_scope_matches(base_url, request)
     }
 
     pub(crate) fn discard_history_cache_attempt_if_scope_changed(&mut self) {
@@ -274,9 +258,7 @@ impl State {
             return;
         };
         if self.workspace != Workspace::History
-            || self.history_query.text != attempt.request.query
-            || validate_remote_base_url(&self.remote_base_url.text).as_deref()
-                != Ok(attempt.base_url.as_str())
+            || !self.history_scope_matches(&attempt.base_url, &attempt.request)
         {
             self.history_cache_attempt = None;
         }
@@ -541,7 +523,7 @@ pub(crate) fn history_fixture_scene(state: &mut State) {
     state.selected_source = crate::feed::ALL_SOURCES.to_owned();
     state.history_event_ids = BTreeMap::from([(ARTICLE_ID.to_owned(), EVENT_ID.to_owned())]);
     state.history_results_base_url = None;
-    state.history_results_query = None;
+    state.history_results_request = None;
     state.history_search_mode = None;
     state.history_results_previous = false;
     state.history_event_session = None;

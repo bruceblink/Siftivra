@@ -33,23 +33,18 @@ pub(crate) fn load_remote_history_snapshot(
     query: &str,
 ) -> Result<HistorySearchResult, String> {
     let mut transport = UreqTransport::new();
-    load_remote_history_snapshot_with_transport(base_url, query, &mut transport)
+    load_remote_history_snapshot_with_transport(base_url, &history_request(query), &mut transport)
 }
 
 pub(crate) fn load_remote_history_snapshot_with_transport(
     base_url: &str,
-    query: &str,
+    request: &ArticleSearchRequest,
     transport: &mut UreqTransport,
 ) -> Result<HistorySearchResult, String> {
-    let query = query.trim();
-    if query.is_empty() {
-        return Err("history query must not be empty".into());
-    }
-    let request = history_request(query);
     let mut client = HistoryClient::new(base_url, transport.clone())
         .map_err(|error| format!("history client setup failed: {error}"))?;
     let page = client
-        .search_page(REMOTE_HISTORY_REQUEST_ID, &request)
+        .search_page(REMOTE_HISTORY_REQUEST_ID, request)
         .map_err(history_search_error)?;
     let dropped_rows = page.dropped_item_count;
     let response = page.response;
@@ -69,7 +64,7 @@ pub(crate) fn load_remote_history_snapshot_with_transport(
             search_mode: Some(response.data.search_mode),
             snapshot: snapshot.map(|payload| HistorySnapshotWrite {
                 base_url: base_url.trim_end_matches('/').to_owned(),
-                request,
+                request: request.clone(),
                 payload,
                 fetched_at_ms,
             }),

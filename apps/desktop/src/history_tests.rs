@@ -22,8 +22,12 @@ mod cache_fallback;
 mod event_projection;
 #[path = "history_tests/event_tests.rs"]
 mod event_tests;
+#[path = "history_tests/search_filters.rs"]
+mod search_filters;
 #[path = "history_tests/search_mode.rs"]
 mod search_mode;
+#[path = "history_tests/search_page_limit.rs"]
+mod search_page_limit;
 #[path = "history_tests/source_attribution.rs"]
 mod source_attribution;
 #[path = "history_tests/workspace_view.rs"]
