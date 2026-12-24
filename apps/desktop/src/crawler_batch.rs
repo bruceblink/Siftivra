@@ -15,10 +15,13 @@ use crate::crawler_outcome::outcome_to_feed_result;
 use crate::crawler_projection::project_items_to_feed;
 use crate::remote_feed_result::{RemoteDegradedState, RemoteErrorDetail, RemoteFeedResult};
 
+#[path = "crawler_batch/scoped.rs"]
+mod scoped;
+
 /// One refresh can collect only this many endpoints on the worker.
 pub(crate) const MAX_ENDPOINTS_PER_REFRESH: usize = 6;
 
-/// Identifies one immutable synthetic RSS installation and supplies its clock.
+/// Identifies one synthetic installation and supplies its clock.
 /// A replacement installation always receives a distinct scope.
 pub(crate) struct CrawlerRefreshScope {
     clock: Box<dyn Fn() -> u64 + Send + Sync>,
@@ -89,6 +92,9 @@ pub(crate) fn execute_request(
             spec.observed_at_millis,
         )
         .map_err(CrawlerBatchError::Failed);
+    }
+    if spec.refresh_scope.is_some() {
+        return scoped::execute(request);
     }
     let previous_items = std::mem::take(&mut spec.previous_items);
     let mut items = Vec::new();

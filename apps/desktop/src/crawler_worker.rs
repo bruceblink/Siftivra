@@ -16,7 +16,8 @@ use siftivra_core::refresh::Ticket;
 use siftivra_crawler_transport::{CrawlerRequestId, CrawlerRuntime};
 
 use crate::crawler_batch::{
-    CrawlRequest, CrawlerBatchError, CrawlerRefreshScope, CrawlerRequestSpec, execute_request,
+    CrawlRequest, CrawlerBatchError, CrawlerEndpointRequest, CrawlerRefreshScope,
+    CrawlerRequestSpec, execute_request,
 };
 use crate::persistence_lifecycle::{JoinWatch, wait_for_joins};
 use crate::remote_feed_result::RemoteFeedResult;
@@ -68,7 +69,7 @@ pub(crate) struct CrawlerWorkerEvent {
     pub(crate) ticket: Ticket,
     pub(crate) request_id: CrawlerRequestId,
     pub(crate) result: Result<RemoteFeedResult, CrawlerBatchError>,
-    pub(crate) refresh_state: Option<(Arc<CrawlerRefreshScope>, CrawlerRuntime)>,
+    pub(crate) refresh_state: Option<(Arc<CrawlerRefreshScope>, Vec<CrawlerEndpointRequest>)>,
 }
 
 /// A caller-owned control for one request. Cancellation is cooperative. The
@@ -336,12 +337,14 @@ fn run_worker(
                     refresh_state.prepare(&mut request)?;
                     let result = execute_request(&mut request);
                     let accepted_state = refresh_state.finish(&request);
-                    Ok::<_, String>((result, accepted_state))
+                    Ok::<_, CrawlerBatchError>((result, accepted_state))
                 }))
                 .unwrap_or_else(|_| {
-                    Err("crawler worker panicked while handling a request".to_owned())
+                    Err(CrawlerBatchError::Failed(
+                        "crawler worker panicked while handling a request".to_owned(),
+                    ))
                 })
-                .unwrap_or_else(|error| (Err(CrawlerBatchError::Failed(error)), None));
+                .unwrap_or_else(|error| (Err(error), None));
                 let event = CrawlerWorkerEvent {
                     ticket,
                     request_id,

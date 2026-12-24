@@ -229,6 +229,15 @@ pub(crate) fn mock_source_requests() -> Result<Vec<CrawlerEndpointRequest>, Stri
     synthetic_endpoint_requests(Arc::new(SyntheticSourcesGet))
 }
 
+/// Each Discover installation owns a fresh clock and request scope.
+pub(crate) fn mock_refresh_scope() -> Arc<crate::crawler_batch::CrawlerRefreshScope> {
+    let started = std::time::Instant::now();
+    Arc::new(crate::crawler_batch::CrawlerRefreshScope::new(move || {
+        SYNTHETIC_NOW_MILLIS
+            .saturating_add(started.elapsed().as_millis().try_into().unwrap_or(u64::MAX))
+    }))
+}
+
 /// Loads one bounded batch from every implemented first-party source adapter.
 ///
 /// The function never opens a socket. Each response still crosses the same

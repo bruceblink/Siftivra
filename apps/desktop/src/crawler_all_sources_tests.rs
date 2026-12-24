@@ -10,6 +10,8 @@ use crate::feed::ALL_SOURCES;
 
 #[path = "crawler_all_sources_tests/discover_entry.rs"]
 mod discover_entry;
+#[path = "crawler_all_sources_tests/refresh_state.rs"]
+mod refresh_state;
 #[path = "crawler_all_sources_tests/source_selection.rs"]
 mod source_selection;
 

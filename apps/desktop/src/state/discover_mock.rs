@@ -54,7 +54,13 @@ impl State {
         self.refreshed = false;
         self.status = FeedStatus::Idle;
         self.displayed_feed_time_range = None;
-        self.install_crawler_fixture(endpoints, 1_797_735_600_000, true);
+        self.install_crawler_fixture_scoped(
+            endpoints,
+            1_797_735_600_000,
+            true,
+            false,
+            Some(crate::crawler_all_sources::mock_refresh_scope()),
+        );
     }
 
     /// Cancels the preview before restoring the original service and crawler context.

@@ -309,15 +309,21 @@ impl State {
         }
         if complete
             && matches!(self.status, FeedStatus::Refreshed)
-            && let Some((scope, runtime)) = event.refresh_state
+            && let Some((scope, endpoints)) = event.refresh_state
             && let Some(fixture) = &mut self.crawler_fixture
             && fixture
                 .refresh_scope
                 .as_ref()
                 .is_some_and(|current| Arc::ptr_eq(current, &scope))
-            && let [endpoint] = fixture.endpoints.as_mut_slice()
         {
-            endpoint.runtime = runtime;
+            for accepted in endpoints {
+                if let Some(endpoint) = fixture.endpoints.iter_mut().find(|endpoint| {
+                    endpoint.source_id == accepted.source_id
+                        && endpoint.endpoint_id == accepted.endpoint_id
+                }) {
+                    endpoint.runtime = accepted.runtime;
+                }
+            }
         }
         true
     }

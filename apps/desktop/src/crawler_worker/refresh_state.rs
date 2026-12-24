@@ -1,49 +1,93 @@
-use std::sync::Arc;
+use std::collections::BTreeMap;
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Weak};
 
 use siftivra_crawler_transport::CrawlerRuntime;
 
-use crate::crawler_batch::{CrawlRequest, CrawlerRefreshScope};
+use crate::crawler_batch::{
+    CrawlRequest, CrawlerBatchError, CrawlerEndpointRequest, CrawlerRefreshScope,
+};
 
-/// Keeps only scheduling reservations between worker commands. Accepted
-/// response state comes from the UI's last accepted result, never this copy.
+type EndpointKey = (String, String);
+
+struct ScopeReservations {
+    scope: Weak<CrawlerRefreshScope>,
+    endpoints: BTreeMap<EndpointKey, CrawlerRuntime>,
+}
+
+/// Retains started-request schedules separately from UI-accepted responses.
+/// Weak scope ownership releases old installations when their views disappear.
 #[derive(Default)]
 pub(super) struct Reservations {
-    last: Option<(Arc<CrawlerRefreshScope>, CrawlerRuntime)>,
+    scopes: Vec<ScopeReservations>,
 }
 
 impl Reservations {
-    pub(super) fn prepare(&self, request: &mut CrawlRequest) -> Result<(), String> {
+    pub(super) fn prepare(&self, request: &mut CrawlRequest) -> Result<(), CrawlerBatchError> {
         let Some(scope) = &request.spec.refresh_scope else {
             return Ok(());
         };
-        let [endpoint] = request.spec.endpoints.as_mut_slice() else {
-            return Err("synthetic RSS refresh requires one endpoint".to_owned());
-        };
-        if request.cancelled.load(std::sync::atomic::Ordering::Acquire) {
-            return Err("crawler batch cancelled".to_owned());
+        if request.cancelled.load(Ordering::Acquire) {
+            return Err(CrawlerBatchError::Failed("crawler batch cancelled".into()));
         }
-        if let Some((previous_scope, attempted)) = &self.last
-            && Arc::ptr_eq(scope, previous_scope)
-        {
-            endpoint
+        let saved = self
+            .scopes
+            .iter()
+            .find(|entry| entry.scope.ptr_eq(&Arc::downgrade(scope)));
+        for endpoint in &mut request.spec.endpoints {
+            let key = (endpoint.source_id.clone(), endpoint.endpoint_id.clone());
+            if let Some(attempted) = saved.and_then(|entry| entry.endpoints.get(&key)) {
+                endpoint
+                    .runtime
+                    .retain_attempt_schedule(attempted, &endpoint.source_id, &endpoint.endpoint_id)
+                    .map_err(|error| CrawlerBatchError::Failed(error.to_string()))?;
+            }
+            if endpoint
                 .runtime
-                .retain_attempt_schedule(attempted, &endpoint.source_id, &endpoint.endpoint_id)
-                .map_err(|error| error.to_string())?;
+                .next_allowed_at_millis(&endpoint.source_id, &endpoint.endpoint_id)
+                .is_some_and(|next| endpoint.now_millis < next)
+            {
+                return Err(CrawlerBatchError::NotDue);
+            }
         }
         Ok(())
     }
 
-    /// The event carries a candidate response state. Only the UI can accept
-    /// it after checking the ticket and applying the Feed snapshot.
+    /// Only scheduling information is merged on the next request. The UI
+    /// accepts response state after validating the ticket and complete Feed.
     pub(super) fn finish(
         &mut self,
         request: &CrawlRequest,
-    ) -> Option<(Arc<CrawlerRefreshScope>, CrawlerRuntime)> {
+    ) -> Option<(Arc<CrawlerRefreshScope>, Vec<CrawlerEndpointRequest>)> {
         let scope = Arc::clone(request.spec.refresh_scope.as_ref()?);
-        let [endpoint] = request.spec.endpoints.as_slice() else {
-            return None;
+        self.scopes.retain(|entry| entry.scope.strong_count() > 0);
+        let weak = Arc::downgrade(&scope);
+        let index = self
+            .scopes
+            .iter()
+            .position(|entry| entry.scope.ptr_eq(&weak));
+        let entry = match index {
+            Some(index) => &mut self.scopes[index],
+            None => {
+                self.scopes.push(ScopeReservations {
+                    scope: weak,
+                    endpoints: BTreeMap::new(),
+                });
+                self.scopes.last_mut().unwrap()
+            }
         };
-        self.last = Some((Arc::clone(&scope), endpoint.runtime.clone()));
-        Some((scope, endpoint.runtime.clone()))
+        for endpoint in &request.spec.endpoints {
+            if endpoint
+                .runtime
+                .next_allowed_at_millis(&endpoint.source_id, &endpoint.endpoint_id)
+                .is_some()
+            {
+                entry.endpoints.insert(
+                    (endpoint.source_id.clone(), endpoint.endpoint_id.clone()),
+                    endpoint.runtime.clone(),
+                );
+            }
+        }
+        Some((scope, request.spec.endpoints.clone()))
     }
 }
