@@ -1514,6 +1514,30 @@ macOS `27.2.1` ARM64、Rust `1.100.1` 上，桌面格式检查、全目标检查
 
 本节只记录这一项 History 缓存时钟回退行为。其他缓存和阅读状态的时钟语义，以及完整 S2，仍未全部验收。真实服务、原生 UI 和 CI 不适用于本项测试，也未作为通过证据。
 
+## 2026-12-24 待确认阅读操作的退出保护
+
+代码提交 `541d58409f16361b8223734c0d392d2c2451fd1d` 保护显式 SQLite 持久化路径中的待确认阅读操作。普通退出或 `QuitReason::Update` 到达时，若还有待写入操作，应用会暂缓退出，并暂停新的阅读状态操作。每条写入收到确认后，应用只重发一次原退出原因。存储不可用且两个持久化 worker 均已停止时，界面提供重试、取消和明确放弃三项操作。取消通过 `Tx::cancel_quit()` 撤销暂缓的退出请求。放弃只清除未确认操作，不标记写入成功。`QuitReason::SessionEnd` 立即继续退出，并只记录未确认操作数量。
+
+在 macOS `27.2.1` ARM64、Rust `1.100.1` 和 Rune `32ca207562f0f043d00773373f914f389ac7dc34` 上，桌面测试为 `277/277`，视觉测试为 `53/53`，UI token audit 扫描 `71` 个非注册表 Rust 文件并通过。格式、全目标检查、严格 Clippy、构建和 `git diff --check` 全部通过。完整验证日志位于 `/tmp/siftivra-quit-guard-post-rebase.AxApNa/validation.log`，SHA-256 为 `23c1a2733e7dc219ed0609511af142e0270c8c3b26287500afa86941cee6490d`。
+
+实际执行的命令如下。
+
+```sh
+rustup run stable rustc -Vv
+cargo fmt --manifest-path apps/desktop/Cargo.toml -- --check
+cargo check --manifest-path apps/desktop/Cargo.toml --all-targets --locked
+cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -D warnings
+cargo build --manifest-path apps/desktop/Cargo.toml --locked
+cargo test --manifest-path apps/desktop/Cargo.toml --locked -- --test-threads=1
+python3 -m unittest discover -s apps/desktop/tests/visual -p 'test_*.py'
+python3 apps/desktop/tests/visual/audit_ui_tokens.py
+git diff --check
+```
+
+真实窗口使用隔离临时应用、`SIFTIVRA_STORAGE_PATH=/tmp` 和四条本地合成文章。保存一条后按 Cmd+Q，界面显示未保存提示及 Retry、Cancel、Discard 操作，并禁用阅读状态控件。Cancel 后保存计数仍为 `1`，阅读控件恢复。随后再次按 Cmd+Q 并选择 Discard。记录的进程 PID `66830` 在按钮操作后已退出，未发现匹配的 Siftivra 测试进程。临时应用包已清理。本次未保存窗口截图文件，也未请求真实 LatestNews 服务。
+
+本切片未加入独立 Outbox，也未证明所有后台任务已回收。操作系统会话结束或强制结束进程时，仍可能丢失未确认阅读操作。跨进程持久恢复提案见 [`docs/04-reading-state-durable-outbox-adr.md`](04-reading-state-durable-outbox-adr.md)，该提案仍待审查。完整 S2 仍未通过。
+
 ## 2026-12-24 来源目录单源刷新与空结果重试
 
 测试提交 `05e61404582f6597ebef188259d84f8c19abd912` 扩展了本地 HTTP 回环测试。`discovered_directory_survives_single_source_refresh_and_empty_retry` 先发现来源目录，再执行全部来源刷新、非空单来源刷新、合法空结果和同一来源重试。测试确认单来源刷新后目录、来源名称和选择保持不变，并检查三次单来源 POST 都使用 `rust-blog`。服务切换隔离由 `a_different_endpoint_cannot_reuse_discovered_names_or_sources` 和 `a_changed_endpoint_does_not_send_an_old_explicit_source_id` 覆盖。第二服务没有复用第一服务的来源名称或目录 ID，也没有收到第一服务独有的显式来源 ID。本次没有修改运行时代码。

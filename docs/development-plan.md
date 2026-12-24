@@ -378,7 +378,7 @@ UI 窗口控件修复候选为 `d144cce45f8af971640a43e6a4c3139abeffb3ef`，PR `
 
 真实隔离磁盘满、写入中断和受控崩溃重开已通过；内核崩溃、跨版本迁移、完整导出恢复、正式 Keychain service/account、Keychain system lock/unlock/app restart lifecycle 和跨设备 recovery 仍未完成，S2 仍未通过。
 
-当前下一步：继续完成未覆盖的软件服务矩阵、`partial/error`、selector 和 request echo 向量，并复核软件层完整服务兼容性。plain SQLite 磁盘故障与 SIGKILL 组合证据、远端显式 opt-in、公开服务只读审查和当前差分审计已完成。kernel panic、断电、完整主机恢复、真实硬件窗口拖动和跨设备实机操作属于非阻塞平台后续证据；用户选择不要求手工改变尺寸，该项不属于当前验收。公开样本没有 eventId，事件 endpoint 仅保留为未执行的可选后续审查，不作为当前 S2 必需验收。正式 account/login、Keychain 生命周期和本机数据加密不阻塞当前主线。
+当前下一步先审查 [`docs/04-reading-state-durable-outbox-adr.md`](04-reading-state-durable-outbox-adr.md) 的 S2-P0 提案。提案仍待审查，产品 Outbox 实现保持 NOT_RUN。审查需确定持久格式、持久身份、scope、单写者、资源预算、主库配对、备份与清理行为和错误提示。待确认阅读操作的交互退出保护已在 `541d584` 完成，但不覆盖系统会话结束、强制结束进程和所有 worker 回收。其它未覆盖的软件服务矩阵、`partial/error`、selector 和 request echo 向量，以及软件层完整服务兼容性仍需完成。plain SQLite 磁盘故障与 SIGKILL 组合证据、远端显式 opt-in、公开服务只读审查和当前差分审计已完成。kernel panic、断电、完整主机恢复、真实硬件窗口拖动和跨设备实机操作属于非阻塞平台后续证据；用户选择不要求手工改变尺寸，该项不属于当前验收。公开样本没有 eventId，事件 endpoint 仅保留为未执行的可选后续审查，不作为当前 S2 必需验收。正式 account/login、Keychain 生命周期和本机数据加密不阻塞当前主线。
 
 ## S3 性能与三桌面平台（1–2 周）
 
