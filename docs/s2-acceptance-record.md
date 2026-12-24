@@ -1487,3 +1487,13 @@ U3 工作区、主题和尺寸矩阵为 `50/50`，manifest SHA-256 为 `5671748c
 macOS `27.2.1` ARM64、Rust `1.100.1` 上，根工作区和桌面格式检查、全目标检查、严格 Clippy、锁定构建和串行测试均通过。桌面测试为 `260/260`。Python visual 为 `53/53`，UI token audit 扫描 `66` 个非注册表 Rust 文件并通过。`git diff --check` 通过。定向日志 SHA-256 为 `6b1543a1d4afb7b89566b0976f831d14f9c034f50ed4e8e021a17ce03b5be1eb`。完整检查日志 SHA-256 为 `17b813c9074f8485be5b7297dd80b239c6dd8301db1a55f1976c3e81141b197d`。日志位于 `/tmp/siftivra-s2-all-sources.a6eMzu/`。测试仅使用本地回环 HTTP 服务，没有访问真实来源。
 
 提交 `f8047fa2ce35e2acfb60965204df8dd0f0207ff4` 已推送到 `origin/main`，远端读回相同 SHA，本地与远端分叉数为 `0 0`。本项只完成来源目录重新发现和 `ALL_SOURCES` 状态的软件切片，不代表完整 S2、U5 或 U6 已验收。
+
+## 2026-12-24 全部来源远端刷新
+
+代码提交 `414ff902df9a561840c54314c98a91a5d5c94b01` 已推送到 `origin/main`。在同一规范服务地址上，`ALL_SOURCES` 刷新会使用最近一次成功发现的全部启用来源 ID。明确选择单个来源时，请求仍只包含该来源。当前服务地址与目录地址不一致时，刷新不会向新服务发送旧目录 ID。目录为空时，客户端不发送 SourceBatch 请求，不回退到默认来源，保留已有 Feed 并显示 `RemoteError`。部分响应遗漏来源时，客户端保留已有 Feed 并显示 `RemoteDegraded`。请求构建器继续执行每次最多 100 个来源和 512 KiB 请求体的既有限制。该切片复用当前远程 worker 生命周期，没有扩大任务并发上限，也不构成应用退出回收验收。
+
+回环 HTTP 来源目录测试组为 `7/7`。测试覆盖全部来源聚合、单源请求、来源目录改名/删除/添加、空目录、部分响应和服务地址切换。修复前的测试复现了 `ALL_SOURCES` 只请求默认 `hackernews` 的问题。macOS `27.2.1` ARM64、Rust `1.100.1` 上，根工作区与桌面格式、全目标检查、严格 Clippy、构建和串行测试均通过。桌面测试为 `263/263`。Python visual 为 `53/53`，UI token audit 扫描 `66` 个非注册表 Rust 文件并通过。`git diff --check` 通过。完整检查日志 SHA-256 为 `3a037e7aec5d0c7f045b50aa89efc3622701bfdc3687212fe9cee994ca6438c9`。来源目录定向日志 SHA-256 为 `608d3cda7cc10547f3d203a59dcdb36be3f41d153a5e69ed5aee154dcbbd4dbd`。两份日志位于 `/tmp/siftivra-s2-all-feed-final-reviewed.EeDxsn/`。
+
+原生窗口使用桌面程序 SHA-256 `7c9d66d5f48f5f9cc670761045a7fa1ad43d822649292225b58f57b6165f1a41`。程序通过临时 macOS 应用包启动，最后一次成功刷新显示 `4 visible`，其中 `hackernews` 和 `rust-blog` 各有两条文章，状态为 `Remote service refreshed`。回环服务使用 ARM64 `nginx:1.31.9-alpine`，镜像摘要为 `sha256:fb4658584bd9a916ffb6f6e365f97c25cfdb2923801f551ea08356e695f14ff7`，端口为 `127.0.0.1:62461`。服务记录 SHA-256 为 `6a7a2572129ceb650c57bc9a8b7a8fdb5542d12a0a114a40f8ec251b8e15986a`。服务日志没有记录 POST body，因此实际窗口的精确来源 ID 由上述 loopback 测试核验。容器、网络、端口和临时应用包均已清理，未请求真实服务。
+
+原生窗口单源操作曾收到静态双源测试响应，客户端按来源范围契约拒绝该响应并保留当前筛选文章。因此本项的原生窗口证据只验收成功的全部来源刷新，单源请求范围由 loopback 回归验收。第一次静态模拟响应也曾对 POST 返回 HTTP `405`，随后已调整模拟服务并完成成功窗口复核。完整 S2、U5 和 U6 仍未验收完成。
