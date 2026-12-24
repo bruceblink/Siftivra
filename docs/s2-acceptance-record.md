@@ -1258,3 +1258,21 @@ docker compose -p siftivra-event-pages -f /var/folders/w4/9yt8jwwd0_55l5fcs1j14h
 ```
 
 如需回退，可以运行 `git revert 26bb6b6c4c355fb5bfc8b105658e1ede97848bb9`。本次只验收 History 注册事件浏览交互，不代表 S2、U5 或 U6 整体完成。
+
+## 2026-12-24 History 工作区隔离与逐行来源范围校验
+
+两个代码提交已推送到 `main`。`e841bfc1955164e2a7e507cb0ee190f4390dbf5f` 隔离 History 与 Feed 的文章列表、来源选项、来源筛选、Feed 状态和阅读范围。进入 History 时开始独立的空列表。退出 History 时恢复进入前的 Feed 内容、来源筛选、收藏状态和稳定状态。History 结果不再替换 Feed。用户在 History 中手动连接服务时，应用先恢复 Feed，再按恢复后的来源筛选发出显式请求。切换工作区时，Feed 请求仍按原路径取消，来源发现也执行原有取消检查。
+
+`14b3c01d04e8a3e7b7a4b6a66c6a52a902dae704` 核验每条 History 结果与请求的 `source` 和 `since` 条件。来源过滤要求 `sourceIds` 包含请求来源，并允许文章同时属于其他来源。时间过滤使用文章顶层 `publishedAt`。数值按 UTC 毫秒处理，格式正确的日期字符串沿用共享时间归一化规则。时间等于 `since` 的文章通过。设置 `since` 时，缺少时间、时间无效或早于 `since` 的文章会以 `InvalidSearchItem` 在该请求的解码边界失败。来源不匹配的文章也会返回该错误。校验先确认请求回显，再按顶层 `publishedAt` 检查时间条件。该规则对应固定 LatestNews revision `de296df70c427be159539793e03f533a9208a96a` 的 FTS 与 LIKE 查询条件。
+
+完整代码候选的桌面程序 SHA-256 为 `ba4a91875d07ab6441d560a546fef724ce00ed3caa108a47c81ba0610f8b79fc`。环境为 macOS `27.2.1`（build `26B131`）ARM64、Rust `1.100.1` 和 Rune revision `32ca207562f0f043d00773373f914f389ac7dc34`。根工作区格式、全 target 检查、严格 Clippy、构建和串行测试通过，测试为 `347/347`，其中 contract `64/64`、API `81/81`。桌面格式、全 target 检查、严格 Clippy、构建和串行测试通过，测试为 `226/226`。视觉 Python 测试为 `53/53`。UI token 审核扫描 `58` 个非注册表 Rust 文件并通过。`git diff --check` 通过。
+
+两项错误行为先在 `d5c58c1` 基线上复现。其原生窗口进入 History 后仍显示 Feed 文章，完成 History 查询后切回 Feed 又显示 History 结果。固定 LatestNews 校验中的行范围错误也分别在 contract decoder 和单次 loopback HistoryClient 请求中复现。修复后，contract/API 回归核验多来源文章、来源遗漏、`since` 相等边界、过旧或无效时间、缺少顶层时间，以及基于真实 GET 解码链的拒绝行为。GET 请求只发送一次 `source` 和一次归一化 `since`。
+
+S2 窗口回归在同一轮包含进入空 History、同一 article ID 的 Feed/History 阅读状态隔离、History 成功和合法空结果、HTTP `503` 后保留 History 行、Reading 和 Feed 返回、来源筛选和 Saved 状态恢复，以及从 History 显式 Connect 后使用原 Feed 来源请求。真实 macOS Computer Use 使用候选程序 SHA-256 `8c26e17be0adbc77b756f3c0ad4a01cdf394115433cc849c5b3a2386c522a947`。该候选包含 `e841bfc` 的完整桌面实现。原生窗口复核使用深色主题和会话内阅读状态。离屏对照另外覆盖浅色紧凑窗。
+
+隔离 HTTP 服务使用 ARM64 `nginx:1.31.9-alpine`，镜像摘要为 `sha256:fb4658584bd9a916ffb6f6e365f97c25cfdb2923801f551ea08356e695f14ff7`，只监听 `127.0.0.1:61009`。原生候选只发出六个显式 mock 请求，依次覆盖 Feed batch、History 成功、`503`、合法空结果、History 再查询和用户触发的 Feed Connect。候选请求日志 SHA-256 为 `460f6dbb39f57c9eec699cdc231358e0f07a9755507cfbcb3cbd384ff19dfc38`。基线只在复现问题时发出 Feed batch 和 History 查询。日志 SHA-256 为 `010bfaeb16ab93c772dc8dd0406941297ecae63804c617bba9c6098207866917`。离开 History 本身没有产生网络请求。验收后，mock 容器和网络已删除，端口已关闭。检查没有访问真实 LatestNews 服务。
+
+相同桌面候选的离屏前后对照在宽窗 `1920×1080` 和紧凑窗 `960×640` 执行。每个候选各有四组结果，结构树无 warnings。基线结果 SHA-256 为 `a35998d4ce3674ff307f7b780891cdedc95c8af33d1ccf4d635f4701e1bada90`，修复后结果 SHA-256 为 `63d0167adcdc3bff435b641c514e8de10fc3302467923181f8a5ecc3b00506d3`。完整代码候选绑定 U3 `50/50`，manifest SHA-256 为 `1e91549776f0b74cd2312d4f2c39c634b54914c4279ae8ddbe8e78a06ad7df3c`；U4 `4/4`，manifest SHA-256 为 `9f2e078a999c925503eca2a21f79ada7c1b2a4b26d851feb4c3d48bc262248d7`。两份离屏 manifest 的 native 字段均为 `NOT_RUN`。上述原生窗口交互有独立的 Computer Use 证据，不修改 manifest 的状态。
+
+复跑代码质量检查使用本记录开头所列根工作区、桌面和视觉命令。离屏差异可以使用本机验收目录中的 `verify-workspace-offscreen.py` 和默认离线文章样本复查。该离屏脚本不访问 HTTP。目录为 `/var/folders/w4/9yt8jwwd0_55l5fcs1j14hc80000gn/T/siftivra-workspace-scope-7bweri2q/`。需要独立回退桌面隔离可以运行 `git revert e841bfc1955164e2a7e507cb0ee190f4390dbf5f`，需要独立回退 History 行范围验证可以运行 `git revert 14b3c01d04e8a3e7b7a4b6a66c6a52a902dae704`。本节只记录以上 History 范围，不代表 S2、U5 或 U6 整体完成。其他系统及辅助技术检查仍需单独验收。
