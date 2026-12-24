@@ -1,8 +1,8 @@
 # Siftivra
 
-Discover what matters. 面向实时资讯聚合、筛选、阅读与知识发现的独立 Rust 应用。
+Discover what matters. LatestNews 的下一代 Rust + Rune 信息发现、聚合与阅读客户端。保留现有 LatestNews 服务端，逐步继承核心产品能力。
 
-**状态：S2 开发中；S1 已通过验收，S2 尚未通过。** 现有代码包含离线状态机、显式 opt-in 的 LatestNews 读取路径、Rune 桌面工作台和 `SIFTIVRA_STORAGE_PATH` 显式 opt-in History archive worker；完整恢复仍在开发。LatestNews 原项目与服务独立运行，不需要修改、替换或停机。
+**状态：S2 开发中；S1 已通过验收，S2 尚未通过。** 现有代码包含离线状态机、显式 opt-in 的 LatestNews 读取路径、Rune 桌面工作台、History archive worker 和显式 opt-in 阅读状态配对 Outbox Worker。P1–P3 局部证据见开发计划；不代表完整 S2、跨平台及发布验收。LatestNews 原项目与服务独立运行，不需要修改、替换或停机。
 
 ## 运行
 
@@ -31,6 +31,7 @@ cargo run --locked -- --snap probe.png --scene refreshed
 
 - [产品设计](docs/product-design.md)
 - [架构](docs/architecture.md)
+- [LatestNews 产品继承与三方源码证据矩阵](docs/latestnews-product-parity.md)
 - [LatestNews 兼容契约与联调](docs/latestnews-contract.md)
 - [开发计划](docs/development-plan.md)
 - [验收标准与性能研究](docs/acceptance-criteria.md)
@@ -41,6 +42,6 @@ cargo run --locked -- --snap probe.png --scene refreshed
 - [候选来源目录与授权审核](docs/source-rights-and-catalog.md)
 - [Source Registry 数据规范](docs/source-registry.md)
 - [信息采集与筛选独立实现及验收计划](docs/information-pipeline-plan.md)
-- [Storage 本地数据加密方案（待批准提案）](docs/02-storage-encryption-adr.md)
+- [Storage 本地数据加密研究 ADR](docs/02-storage-encryption-adr.md)
 
-当前文档参考基线为 `29bb8f9`（`docs: align encryption adr baseline`；当前开发计划和 S2 验收记录分别见 `docs/development-plan.md` 与 `docs/s2-acceptance-record.md`），当前运行时代码基线为 `9a23254`（`fix(contract): trim dates before UTF-16 bounds`）。历史文档基线 `3ab550b`（`docs: propose storage encryption ADR`）只新增待批准的 Storage 加密方案，不代表运行时 encryption 已实现；历史运行时代码基线 `d203437`（`feat: add explicit history snapshot expiration`）只增加显式、按 scope 的过期删除边界，且不设置自动 TTL 或默认保留期限。S2 仍不声明完整 History archive 恢复、完整 export/import 迁移、retention/TTL、encryption、真实存储故障、动态事件页持久化或完整原生交互已通过；`f319b2f` 收紧 export v1/v2 版本边界，`4adbdec` 补充 History 导入失败后的三表原子回滚和关闭重开回归，`a44221b` 补充 schema 迁移失败时保持数据库字节和旧数据。上述证据不等同真实磁盘写入中断或内核崩溃恢复。S6/R0 文档研究已合并，但不代表运行时信息源或采集能力已实现。核心检查与 macOS 桌面验收分别运行，结果以开发计划和 S2 验收记录为准。
+当前核查基线 `44bd9290c298afc1d508d7a7bb28410a3b1aa964`，默认 SessionOnly；正式账户/Keychain/产品加密不属于当前 S2 门槛。P2/P3 局部证据见 [阅读 Worker](docs/s2-p2-reading-worker-acceptance-record.md) 和 [跨进程恢复](docs/s2-p3-subprocess-acceptance-record.md)。已有合成采集到 UI 联调，不代表真实来源已获批。最新阶段及历史证据以 [开发计划](docs/development-plan.md) 和专项记录为准，旧应用及服务继续独立运行。正式切换须另行批准。

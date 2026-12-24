@@ -1,5 +1,9 @@
 # Siftivra 统一开发与设计计划
 
+## 当前统一入口（2026-12-24）
+本修订以 `44bd9290c298afc1d508d7a7bb28410a3b1aa964` 为源码核查基线。以下旧基线、计数与 UI 记录保留为历史证据，不替代 P2/P3 最新记录。产品定位为 LatestNews 下一代 Rune 客户端；主要服务端保持现有 LatestNews，合成 crawler 是独立研究和有条件补充。后续顺序以 [开发计划更新](development-plan.md)、[产品设计](product-design.md)、[架构](architecture.md)、[继承矩阵](latestnews-product-parity.md) 和 [验收](acceptance-criteria.md) 裁决；S2 整体未过，不提前启动 S6。P2/P3 的已有软件与指定 macOS 原生证据见各记录。此处历史接口、UI 规格与工作区证据仍有效于各自候选。
+
+
 状态：当前 S2 软件开发继续进行。本文把阶段计划、架构边界、UI 设计和爬虫接入顺序合并为一个可执行入口。本文不替代 `docs/development-plan.md`、`docs/architecture.md`、`docs/latestnews-contract.md` 或各专项验收记录。
 
 ## 术语和命名
@@ -11,10 +15,10 @@
 - **软件验收**：Cargo、contract、core、worker、fixture、headless tree 和脚本证据。
 - **原生验收**：真实窗口、字体、IME、辅助技术、GPU、设备或发行包证据。软件验收不能替代原生验收。
 
-## 1. 当前基线
+## 1. 历史基线与验收记录
 
-- 当前代码基线为 `b232c38b31de2dcee2b1e965bb011c90a666044d`，已推送到 `origin/main`。UI 窗口控件修复提交 `d144cce` 随 PR `#6` 已进入 main。本次侧栏主题按钮和阅读布局设计及验收记录见 [主题切换与阅读布局](ui/53-sidebar-theme-and-reader-layout.md)。
-- 当前设计和计划基线为 `3a6e84c75670525e16d9d6bfe07bec06c2b6179e`，主线设计与界面验收记录见 [主题切换与阅读布局](ui/53-sidebar-theme-and-reader-layout.md)。后续提到的更早提交和计数均按各自代码版本记录。
+- 该记录的代码基线为 `b232c38b31de2dcee2b1e965bb011c90a666044d`，已推送到 `origin/main`。UI 窗口控件修复提交 `d144cce` 随 PR `#6` 已进入 main。本次侧栏主题按钮和阅读布局设计及验收记录见 [主题切换与阅读布局](ui/53-sidebar-theme-and-reader-layout.md)。
+- 该记录的设计和计划基线为 `3a6e84c75670525e16d9d6bfe07bec06c2b6179e`，主线设计与界面验收记录见 [主题切换与阅读布局](ui/53-sidebar-theme-and-reader-layout.md)。后续提到的更早提交和计数均按各自代码版本记录。
 
 ### 历史验收记录
 - 设计与计划记录基线为 `36db0af`，远端 `origin/main` 已同步。
@@ -133,4 +137,4 @@ UI-029 至 UI-039 的真实平台、性能、稳定性、视觉发行和回滚�
 
 ## 8. 当前结论
 
-当前代码基线为 `b232c38b31de2dcee2b1e965bb011c90a666044d`，设计记录基线为 `3a6e84c75670525e16d9d6bfe07bec06c2b6179e`。本机根工作区、桌面、Python visual 和 token audit 已通过，GitHub UI baseline 在 `3a6e84c` 上完成全部步骤。主要软件缺口仍按 S2 验收记录跟踪。用户要求后续在 `main` 开发推送，并确认来源联调使用 mock 数据。先补本地 History、来源范围和 request/response 边界矩阵，再分别验收 U5/U6 原生、性能和发行项目。完整 S2、U5 和 U6 均不因当前切片而标记完成。
+该记录的代码基线为 `b232c38b31de2dcee2b1e965bb011c90a666044d`，设计记录基线为 `3a6e84c75670525e16d9d6bfe07bec06c2b6179e`。本机根工作区、桌面、Python visual 和 token audit 已通过，GitHub UI baseline 在 `3a6e84c` 上完成全部步骤。主要软件缺口仍按 S2 验收记录跟踪。用户要求后续在 `main` 开发推送，并确认来源联调使用 mock 数据。先补本地 History、来源范围和 request/response 边界矩阵，再分别验收 U5/U6 原生、性能和发行项目。完整 S2、U5 和 U6 均不因当前切片而标记完成。
