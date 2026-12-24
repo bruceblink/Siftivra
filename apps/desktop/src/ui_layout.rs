@@ -87,7 +87,7 @@ fn status_notice_label(state: &State) -> Option<(&'static str, String)> {
         FeedStatus::RemoteDegraded(_) | FeedStatus::HistoryPartial { .. } => "Partial",
         FeedStatus::Stale => "Stale",
         FeedStatus::HistoryRefreshed | FeedStatus::HistoryEventRefreshed
-            if state.workspace == Workspace::History && state.history_cache_notice().is_some() =>
+            if state.history_result_notice().is_some() =>
         {
             "Info"
         }
@@ -103,12 +103,11 @@ fn status_message(state: &State) -> String {
         }
         status => status.label(),
     };
-    if state.workspace == Workspace::History
-        && let Some(cache_notice) = state.history_cache_notice()
-    {
-        return format!("{status} · {cache_notice}");
+    match state.history_result_notice() {
+        Some(notice) if matches!(state.status, FeedStatus::HistoryRefreshed) => notice.to_owned(),
+        Some(notice) => format!("{status} · {notice}"),
+        None => status,
     }
-    status
 }
 
 fn empty_state_label(state: &State) -> Option<&'static str> {
@@ -143,9 +142,14 @@ fn empty_state_label(state: &State) -> Option<&'static str> {
             (Workspace::History, FeedStatus::HistoryError(_)) => {
                 Some("The history request failed before any articles were available.")
             }
-            (Workspace::History, FeedStatus::HistoryRefreshed) => {
-                Some("No articles matched the history query.")
-            }
+            (Workspace::History, FeedStatus::HistoryRefreshed) => Some(
+                if state.history_results_query.is_some() && state.history_result_notice().is_some()
+                {
+                    "The previous history search returned no articles."
+                } else {
+                    "No articles matched the history query."
+                },
+            ),
             (Workspace::History, _) => {
                 Some("No history results yet. Enter a query and search the selected service.")
             }

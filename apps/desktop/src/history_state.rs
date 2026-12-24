@@ -93,6 +93,7 @@ impl State {
         F: FnOnce(&str, &str) -> Result<HistorySearchResult, String> + Send + 'static,
     {
         self.cancel_remote_refresh();
+        self.history_results_previous = self.history_results_query.is_some();
         let base_url = match validate_remote_base_url(&self.remote_base_url.text) {
             Ok(url) => url,
             Err(error) => {
@@ -153,6 +154,7 @@ impl State {
                 self.history_cache_display = None;
                 let dropped_rows = result.dropped_rows;
                 self.apply_history_rows(base_url, result.items, result.event_ids);
+                self.history_results_query = Some(query);
                 self.status = if dropped_rows == 0 {
                     FeedStatus::HistoryRefreshed
                 } else {
@@ -200,6 +202,8 @@ impl State {
         self.history_event_ids = event_ids;
         self.history_event_session = None;
         self.history_results_base_url = Some(base_url);
+        self.history_results_query = None;
+        self.history_results_previous = false;
         self.history_event_id = None;
         self.history_event_article_id = None;
         self.history_event_items.clear();
@@ -271,20 +275,6 @@ impl State {
                 != Ok(attempt.base_url.as_str())
         {
             self.history_cache_attempt = None;
-        }
-    }
-
-    pub(crate) fn history_cache_notice(&self) -> Option<&'static str> {
-        let display = self.history_cache_display.as_ref()?;
-        let same_scope = self.workspace == Workspace::History
-            && self.history_query.text == display.request.query
-            && validate_remote_base_url(&self.remote_base_url.text).as_deref()
-                == Ok(display.base_url.as_str());
-        match (display.freshness, same_scope) {
-            (HistoryCacheFreshness::Saved, true) => Some("Showing saved history"),
-            (HistoryCacheFreshness::Stale, true) => Some("Showing stale saved history"),
-            (HistoryCacheFreshness::Saved, false) => Some("Showing previous saved history"),
-            (HistoryCacheFreshness::Stale, false) => Some("Showing previous stale history"),
         }
     }
 
@@ -548,6 +538,8 @@ pub(crate) fn history_fixture_scene(state: &mut State) {
     state.selected_source = crate::feed::ALL_SOURCES.to_owned();
     state.history_event_ids = BTreeMap::from([(ARTICLE_ID.to_owned(), EVENT_ID.to_owned())]);
     state.history_results_base_url = None;
+    state.history_results_query = None;
+    state.history_results_previous = false;
     state.history_event_session = None;
     state.history_event_id = Some(EVENT_ID.to_owned());
     state.history_event_article_id = None;

@@ -150,6 +150,8 @@ pub(crate) struct State {
     pub(crate) history_query: TextEdit,
     pub(crate) remote_base_url: TextEdit,
     pub(crate) history_results_base_url: Option<String>,
+    pub(crate) history_results_query: Option<String>,
+    pub(crate) history_results_previous: bool,
     pub(crate) remote_result: Option<RemoteReceiver>,
     pub(crate) remote_waker: SharedWaker,
     pub(crate) remote_ticket: Option<Ticket>,
@@ -228,6 +230,8 @@ impl Default for State {
             history_query: TextEdit::new(DEFAULT_HISTORY_QUERY),
             remote_base_url: TextEdit::new(crate::feed::DEFAULT_REMOTE_BASE_URL),
             history_results_base_url: None,
+            history_results_query: None,
+            history_results_previous: false,
             remote_result: None,
             remote_waker: Arc::new(Mutex::new(None)),
             remote_ticket: None,
@@ -439,8 +443,35 @@ impl State {
         }
     }
 
+    /// Describes retained History results without exposing the query or endpoint.
+    pub(crate) fn history_result_notice(&self) -> Option<&'static str> {
+        use crate::history_state::HistoryCacheFreshness;
+
+        if self.workspace != Workspace::History {
+            return None;
+        }
+        if let Some(display) = &self.history_cache_display {
+            let same_scope = self.history_query.text == display.request.query
+                && crate::feed::validate_remote_base_url(&self.remote_base_url.text).as_deref()
+                    == Ok(display.base_url.as_str());
+            return Some(match (display.freshness, same_scope) {
+                (HistoryCacheFreshness::Saved, true) => "Showing saved history",
+                (HistoryCacheFreshness::Stale, true) => "Showing stale saved history",
+                (HistoryCacheFreshness::Saved, false) => "Showing previous saved history",
+                (HistoryCacheFreshness::Stale, false) => "Showing previous stale history",
+            });
+        }
+        let query = self.history_results_query.as_ref()?;
+        let same_scope = self.history_query.text == *query
+            && crate::feed::validate_remote_base_url(&self.remote_base_url.text).as_deref()
+                == Ok(self.history_results_base_url.as_deref()?);
+        (!same_scope || self.history_results_previous).then_some("Showing previous history results")
+    }
+
     pub(crate) fn clear_history_results(&mut self) {
         self.history_results_base_url = None;
+        self.history_results_query = None;
+        self.history_results_previous = false;
         self.history_cache_display = None;
         self.history_event_ids.clear();
         self.history_event_session = None;
