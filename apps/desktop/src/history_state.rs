@@ -1,8 +1,5 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::mpsc;
-use std::sync::{Arc, PoisonError};
-use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rune::TextEdit;
@@ -13,10 +10,13 @@ use siftivra_core::refresh::Ticket;
 
 use crate::feed::{
     DEFAULT_HISTORY_QUERY, FeedStatus, HistorySearchResult, history_request,
-    load_remote_history_snapshot, source_options_for_items, validate_remote_base_url,
+    source_options_for_items, validate_remote_base_url,
 };
 use crate::history_persistence_worker;
-use crate::state::{RemotePayload, State, Workspace};
+use crate::state::{
+    RemotePayload, RemoteRequestKind, RemoteTransportControl, RemoteWorkerOperation, State,
+    Workspace,
+};
 
 #[derive(Clone, Debug)]
 /// Ties one local cache lookup to the same refresh that requested the network.
@@ -66,11 +66,14 @@ impl State {
     where
         F: FnOnce(&str, &str) -> Result<Vec<FeedItem>, String> + Send + 'static,
     {
-        self.begin_history_refresh_with_payload(query, move |base_url, query| {
-            loader(base_url, query).map(HistorySearchResult::session_only)
-        });
+        self.begin_history_refresh_with_payload(
+            query,
+            move |base_url, query| loader(base_url, query).map(HistorySearchResult::session_only),
+            None,
+        );
     }
 
+    #[cfg(test)]
     pub(crate) fn begin_history_refresh_with_snapshot<F>(
         &mut self,
         query: impl Into<String>,
@@ -78,11 +81,15 @@ impl State {
     ) where
         F: FnOnce(&str, &str) -> Result<HistorySearchResult, String> + Send + 'static,
     {
-        self.begin_history_refresh_with_payload(query, loader);
+        self.begin_history_refresh_with_payload(query, loader, None);
     }
 
-    fn begin_history_refresh_with_payload<F>(&mut self, query: impl Into<String>, loader: F)
-    where
+    pub(crate) fn begin_history_refresh_with_payload<F>(
+        &mut self,
+        query: impl Into<String>,
+        loader: F,
+        control: Option<RemoteTransportControl>,
+    ) where
         F: FnOnce(&str, &str) -> Result<HistorySearchResult, String> + Send + 'static,
     {
         self.cancel_remote_refresh();
@@ -110,25 +117,17 @@ impl State {
             base_url: base_url.clone(),
             request: request.clone(),
         });
-        let (sender, receiver) = mpsc::channel();
-        self.remote_result = Some(receiver);
         self.status = FeedStatus::HistoryLoading;
         self.request_history_hydration(&base_url, &request, ticket);
-        let waker = Arc::clone(&self.remote_waker);
-        thread::spawn(move || {
+        let operation: RemoteWorkerOperation = Box::new(move || {
             let result = loader(&base_url, &query);
-            let _ = sender.send((
-                ticket,
-                RemotePayload::History {
-                    base_url,
-                    query,
-                    result,
-                },
-            ));
-            if let Some(waker) = waker.lock().unwrap_or_else(PoisonError::into_inner).clone() {
-                waker();
+            RemotePayload::History {
+                base_url,
+                query,
+                result,
             }
         });
+        self.queue_remote_worker(ticket, RemoteRequestKind::History, operation, control);
     }
 
     pub(crate) fn apply_history_result(
@@ -590,6 +589,6 @@ pub(crate) fn history_scene_with_inputs(
         return false;
     }
     state.remote_base_url = TextEdit::new(base_url);
-    state.begin_history_refresh_with_snapshot(query, load_remote_history_snapshot);
-    state.remote_result.is_some()
+    state.begin_history_refresh(query);
+    state.has_remote_work()
 }

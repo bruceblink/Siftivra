@@ -4,7 +4,7 @@ use siftivra_core::feed::FeedItem;
 use siftivra_core::reading::ReadingStatus;
 
 use crate::design_system::ThemeTokens;
-use crate::feed::{SourceOption, load_remote_history_snapshot};
+use crate::feed::SourceOption;
 use crate::state::{State, Workspace};
 use crate::ui_kit::{ControlSemantics, button, icons, inspector_card};
 
@@ -155,7 +155,7 @@ pub(super) fn refresh_action(state: &State, theme: ThemeTokens) -> El {
         .h(34.0)
         .on_press(|state: &mut State| {
             let query = state.history_query.text.clone();
-            state.begin_history_refresh_with_snapshot(query, load_remote_history_snapshot);
+            state.begin_history_refresh(query);
         });
     }
     let enabled = matches!(state.workspace, Workspace::Feed | Workspace::Discover);

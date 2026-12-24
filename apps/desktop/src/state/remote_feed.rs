@@ -1,8 +1,4 @@
-use std::sync::mpsc::{self, TryRecvError};
-use std::sync::{Arc, PoisonError};
-use std::thread;
-
-use rune::{TextEdit, Waker};
+use rune::TextEdit;
 use siftivra_api::UreqTransport;
 use siftivra_core::feed::FeedItem;
 
@@ -13,19 +9,10 @@ use crate::feed::{
 };
 use crate::remote_feed_result::RemoteFeedResult;
 
+use super::remote_worker::{RemoteRequestKind, RemoteWorkerOperation};
 use super::{RemotePayload, RemoteTransportControl, State, Workspace};
 
 impl State {
-    pub(crate) fn set_waker(&mut self, waker: Waker) {
-        *self
-            .remote_waker
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Some(waker.clone());
-        if self.remote_result.is_some() {
-            waker();
-        }
-    }
-
     pub(crate) fn begin_remote_refresh(&mut self) {
         self.activate_feed_workspace_for_remote_action();
         let source_id = if self.selected_source == ALL_SOURCES {
@@ -79,25 +66,16 @@ impl State {
         };
         self.remember_remote_status_before_loading();
         let selected_source = self.selected_source.clone();
-        let (sender, receiver) = mpsc::channel();
-        self.remote_result = Some(receiver);
-        self.remote_control = control;
         self.status = FeedStatus::RemoteLoading;
-        let waker = Arc::clone(&self.remote_waker);
-        thread::spawn(move || {
+        let operation: RemoteWorkerOperation = Box::new(move || {
             let result = loader(&base_url);
-            let _ = sender.send((
-                ticket,
-                RemotePayload::Feed {
-                    base_url,
-                    selected_source,
-                    result,
-                },
-            ));
-            if let Some(waker) = waker.lock().unwrap_or_else(PoisonError::into_inner).clone() {
-                waker();
+            RemotePayload::Feed {
+                base_url,
+                selected_source,
+                result,
             }
         });
+        self.queue_remote_worker(ticket, RemoteRequestKind::Feed, operation, control);
     }
 
     pub(crate) fn begin_source_discovery(&mut self) {
@@ -141,18 +119,12 @@ impl State {
             return;
         };
         self.remember_remote_status_before_loading();
-        let (sender, receiver) = mpsc::channel();
-        self.remote_result = Some(receiver);
-        self.remote_control = control;
         self.status = FeedStatus::RemoteSourcesLoading;
-        let waker = Arc::clone(&self.remote_waker);
-        thread::spawn(move || {
+        let operation: RemoteWorkerOperation = Box::new(move || {
             let result = loader(&base_url);
-            let _ = sender.send((ticket, RemotePayload::Sources { base_url, result }));
-            if let Some(waker) = waker.lock().unwrap_or_else(PoisonError::into_inner).clone() {
-                waker();
-            }
+            RemotePayload::Sources { base_url, result }
         });
+        self.queue_remote_worker(ticket, RemoteRequestKind::Sources, operation, control);
     }
 
     fn activate_feed_workspace_for_remote_action(&mut self) {
@@ -176,7 +148,7 @@ impl State {
         self.apply_remote_result_in_reading_scope(result, self.reading_scope.clone());
     }
 
-    fn apply_remote_result_in_reading_scope(
+    pub(crate) fn apply_remote_result_in_reading_scope(
         &mut self,
         result: Result<RemoteFeedResult, String>,
         reading_scope: siftivra_core::reading::ReadingScope,
@@ -254,73 +226,6 @@ impl State {
         }
     }
 
-    pub(crate) fn poll_remote(&mut self) -> bool {
-        let message = self
-            .remote_result
-            .as_ref()
-            .map(|receiver| receiver.try_recv());
-        match message {
-            Some(Ok((ticket, payload))) => {
-                self.remote_result = None;
-                if !self.refresh.settle(ticket) {
-                    return false;
-                }
-                self.remote_control = None;
-                self.remote_previous_status = None;
-                match payload {
-                    RemotePayload::Feed {
-                        base_url,
-                        selected_source,
-                        result,
-                    } => {
-                        if !self.remote_feed_scope_matches(&base_url, &selected_source) {
-                            self.status = FeedStatus::RemoteError(
-                                "remote feed scope changed; refresh again".into(),
-                            );
-                        } else {
-                            self.apply_remote_result_in_reading_scope(
-                                result,
-                                super::reading_scope::endpoint_reading_scope(&base_url),
-                            );
-                        }
-                    }
-                    RemotePayload::Sources { base_url, result } => {
-                        if !self.remote_endpoint_matches(&base_url) {
-                            self.status = FeedStatus::RemoteSourcesError(
-                                "source discovery scope changed; discover again".into(),
-                            );
-                        } else {
-                            self.apply_remote_sources(result);
-                        }
-                    }
-                    RemotePayload::History {
-                        base_url,
-                        query,
-                        result,
-                    } => self.apply_history_request_result(ticket, base_url, query, result),
-                    RemotePayload::HistoryEvent {
-                        base_url,
-                        request,
-                        result,
-                    } => self.apply_history_event_result(base_url, request, result),
-                }
-                true
-            }
-            Some(Err(TryRecvError::Empty)) => false,
-            Some(Err(TryRecvError::Disconnected)) => {
-                self.remote_result = None;
-                self.remote_control = None;
-                if let Some(status) = self.remote_previous_status.take() {
-                    self.status = status;
-                    true
-                } else {
-                    false
-                }
-            }
-            None => false,
-        }
-    }
-
     pub(crate) fn selected_source_name(&self) -> &str {
         if self.selected_source == ALL_SOURCES {
             return "All sources";
@@ -332,21 +237,12 @@ impl State {
             .unwrap_or(self.selected_source.as_str())
     }
 
-    fn remote_feed_scope_matches(&self, base_url: &str, selected_source: &str) -> bool {
+    pub(crate) fn remote_feed_scope_matches(&self, base_url: &str, selected_source: &str) -> bool {
         self.remote_endpoint_matches(base_url) && self.selected_source == selected_source
     }
 
-    fn remote_endpoint_matches(&self, expected_base_url: &str) -> bool {
+    pub(crate) fn remote_endpoint_matches(&self, expected_base_url: &str) -> bool {
         validate_remote_base_url(&self.remote_base_url.text).as_deref() == Ok(expected_base_url)
-    }
-
-    pub(crate) fn cancel_remote_refresh(&mut self) {
-        self.refresh.cancel();
-        self.remote_result = None;
-        self.history_cache_attempt = None;
-        if let Some(mut control) = self.remote_control.take() {
-            control.cancel_and_fence();
-        }
     }
 
     #[cfg(test)]

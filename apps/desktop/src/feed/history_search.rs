@@ -1,5 +1,5 @@
 use siftivra_api::{
-    ArticleSearchRequest, DecodeError, HistoryClient, HistoryClientError, RequestId, UreqTransport,
+    ArticleSearchRequest, DecodeError, HistoryClient, HistoryClientError, UreqTransport,
 };
 use siftivra_contract::{ArticleSearchResponse, ArticleSearchStatus, HistoryValidationError};
 use siftivra_core::feed::Scope;
@@ -9,8 +9,7 @@ use siftivra_core::feed::FeedItem;
 
 use crate::feed::{HistorySearchResult, HistorySnapshotWrite, reduce_items};
 use crate::history_event::history_items_with_events;
-
-const REMOTE_HISTORY_REQUEST_ID: RequestId = RequestId::new(3);
+use crate::state::REMOTE_HISTORY_REQUEST_ID;
 
 #[cfg(test)]
 pub(crate) fn load_remote_history(base_url: &str, query: &str) -> Result<Vec<FeedItem>, String> {
@@ -28,16 +27,26 @@ pub(crate) fn history_request(query: &str) -> ArticleSearchRequest {
 
 /// Loads an explicitly requested History page. Mixed rows remain visible with
 /// a diagnostic, while their incomplete response is excluded from the cache.
+#[cfg(test)]
 pub(crate) fn load_remote_history_snapshot(
     base_url: &str,
     query: &str,
+) -> Result<HistorySearchResult, String> {
+    let mut transport = UreqTransport::new();
+    load_remote_history_snapshot_with_transport(base_url, query, &mut transport)
+}
+
+pub(crate) fn load_remote_history_snapshot_with_transport(
+    base_url: &str,
+    query: &str,
+    transport: &mut UreqTransport,
 ) -> Result<HistorySearchResult, String> {
     let query = query.trim();
     if query.is_empty() {
         return Err("history query must not be empty".into());
     }
     let request = history_request(query);
-    let mut client = HistoryClient::new(base_url, UreqTransport::new())
+    let mut client = HistoryClient::new(base_url, transport.clone())
         .map_err(|error| format!("history client setup failed: {error}"))?;
     let page = client
         .search_page(REMOTE_HISTORY_REQUEST_ID, &request)

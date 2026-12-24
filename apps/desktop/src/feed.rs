@@ -10,11 +10,11 @@ use siftivra_core::feed::{ApplyOutcome, FeedItem, Reducer, Scope, SourceResult};
 mod history_search;
 mod remote;
 
-#[cfg(test)]
-pub(crate) use history_search::load_remote_history;
 pub(crate) use history_search::{
-    history_request, history_result_from_payload, load_remote_history_snapshot,
+    history_request, history_result_from_payload, load_remote_history_snapshot_with_transport,
 };
+#[cfg(test)]
+pub(crate) use history_search::{load_remote_history, load_remote_history_snapshot};
 pub use remote::load_remote_items;
 pub(crate) use remote::load_remote_items_for_source_with_transport;
 

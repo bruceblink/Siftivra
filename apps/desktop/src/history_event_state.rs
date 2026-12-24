@@ -1,6 +1,4 @@
 use std::collections::BTreeMap;
-use std::sync::{Arc, PoisonError, mpsc};
-use std::thread;
 
 use siftivra_api::UreqTransport;
 #[cfg(test)]
@@ -12,7 +10,10 @@ use crate::feed::{FeedStatus, REMOTE_HISTORY_EVENT_REQUEST_ID, validate_remote_b
 use crate::history_event::{
     HistoryEventLoadError, history_items, load_remote_history_event_with_transport,
 };
-use crate::state::{RemotePayload, RemoteTransportControl, State, Workspace};
+use crate::state::{
+    RemotePayload, RemoteRequestKind, RemoteTransportControl, RemoteWorkerOperation, State,
+    Workspace,
+};
 
 const HISTORY_EVENT_VISIBLE_ROWS: usize = 4;
 
@@ -340,25 +341,22 @@ impl State {
             self.fail_history_event_request(&request, "refresh sequence exhausted".into());
             return;
         };
-        let (sender, receiver) = mpsc::channel();
-        self.remote_result = Some(receiver);
-        self.remote_control = control;
         self.status = FeedStatus::HistoryEventLoading;
-        let waker = Arc::clone(&self.remote_waker);
-        thread::spawn(move || {
+        let failure_request = request.clone();
+        let operation: RemoteWorkerOperation = Box::new(move || {
             let result = loader(base_url.clone(), http_request);
-            let _ = sender.send((
-                ticket,
-                RemotePayload::HistoryEvent {
-                    base_url,
-                    request,
-                    result,
-                },
-            ));
-            if let Some(waker) = waker.lock().unwrap_or_else(PoisonError::into_inner).clone() {
-                waker();
+            RemotePayload::HistoryEvent {
+                base_url,
+                request,
+                result,
             }
         });
+        self.queue_remote_worker(
+            ticket,
+            RemoteRequestKind::HistoryEvent(failure_request),
+            operation,
+            control,
+        );
     }
 
     pub(crate) fn apply_history_event_result(
@@ -426,7 +424,7 @@ impl State {
         self.set_history_event_error(error.to_string());
     }
 
-    fn fail_history_event_request(&mut self, request: &ArchiveRequest, error: String) {
+    pub(crate) fn fail_history_event_request(&mut self, request: &ArchiveRequest, error: String) {
         if let Some(session) = self.history_event_session.as_mut() {
             session.fail(request);
         }

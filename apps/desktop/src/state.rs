@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::sync::atomic::AtomicUsize;
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -28,7 +29,11 @@ use crate::remote_feed_result::RemoteFeedResult;
 mod feed_scroll;
 mod reading_scope;
 mod remote_feed;
+mod remote_worker;
 mod workspace_view;
+
+#[cfg(test)]
+mod remote_worker_tests;
 
 #[cfg(test)]
 mod reading_scope_tests;
@@ -36,6 +41,9 @@ mod reading_scope_tests;
 #[cfg(test)]
 pub(crate) use remote_feed::discover_remote_sources_with_base_url;
 pub(crate) use remote_feed::{discover_remote_sources_scene, refresh_remote_scene};
+#[cfg(test)]
+pub(crate) use remote_worker::MAX_ACTIVE_REMOTE_REQUESTS;
+pub(crate) use remote_worker::{RemoteRequestKind, RemoteWorkerOperation};
 
 pub(crate) enum RemotePayload {
     Feed {
@@ -62,6 +70,8 @@ pub(crate) enum RemotePayload {
 type RemoteMessage = (Ticket, RemotePayload);
 type RemoteReceiver = Receiver<RemoteMessage>;
 type SharedWaker = Arc<Mutex<Option<Waker>>>;
+
+pub(crate) const REMOTE_HISTORY_REQUEST_ID: RequestId = RequestId::new(3);
 
 pub(crate) struct RemoteTransportControl {
     transport: UreqTransport,
@@ -142,10 +152,11 @@ pub(crate) struct State {
     pub(crate) history_results_base_url: Option<String>,
     pub(crate) remote_result: Option<RemoteReceiver>,
     pub(crate) remote_waker: SharedWaker,
-    #[cfg(test)]
+    pub(crate) remote_ticket: Option<Ticket>,
     pub(crate) remote_control: Option<RemoteTransportControl>,
-    #[cfg(not(test))]
-    pub(crate) remote_control: Option<RemoteTransportControl>,
+    pub(crate) remote_request_kind: Option<RemoteRequestKind>,
+    pub(crate) pending_remote_request: Option<remote_worker::PendingRemoteRequest>,
+    pub(crate) active_remote_workers: Arc<AtomicUsize>,
     pub(crate) source_options: Vec<crate::feed::SourceOption>,
     /// Sources with documented metadata review. This catalog is read-only;
     /// reviewed entries still require explicit approval before any crawler
@@ -219,7 +230,11 @@ impl Default for State {
             history_results_base_url: None,
             remote_result: None,
             remote_waker: Arc::new(Mutex::new(None)),
+            remote_ticket: None,
             remote_control: None,
+            remote_request_kind: None,
+            pending_remote_request: None,
+            active_remote_workers: Arc::new(AtomicUsize::new(0)),
             source_options: fixture_sources(),
             crawler_catalog: reviewed_sources(),
             feed_scroll_anchor: None,
