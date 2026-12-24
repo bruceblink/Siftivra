@@ -63,7 +63,7 @@ flowchart TD
 | `siftivra-crawler-transport` | 有界 GET、响应限制和取消，不分配远端来源身份 |
 | `apps/desktop` | 固定 Rune revision 的视图、平台桥和后台 Worker。UI 不执行阻塞 IO |
 
-请求、缓存和阅读状态应绑定 endpoint、node、account、profile 与查询范围。节点发现基础已实现，桌面来源、Feed 和 History 尚未按节点隔离。桌面接入时须统一使用节点发现的规范地址，并确定数据请求的重定向策略。切换服务后，旧结果不能写入新范围。规范 URL 去重保留全部来源和稳定排序。合法空不使用旧数据回填，部分失败只使用同范围有效缓存，并标明状态。
+请求、缓存和阅读状态应绑定 endpoint、node、account、profile 与查询范围。桌面来源目录、Feed 和 History 已使用节点发现的规范地址及自报 ID 区分范围。桌面节点请求和数据请求禁用重定向。切换服务后，旧结果不能写入新范围。节点 ID 未经认证，业务响应不携带节点 ID，发现与业务请求之间无法保证原子性。规范 URL 去重保留全部来源和稳定排序。合法空不使用旧数据回填，部分失败只使用同范围有效缓存，并标明状态。
 
 后台任务遵守 [生命周期规范](background-task-lifecycle.md)。按范围合并刷新，限制并发和队列，取消或超时后拒绝过期结果。持久操作保留顺序和明确失败结果。遵守 [LatestNews 接口约定](latestnews-contract.md) 的请求回显、错误和分页约束。动态事件分页校验身份、注册时间和游标，不承诺严格快照。
 
@@ -91,15 +91,15 @@ History 的来源、时间和数量条件已通过[查询条件切片验收](s2-
 
 已发现空目录和全部禁用来源的处理见[空来源目录验收](s2-empty-source-directory-acceptance-record.md)。该切片通过，S2 整体验收仍未通过。
 
-来源分批、遗漏诊断和同服务内存文章身份保护见[来源请求分批与文章身份保护验收](s2-source-request-batching-acceptance-record.md)。本地软件和指定 macOS 窗口检查已通过。跨重启和 History 的文章身份、节点范围及其他平台仍需验证，S2 整体尚未通过。
+来源分批、遗漏诊断和同服务内存文章身份保护见[来源请求分批与文章身份保护验收](s2-source-request-batching-acceptance-record.md)。本地软件和指定 macOS 窗口检查已通过。节点范围的运行时验证见下方记录，完整跨重启与平台验收仍待完成。
 
 Feed 时间筛选的本地软件和指定 macOS 窗口检查已通过，见[Feed 时间筛选验收](s2-feed-time-filter-acceptance-record.md)。该结果仅覆盖本切片。完整 S2 和其他平台仍待验收。
 
 来源切换后的过期 Feed 请求处理已通过[来源切换验收](s2-source-selection-acceptance-record.md)。切换来源会取消旧请求，重新选择原来源也不能接收旧结果。目录发现和 History 请求不受此操作取消。
 
-节点发现基础已通过[节点发现验收](s2-node-discovery-acceptance-record.md)。桌面接入和按节点隔离数据仍待完成，S2 整体尚未通过。
+节点发现基础已通过[节点发现验收](s2-node-discovery-acceptance-record.md)。桌面接入和指定节点范围已通过下方切片验收，S2 整体尚未通过。
 
-API 已支持显式禁用数据请求重定向。History 的节点范围存储准备已通过[存储准备验收](s2-history-node-scope-acceptance-record.md)。当前运行路径继续使用旧范围，桌面尚未接入节点发现。来源目录、Feed 和 History 的运行时隔离仍待完成。
+API 已支持显式禁用数据请求重定向。History 的节点范围存储准备见[存储准备验收](s2-history-node-scope-acceptance-record.md)。来源目录、Feed 和 History 的节点运行时隔离见[节点运行时隔离验收](s2-node-runtime-scope-acceptance-record.md)。旧地址范围的数据不自动迁移，完整 S2 仍未验收。
 
 当前来源联调使用用户选定的 mock 数据。已有合成 crawler 到 Rune 的联调不代表真实来源获批。真实请求须逐端点完成权利审核并由用户显式启用，只允许获准用途的低频只读请求。默认不启动真实采集，不使用维护令牌或生产压力测试。
 
