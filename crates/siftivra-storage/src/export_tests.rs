@@ -6,6 +6,9 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[path = "export_consistency_tests.rs"]
+mod consistency;
+
 static TEMP_DATABASE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 struct TempDatabase {

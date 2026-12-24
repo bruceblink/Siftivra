@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 use std::io::{self, Write};
 
-use rusqlite::params;
+use rusqlite::{Transaction, TransactionBehavior, params};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use super::{
@@ -80,8 +80,13 @@ struct ExportHistorySearchSnapshot {
 
 pub(crate) fn export_snapshot(storage: &Storage) -> Result<Vec<u8>, StorageError> {
     let mut size_tracker = ExportSizeTracker::new()?;
+    // All tables must come from the same SQLite snapshot, even when another
+    // connection commits an import while the export is reading. A deferred
+    // transaction acquires the read snapshot at the first SELECT.
+    let transaction =
+        Transaction::new_unchecked(&storage.connection, TransactionBehavior::Deferred)?;
     let mut cache_snapshots = Vec::new();
-    let mut statement = storage.connection.prepare(
+    let mut statement = transaction.prepare(
         "SELECT node_scope, api_scope, account_scope, query_fingerprint, fetched_at_ms, payload, complete \
          FROM cache_snapshot ORDER BY node_scope, api_scope, account_scope, query_fingerprint \
          LIMIT ?1",
@@ -103,9 +108,10 @@ pub(crate) fn export_snapshot(storage: &Storage) -> Result<Vec<u8>, StorageError
         size_tracker.account(0, &row)?;
         cache_snapshots.push(row);
     }
+    drop(statement);
 
     let mut reading_states = Vec::new();
-    let mut statement = storage.connection.prepare(
+    let mut statement = transaction.prepare(
         "SELECT node_scope, account_scope, profile, article_key, status, updated_at_ms \
          FROM reading_state ORDER BY node_scope, account_scope, profile, article_key \
          LIMIT ?1",
@@ -125,12 +131,13 @@ pub(crate) fn export_snapshot(storage: &Storage) -> Result<Vec<u8>, StorageError
         size_tracker.account(1, &row)?;
         reading_states.push(row);
     }
+    drop(statement);
 
     if cache_snapshots.len() > MAX_EXPORT_RECORDS || reading_states.len() > MAX_EXPORT_RECORDS {
         return Err(StorageError::ExportTooLarge);
     }
     let mut history_search_snapshots = Vec::new();
-    let mut statement = storage.connection.prepare(
+    let mut statement = transaction.prepare(
         "SELECT node_scope, api_scope, account_scope, profile, query, source_key, since_key, page_limit, fetched_at_ms, payload, complete \
          FROM history_search_snapshot ORDER BY node_scope, api_scope, account_scope, profile, query, source_key, since_key, page_limit \
          LIMIT ?1",
@@ -155,6 +162,9 @@ pub(crate) fn export_snapshot(storage: &Storage) -> Result<Vec<u8>, StorageError
         size_tracker.account(2, &row)?;
         history_search_snapshots.push(row);
     }
+    drop(statement);
+    transaction.commit()?;
+
     if history_search_snapshots.len() > MAX_HISTORY_SNAPSHOTS {
         return Err(StorageError::ExportTooLarge);
     }
