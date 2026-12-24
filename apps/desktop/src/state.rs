@@ -37,6 +37,7 @@ mod quit_guard;
 mod reading_scope;
 mod remote_feed;
 mod remote_worker;
+mod source_selection;
 mod workspace_view;
 
 #[cfg(test)]

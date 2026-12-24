@@ -21,6 +21,8 @@ mod connected_refresh;
 mod empty_directory;
 #[path = "remote_transport_tests/source_directory.rs"]
 mod source_directory;
+#[path = "remote_transport_tests/source_selection.rs"]
+mod source_selection;
 
 fn read_http_request(stream: &mut TcpStream) -> Vec<u8> {
     let mut request = Vec::new();

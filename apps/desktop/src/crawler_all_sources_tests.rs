@@ -8,6 +8,9 @@ use crate::crawler_batch::MAX_ENDPOINTS_PER_REFRESH;
 use crate::crawler_worker::tests::join_worker_for_test;
 use crate::feed::ALL_SOURCES;
 
+#[path = "crawler_all_sources_tests/source_selection.rs"]
+mod source_selection;
+
 const WAIT: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Debug, Eq, PartialEq)]

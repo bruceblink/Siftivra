@@ -280,7 +280,7 @@ fn all_sources_button(state: &State, theme: ThemeTokens) -> El {
         .radius(theme.radius.control)
         .fill(if selected { theme.selected } else { theme.card })
         .hover_fill(theme.hover)
-        .on_press(|state: &mut State| state.selected_source = ALL_SOURCES.to_owned())
+        .on_press(|state: &mut State| state.select_source(ALL_SOURCES))
         .child(
             icon(&icons::NEWSPAPER, 15.0)
                 .color(if selected && !theme.dark {
