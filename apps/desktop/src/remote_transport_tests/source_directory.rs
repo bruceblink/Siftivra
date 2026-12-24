@@ -5,9 +5,12 @@ use std::time::Duration;
 
 use rune::TextEdit;
 use serde_json::{Value, json};
+use siftivra_core::feed::FeedItem;
 
 use super::poll_until_changed;
-use crate::feed::{ALL_SOURCES, FIXTURE_REMOTE_BATCH_JSON, FIXTURE_SOURCES_JSON, FeedStatus};
+use crate::feed::{
+    ALL_SOURCES, FIXTURE_BATCH_JSON, FIXTURE_REMOTE_BATCH_JSON, FIXTURE_SOURCES_JSON, FeedStatus,
+};
 use crate::state::State;
 
 fn catalog() -> Vec<u8> {
@@ -35,6 +38,16 @@ fn updated_catalog() -> Vec<u8> {
     serde_json::to_vec(&body).unwrap()
 }
 
+fn empty_catalog() -> Vec<u8> {
+    let mut body: Value = serde_json::from_slice(&catalog()).unwrap();
+    for source in body["data"]["sources"].as_array_mut().unwrap() {
+        source["disabled"] = json!(true);
+        source["disableReason"] = json!("maintenance");
+    }
+    body["meta"]["disabledCount"] = json!(2);
+    serde_json::to_vec(&body).unwrap()
+}
+
 fn batch(source: &str, empty: bool) -> Vec<u8> {
     let mut body: Value = serde_json::from_slice(FIXTURE_REMOTE_BATCH_JSON).unwrap();
     body["data"][0]["id"] = json!(source);
@@ -45,6 +58,20 @@ fn batch(source: &str, empty: bool) -> Vec<u8> {
         body["meta"]["itemCount"] = json!(0);
         body["meta"]["unfilteredItemCount"] = json!(0);
     }
+    serde_json::to_vec(&body).unwrap()
+}
+
+fn partial_batch_with_omitted_source(omitted: &str) -> Vec<u8> {
+    let mut body: Value = serde_json::from_slice(FIXTURE_REMOTE_BATCH_JSON).unwrap();
+    body["meta"]["requestedSourceCount"] = json!(2);
+    body["meta"]["partial"] = json!(true);
+    body["meta"]["omittedSourceIds"] = json!([omitted]);
+    body["meta"]["filters"]["sourceIds"] = json!(["hackernews", omitted]);
+    body["errors"] = json!([{
+        "code": "SOURCE_ERROR",
+        "sourceId": omitted,
+        "message": "source unavailable",
+    }]);
     serde_json::to_vec(&body).unwrap()
 }
 
@@ -95,10 +122,10 @@ fn directory_server(responses: Vec<Vec<u8>>) -> (String, JoinHandle<Vec<Value>>)
 }
 
 #[test]
-fn discovered_sources_survive_single_source_and_empty_refreshes() {
+fn discovered_sources_survive_all_source_and_empty_refreshes() {
     let (url, server) = directory_server(vec![
         catalog(),
-        batch("hackernews", false),
+        FIXTURE_BATCH_JSON.to_vec(),
         batch("rust-blog", true),
         batch("rust-blog", true),
     ]);
@@ -112,6 +139,7 @@ fn discovered_sources_survive_single_source_and_empty_refreshes() {
     state.selected_source = ALL_SOURCES.to_owned();
     state.begin_remote_refresh();
     assert!(poll_until_changed(&mut state, Duration::from_secs(3)));
+    let after_all_refresh = state.feed_items.clone();
     let after_first = state.source_options.clone();
     assert_eq!(state.selected_source, ALL_SOURCES);
     state.selected_source = "rust-blog".into();
@@ -123,7 +151,7 @@ fn discovered_sources_survive_single_source_and_empty_refreshes() {
     assert!(poll_until_changed(&mut state, Duration::from_secs(3)));
     let requests = server.join().unwrap();
     assert_eq!(requests[0], Value::Null);
-    assert_eq!(requests[1]["sources"], json!(["hackernews"]));
+    assert_eq!(requests[1]["sources"], json!(["hackernews", "rust-blog"]));
     assert_eq!(requests[2]["sources"], json!(["rust-blog"]));
     assert_eq!(requests[3]["sources"], json!(["rust-blog"]));
     let ids = |sources: &[crate::feed::SourceOption]| {
@@ -135,10 +163,91 @@ fn discovered_sources_survive_single_source_and_empty_refreshes() {
     assert_eq!(ids(&after_first), ["hackernews", "rust-blog"]);
     assert_eq!(after_first[0].name, "Discovered Hacker News");
     assert_eq!(after_first[1].name, "Rust Blog");
+    assert_eq!(after_all_refresh.len(), 4);
+    assert!(
+        after_all_refresh
+            .iter()
+            .any(|item| item.source_ids.contains("hackernews"))
+    );
+    assert!(
+        after_all_refresh
+            .iter()
+            .any(|item| item.source_ids.contains("rust-blog"))
+    );
+    assert_eq!(state.feed_items.len(), 0);
     assert_eq!(ids(&after_empty), ["hackernews", "rust-blog"]);
     assert_eq!(selected_after_empty, "rust-blog");
     assert_eq!(state.status, FeedStatus::RemoteRefreshed);
     assert!(state.feed_items.is_empty());
+}
+
+#[test]
+fn all_source_partial_batch_keeps_the_previous_feed() {
+    let (url, server) = directory_server(vec![
+        catalog(),
+        partial_batch_with_omitted_source("rust-blog"),
+    ]);
+    let previous_item = FeedItem::new(
+        "old-item",
+        "Previous article",
+        "https://example.test/articles/old-item",
+        "2026-12-20T01:00:00Z",
+        "hackernews",
+    );
+    let mut state = State {
+        remote_base_url: TextEdit::new(url),
+        feed_items: vec![previous_item.clone()],
+        ..State::default()
+    };
+
+    state.begin_source_discovery();
+    assert!(poll_until_changed(&mut state, Duration::from_secs(3)));
+    state.selected_source = ALL_SOURCES.to_owned();
+    state.begin_remote_refresh();
+    assert!(poll_until_changed(&mut state, Duration::from_secs(3)));
+    let requests = server.join().unwrap();
+
+    assert_eq!(requests[1]["sources"], json!(["hackernews", "rust-blog"]));
+    assert_eq!(state.feed_items, vec![previous_item]);
+    assert!(matches!(state.status, FeedStatus::RemoteDegraded(_)));
+    assert!(state.status.label().contains("rust-blog"));
+}
+
+#[test]
+fn empty_enabled_directory_does_not_fall_back_or_replace_the_feed() {
+    let (url, server) = directory_server(vec![empty_catalog()]);
+    let previous_item = FeedItem::new(
+        "old-item",
+        "Previous article",
+        "https://example.test/articles/old-item",
+        "2026-12-20T01:00:00Z",
+        "hackernews",
+    );
+    let mut state = State {
+        remote_base_url: TextEdit::new(url),
+        feed_items: vec![previous_item.clone()],
+        ..State::default()
+    };
+
+    state.begin_source_discovery();
+    assert!(poll_until_changed(&mut state, Duration::from_secs(3)));
+    assert_eq!(state.status, FeedStatus::RemoteSourcesRefreshed);
+    assert!(state.source_options.is_empty());
+    assert_eq!(state.selected_source, ALL_SOURCES);
+
+    state.begin_remote_refresh();
+    assert!(poll_until_changed(&mut state, Duration::from_secs(3)));
+    let requests = server.join().unwrap();
+
+    assert_eq!(requests, [Value::Null]);
+    assert_eq!(state.feed_items, vec![previous_item]);
+    let FeedStatus::RemoteError(error) = &state.status else {
+        panic!(
+            "expected a visible remote request error, got {:?}",
+            state.status
+        );
+    };
+    assert!(error.contains("at least one source selector is required"));
 }
 
 #[test]
@@ -230,4 +339,26 @@ fn a_different_endpoint_cannot_reuse_discovered_names_or_sources() {
     assert_eq!(state.source_options.len(), 1);
     assert_eq!(state.source_options[0].id, "hackernews");
     assert_eq!(state.source_options[0].name, "hackernews");
+}
+
+#[test]
+fn a_changed_endpoint_does_not_send_an_old_explicit_source_id() {
+    let (first_url, first_server) = directory_server(vec![catalog()]);
+    let (second_url, second_server) = directory_server(vec![batch("hackernews", false)]);
+    let mut state = State {
+        remote_base_url: TextEdit::new(first_url),
+        ..State::default()
+    };
+    state.begin_source_discovery();
+    assert!(poll_until_changed(&mut state, Duration::from_secs(3)));
+    state.selected_source = "rust-blog".into();
+    state.remote_base_url = TextEdit::new(second_url);
+
+    state.begin_remote_refresh();
+    assert!(poll_until_changed(&mut state, Duration::from_secs(3)));
+    let first_requests = first_server.join().unwrap();
+    let second_requests = second_server.join().unwrap();
+
+    assert_eq!(first_requests, [Value::Null]);
+    assert_eq!(second_requests[0]["sources"], json!(["hackernews"]));
 }

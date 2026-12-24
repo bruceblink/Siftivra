@@ -16,7 +16,7 @@ pub(crate) use history_search::{
 #[cfg(test)]
 pub(crate) use history_search::{load_remote_history, load_remote_history_snapshot};
 pub use remote::load_remote_items;
-pub(crate) use remote::load_remote_items_for_source_with_transport;
+pub(crate) use remote::load_remote_items_for_sources_with_transport;
 
 pub(crate) const ALL_SOURCES: &str = "all";
 pub(crate) const DEFAULT_REMOTE_BASE_URL: &str = "https://news.likanug.top";

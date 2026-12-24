@@ -33,8 +33,16 @@ pub(crate) fn load_remote_items_for_source_with_transport(
     source_id: &str,
     transport: &mut UreqTransport,
 ) -> Result<RemoteFeedResult, String> {
+    load_remote_items_for_sources_with_transport(base_url, &[source_id.to_owned()], transport)
+}
+
+pub(crate) fn load_remote_items_for_sources_with_transport(
+    base_url: &str,
+    source_ids: &[String],
+    transport: &mut UreqTransport,
+) -> Result<RemoteFeedResult, String> {
     let request_context = SourceBatchRequest {
-        source_ids: vec![source_id.to_owned()],
+        source_ids: source_ids.to_vec(),
         columns: Vec::new(),
         types: Vec::new(),
         since: None,

@@ -4,7 +4,7 @@ use siftivra_core::feed::FeedItem;
 
 use crate::feed::{
     ALL_SOURCES, DEFAULT_REMOTE_SOURCE_ID, FeedStatus, REMOTE_BASE_URL_ENV, REMOTE_FEED_REQUEST_ID,
-    REMOTE_SOURCES_REQUEST_ID, SourceOption, load_remote_items_for_source_with_transport,
+    REMOTE_SOURCES_REQUEST_ID, SourceOption, load_remote_items_for_sources_with_transport,
     load_remote_sources_with_transport, source_options_for_items, validate_remote_base_url,
 };
 use crate::remote_feed_result::RemoteFeedResult;
@@ -15,19 +15,35 @@ use super::{RemotePayload, RemoteTransportControl, State, Workspace};
 impl State {
     pub(crate) fn begin_remote_refresh(&mut self) {
         self.activate_feed_workspace_for_remote_action();
-        let source_id = if self.selected_source == ALL_SOURCES {
-            DEFAULT_REMOTE_SOURCE_ID.to_owned()
-        } else {
-            self.selected_source.clone()
-        };
+        let base_url = validate_remote_base_url(&self.remote_base_url.text);
+        let source_ids = self.remote_source_ids(base_url.as_ref().ok().map(String::as_str));
         let mut transport = UreqTransport::new();
         let control = RemoteTransportControl::new(transport.clone(), REMOTE_FEED_REQUEST_ID);
-        self.begin_remote_refresh_with_control(
+        self.begin_remote_refresh_with_validated_base(
             move |base_url| {
-                load_remote_items_for_source_with_transport(base_url, &source_id, &mut transport)
+                load_remote_items_for_sources_with_transport(base_url, &source_ids, &mut transport)
             },
             Some(control),
+            base_url,
         );
+    }
+
+    fn remote_source_ids(&self, base_url: Option<&str>) -> Vec<String> {
+        if self
+            .remote_source_directory
+            .as_ref()
+            .is_some_and(|(directory_endpoint, _)| Some(directory_endpoint.as_str()) != base_url)
+        {
+            return vec![DEFAULT_REMOTE_SOURCE_ID.to_owned()];
+        }
+        if self.selected_source != ALL_SOURCES {
+            return vec![self.selected_source.clone()];
+        }
+        self.remote_source_directory
+            .as_ref()
+            .filter(|(directory_endpoint, _)| Some(directory_endpoint.as_str()) == base_url)
+            .map(|(_, sources)| sources.iter().map(|source| source.id.clone()).collect())
+            .unwrap_or_else(|| vec![DEFAULT_REMOTE_SOURCE_ID.to_owned()])
     }
 
     #[cfg(test)]
@@ -35,22 +51,25 @@ impl State {
     where
         F: FnOnce(&str) -> Result<Vec<FeedItem>, String> + Send + 'static,
     {
-        self.begin_remote_refresh_with_control(
+        self.activate_feed_workspace_for_remote_action();
+        let base_url = validate_remote_base_url(&self.remote_base_url.text);
+        self.begin_remote_refresh_with_validated_base(
             move |base_url| loader(base_url).map(RemoteFeedResult::Complete),
             None,
+            base_url,
         );
     }
 
-    fn begin_remote_refresh_with_control<F>(
+    fn begin_remote_refresh_with_validated_base<F>(
         &mut self,
         loader: F,
         control: Option<RemoteTransportControl>,
+        base_url: Result<String, String>,
     ) where
         F: FnOnce(&str) -> Result<RemoteFeedResult, String> + Send + 'static,
     {
-        self.activate_feed_workspace_for_remote_action();
         self.cancel_remote_refresh();
-        let base_url = match validate_remote_base_url(&self.remote_base_url.text) {
+        let base_url = match base_url {
             Ok(url) => url,
             Err(error) => {
                 self.remote_previous_status = None;
