@@ -7,12 +7,14 @@
 pub mod history;
 pub mod history_projection;
 pub mod history_since;
+mod source_ids;
 mod types;
 mod validation;
 
 pub use history::*;
 pub use history_projection::*;
 pub use history_since::*;
+pub use source_ids::canonical_batch_source_id;
 pub use types::*;
 
 #[cfg(test)]

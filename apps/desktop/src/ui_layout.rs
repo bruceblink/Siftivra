@@ -22,6 +22,8 @@ mod ui_history_filters;
 mod ui_persistence_controls;
 #[path = "ui_sidebar.rs"]
 mod ui_sidebar;
+#[path = "ui_source_diagnostics.rs"]
+mod ui_source_diagnostics;
 use ui_components::{hero_panel, reading_summary, summary_panel};
 use ui_detail_components::{detail_content, detail_header, detail_panel};
 use ui_geometry::{
@@ -103,7 +105,11 @@ fn status_notice_label(state: &State) -> Option<(&'static str, String)> {
         }
         _ => return None,
     };
-    Some((category, status_message(state)))
+    let message = match &state.status {
+        FeedStatus::RemoteDegraded(degraded) => degraded.notice_label(!state.feed_items.is_empty()),
+        _ => status_message(state),
+    };
+    Some((category, message))
 }
 
 fn status_message(state: &State) -> String {
@@ -404,6 +410,7 @@ fn right_rail(
         .w(geometry.detail_width)
         .min_w(200.0)
         .gap(10.0)
+        .children(ui_source_diagnostics::panel(state, theme))
         .child(detail_panel(selected_item, state, theme))
         .child(inspector_summaries(state, visible_items, theme));
     if compact_width {

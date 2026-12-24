@@ -1,5 +1,6 @@
 use crate::history::MAX_ARTICLE_MILLISECONDS;
 use crate::history_since::normalize_history_since;
+use crate::source_ids::{canonical_batch_source_id, canonical_source_id};
 
 use super::types::*;
 
@@ -354,48 +355,6 @@ fn normalize_source_ids(
         }
     }
     Ok(normalized)
-}
-
-/// Resolves the pinned LatestNews redirect IDs at the response-validation
-/// boundary. SourceItems accepts these redirects even when batch selection
-/// excludes a disabled canonical source.
-fn canonical_source_id(value: &str) -> &str {
-    latestnews_source_redirect(value).map_or(value, |(canonical_id, _)| canonical_id)
-}
-
-/// Batch redirects must point to a selectable source in the pinned LatestNews
-/// catalog. The qqvideo redirect remains diagnosed as invalid because its
-/// target source is disabled for batch selection.
-fn canonical_batch_source_id(value: &str) -> &str {
-    match latestnews_source_redirect(value) {
-        Some((canonical_id, true)) => canonical_id,
-        Some((_, false)) | None => value,
-    }
-}
-
-fn latestnews_source_redirect(value: &str) -> Option<(&'static str, bool)> {
-    // Identifier redirects from the pinned LatestNews source directory
-    // (de296df70c427be159539793e03f533a9208a96a), not a source catalog copy.
-    let (canonical_id, batch_selectable) = match value {
-        "v2ex" => ("v2ex-share", true),
-        "wallstreetcn" => ("wallstreetcn-quick", true),
-        "36kr" => ("36kr-quick", true),
-        "pcbeta" => ("pcbeta-windows11", true),
-        "cls" => ("cls-telegraph", true),
-        "xueqiu" => ("xueqiu-hotstock", true),
-        "fastbull" => ("fastbull-express", true),
-        "github" => ("github-trending-today", true),
-        "bilibili" => ("bilibili-hot-search", true),
-        "chongbuluo" => ("chongbuluo-latest", true),
-        "tencent" => ("tencent-hot", true),
-        "qqvideo" => ("qqvideo-cartoon", false),
-        "iqiyi" => ("iqiyi-hot-ranklist", true),
-        "youku" => ("youku-webcomic-today", true),
-        "amz123" => ("amz123-kx", true),
-        "epic" => ("epic-free-game", true),
-        _ => return None,
-    };
-    Some((canonical_id, batch_selectable))
 }
 
 fn normalize_selector_echo(values: &[String]) -> Vec<String> {

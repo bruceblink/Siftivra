@@ -207,6 +207,27 @@ fn source_batch_builder_supports_selector_only_requests() {
 }
 
 #[test]
+fn source_batch_builder_rejects_more_than_one_hundred_explicit_sources() {
+    let mut request = SourceBatchRequest {
+        source_ids: (0..100).map(|index| format!("source-{index:03}")).collect(),
+        columns: Vec::new(),
+        types: Vec::new(),
+        since: None,
+        limit: Some(20),
+        latest: false,
+    };
+    assert!(
+        build_source_batch_request(RequestId::new(10), "https://news.example.test", &request)
+            .is_ok()
+    );
+    request.source_ids.push("source-100".into());
+    assert_eq!(
+        build_source_batch_request(RequestId::new(10), "https://news.example.test", &request),
+        Err(SourceRequestError::InvalidSelectorCount)
+    );
+}
+
+#[test]
 fn source_builders_reject_invalid_bounds_and_missing_selector() {
     let mut items = source_items_request();
     items.expected_source_id = "bad id".into();

@@ -163,5 +163,7 @@ fn failed_batch(
             message,
         }],
         omitted_source_ids: source_id.into_iter().map(str::to_owned).collect(),
+        selected_aliases: Default::default(),
+        diagnostic_page: 0,
     })
 }

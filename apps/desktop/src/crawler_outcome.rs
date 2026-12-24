@@ -61,6 +61,8 @@ fn retain_after_error(previous_items: &[FeedItem], error: ApiError) -> RemoteFee
         items: previous_items.to_vec(),
         errors: vec![RemoteErrorDetail::from(error)],
         omitted_source_ids: Vec::new(),
+        selected_aliases: Default::default(),
+        diagnostic_page: 0,
     })
 }
 

@@ -5,6 +5,8 @@ use super::{
 
 const MAX_BATCH_SOURCES: usize = 100;
 const MAX_SOURCE_BATCH_ITEMS: usize = MAX_BATCH_SOURCES * MAX_SOURCE_ITEMS;
+const MAX_COMBINED_SOURCES: usize = 512;
+const MAX_COMBINED_BATCHES: usize = MAX_COMBINED_SOURCES.div_ceil(MAX_BATCH_SOURCES);
 
 impl Reducer {
     pub fn apply<S>(&mut self, scope: S, result: SourceResult) -> ApplyOutcome
@@ -34,6 +36,32 @@ impl Reducer {
             results,
             MAX_SOURCE_BATCH_ITEMS,
             Some(MAX_BATCH_SOURCES),
+        )
+    }
+
+    /// Combines validated request batches without reducing their representatives
+    /// between batches. Each request has at most 100 sources and the combined
+    /// result has at most 512. The snapshot is replaced only after all checks.
+    pub fn apply_source_batches<S, I>(&mut self, scope: S, batches: I) -> ApplyOutcome
+    where
+        S: Into<Scope>,
+        I: IntoIterator<Item = Vec<SourceResult>>,
+    {
+        let mut sources = Vec::new();
+        for (index, batch) in batches.into_iter().enumerate() {
+            if index >= MAX_COMBINED_BATCHES
+                || batch.len() > MAX_BATCH_SOURCES
+                || sources.len().saturating_add(batch.len()) > MAX_COMBINED_SOURCES
+            {
+                return ApplyOutcome::Rejected;
+            }
+            sources.extend(batch);
+        }
+        self.apply_limited_batch(
+            scope,
+            sources,
+            MAX_COMBINED_SOURCES * MAX_SOURCE_ITEMS,
+            Some(MAX_COMBINED_SOURCES),
         )
     }
 

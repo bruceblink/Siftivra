@@ -351,9 +351,13 @@ fn all_source_batch_accepts_the_maximum_one_hundred_sources() {
 }
 
 #[test]
-fn all_source_batch_rejects_more_than_one_hundred_sources_without_posting() {
+fn all_sources_refresh_splits_one_hundred_and_one_without_changing_the_directory() {
     let source_ids = enabled_source_ids(101);
-    let (url, server) = directory_server(vec![catalog_with_enabled_sources(&source_ids)]);
+    let (url, server) = directory_server(vec![
+        catalog_with_enabled_sources(&source_ids),
+        empty_batch_for_sources(&source_ids[..100]),
+        empty_batch_for_sources(&source_ids[100..]),
+    ]);
     let previous_item = FeedItem::new(
         "old-item",
         "Previous article",
@@ -370,20 +374,23 @@ fn all_source_batch_rejects_more_than_one_hundred_sources_without_posting() {
     state.begin_source_discovery();
     assert!(poll_until_changed(&mut state, Duration::from_secs(3)));
     assert_eq!(state.source_options.len(), 101);
+    let directory = state.source_options.clone();
     state.selected_source = ALL_SOURCES.to_owned();
     state.begin_remote_refresh();
     assert!(poll_until_changed(&mut state, Duration::from_secs(3)));
 
-    assert_eq!(server.join().unwrap(), [Value::Null]);
-    assert_eq!(state.feed_items, vec![previous_item]);
+    let requests = server.join().unwrap();
+    assert_eq!(requests.len(), 3);
+    assert_eq!(requests[0], Value::Null);
+    assert_eq!(requests[1]["sources"], json!(&source_ids[..100]));
+    assert_eq!(requests[2]["sources"], json!(&source_ids[100..]));
+    for request in &requests[1..] {
+        assert!(request["sources"].as_array().unwrap().len() <= 100);
+    }
+    assert!(state.feed_items.is_empty());
+    assert_eq!(state.source_options, directory);
     assert_eq!(state.selected_source, ALL_SOURCES);
-    let FeedStatus::RemoteError(error) = &state.status else {
-        panic!(
-            "expected the request limit to fail visibly, got {:?}",
-            state.status
-        );
-    };
-    assert!(error.contains("source selector count is over the limit"));
+    assert_eq!(state.status, FeedStatus::RemoteRefreshed);
 }
 
 #[test]

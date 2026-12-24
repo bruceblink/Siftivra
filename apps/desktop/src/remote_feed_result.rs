@@ -1,5 +1,9 @@
+use std::collections::{BTreeMap, BTreeSet};
+
 use siftivra_contract::ApiError;
 use siftivra_core::feed::FeedItem;
+
+mod diagnostics;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct RemoteErrorDetail {
@@ -33,6 +37,9 @@ pub(crate) struct RemoteDegradedState {
     pub(crate) items: Vec<FeedItem>,
     pub(crate) errors: Vec<RemoteErrorDetail>,
     pub(crate) omitted_source_ids: Vec<String>,
+    /// Selected directory aliases for canonical IDs mentioned by the service.
+    pub(crate) selected_aliases: BTreeMap<String, BTreeSet<String>>,
+    pub(crate) diagnostic_page: usize,
 }
 
 impl RemoteDegradedState {
@@ -45,7 +52,13 @@ impl RemoteDegradedState {
             .errors
             .first()
             .map(RemoteErrorDetail::summary)
-            .unwrap_or_else(|| "no source detail".to_owned());
+            .unwrap_or_else(|| {
+                if self.omitted_source_ids.is_empty() {
+                    "no source detail".to_owned()
+                } else {
+                    "service did not provide a reason".to_owned()
+                }
+            });
         let additional_errors = self.errors.len().saturating_sub(1);
         let error = if additional_errors == 0 {
             error
@@ -57,13 +70,21 @@ impl RemoteDegradedState {
         } else {
             format!(" · {} source(s) omitted", self.omitted_source_ids.len())
         };
+        let aliases =
+            self.selected_aliases
+                .iter()
+                .next()
+                .map_or_else(String::new, |(id, aliases)| {
+                    let names = aliases.iter().cloned().collect::<Vec<_>>().join(", ");
+                    format!(" · selected as {names} ({id})")
+                });
         let retained = if previous_feed_retained {
             " · previous Feed retained"
         } else {
             " · no previous Feed was available"
         };
         format!(
-            "Remote degraded · {} partial item(s) · {error}{omitted}{retained}",
+            "Remote degraded · {} partial item(s) · {error}{omitted}{aliases}{retained} · See Source diagnostics",
             self.items.len()
         )
     }
@@ -109,6 +130,8 @@ impl RemoteFeedResult {
             items,
             errors: errors.into_iter().map(Into::into).collect(),
             omitted_source_ids,
+            selected_aliases: BTreeMap::new(),
+            diagnostic_page: 0,
         })
     }
 }

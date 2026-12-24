@@ -324,6 +324,8 @@ fn status_notice_is_visible_for_loading_error_and_partial_states() {
                 items: Vec::new(),
                 errors: Vec::new(),
                 omitted_source_ids: vec!["source".to_owned()],
+                selected_aliases: Default::default(),
+                diagnostic_page: 0,
             },
         )))
         .map(|(category, _)| category),
@@ -451,6 +453,8 @@ fn degraded_and_error_results_keep_old_feed_but_legal_empty_is_fresh_empty() {
             message: "temporary failure".to_owned(),
         }],
         omitted_source_ids: Vec::new(),
+        selected_aliases: Default::default(),
+        diagnostic_page: 0,
     };
 
     state.apply_remote_result(Ok(RemoteFeedResult::Degraded(degraded)));
@@ -523,6 +527,8 @@ fn empty_feed_states_explain_offline_empty_result_filters_and_failures() {
         items: Vec::new(),
         errors: Vec::new(),
         omitted_source_ids: vec!["source".to_owned()],
+        selected_aliases: Default::default(),
+        diagnostic_page: 0,
     });
     assert_eq!(
         empty_state_label(&state),
