@@ -1479,3 +1479,11 @@ macOS `27.2.1` ARM64 真实窗口使用候选程序 SHA-256 `177a2fe7c8d5a3e5eee
 U3 工作区、主题和尺寸矩阵为 `50/50`，manifest SHA-256 为 `5671748cf1d9871c1fe912da191ef1f8d6ee3f59010d00c3d3200e8edf3375bd`。U4 detail 为 `4/4`，SHA-256 为 `777eb57523207781dce3fb63ecba48f4e00376a976945f65fd30c16a813c135e`。U3 mixed 为 `4/4`，SHA-256 为 `fbeedf6269b703d5c084941a7432e973e8e013bdfc719476c5447f90d0f0bd54`。三份 manifest 均为 `PASS`，绑定提交 `167e1775332e51e3b50a6f3c09404c0d1e370254` 和 `native=NOT_RUN`。离屏矩阵证据位于上述目录的 `directory-u3/`、`directory-u4/` 和 `directory-mixed/`。
 
 提交 `167e1775332e51e3b50a6f3c09404c0d1e370254` 已推送至 `origin/main`，远端分支读回相同 SHA，本地与远端分叉数为 `0 0`。本项完成所列来源目录与选中状态的软件切片，不代表完整 S2、U5 或 U6 已验收。
+
+## 2026-12-24 来源目录重新发现与全部来源选择
+
+代码提交 `f8047fa2ce35e2acfb60965204df8dd0f0207ff4` 在同一规范服务地址重新发现来源后，保留已经有效的 `ALL_SOURCES` 选择，并用新目录替换旧目录。回归覆盖来源名称更新、旧 ID 删除和新 ID 添加。随后选择新来源并刷新时，实际 HTTP POST 使用新来源 ID。基线 `d1567ada620adffcbfa28e277673d7e8ddf3a67e` 上的新增测试失败，原因是重新发现后 `ALL_SOURCES` 被改成首个来源 `hackernews`。修复后定向回归通过 `1/1`。
+
+macOS `27.2.1` ARM64、Rust `1.100.1` 上，根工作区和桌面格式检查、全目标检查、严格 Clippy、锁定构建和串行测试均通过。桌面测试为 `260/260`。Python visual 为 `53/53`，UI token audit 扫描 `66` 个非注册表 Rust 文件并通过。`git diff --check` 通过。定向日志 SHA-256 为 `6b1543a1d4afb7b89566b0976f831d14f9c034f50ed4e8e021a17ce03b5be1eb`。完整检查日志 SHA-256 为 `17b813c9074f8485be5b7297dd80b239c6dd8301db1a55f1976c3e81141b197d`。日志位于 `/tmp/siftivra-s2-all-sources.a6eMzu/`。测试仅使用本地回环 HTTP 服务，没有访问真实来源。
+
+提交 `f8047fa2ce35e2acfb60965204df8dd0f0207ff4` 已推送到 `origin/main`，远端读回相同 SHA，本地与远端分叉数为 `0 0`。本项只完成来源目录重新发现和 `ALL_SOURCES` 状态的软件切片，不代表完整 S2、U5 或 U6 已验收。
