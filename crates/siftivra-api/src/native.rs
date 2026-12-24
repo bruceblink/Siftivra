@@ -27,6 +27,7 @@ pub struct UreqTransport {
     cancelled: Arc<Mutex<BTreeSet<RequestId>>>,
     fenced: Arc<Mutex<BTreeSet<RequestId>>>,
     response_body_limit: usize,
+    follow_redirects: bool,
 }
 
 impl fmt::Debug for UreqTransport {
@@ -34,6 +35,7 @@ impl fmt::Debug for UreqTransport {
         formatter
             .debug_struct("UreqTransport")
             .field("response_body_limit", &self.response_body_limit)
+            .field("follow_redirects", &self.follow_redirects)
             .finish_non_exhaustive()
     }
 }
@@ -64,7 +66,15 @@ impl UreqTransport {
             cancelled: Arc::new(Mutex::new(BTreeSet::new())),
             fenced: Arc::new(Mutex::new(BTreeSet::new())),
             response_body_limit: DEFAULT_RESPONSE_BODY_LIMIT,
+            follow_redirects: true,
         }
+    }
+
+    /// Returns this transport with redirects disabled for ordinary requests.
+    /// Clones retain the policy and share cancellation and fencing marks.
+    pub fn without_redirects(mut self) -> Self {
+        self.follow_redirects = false;
+        self
     }
 
     pub fn response_body_limit(&self) -> usize {
@@ -190,7 +200,7 @@ impl UreqTransport {
 
 impl HttpTransport for UreqTransport {
     fn send(&mut self, request: HttpRequest) -> Result<HttpResponse, TransportError> {
-        self.send_inner(request, true)
+        self.send_inner(request, self.follow_redirects)
     }
 
     fn cancel(&mut self, request_id: RequestId) {
