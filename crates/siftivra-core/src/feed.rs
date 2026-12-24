@@ -3,6 +3,8 @@
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
+mod source_batch;
+
 const MAX_ID_LENGTH: usize = 160;
 const MAX_TITLE_LENGTH: usize = 500;
 const MAX_PUBLISHED_AT_LENGTH: usize = 128;
@@ -174,83 +176,6 @@ pub struct Reducer {
     snapshots: BTreeMap<Scope, Snapshot>,
 }
 
-impl Reducer {
-    pub fn apply<S>(&mut self, scope: S, result: SourceResult) -> ApplyOutcome
-    where
-        S: Into<Scope>,
-    {
-        self.apply_batch(scope, std::iter::once(result))
-    }
-
-    pub fn apply_batch<S, I>(&mut self, scope: S, results: I) -> ApplyOutcome
-    where
-        S: Into<Scope>,
-        I: IntoIterator<Item = SourceResult>,
-    {
-        let scope = scope.into();
-        let results: Vec<SourceResult> = results.into_iter().collect();
-        let total_items = results
-            .iter()
-            .map(|result| result.items.len())
-            .sum::<usize>();
-        if total_items > MAX_BATCH_ITEMS
-            || results
-                .iter()
-                .any(|result| result.items.len() > MAX_SOURCE_ITEMS)
-        {
-            return ApplyOutcome::Rejected;
-        }
-        if results.is_empty()
-            || results.iter().any(|result| {
-                matches!(result.status, SourceStatus::Partial | SourceStatus::Failure)
-            })
-        {
-            return ApplyOutcome::Retained;
-        }
-
-        let mut items = Vec::new();
-        let mut invalid_count = 0;
-        for result in results {
-            if matches!(result.status, SourceStatus::Empty) {
-                if !result.items.is_empty() {
-                    return ApplyOutcome::Rejected;
-                }
-                continue;
-            }
-            for item in result.items {
-                match canonicalize_item(item) {
-                    Some(item) => items.push(item),
-                    None => invalid_count += 1,
-                }
-            }
-        }
-        if items.is_empty() && invalid_count > 0 {
-            return ApplyOutcome::Rejected;
-        }
-
-        let snapshot = Snapshot {
-            scope: scope.clone(),
-            items: reduce_items(items),
-        };
-        self.snapshots.insert(scope, snapshot);
-        ApplyOutcome::Applied
-    }
-
-    pub fn snapshot<S>(&self, scope: S) -> Option<&Snapshot>
-    where
-        S: Into<Scope>,
-    {
-        self.snapshots.get(&scope.into())
-    }
-
-    pub fn clear<S>(&mut self, scope: S) -> bool
-    where
-        S: Into<Scope>,
-    {
-        self.snapshots.remove(&scope.into()).is_some()
-    }
-}
-
 fn canonicalize_item(mut item: FeedItem) -> Option<FeedItem> {
     if !valid_identifier(&item.id)
         || !valid_title(&item.title)
@@ -289,28 +214,33 @@ fn valid_published_at(value: &str) -> bool {
 }
 
 fn reduce_items(items: Vec<FeedItem>) -> Vec<FeedItem> {
-    let mut by_url = BTreeMap::<String, FeedItem>::new();
+    let mut by_url = BTreeMap::<String, (FeedItem, BTreeSet<String>)>::new();
     for item in items {
         let url = item.url.clone();
         match by_url.entry(url) {
             std::collections::btree_map::Entry::Vacant(entry) => {
-                entry.insert(item);
+                let sources = item.source_ids.clone();
+                entry.insert((item, sources));
             }
             std::collections::btree_map::Entry::Occupied(mut entry) => {
-                let existing = entry.get_mut();
-                let should_replace = prefer_item(&item, existing);
-                existing.source_ids.extend(item.source_ids.iter().cloned());
-                if should_replace {
-                    let source_ids = std::mem::take(&mut existing.source_ids);
-                    let mut replacement = item;
-                    replacement.source_ids.extend(source_ids);
-                    *existing = replacement;
+                let (representative, sources) = entry.get_mut();
+                sources.extend(item.source_ids.iter().cloned());
+                // Compare the original representative's sources, before merging
+                // attribution, so input order cannot change the chosen row.
+                if prefer_item(&item, representative) {
+                    *representative = item;
                 }
             }
         }
     }
 
-    let mut items: Vec<_> = by_url.into_values().collect();
+    let mut items: Vec<_> = by_url
+        .into_values()
+        .map(|(mut item, sources)| {
+            item.source_ids = sources;
+            item
+        })
+        .collect();
     items.sort_by(|left, right| {
         compare_published_at(&left.published_at, &right.published_at)
             .then_with(|| left.url.cmp(&right.url))

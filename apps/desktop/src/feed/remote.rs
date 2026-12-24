@@ -1,13 +1,18 @@
+use std::collections::BTreeSet;
+
 use siftivra_api::{
     HttpTransport, SourceBatchRequest, UreqTransport, build_source_batch_request,
     decode_batch_for_request,
 };
 use siftivra_contract::SourceStatus;
-use siftivra_core::feed::{FeedItem, Scope};
+use siftivra_core::feed::{ApplyOutcome, FeedItem, Reducer, Scope, SourceResult};
 
 use crate::remote_feed_result::RemoteFeedResult;
 
-use super::{DEFAULT_REMOTE_SOURCE_ID, REMOTE_FEED_REQUEST_ID, reduce_items, source_items_to_feed};
+use super::{DEFAULT_REMOTE_SOURCE_ID, REMOTE_FEED_REQUEST_ID, source_items_to_feed};
+
+#[cfg(test)]
+mod batch_tests;
 
 /// Loads a validated feed from an explicitly selected LatestNews base URL.
 ///
@@ -66,12 +71,31 @@ pub(crate) fn load_remote_items_for_sources_with_transport(
     let partial = batch.meta.partial;
     let omitted_source_ids = batch.meta.omitted_source_ids;
     let errors = batch.errors;
-    let items: Vec<_> = batch
+    let mut sources: Vec<_> = batch
         .data
         .into_iter()
-        .flat_map(source_items_to_feed)
+        .map(|source| SourceResult::complete(source_items_to_feed(source)))
         .collect();
-    let items = reduce_items(Scope::from("remote"), items, "remote")?;
+    // A validated response may omit every source. Preserve the existing empty
+    // projection while the response metadata carries the degraded state.
+    if sources.is_empty() {
+        sources.push(SourceResult::empty());
+    }
+    let mut reducer = Reducer::default();
+    if reducer.apply_source_batch(Scope::from("remote"), sources) != ApplyOutcome::Applied {
+        return Err("remote feed reducer rejected the validated response".into());
+    }
+    let items = reducer
+        .snapshot("remote")
+        .map(|snapshot| snapshot.items().to_vec())
+        .ok_or_else(|| "remote feed reducer produced no snapshot".to_owned())?;
+    let mut article_ids = BTreeSet::new();
+    if items
+        .iter()
+        .any(|item| !article_ids.insert(item.id.as_str()))
+    {
+        return Err("remote feed contains conflicting article IDs for different URLs".into());
+    }
     Ok(RemoteFeedResult::from_parts(
         partial,
         stale,
