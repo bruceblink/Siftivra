@@ -183,3 +183,15 @@ git diff --check
 ```
 
 需要回退本次 History 阅读区布局时可运行 `git revert d7723c485abe9ccd8eff1e5768c581e1bf000429`。
+
+## 2026-12-24 浅色工作区表面调整
+
+桌面提交 `ca44f215056e1119e42464ad9c0d988fc8471312` 将浅色模式的侧栏和阅读摘要从纯白改为冷中性色，减弱与工作区背景之间的色块差。浅色边框 `#7B8492` 用于侧栏主题开关、侧栏搜索、远端地址、History 查询和 Article 栏头图标操作。装饰线使用较淡的颜色。浅色选中状态和焦点仍使用原语义令牌。
+
+同一批离屏截图中的工作区底色为 `#F0F1F4`。调整前侧栏和阅读摘要为 `#FFFFFF`，各自与底色的对比度为 `1.1294:1`。候选侧栏改为 `#F2F3F6`，与底色的对比度降至 `1.0179:1`。候选摘要卡为 `#F4F5F7`，对比度为 `1.0353:1`。搜索框使用填色 `#F7F8FA` 和边框色 `#7B8492`。调整前的边框与填色对比度为 `1.3454:1`，候选为 `3.5558:1`。修正后的令牌测试分别检查浅色背景、侧栏、卡片、输入表面和选中表面上的文字对比度不低于 `4.5:1`，交互边界与焦点对比度不低于 `3:1`。
+
+对照覆盖 Feed `1280×820` 浅色、History `1280×820` 和 `960×640` 浅色，以及 History `1280×820` 深色。四组的控件 role、标签和几何边界完全一致。三组浅色截图记录相同结构下的像素变化；深色 History 的像素差为 `0/1,049,600`。前后画面对照见 [浅色表面样式预览](</Users/bruceblink/.codex/visualizations/2026/12/23/01a2a36c-dd57-78b3-b02e-e7e70525dafd/light-surface-polish/review.html>)。机器可读比较结果位于 `/tmp/siftivra-light-polish.wYibzDAm/comparison.json`，SHA-256 为 `49323bd150e91b2f348987d45b89000825c7d5c7030aacadeeb6e1fb78b68a2f`。候选程序 SHA-256 为 `1c0ec51f38d43780ccbc08b9913ebe6c989a2b3751b16eefaf3e10c33f1330a2`。
+
+desktop 格式、全目标检查、严格 Clippy、构建和串行测试均通过，桌面测试为 `243/243`。Python visual 为 `53/53`。UI token audit 扫描 `62` 个非注册表 Rust 文件并通过。该候选在 macOS 锁屏期间通过离屏软件检查，没有执行真实窗口验收。
+
+正式 U3 工作区、主题和尺寸矩阵为 `50/50`，manifest SHA-256 为 `026303d4e15b4d8b6b93f9cd33c400013cd1d339522528519beb2c044a6a5ab6`。U4 detail 为 `4/4`，SHA-256 为 `f88915f0c900ab3a226eaab5cd4edf664708004cb32be984304c49774f0d7567`。U3 mixed 为 `4/4`，SHA-256 为 `1f69359c8862a59f2db28162fd0b16a5467f4f650d858524ce9979f88eaccbd6`。三份 manifest 均记录 `PASS`，绑定 `app_commit=ca44f215056e1119e42464ad9c0d988fc8471312`，`native=NOT_RUN`。采集目录分别为 `/tmp/siftivra-light-polish.wYibzDAm/official-u3/`、`official-u4/` 和 `official-mixed/`。提交 `ca44f215056e1119e42464ad9c0d988fc8471312` 已推送至 `origin/main`，远端分支读回值一致。
