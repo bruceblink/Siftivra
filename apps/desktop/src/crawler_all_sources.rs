@@ -224,6 +224,11 @@ fn synthetic_endpoint_requests(
         .collect()
 }
 
+/// Builds only the in-memory synthetic endpoints for the explicit Discover action.
+pub(crate) fn mock_source_requests() -> Result<Vec<CrawlerEndpointRequest>, String> {
+    synthetic_endpoint_requests(Arc::new(SyntheticSourcesGet))
+}
+
 /// Loads one bounded batch from every implemented first-party source adapter.
 ///
 /// The function never opens a socket. Each response still crosses the same

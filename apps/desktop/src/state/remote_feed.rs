@@ -303,6 +303,7 @@ impl State {
     }
 
     fn activate_feed_workspace_for_remote_action(&mut self) {
+        self.restore_discover_mock_context();
         self.cancel_crawler_refresh();
         if self.crawler_fixture.take().is_some() {
             // A synthetic source selection does not identify a remote source.

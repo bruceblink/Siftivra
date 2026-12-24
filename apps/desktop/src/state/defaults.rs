@@ -53,6 +53,7 @@ impl Default for State {
             retained_feed_source_fallback: false,
             history_results_node: None,
             discover_return_view: None,
+            discover_mock_return: None,
             crawler_catalog: reviewed_sources(),
             feed_scroll_anchor: None,
             feed_scroll_anchor_id: None,

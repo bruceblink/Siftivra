@@ -179,7 +179,9 @@ pub(super) fn refresh_action(state: &State, theme: ThemeTokens) -> El {
     }
     let enabled = matches!(state.workspace, Workspace::Feed | Workspace::Discover);
     let semantics = refresh_control_semantics(state.workspace);
-    let label = if state.workspace == Workspace::Discover {
+    let label = if state.workspace == Workspace::Discover && state.discover_mock_return.is_some() {
+        "Refresh local mock source"
+    } else if state.workspace == Workspace::Discover {
         "Reload crawler fixture"
     } else if enabled && state.crawler_fixture.is_some() {
         "Refresh synthetic crawler source"
@@ -198,7 +200,9 @@ pub(super) fn refresh_action(state: &State, theme: ThemeTokens) -> El {
         .h(34.0);
     if enabled {
         refresh_button.on_press(|state: &mut State| {
-            if state.workspace == Workspace::Discover {
+            if state.workspace == Workspace::Discover && state.discover_mock_return.is_some() {
+                state.refresh_crawler_fixture(false);
+            } else if state.workspace == Workspace::Discover {
                 state.discover_fixture();
             } else if !state.refresh_crawler_fixture(false) && !state.refresh_connected_feed() {
                 state.refresh_fixture();
@@ -229,7 +233,10 @@ pub(super) fn hero_panel(
     theme: ThemeTokens,
     stack_rows: bool,
 ) -> El {
-    let (title, description) = workspace_copy(state.workspace);
+    let (title, mut description) = workspace_copy(state.workspace);
+    if state.workspace == Workspace::Discover && state.discover_mock_return.is_some() {
+        description = "Local mock sources · Select a source and refresh the preview.";
+    }
     let title_style = if stack_rows {
         TextStyle::new(24.0, 600.0)
     } else {

@@ -11,6 +11,8 @@ use std::sync::Arc;
 mod ui_components;
 #[path = "ui_detail_components.rs"]
 mod ui_detail_components;
+#[path = "ui_discover_mock.rs"]
+mod ui_discover_mock;
 #[path = "ui_feed_column.rs"]
 mod ui_feed_column;
 #[path = "ui_feed_new_items.rs"]
@@ -254,14 +256,15 @@ fn toolbar(
         );
     }
     if state.workspace == Workspace::Discover {
-        return (!action_buttons.is_empty()).then(|| {
+        return Some(
             row()
                 .w_full()
                 .h(40.0)
                 .center_y()
                 .gap(8.0)
-                .children(action_buttons)
-        });
+                .child(ui_discover_mock::action(state, theme))
+                .children(action_buttons),
+        );
     }
     let status = text(filter_status)
         .w_full()

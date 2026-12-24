@@ -31,6 +31,10 @@ use crate::reading_persistence_worker::{self, STORAGE_PATH_ENV};
 use crate::remote_feed_result::RemoteFeedResult;
 
 mod crawler_state;
+mod discover_mock;
+#[cfg(test)]
+#[path = "state/discover_mock_tests.rs"]
+mod discover_mock_tests;
 mod feed_column;
 #[cfg(test)]
 mod feed_column_tests;
@@ -252,6 +256,7 @@ pub(crate) struct State {
     pub(crate) retained_feed_source_fallback: bool,
     pub(crate) history_results_node: Option<RemoteNodeIdentity>,
     pub(crate) discover_return_view: Option<WorkspaceFeedView>,
+    pub(crate) discover_mock_return: Option<discover_mock::DiscoverMockReturn>,
     /// Sources with documented metadata review. This catalog is read-only;
     /// reviewed entries still require explicit approval before any crawler
     /// runtime can be created.
@@ -362,6 +367,9 @@ impl State {
     }
 
     pub(crate) fn discover_fixture(&mut self) {
+        if self.discover_mock_return.is_some() {
+            return;
+        }
         self.cancel_remote_refresh();
         self.set_workspace(Workspace::Discover);
         self.use_local_reading_scope();

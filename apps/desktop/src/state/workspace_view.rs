@@ -15,6 +15,9 @@ pub(super) struct WorkspaceSelection {
 
 impl State {
     pub(crate) fn set_workspace(&mut self, workspace: Workspace) {
+        if self.workspace == Workspace::Discover && workspace != Workspace::Discover {
+            self.restore_discover_mock_context();
+        }
         let leaving_discover =
             self.workspace == Workspace::Discover && workspace == Workspace::Feed;
         if self.workspace != workspace {
@@ -151,15 +154,31 @@ impl State {
 
     /// Preserve the displayed Feed while Discover shows its separate local sample.
     pub(super) fn save_discover_return_view(&mut self) {
-        if (self.remote_feed_endpoint.is_some() || self.crawler_fixture.is_some())
-            && self.discover_return_view.is_none()
+        if self.status == FeedStatus::Idle
+            && self.feed_items.is_empty()
+            && self.remote_feed_endpoint.is_none()
+            && self.remote_source_directory.is_none()
+            && self.crawler_fixture.is_none()
         {
+            return;
+        }
+        if self.discover_return_view.is_none() {
+            let status = if matches!(
+                self.status,
+                FeedStatus::RemoteLoading | FeedStatus::RemoteSourcesLoading
+            ) {
+                self.remote_previous_status
+                    .clone()
+                    .unwrap_or(FeedStatus::Idle)
+            } else {
+                self.status.clone()
+            };
             self.discover_return_view = Some(WorkspaceFeedView {
                 items: self.feed_items.clone(),
                 source_options: self.source_options.clone(),
                 displayed_source_catalog: self.displayed_source_catalog.clone(),
                 selected_source: self.selected_source.clone(),
-                status: self.status.clone(),
+                status,
                 refreshed: self.refreshed,
                 displayed_feed_time_range: self.displayed_feed_time_range,
                 selection: self.workspace_selection(),
