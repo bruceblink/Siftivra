@@ -1219,3 +1219,42 @@ docker compose -p siftivra-history-cache -f /var/folders/w4/9yt8jwwd0_55l5fcs1j1
 ```
 
 需要回退该项代码时可以运行 `git revert 5c2ec3cb0d1b2f752469c3ec8bd1c2c19a8631e6`。本项只验收所列的 History 缓存和桌面矩阵。完整 S2、U5 和 U6 仍未完成。真实 LatestNews 服务、其他平台、VoiceOver、输入法和 Retina 验收均未执行。
+
+## 2026-12-24 History 注册事件分页与键盘操作
+
+代码提交 `26bb6b6c4c355fb5bfc8b105658e1ede97848bb9` 已推送到 `main`。候选桌面程序 SHA-256 为 `62caf4cc2e77515377f070662b16b3bd099acb1a6a5971d0ebd8b20c07d602a3`。事件详情每次最多显示 4 条已读取文章，提供 Previous 和 Next 浏览入口。浏览已加载文章不会产生 HTTP 请求。到达当前已加载页末尾后，用户可继续发送下一页请求。合法空页按响应推进游标，并保留已显示文章和当前位置。读取失败会保留原文章和当前位置。响应中的事件身份变化会停用旧游标、保留原文章并显示显式 Reload 操作。Reload 期间或失败后仍保留原文章。新首屏成功并通过身份校验后才替换旧文章。
+
+确定性回归通过临时状态、加载器与 loopback HTTP 服务覆盖首屏和多个分页、合法空页、分页失败、身份变化、失败后的 Reload 和成功重载。测试还验证上一页和下一页使用固定 4 行切片，并且本地浏览不启动网络请求。Rune Runtime 键盘回归在 macOS 受限 Tab 模式下通过 Tab 和 Enter 操作 Previous/Next，并核对文章切片变化及请求接收器为空。
+
+验证环境为 macOS `27.2.1`（build `26B131`）ARM64、Rust `1.100.1` 和固定 Rune revision `32ca207562f0f043d00773373f914f389ac7dc34`。根工作区格式、全 target 检查、严格 Clippy、构建及串行测试通过，测试为 `343/343`。桌面格式、全 target 检查、严格 Clippy、构建及串行测试通过，测试为 `218/218`。视觉 Python 测试为 `53/53`。UI token 审核扫描 `53` 个非注册表 Rust 文件并通过。`git diff --check` 通过。
+
+本地分页服务使用 ARM64 `nginx:1.31.9-alpine`，镜像摘要为 `sha256:fb4658584bd9a916ffb6f6e365f97c25cfdb2923801f551ea08356e695f14ff7`，只监听 `127.0.0.1:61008`。旧候选 `834ddec` 在原生窗口中遇到 6 条首屏、合法空页和 5 条末页时，一直只显示前 4 条。旧候选在事件身份变化时只显示通用错误，也保留了失效的下一页游标。SHA-256 为 `23f207a9b8f03df3611dda21e82490181352058c672babf7a8457700c6dc7aeb` 的分页候选原生窗口验证了可继续请求末页、切换已加载文章和身份变化后的显式 Reload。该候选的 8 条 mock HTTP 日志 SHA-256 为 `745dc1d1fd85790c8e81544d7511123067003268a46ce9955021e9058c76d573`。最终桌面候选原生窗口用 Tab 和 Enter 从第 1–4 条切到第 5–6 条，再返回第 1–4 条。窗口发出且成功的请求限于一次文章查询和一次事件首屏加载。日志 SHA-256 为 `68ebc2953a7dd632422eac221b752b9c309da1fe30cab349a88e8c9c1eab6ae7`。受限键盘设置未修改。
+
+最终候选的 6 项离屏重放均通过，结构树无 warnings。浅色 `960×640` 回放也验证了第 5、6 条和相关按钮位于可视窗口内。重放汇总 `event-paging-captures-mbs3go9n/results.json` 的 SHA-256 为 `f993d42e921a50b44ad092a14aac4143799369c2dcf6c10770a46bf530fcc6c8`。U3 `50/50` 和 U4 `4/4` 的正式 manifest 均绑定提交 `26bb6b6`，分别为 `f387d0f1fea918640b39c2fe0187cccf429af49a5417ea4433a6b330f6cd3502` 和 `c5a6ecc44dbe27e3036a227abfc5e8bd0ee6baeffe9a05692b2fcdfad87a0b65`。两份 manifest 的原生字段仍为 `NOT_RUN`，真实窗口证据另行记录。
+
+临时验收文件与复跑脚本位于 `/var/folders/w4/9yt8jwwd0_55l5fcs1j14hc80000gn/T/siftivra-event-pages-ub14349h/`。首次分页窗口检查后，Compose mock 容器和网络已清理。随后为了验证同一主线的 History 视图样式，临时重新启动了本地 mock。最终分页窗口和回放脚本均已退出。样式核查期间，该容器仍监听 `127.0.0.1:61008`，服务状态待样式核查结束后确认。完整 S2、U5、U6、真实 LatestNews 服务、VoiceOver、IME 和 Retina 验收继续单独记录。
+
+可用以下命令复核：
+
+```sh
+cargo fmt --all -- --check
+cargo check --workspace --all-targets --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo build --workspace --locked
+cargo test --workspace --locked --quiet -- --test-threads=1
+
+cargo fmt --manifest-path apps/desktop/Cargo.toml -- --check
+cargo check --manifest-path apps/desktop/Cargo.toml --all-targets --locked
+cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked -- -D warnings
+cargo test --manifest-path apps/desktop/Cargo.toml --locked --quiet -- --test-threads=1
+cargo build --manifest-path apps/desktop/Cargo.toml --locked --target-dir apps/desktop/target
+
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s apps/desktop/tests/visual -q
+PYTHONDONTWRITEBYTECODE=1 python3 apps/desktop/tests/visual/audit_ui_tokens.py
+
+docker compose -p siftivra-event-pages -f /var/folders/w4/9yt8jwwd0_55l5fcs1j14hc80000gn/T/siftivra-event-pages-ub14349h/compose.yaml up -d --pull never --wait --wait-timeout 35
+python3 /var/folders/w4/9yt8jwwd0_55l5fcs1j14hc80000gn/T/siftivra-event-pages-ub14349h/verify-event-paging.py apps/desktop/target/debug/siftivra-desktop --previous history-event-previous-loaded --later history-event-next-loaded --reload history-event-reload
+docker compose -p siftivra-event-pages -f /var/folders/w4/9yt8jwwd0_55l5fcs1j14hc80000gn/T/siftivra-event-pages-ub14349h/compose.yaml down --remove-orphans -t 2
+```
+
+如需回退，可以运行 `git revert 26bb6b6c4c355fb5bfc8b105658e1ede97848bb9`。本次只验收 History 注册事件浏览交互，不代表 S2、U5 或 U6 整体完成。
