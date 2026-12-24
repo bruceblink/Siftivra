@@ -1437,3 +1437,17 @@ python3 "$scratch/verify_desktop_migration.py" "$evidence/audited-siftivra"
 python3 "$scratch/verify_locked_retry.py" "$evidence/audited-siftivra"
 python3 "$scratch/verify_historical_wal.py" "$evidence/audited-siftivra"
 ```
+
+## 2026-12-24 History 旧结果提示与 HTTP 错误
+
+`f9d9da3d997206fb6ec4625371f0665df5c15a0b` 让 History 客户端在非 2xx 响应时显示 HTTP 状态码。搜索和事件页沿用结构化错误，提示不包含地址、查询内容或响应正文。HTTP `200` 的无效响应继续显示通用校验错误。
+
+`60aa7777e1278bea1dcd663fb73ab9618cf212ee` 记录当前 History 结果的查询和服务地址。用户修改条件或服务地址时，已有结果会显示 `Showing previous history results`。新请求失败时保留旧结果并显示错误。成功返回的新结果、合法空结果和部分结果会更新来源范围并清除旧结果提示。已保存缓存的提示继续按缓存状态显示。
+
+基线 `b0365e9` 的本地回放复现了修改查询和服务地址后旧结果缺少提示的问题。HTTP `503` 与 HTTP `200` 响应校验失败也显示相同错误。修复后的 `11` 个离屏回放场景覆盖修改查询、修改地址、两种请求失败、旧空结果、新结果、合法空结果、部分结果、格式错误、事件 HTTP 错误和紧凑浅色视图。结果 JSON SHA-256 为 `86d1a1ba34c2cc52da7550db5d6c28c99cd8aabe9c7eacb2cbd9273dba8dd253`。HTTP 日志 SHA-256 为 `89b4ce327f7adf29f04ab8889a75a041eaf9769f172dea4dfb2d138f257f43a0`。
+
+验证环境为 macOS ARM64、Rust `1.100.1`。回环服务使用 ARM64 `nginx:1.31.9-alpine`，镜像摘要为 `sha256:fb4658584bd9a916ffb6f6e365f97c25cfdb2923801f551ea08356e695f14ff7`，仅监听 `127.0.0.1:61036`。服务容器、网络和监听端口在回放后已清理。证据位于 `/tmp/siftivra-s2-history-display.dEAClCsJ/`，包括 `combined-after/results.json`、`combined-after-http.log` 和各场景的结构树。
+
+API 测试 `110/110` 通过。工作区格式、锁定全目标检查、严格 Clippy、构建和串行测试通过，含嵌套辅助测试共 `393` 项。桌面格式、锁定全目标检查、严格 Clippy、构建和测试 `256/256` 通过。Python visual `53/53` 和扫描 `65` 个 Rust 文件的 UI token audit 通过。候选程序 SHA-256 为 `9f0e842be2dba486b2b7083aad5407dd214d1c9305603a72ada14302b4091fb3`。
+
+远端 `origin/main` 已读回 `60aa7777e1278bea1dcd663fb73ab9618cf212ee`，本地和远端分叉数为 `0 0`。三份离屏 manifest 均绑定该提交，`native=NOT_RUN`。U3 为 `50/50`，SHA-256 为 `24b7607423071790e49b723b7e18c5392e81aa9d34df51d0f059776983f769f5`。U4 detail 为 `4/4`，SHA-256 为 `639886a83b91c981e3e6b76cdfeecc2f3755095abf2f4af9b75d0e7366a189c4`。U3 mixed 为 `4/4`，SHA-256 为 `d4a8356609001543e958895db3dbe7ed1b00c0f4745987ca67153916d1be2fad`。文件位于 `combined-u3/`、`combined-u4/` 和 `combined-mixed/`。本次 History 修改的真实窗口检查尚未执行，完整 S2 和平台发布验收仍未完成。
