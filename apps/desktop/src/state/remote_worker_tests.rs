@@ -7,7 +7,7 @@ use rune::TextEdit;
 use siftivra_core::feed::FeedItem;
 
 use super::{MAX_ACTIVE_REMOTE_REQUESTS, State, Workspace};
-use crate::feed::FeedStatus;
+use crate::feed::{FeedStatus, SourceOption};
 
 fn item(id: &str) -> FeedItem {
     FeedItem::new(
@@ -227,6 +227,96 @@ fn workspace_switch_discards_pending_read_and_waits_for_cancelled_bodies() {
     assert_eq!(maximum.load(Ordering::Acquire), 2);
     assert_eq!(active.load(Ordering::Acquire), 0);
     assert_eq!(state.workspace, Workspace::History);
+}
+
+#[test]
+fn leaving_feed_restores_the_last_status_after_a_cancelled_refresh() {
+    let mut state = State {
+        status: FeedStatus::Stale,
+        feed_items: vec![item("cached")],
+        ..State::default()
+    };
+    let (started, started_rx) = mpsc::channel();
+    let (release, release_rx) = mpsc::channel();
+    let (done, done_rx) = mpsc::channel();
+    let active = Arc::new(AtomicUsize::new(0));
+    let maximum = Arc::new(AtomicUsize::new(0));
+
+    state.begin_remote_refresh_with(blocked_loader(
+        "cancelled-refresh",
+        started,
+        release_rx,
+        done,
+        Arc::clone(&active),
+        Arc::clone(&maximum),
+    ));
+    started_rx
+        .recv_timeout(Duration::from_secs(1))
+        .expect("remote refresh starts");
+    state.set_workspace(Workspace::ReadingList);
+
+    release.send(()).expect("release cancelled request");
+    done_rx
+        .recv_timeout(Duration::from_secs(1))
+        .expect("cancelled request exits");
+    wait_until(
+        || state.active_remote_worker_count() == 0,
+        "cancelled refresh to release its slot",
+    );
+    state.poll_remote();
+
+    assert_eq!(state.workspace, Workspace::ReadingList);
+    assert_eq!(state.status, FeedStatus::Stale);
+    assert_eq!(state.feed_items, [item("cached")]);
+    assert!(state.remote_result.is_none());
+}
+
+#[test]
+fn leaving_feed_restores_the_last_status_after_cancelled_source_discovery() {
+    let previous_status = FeedStatus::RemoteRefreshed;
+    let mut state = State {
+        status: previous_status.clone(),
+        feed_items: vec![item("cached")],
+        source_options: vec![SourceOption {
+            id: "cached-source".to_owned(),
+            name: "Cached source".to_owned(),
+        }],
+        ..State::default()
+    };
+    let (started, started_rx) = mpsc::channel();
+    let (release, release_rx) = mpsc::channel();
+    let (done, done_rx) = mpsc::channel();
+    state.begin_source_discovery_with(move |_| {
+        started.send(()).expect("discovery started receiver");
+        release_rx.recv().expect("discovery release receiver");
+        done.send(()).expect("discovery done receiver");
+        Ok(vec![SourceOption {
+            id: "cancelled-source".to_owned(),
+            name: "Cancelled source".to_owned(),
+        }])
+    });
+    started_rx
+        .recv_timeout(Duration::from_secs(1))
+        .expect("source discovery starts");
+    state.set_workspace(Workspace::Hidden);
+
+    release
+        .send(())
+        .expect("release cancelled source discovery");
+    done_rx
+        .recv_timeout(Duration::from_secs(1))
+        .expect("cancelled source discovery exits");
+    wait_until(
+        || state.active_remote_worker_count() == 0,
+        "cancelled discovery to release its slot",
+    );
+    state.poll_remote();
+
+    assert_eq!(state.workspace, Workspace::Hidden);
+    assert_eq!(state.status, previous_status);
+    assert_eq!(state.feed_items, [item("cached")]);
+    assert_eq!(state.source_options[0].id, "cached-source");
+    assert!(state.remote_result.is_none());
 }
 
 #[test]

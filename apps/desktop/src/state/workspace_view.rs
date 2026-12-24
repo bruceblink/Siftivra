@@ -9,7 +9,10 @@ impl State {
             (Workspace::History, Workspace::History) => {}
             (Workspace::History, _) => self.leave_history_workspace(),
             (_, Workspace::History) => self.enter_history_workspace(),
-            _ => self.reset_workspace_selection(),
+            _ => {
+                self.restore_remote_status_after_cancellation();
+                self.reset_workspace_selection();
+            }
         }
     }
 
@@ -33,17 +36,8 @@ impl State {
     }
 
     fn take_workspace_feed_view(&mut self) -> WorkspaceFeedView {
-        let status = if matches!(
-            self.status,
-            FeedStatus::RemoteLoading | FeedStatus::RemoteSourcesLoading
-        ) {
-            self.remote_previous_status
-                .take()
-                .unwrap_or(FeedStatus::Idle)
-        } else {
-            self.remote_previous_status = None;
-            std::mem::replace(&mut self.status, FeedStatus::Idle)
-        };
+        self.restore_remote_status_after_cancellation();
+        let status = std::mem::replace(&mut self.status, FeedStatus::Idle);
         WorkspaceFeedView {
             items: std::mem::take(&mut self.feed_items),
             source_options: std::mem::take(&mut self.source_options),
@@ -51,6 +45,20 @@ impl State {
             status,
             refreshed: std::mem::take(&mut self.refreshed),
             reading_scope: self.reading_scope.clone(),
+        }
+    }
+
+    fn restore_remote_status_after_cancellation(&mut self) {
+        if matches!(
+            self.status,
+            FeedStatus::RemoteLoading | FeedStatus::RemoteSourcesLoading
+        ) {
+            self.status = self
+                .remote_previous_status
+                .take()
+                .unwrap_or(FeedStatus::Idle);
+        } else {
+            self.remote_previous_status = None;
         }
     }
 
