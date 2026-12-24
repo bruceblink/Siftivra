@@ -60,6 +60,9 @@ impl State {
     /// Change the local view without requesting data or changing the remote source.
     pub(crate) fn select_feed_type(&mut self, filter: FeedTypeFilter) {
         self.feed_type_menu_open = false;
+        if self.feed_type_filter != filter {
+            self.clear_feed_new_items();
+        }
         self.feed_type_filter = filter;
         self.retain_visible_feed_selection();
     }

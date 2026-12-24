@@ -19,6 +19,8 @@ mod node;
 mod early_failure_tests;
 #[cfg(test)]
 mod identity_tests;
+#[cfg(test)]
+mod new_items_tests;
 
 impl State {
     /// Refreshes only a previously connected Feed at the same normalized endpoint.
@@ -486,7 +488,7 @@ impl State {
                 self.remote_source_directory = Some((base_url, source_options.clone()));
                 self.source_options = source_options;
                 self.selected_source = if preserve_all_sources {
-                    previous_selection
+                    previous_selection.clone()
                 } else if !self
                     .source_options
                     .iter()
@@ -507,6 +509,9 @@ impl State {
                         .or_else(|| self.source_options.first().map(|source| source.id.clone()))
                         .unwrap_or_else(|| ALL_SOURCES.to_owned())
                 };
+                if self.selected_source != previous_selection {
+                    self.clear_feed_new_items();
+                }
                 self.status = FeedStatus::RemoteSourcesRefreshed;
             }
             Err(error) => {

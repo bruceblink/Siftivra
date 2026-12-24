@@ -65,6 +65,9 @@ impl State {
             FeedColumnFilter::Column(id) if id.trim().is_empty() => FeedColumnFilter::Unknown,
             filter => filter,
         };
+        if self.feed_column_filter != filter {
+            self.clear_feed_new_items();
+        }
         self.feed_column_filter = filter;
         self.retain_visible_feed_selection();
     }

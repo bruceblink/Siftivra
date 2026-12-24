@@ -66,6 +66,7 @@ impl State {
         if self.feed_time_range == range {
             return;
         }
+        self.clear_feed_new_items();
         self.feed_time_range = range;
         if self.has_feed_request() {
             self.cancel_remote_refresh();

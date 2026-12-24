@@ -28,6 +28,7 @@ impl State {
             self.status = FeedStatus::RemoteDegraded(degraded);
             return;
         }
+        let complete = matches!(&data.result, RemoteFeedResult::Complete(_));
         let previous_directory = self.remote_source_directory.clone();
         let previous_directory_node = self.remote_source_directory_node.clone();
         let previous_catalog = self.remote_source_catalog.clone();
@@ -83,6 +84,11 @@ impl State {
                 .map(|(_, catalog)| catalog.clone());
             self.remote_feed_node = Some(data.node);
             self.displayed_feed_time_range = Some(time_range);
+            if complete {
+                self.record_feed_new_items();
+            } else {
+                self.clear_feed_new_items();
+            }
             // Rebind only after the new catalog and filters are in place.
             self.restore_feed_scroll_after_items_change();
             self.retain_visible_feed_selection();

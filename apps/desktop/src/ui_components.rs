@@ -10,6 +10,7 @@ use crate::ui_kit::{ControlSemantics, button, icons, inspector_card};
 
 use super::super::source_summary;
 use super::status_message;
+use super::ui_feed_new_items::feed_new_items_button;
 use super::ui_geometry::WORKSPACE_HEADER_HEIGHT;
 
 const SOURCE_BUTTON_DISPLAY_CHARS: usize = 20;
@@ -250,6 +251,7 @@ pub(super) fn hero_panel(
                 .min_w(0.0)
                 .truncate(),
         )
+        .children(feed_new_items_button(state, theme))
         .child(refresh_action(state, theme));
     let status_label = bounded_status_label(state);
     let status = row()

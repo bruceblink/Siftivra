@@ -47,6 +47,7 @@ impl State {
     }
 
     pub(crate) fn use_local_reading_scope(&mut self) {
+        self.clear_feed_new_items();
         self.use_reading_scope(local_reading_scope());
     }
 

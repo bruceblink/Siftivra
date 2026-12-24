@@ -9,6 +9,7 @@ impl State {
         if self.selected_source == source {
             return;
         }
+        self.clear_feed_new_items();
         self.selected_source = source.to_owned();
         self.retained_feed_source_fallback = false;
         if self.has_feed_request() {

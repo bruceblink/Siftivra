@@ -34,6 +34,7 @@ mod crawler_state;
 mod feed_column;
 #[cfg(test)]
 mod feed_column_tests;
+mod feed_new_items;
 mod feed_scroll;
 mod feed_time;
 #[cfg(test)]
@@ -269,6 +270,8 @@ pub(crate) struct State {
     pub(crate) feed_scroll_restore: Option<f64>,
     pub(crate) feed_scroll_viewport_height: f64,
     pub(crate) feed_scroll_scope: String,
+    /// Session-only notice for newly loaded articles in the displayed Feed.
+    pub(crate) feed_new_items: feed_new_items::FeedNewItems,
     pub(crate) workspace: Workspace,
     pub(crate) history_return_view: Option<WorkspaceFeedView>,
     pub(crate) remote_previous_status: Option<FeedStatus>,
@@ -438,6 +441,7 @@ impl State {
     }
 
     pub(crate) fn refresh_fixture(&mut self) {
+        self.clear_feed_new_items();
         if self.crawler_fixture.is_some() {
             self.cancel_crawler_refresh();
         }

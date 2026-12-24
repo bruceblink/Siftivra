@@ -13,6 +13,8 @@ mod ui_components;
 mod ui_detail_components;
 #[path = "ui_feed_column.rs"]
 mod ui_feed_column;
+#[path = "ui_feed_new_items.rs"]
+mod ui_feed_new_items;
 #[path = "ui_feed_scroll.rs"]
 mod ui_feed_scroll;
 #[path = "ui_feed_time.rs"]

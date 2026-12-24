@@ -60,6 +60,7 @@ impl Default for State {
             feed_scroll_restore: None,
             feed_scroll_viewport_height: FEED_ROW_HEIGHT,
             feed_scroll_scope: String::new(),
+            feed_new_items: Default::default(),
             workspace: Workspace::Feed,
             history_return_view: None,
             remote_previous_status: None,

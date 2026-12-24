@@ -18,6 +18,7 @@ impl State {
         let leaving_discover =
             self.workspace == Workspace::Discover && workspace == Workspace::Feed;
         if self.workspace != workspace {
+            self.clear_feed_new_items();
             self.feed_column_menu_open = false;
             self.feed_type_menu_open = false;
             self.cancel_remote_refresh();
