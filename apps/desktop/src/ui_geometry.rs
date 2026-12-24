@@ -3,6 +3,7 @@ use crate::COMPACT_BREAKPOINT;
 const DETAIL_RAIL_MIN_WIDTH: f32 = 520.0;
 pub(crate) const MIN_FEED_WIDTH: f32 = 320.0;
 pub(crate) const MAIN_PADDING: f32 = 16.0;
+pub(crate) const DETAIL_CONTENT_INSET: f32 = 18.0;
 const SIDEBAR_COMPACT_MIN_WIDTH: f32 = 149.0;
 const SIDEBAR_COMPACT_RATIO: f32 = 0.208;
 const SIDEBAR_WIDE_MIN_WIDTH: f32 = 216.0;

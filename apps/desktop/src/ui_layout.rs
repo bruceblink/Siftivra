@@ -14,14 +14,17 @@ mod ui_components;
 mod ui_detail_components;
 #[path = "ui_geometry.rs"]
 mod ui_geometry;
+#[path = "ui_history_event_panel.rs"]
+mod ui_history_event_panel;
 #[path = "ui_sidebar.rs"]
 mod ui_sidebar;
-use ui_components::{hero_panel, history_event_panel, reading_summary, summary_panel};
+use ui_components::{hero_panel, reading_summary, summary_panel};
 use ui_detail_components::detail_panel;
 use ui_geometry::{
-    MAIN_PADDING, ResponsiveGeometry, WORKSPACE_DIVIDER_WIDTH, WORKSPACE_GAP, responsive_geometry,
-    toolbar_stacks,
+    DETAIL_CONTENT_INSET, MAIN_PADDING, ResponsiveGeometry, WORKSPACE_DIVIDER_WIDTH, WORKSPACE_GAP,
+    responsive_geometry, toolbar_stacks,
 };
+use ui_history_event_panel::history_event_panel;
 use ui_sidebar::sidebar;
 
 const INITIAL_FEED_EMPTY_STATE: &str =
@@ -35,6 +38,16 @@ fn visible_items_for_view(state: &State) -> Arc<Vec<FeedItem>> {
             .collect::<Vec<_>>(),
     )
 }
+
+fn inspector_content_inset(key: &'static str, content: El) -> El {
+    col()
+        .key(key)
+        .w_full()
+        .min_w(0.0)
+        .px(DETAIL_CONTENT_INSET)
+        .child(content)
+}
+
 fn filter_status(state: &State, visible_count: usize) -> String {
     let reading_persistence_status =
         bounded_error_suffix(state.reading_persistence_error.as_deref());
@@ -392,19 +405,10 @@ fn right_rail(
         .min_w(200.0)
         .gap(10.0)
         .child(detail_panel(selected_item, state, theme))
-        .children(
-            (state.workspace == Workspace::History).then(|| history_event_panel(state, theme)),
-        )
-        .child(
-            row()
-                .key("inspector-summaries")
-                .w_full()
-                .gap(10.0)
-                .children([
-                    reading_summary(visible_items, state, theme),
-                    summary_panel(visible_items, theme),
-                ]),
-        );
+        .children((state.workspace == Workspace::History).then(|| {
+            inspector_content_inset("history-event-inset", history_event_panel(state, theme))
+        }))
+        .child(inspector_summaries(state, visible_items, theme));
     if compact_width {
         // Give compact inspector cards a measurable outer scroll height.
         let min_height = if state.workspace == Workspace::History {
@@ -417,6 +421,23 @@ fn right_rail(
         rail = rail.shrink().h_full().scroll(ScrollSpec::default());
     }
     rail
+}
+
+fn inspector_summaries(state: &State, items: &[FeedItem], theme: ThemeTokens) -> El {
+    let summaries = row()
+        .key("inspector-summaries")
+        .w_full()
+        .min_w(0.0)
+        .gap(10.0)
+        .children([
+            reading_summary(items, state, theme),
+            summary_panel(items, theme),
+        ]);
+    if state.workspace == Workspace::History {
+        inspector_content_inset("inspector-summaries-inset", summaries)
+    } else {
+        summaries
+    }
 }
 
 fn workspace_layout(

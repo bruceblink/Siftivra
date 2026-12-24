@@ -6,9 +6,9 @@ use siftivra_core::reading::ReadingStatus;
 use crate::design_system::ThemeTokens;
 use crate::feed::safe_external_url;
 use crate::state::{State, Workspace};
-use crate::ui_kit::icons;
+use crate::ui_kit::{icons, inspector_action, inspector_card};
 
-use super::ui_geometry::WORKSPACE_HEADER_HEIGHT;
+use super::ui_geometry::{DETAIL_CONTENT_INSET, WORKSPACE_HEADER_HEIGHT};
 
 const DETAIL_HEADER: TextStyle = TextStyle::new(20.0, 550.0);
 const ARTICLE_SOURCE: TextStyle = TextStyle::new(13.0, 500.0);
@@ -93,41 +93,18 @@ fn detail_reading_action(
         selected,
     } = detail_reading_action_state(action, current);
     let item_id = item_id.to_owned();
-    row()
-        .key(format!("detail-reading-{action}"))
-        .role("button")
-        .label(label)
-        .focusable(true)
-        .focus_selected(selected)
-        .a11y_selected(selected)
-        .h(36.0)
-        .px(10.0)
-        .gap(6.0)
-        .center_y()
-        .radius(theme.radius.control)
-        .border(1.0, theme.separator)
-        .fill(if selected {
-            theme.selected
-        } else {
-            theme.surface
-        })
-        .hover_fill(theme.hover)
-        .hover_border(theme.focus)
-        .press_fill(theme.press)
-        .focus_ring(2.0, 2.0, theme.focus)
-        .on_press(move |state: &mut State| {
-            state.set_reading_status(&item_id, next_status);
-        })
-        .child(
-            icon(glyph, 14.0)
-                .color(if selected {
-                    theme.accent
-                } else {
-                    theme.text_secondary
-                })
-                .a11y_hidden(),
-        )
-        .child(text(visible_label).font(ACTION_TEXT).color(theme.text))
+    inspector_action(
+        format!("detail-reading-{action}"),
+        label,
+        visible_label,
+        Some(glyph),
+        selected,
+        false,
+        theme,
+    )
+    .on_press(move |state: &mut State| {
+        state.set_reading_status(&item_id, next_status);
+    })
 }
 
 fn header_icon_action(
@@ -257,14 +234,7 @@ fn article_status(status: ReadingStatus, theme: ThemeTokens) -> El {
 }
 
 fn article_metadata(item: &FeedItem, status: ReadingStatus, theme: ThemeTokens) -> El {
-    col()
-        .key("article-preview")
-        .w_full()
-        .gap(10.0)
-        .padding(14.0)
-        .radius(theme.radius.surface)
-        .border(1.0, theme.separator)
-        .fill(theme.surface)
+    inspector_card("article-preview", theme)
         .child(article_status(status, theme))
         .child(
             col()
@@ -417,7 +387,7 @@ pub(super) fn detail_panel(
                 .w_full()
                 .grow(1.0)
                 .min_w(0.0)
-                .padding(18.0)
+                .padding(DETAIL_CONTENT_INSET)
                 .gap(15.0)
                 .child(detail_empty_state(theme)),
         );
@@ -433,7 +403,7 @@ pub(super) fn detail_panel(
         .w_full()
         .grow(1.0)
         .min_w(0.0)
-        .padding(18.0)
+        .padding(DETAIL_CONTENT_INSET)
         .gap(15.0)
         .child(
             text(sources)

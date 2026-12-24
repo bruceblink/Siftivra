@@ -6,7 +6,7 @@
 //! component gallery decides which Rune Kit components are worth adopting.
 
 use rune::tok::TextStyle;
-use rune::{El, TextEdit, col, el, row, text, text_input};
+use rune::{El, TextEdit, col, el, icon, row, text, text_input};
 
 use crate::design_system::ThemeTokens;
 
@@ -19,6 +19,75 @@ pub(crate) enum NoticeTone {
     Success,
     Warning,
     Offline,
+}
+
+/// Returns the shared inspector surface for an article, event or summary.
+pub(crate) fn inspector_card(key: impl Into<String>, theme: ThemeTokens) -> El {
+    let key = key.into();
+    col()
+        .key(key)
+        .w_full()
+        .min_w(0.0)
+        .shrink()
+        .padding(theme.spacing.lg)
+        .gap(theme.spacing.sm)
+        .radius(theme.radius.surface)
+        .border(1.0, theme.card_border)
+        .fill(theme.card)
+}
+
+/// Builds an inspector action with the same size, border and focus states.
+/// Event controls opt into Return and restricted Tab navigation. Reading
+/// actions keep their existing keyboard behavior.
+pub(crate) fn inspector_action(
+    key: impl Into<String>,
+    accessible_label: &'static str,
+    visible_label: &'static str,
+    glyph: Option<&'static rune::Icon>,
+    selected: bool,
+    event_control: bool,
+    theme: ThemeTokens,
+) -> El {
+    let key = key.into();
+    let mut action = row()
+        .key(key)
+        .role("button")
+        .label(accessible_label)
+        .focusable(true)
+        .focus_selected(selected)
+        .a11y_selected(selected)
+        .h(36.0)
+        .px(10.0)
+        .gap(6.0)
+        .center_y()
+        .radius(theme.radius.control)
+        .border(1.0, theme.separator)
+        .fill(if selected {
+            theme.selected
+        } else {
+            theme.surface
+        })
+        .hover_fill(theme.hover)
+        .hover_border(theme.focus)
+        .press_fill(theme.press)
+        .focus_ring(2.0, 2.0, theme.focus)
+        .help(accessible_label);
+    if let Some(glyph) = glyph {
+        action = action.child(
+            icon(glyph, 14.0)
+                .color(if selected {
+                    theme.accent
+                } else {
+                    theme.text_secondary
+                })
+                .a11y_hidden(),
+        );
+    }
+    action = action.child(text(visible_label).color(theme.text));
+    if event_control {
+        action = action.press_on_return().tab_always(true);
+    }
+    action
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

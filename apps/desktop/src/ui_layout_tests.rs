@@ -14,6 +14,8 @@ use crate::{COMPACT_BREAKPOINT, WINDOW_INITIAL_SIZE, WINDOW_MIN_SIZE};
 
 #[path = "ui_layout_tests/history_event_keyboard.rs"]
 mod history_event_keyboard;
+#[path = "ui_layout_tests/history_inspector_style.rs"]
+mod history_inspector_style;
 
 #[test]
 fn responsive_thresholds_match_the_compact_breakpoint() {
