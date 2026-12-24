@@ -35,6 +35,7 @@ impl State {
         observed_at_millis: u64,
         select_first: bool,
     ) {
+        self.select_feed_column(crate::state::FeedColumnFilter::All);
         self.remote_feed_endpoint = None;
         self.remote_feed_node = None;
         self.retained_feed_source_fallback = false;

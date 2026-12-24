@@ -1,0 +1,75 @@
+use siftivra_core::feed::FeedItem;
+use siftivra_core::reading::ReadingStatus;
+
+use crate::feed::ALL_SOURCES;
+
+use super::{FeedColumnFilter, FeedColumnIndex, State, Workspace};
+
+pub(crate) fn filtered_items<'a>(
+    items: &'a [FeedItem],
+    selected_source: &str,
+    filter_text: &str,
+) -> Vec<&'a FeedItem> {
+    let normalized_filter = filter_text.trim().to_lowercase();
+    items
+        .iter()
+        .filter(|item| {
+            let source_matches =
+                selected_source == ALL_SOURCES || item.source_ids.contains(selected_source);
+            let query_matches = normalized_filter.is_empty()
+                || item
+                    .title
+                    .to_lowercase()
+                    .contains(normalized_filter.as_str())
+                || item
+                    .source_ids
+                    .iter()
+                    .any(|source| source.to_lowercase().contains(normalized_filter.as_str()));
+            source_matches && query_matches
+        })
+        .collect()
+}
+
+/// The same visible rows drive rendering, keyboard navigation and selection
+/// retention after a snapshot is replaced.
+pub(crate) fn filtered_items_for_state(state: &State) -> Vec<&FeedItem> {
+    let source = if state.workspace == Workspace::Feed && state.retained_feed_source_fallback {
+        ALL_SOURCES
+    } else {
+        &state.selected_source
+    };
+    let columns = (state.workspace == Workspace::Feed
+        && state.feed_column_filter != FeedColumnFilter::All)
+        .then(|| FeedColumnIndex::new(state.displayed_source_catalog.as_ref()));
+    filtered_items(&state.feed_items, source, &state.filter_text.text)
+        .into_iter()
+        .filter(|item| {
+            columns
+                .as_ref()
+                .is_none_or(|columns| columns.item_column(item) == state.feed_column_filter)
+        })
+        .filter(|item| {
+            let status = state.reading_status(&item.id);
+            match state.workspace {
+                Workspace::Feed | Workspace::Discover | Workspace::History => {
+                    status != ReadingStatus::Hidden
+                }
+                Workspace::ReadingList => status == ReadingStatus::Saved,
+                Workspace::Hidden => status == ReadingStatus::Hidden,
+            }
+        })
+        .collect()
+}
+
+impl State {
+    /// Drop a selection only when the newly displayed snapshot filters it out.
+    pub(crate) fn retain_visible_feed_selection(&mut self) {
+        if self.selected_item.as_ref().is_some_and(|id| {
+            !filtered_items_for_state(self)
+                .iter()
+                .any(|item| &item.id == id)
+        }) {
+            self.selected_item = None;
+        }
+    }
+}

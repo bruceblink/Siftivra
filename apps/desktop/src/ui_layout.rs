@@ -12,6 +12,8 @@ use std::sync::Arc;
 mod ui_components;
 #[path = "ui_detail_components.rs"]
 mod ui_detail_components;
+#[path = "ui_feed_column.rs"]
+mod ui_feed_column;
 #[path = "ui_feed_time.rs"]
 mod ui_feed_time;
 #[path = "ui_filter_status.rs"]
@@ -178,7 +180,11 @@ fn empty_state_label(state: &State) -> Option<&'static str> {
         };
     }
 
-    if search_active && source_active {
+    if state.workspace == Workspace::Feed
+        && state.feed_column_filter != crate::state::FeedColumnFilter::All
+    {
+        Some("No articles match this column and the current source or search.")
+    } else if search_active && source_active {
         Some("No articles match this source and search.")
     } else if search_active {
         Some("No articles match this search.")
@@ -214,12 +220,18 @@ fn toolbar(
         action_buttons.push(retry_persistence_button);
     }
     if state.workspace == Workspace::Feed {
-        return Some(ui_feed_time::toolbar(
-            state,
-            theme,
-            stack_rows,
-            action_buttons,
-        ));
+        return Some(
+            col()
+                .w_full()
+                .gap(6.0)
+                .child(ui_feed_time::toolbar(
+                    state,
+                    theme,
+                    stack_rows,
+                    action_buttons,
+                ))
+                .child(ui_feed_column::toolbar(state, theme)),
+        );
     }
     if state.workspace == Workspace::Discover {
         return (!action_buttons.is_empty()).then(|| {
@@ -321,8 +333,8 @@ fn feed_panel(
     let visible_count = visible_items.len();
     let scroll_items = Arc::clone(&visible_items);
     let feed_scope = format!(
-        "{:?}|{}|{}",
-        state.workspace, state.selected_source, state.filter_text.text
+        "{:?}|{}|{}|{:?}",
+        state.workspace, state.selected_source, state.filter_text.text, state.feed_column_filter
     );
     let feed_rows = feed_rows(
         Arc::clone(&visible_items),

@@ -20,6 +20,8 @@ use responses::response;
 
 #[path = "node_scopes/catalog.rs"]
 mod catalog;
+#[path = "node_scopes/column_filter.rs"]
+mod column_filter;
 #[path = "node_scopes/failed_refresh.rs"]
 mod failed_refresh;
 

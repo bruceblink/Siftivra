@@ -1,11 +1,12 @@
 use std::collections::BTreeMap;
 
+use crate::feed::safe_external_url;
+use crate::state::State;
+#[cfg(test)]
+pub(crate) use crate::state::filtered_items;
+pub(crate) use crate::state::filtered_items_for_state;
 use rune::{Key, KeyEvent, Tx};
 use siftivra_core::feed::FeedItem;
-use siftivra_core::reading::ReadingStatus;
-
-use crate::feed::{ALL_SOURCES, safe_external_url};
-use crate::state::{State, Workspace};
 
 #[path = "ui_layout.rs"]
 mod ui_layout;
@@ -20,52 +21,6 @@ pub(crate) fn view(state: &State, cx: &mut rune::Cx<State>) -> rune::El {
     } else {
         ui_layout::view(state, cx)
     }
-}
-
-pub(crate) fn filtered_items<'a>(
-    items: &'a [FeedItem],
-    selected_source: &str,
-    filter_text: &str,
-) -> Vec<&'a FeedItem> {
-    let normalized_filter = filter_text.trim().to_lowercase();
-    items
-        .iter()
-        .filter(|item| {
-            let source_matches =
-                selected_source == ALL_SOURCES || item.source_ids.contains(selected_source);
-            let query_matches = normalized_filter.is_empty()
-                || item
-                    .title
-                    .to_lowercase()
-                    .contains(normalized_filter.as_str())
-                || item
-                    .source_ids
-                    .iter()
-                    .any(|source| source.to_lowercase().contains(normalized_filter.as_str()));
-            source_matches && query_matches
-        })
-        .collect()
-}
-
-pub(crate) fn filtered_items_for_state(state: &State) -> Vec<&FeedItem> {
-    let source = if state.workspace == Workspace::Feed && state.retained_feed_source_fallback {
-        ALL_SOURCES
-    } else {
-        &state.selected_source
-    };
-    filtered_items(&state.feed_items, source, &state.filter_text.text)
-        .into_iter()
-        .filter(|item| {
-            let status = state.reading_status(&item.id);
-            match state.workspace {
-                Workspace::Feed => status != ReadingStatus::Hidden,
-                Workspace::Discover => status != ReadingStatus::Hidden,
-                Workspace::History => status != ReadingStatus::Hidden,
-                Workspace::ReadingList => status == ReadingStatus::Saved,
-                Workspace::Hidden => status == ReadingStatus::Hidden,
-            }
-        })
-        .collect()
 }
 
 pub(crate) fn next_selected_item(

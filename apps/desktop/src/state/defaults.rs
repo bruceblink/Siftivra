@@ -22,6 +22,8 @@ impl Default for State {
             status: FeedStatus::default(),
             selected_source: ALL_SOURCES.to_owned(),
             feed_time_range: FeedTimeRange::All,
+            feed_column_filter: FeedColumnFilter::All,
+            feed_column_menu_open: false,
             displayed_feed_time_range: None,
             selected_item: None,
             filter_text: TextEdit::default(),

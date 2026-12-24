@@ -31,6 +31,9 @@ use crate::reading_persistence_worker::{self, STORAGE_PATH_ENV};
 use crate::remote_feed_result::RemoteFeedResult;
 
 mod crawler_state;
+mod feed_column;
+#[cfg(test)]
+mod feed_column_tests;
 mod feed_scroll;
 mod feed_time;
 #[cfg(test)]
@@ -41,6 +44,7 @@ mod reading_scope;
 mod remote_feed;
 mod remote_worker;
 mod source_selection;
+mod visible_items;
 mod workspace_view;
 
 #[cfg(test)]
@@ -53,6 +57,8 @@ mod remote_worker_tests;
 mod reading_scope_tests;
 
 pub(crate) use crate::crawler_worker::on_quit_cleanup;
+pub(crate) use feed_column::FeedColumnFilter;
+pub(crate) use feed_column::FeedColumnIndex;
 pub(crate) use feed_time::FeedTimeRange;
 use feed_time::current_time_ms;
 pub(crate) use quit_guard::on_window_close;
@@ -64,6 +70,9 @@ pub(crate) use remote_feed::{discover_remote_sources_scene, refresh_remote_scene
 #[cfg(test)]
 pub(crate) use remote_worker::MAX_ACTIVE_REMOTE_REQUESTS;
 pub(crate) use remote_worker::{RemoteRequestKind, RemoteWorkerOperation};
+#[cfg(test)]
+pub(crate) use visible_items::filtered_items;
+pub(crate) use visible_items::filtered_items_for_state;
 
 pub(crate) enum RemotePayload {
     NodeFeed {
@@ -177,6 +186,8 @@ pub(crate) struct PendingReadingUpdate {
 
 pub(crate) struct State {
     pub(crate) feed_time_range: FeedTimeRange,
+    pub(crate) feed_column_filter: FeedColumnFilter,
+    pub(crate) feed_column_menu_open: bool,
     pub(crate) displayed_feed_time_range: Option<FeedTimeRange>,
     /// Dedicated offline component gallery mode. The default workbench keeps
     /// this false, so gallery rendering never starts business IO or changes
@@ -437,6 +448,7 @@ impl State {
             if self.refresh.settle(ticket) {
                 let (mut items, status) = apply_fixture_result(&self.feed_items, result);
                 if matches!(status, FeedStatus::Refreshed) {
+                    self.select_feed_column(FeedColumnFilter::All);
                     self.use_local_reading_scope();
                     items = self.filter_fixture_time(items, current_time_ms() as u64);
                     self.displayed_feed_time_range = Some(self.feed_time_range);

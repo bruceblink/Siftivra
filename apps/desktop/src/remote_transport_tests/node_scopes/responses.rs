@@ -4,8 +4,17 @@ use super::super::source_directory;
 use crate::feed::FIXTURE_REMOTE_BATCH_JSON;
 
 pub(super) fn response(path: &str, node: usize, request: &Value) -> Value {
+    if (18..=20).contains(&node) {
+        match path {
+            "/api/v1/sources" => return column_catalog(node),
+            "/api/v1/sources/batch" => return column_batch(request, node),
+            _ => {}
+        }
+    }
     let (name, source) = match node {
         0 => ("a", "source-a"),
+        18 => ("a", "source-a"),
+        19 | 20 => ("a", "source-a"),
         6 => ("a", "source-b"),
         _ => ("b", "source-b"),
     };
@@ -64,6 +73,59 @@ pub(super) fn response(path: &str, node: usize, request: &Value) -> Value {
         }),
         _ => json!({"error": "unexpected route"}),
     }
+}
+
+fn column_catalog(mode: usize) -> Value {
+    let mut catalog: Value = serde_json::from_slice(&source_directory::catalog()).unwrap();
+    let mut first = catalog["data"]["sources"][0].clone();
+    first["id"] = json!("source-a");
+    first["column"] = json!("tech");
+    let mut second = first.clone();
+    second["id"] = json!("source-z");
+    second["column"] = json!("world");
+    if mode == 19 {
+        second["column"] = json!("tech");
+    }
+    catalog["data"]["sources"] = json!([first, second]);
+    catalog["data"]["columns"] = json!([
+        {"id": "tech", "name": "Technology", "sourceIds": ["source-a"]},
+        {"id": "world", "name": "World", "sourceIds": ["source-z"]}
+    ]);
+    catalog["meta"]["sourceCount"] = json!(2);
+    catalog["meta"]["columnCount"] = json!(2);
+    catalog
+}
+
+fn column_batch(request: &Value, mode: usize) -> Value {
+    let ids = request["sources"].as_array().unwrap();
+    let mut batch: Value = serde_json::from_slice(FIXTURE_REMOTE_BATCH_JSON).unwrap();
+    let template = batch["data"][0].clone();
+    let rows: Vec<_> = ids
+        .iter()
+        .map(|id| {
+            let mut row = template.clone();
+            let is_newer = if mode == 20 {
+                id == "source-a"
+            } else {
+                id == "source-z"
+            };
+            row["id"] = id.clone();
+            row["items"] = json!([{
+                "id": if is_newer { "newer" } else { "older" },
+                "title": if is_newer { "Newer article" } else { "Older article" },
+                "url": "https://example.test/shared-column",
+                "pubDate": if is_newer { "2026-12-20T03:00:00Z" } else { "2026-12-20T02:00:00Z" }
+            }]);
+            row
+        })
+        .collect();
+    batch["data"] = json!(rows);
+    batch["meta"]["requestedSourceCount"] = json!(ids.len());
+    batch["meta"]["resolvedSourceCount"] = json!(ids.len());
+    batch["meta"]["filters"]["sourceIds"] = json!(ids);
+    batch["meta"]["itemCount"] = json!(ids.len());
+    batch["meta"]["unfilteredItemCount"] = json!(ids.len());
+    batch
 }
 
 fn node_response(name: &str, node: usize) -> Value {
