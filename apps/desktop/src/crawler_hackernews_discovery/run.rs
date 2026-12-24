@@ -1,11 +1,11 @@
-use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use siftivra_core::feed::FeedItem;
-use siftivra_crawler::{CrawlLimits, CrawlerOutcome, HackerNewsEndpoint, HackerNewsRequestPlan};
+use siftivra_crawler::{
+    CrawlLimits, CrawlerOutcome, HackerNewsEndpoint, HackerNewsRequestPlan, HackerNewsStoryIds,
+};
 use siftivra_crawler_transport::CrawlerRequestId;
 
-use crate::crawler_batch::CrawlerEndpointRequest;
+use crate::crawler_batch::{CrawlerBatchError, CrawlerEndpointRequest};
 use crate::crawler_outcome::outcome_to_feed_result;
 use crate::crawler_projection::project_items_to_feed;
 use crate::remote_feed_result::RemoteFeedResult;
@@ -16,89 +16,150 @@ use super::{MAX_REGISTERED_ENDPOINTS, SOURCE};
 const MAX_ITEMS: usize = 5;
 
 pub(crate) fn execute_discovery(
-    endpoints: Vec<CrawlerEndpointRequest>,
-    request_ids: Vec<CrawlerRequestId>,
+    endpoints: &mut [CrawlerEndpointRequest],
+    request_ids: &[CrawlerRequestId],
     cancelled: &AtomicBool,
-    previous_items: Vec<FeedItem>,
     observed_at_millis: u64,
-) -> Result<RemoteFeedResult, String> {
+    accepted_ids: &mut Option<HackerNewsStoryIds>,
+) -> Result<RemoteFeedResult, CrawlerBatchError> {
     if endpoints.len() != request_ids.len() || endpoints.len() > MAX_REGISTERED_ENDPOINTS {
-        return Err("invalid synthetic discovery request count".to_owned());
+        return Err("invalid synthetic discovery request count"
+            .to_owned()
+            .into());
     }
-    let mut endpoints = endpoints.into_iter().zip(request_ids);
-    let (mut discovery, discovery_id) = endpoints.next().ok_or("missing topstories endpoint")?;
+    let (discovery, items) = endpoints
+        .split_first_mut()
+        .ok_or_else(|| CrawlerBatchError::Failed("missing topstories endpoint".to_owned()))?;
     if discovery.source_id != SOURCE || discovery.endpoint_id != "topstories" {
-        return Err("invalid synthetic topstories endpoint".to_owned());
+        return Err("invalid synthetic topstories endpoint".to_owned().into());
     }
     check_cancelled(cancelled)?;
+    check_due(discovery)?;
     let story_ids = discovery
         .runtime
-        .run_hackernews_story_ids_once(
+        .run_hackernews_story_ids_with_snapshot(
             &discovery.source_id,
             &discovery.endpoint_id,
             discovery.now_millis,
-            Some(discovery_id),
+            Some(request_ids[0]),
+            accepted_ids.as_ref(),
         )
-        .map_err(|error| format!("Hacker News discovery failed: {error}"))?
-        .map_err(|outcome| format!("Hacker News discovery rejected: {outcome:?}"))?;
+        .map_err(|error| {
+            CrawlerBatchError::Failed(format!("Hacker News discovery failed: {error}"))
+        })?
+        .map_err(|outcome| {
+            CrawlerBatchError::Failed(format!("Hacker News discovery rejected: {outcome:?}"))
+        })?;
     check_cancelled(cancelled)?;
-    let plan = HackerNewsRequestPlan::from_story_ids(&story_ids, CrawlLimits::default().max_items)
-        .map_err(|error| format!("Hacker News request plan failed: {error}"))?;
-    let mut approved: BTreeMap<_, _> = endpoints
-        .map(|(endpoint, id)| (endpoint.endpoint_id.clone(), (endpoint, id)))
-        .collect();
-    let mut requests = Vec::new();
-    for endpoint in plan.item_endpoints.into_iter().take(MAX_ITEMS) {
-        let HackerNewsEndpoint::Item { id } = endpoint else {
-            return Err("invalid Hacker News item plan".to_owned());
-        };
-        let (request, request_id) = approved
-            .remove(&format!("item-{id}"))
-            .ok_or("Hacker News item is not approved for this synthetic scene")?;
-        if request.source_id != SOURCE {
-            return Err("invalid synthetic item source".to_owned());
-        }
-        requests.push((id, request, request_id));
+    let selected = select_items(items, &story_ids)?;
+    // Discovery can change the selection. Check every selected endpoint before
+    // starting any item request, so a not-due endpoint cannot split the batch.
+    for &index in &selected {
+        check_due(&items[index])?;
     }
-    let mut items = Vec::new();
-    for (id, mut request, request_id) in requests {
+    let mut rows = Vec::new();
+    for index in selected {
         check_cancelled(cancelled)?;
+        let request = &mut items[index];
+        let id = request
+            .endpoint_id
+            .strip_prefix("item-")
+            .expect("selected item ID");
         let outcome = request
             .runtime
             .run_once(
                 &request.source_id,
                 &request.endpoint_id,
                 request.now_millis,
-                Some(request_id),
+                Some(request_ids[index + 1]),
                 None,
             )
-            .map_err(|error| format!("Hacker News item request failed: {error}"))?;
+            .map_err(|error| {
+                CrawlerBatchError::Failed(format!("Hacker News item request failed: {error}"))
+            })?;
         check_cancelled(cancelled)?;
-        let CrawlerOutcome::Parsed { batch } = &outcome else {
-            return Err(format!("Hacker News item {id} rejected: {outcome:?}"));
+        let batch = match &outcome {
+            CrawlerOutcome::Parsed { batch } => batch,
+            CrawlerOutcome::NotModified {
+                retained_batch: Some(batch),
+            } => batch,
+            _ => return Err(format!("Hacker News item {id} rejected: {outcome:?}").into()),
         };
-        if batch.items.len() != 1 || batch.items[0].id() != id.to_string() {
-            return Err(format!("Hacker News item {id} did not match its response"));
+        if batch.items.len() != 1 || batch.items[0].id() != id {
+            return Err(format!("Hacker News item {id} did not match its response").into());
         }
-        let RemoteFeedResult::Complete(mut source_items) =
-            outcome_to_feed_result(&outcome, &previous_items, observed_at_millis)?
-        else {
-            return Err("Hacker News item failed contract projection".to_owned());
+        let parsed = CrawlerOutcome::Parsed {
+            batch: batch.clone(),
         };
-        items.append(&mut source_items);
+        let RemoteFeedResult::Complete(mut source_items) =
+            outcome_to_feed_result(&parsed, &[], observed_at_millis)?
+        else {
+            return Err("Hacker News item failed contract projection"
+                .to_owned()
+                .into());
+        };
+        rows.append(&mut source_items);
     }
     check_cancelled(cancelled)?;
-    let items = project_items_to_feed(
-        items,
+    let rows = project_items_to_feed(
+        rows,
         "synthetic-hackernews-discovery",
         "Hacker News discovery",
     )?;
-    Ok(RemoteFeedResult::Complete(items))
+    // The UI accepts this candidate together with endpoint runtimes only after
+    // the complete result passes its ticket and installation checks.
+    *accepted_ids = Some(story_ids);
+    Ok(RemoteFeedResult::Complete(rows))
 }
 
-fn check_cancelled(cancelled: &AtomicBool) -> Result<(), String> {
+fn select_items(
+    endpoints: &[CrawlerEndpointRequest],
+    story_ids: &HackerNewsStoryIds,
+) -> Result<Vec<usize>, CrawlerBatchError> {
+    let plan = HackerNewsRequestPlan::from_story_ids(story_ids, CrawlLimits::default().max_items)
+        .map_err(|error| {
+        CrawlerBatchError::Failed(format!("Hacker News request plan failed: {error}"))
+    })?;
+    plan.item_endpoints
+        .into_iter()
+        .take(MAX_ITEMS)
+        .map(|endpoint| {
+            let HackerNewsEndpoint::Item { id } = endpoint else {
+                return Err(CrawlerBatchError::Failed(
+                    "invalid Hacker News item plan".into(),
+                ));
+            };
+            endpoints
+                .iter()
+                .position(|request| {
+                    request.source_id == SOURCE && request.endpoint_id == format!("item-{id}")
+                })
+                .ok_or_else(|| {
+                    CrawlerBatchError::Failed(
+                        "Hacker News item is not approved for this synthetic scene".into(),
+                    )
+                })
+        })
+        .collect()
+}
+
+fn check_due(request: &CrawlerEndpointRequest) -> Result<(), CrawlerBatchError> {
+    if request
+        .runtime
+        .next_allowed_at_millis(&request.source_id, &request.endpoint_id)
+        .is_some_and(|next| request.now_millis < next)
+    {
+        Err(CrawlerBatchError::NotDue)
+    } else {
+        Ok(())
+    }
+}
+
+fn check_cancelled(cancelled: &AtomicBool) -> Result<(), CrawlerBatchError> {
     if cancelled.load(Ordering::Acquire) {
-        Err("crawler batch cancelled".to_owned())
+        Err(CrawlerBatchError::Failed(
+            "crawler batch cancelled".to_owned(),
+        ))
     } else {
         Ok(())
     }

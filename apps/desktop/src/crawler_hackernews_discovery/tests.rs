@@ -1,9 +1,11 @@
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use super::*;
+use crate::crawler_batch::CrawlerBatchError;
 use crate::crawler_worker::tests::join_worker_for_test;
 
 const WAIT: Duration = Duration::from_secs(2);
@@ -12,7 +14,7 @@ const WAIT: Duration = Duration::from_secs(2);
 struct TestGet {
     top: Mutex<Vec<u8>>,
     overrides: Mutex<BTreeMap<String, CrawlerHttpResponse>>,
-    calls: Mutex<Vec<(String, Option<CrawlerRequestId>)>>,
+    calls: Mutex<Vec<(String, Option<CrawlerRequestId>, ResponseValidators)>>,
 }
 
 impl TestGet {
@@ -33,8 +35,29 @@ impl TestGet {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .iter()
-            .map(|(url, _)| url.clone())
+            .map(|(url, _, _)| url.clone())
             .collect()
+    }
+
+    fn respond(&self, url: &str, response: CrawlerHttpResponse) {
+        self.overrides
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(url.to_owned(), response);
+    }
+
+    fn clear_responses(&self) {
+        self.overrides
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
+    }
+
+    fn calls(&self) -> Vec<(String, Option<CrawlerRequestId>, ResponseValidators)> {
+        self.calls
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 }
 
@@ -48,7 +71,7 @@ impl CrawlerGet for TestGet {
         self.calls
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .push((endpoint.url.clone(), request_id));
+            .push((endpoint.url.clone(), request_id, validators.clone()));
         if let Some(response) = self
             .overrides
             .lock()
@@ -57,16 +80,20 @@ impl CrawlerGet for TestGet {
         {
             return Ok(response.clone());
         }
-        if endpoint.url == TOP_URL {
-            return Ok(CrawlerHttpResponse::ok(
+        let mut response = if endpoint.url == TOP_URL {
+            CrawlerHttpResponse::ok(
                 endpoint.url.clone(),
                 self.top
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .clone(),
-            ));
-        }
-        SyntheticGet.get(request_id, endpoint, validators)
+            )
+        } else {
+            SyntheticGet.get(request_id, endpoint, validators)?
+        };
+        response.headers.etag = Some(format!("\"{}\"", endpoint.url));
+        response.headers.last_modified = Some(format!("modified {}", endpoint.url));
+        Ok(response)
     }
 
     fn cancel(&self, _request_id: CrawlerRequestId) {}
@@ -95,11 +122,44 @@ fn ids(state: &State) -> Vec<String> {
         .collect()
 }
 
+fn test_scene(state: &mut State, getter: Arc<dyn CrawlerGet>) -> Arc<AtomicU64> {
+    let now = Arc::new(AtomicU64::new(NOW));
+    let clock = Arc::clone(&now);
+    scene_with_scope(
+        state,
+        getter,
+        Arc::new(CrawlerRefreshScope::new(move || {
+            clock.load(Ordering::Acquire)
+        })),
+    );
+    now
+}
+
+fn advance(now: &AtomicU64) {
+    now.fetch_add(120_000, Ordering::AcqRel);
+}
+
+#[test]
+fn immediate_discovery_refresh_does_not_repeat_gets() {
+    let getter = TestGet::new(b"[301,302]");
+    let mut state = State::default();
+    test_scene(&mut state, getter.clone());
+    wait(&mut state);
+    let previous = state.feed_items.clone();
+    assert_eq!(getter.urls().len(), 3);
+    assert!(state.refresh_crawler_fixture(true));
+    wait(&mut state);
+    assert_eq!(state.feed_items, previous);
+    assert_eq!(getter.urls().len(), 3);
+    assert_eq!(state.status, FeedStatus::CrawlerNotDue);
+    stop(&mut state);
+}
+
 #[test]
 fn discovery_refreshes_from_topstories_with_deduplication_and_request_limit() {
     let getter = TestGet::new(b"[303,301,303,302,304,305,306,307]");
     let mut state = State::default();
-    scene_with_getter(&mut state, getter.clone());
+    let now = test_scene(&mut state, getter.clone());
     wait(&mut state);
     assert_eq!(state.status, FeedStatus::Refreshed);
     assert_eq!(ids(&state).len(), 5);
@@ -115,6 +175,7 @@ fn discovery_refreshes_from_topstories_with_deduplication_and_request_limit() {
         .concat()
     );
     getter.set_top(b"[308,302]");
+    advance(&now);
     assert!(state.refresh_crawler_fixture(true));
     wait(&mut state);
     assert_eq!(ids(&state).len(), 2);
@@ -125,6 +186,7 @@ fn discovery_refreshes_from_topstories_with_deduplication_and_request_limit() {
         [TOP_URL.to_owned(), item_url(308), item_url(302)]
     );
     getter.set_top(b"[]");
+    advance(&now);
     assert!(state.refresh_crawler_fixture(true));
     wait(&mut state);
     assert!(state.feed_items.is_empty());
@@ -136,7 +198,7 @@ fn discovery_refreshes_from_topstories_with_deduplication_and_request_limit() {
 fn failures_keep_previous_feed_and_retry_uses_discovery_again() {
     let getter = TestGet::new(b"[301]");
     let mut state = State::default();
-    scene_with_getter(&mut state, getter.clone());
+    let now = test_scene(&mut state, getter.clone());
     wait(&mut state);
     let previous = state.feed_items.clone();
     for (top, response) in [
@@ -152,6 +214,7 @@ fn failures_keep_previous_feed_and_retry_uses_discovery_again() {
         overrides.clear();
         if let Some(response) = response { overrides.insert(item_url(302), response); }
         drop(overrides);
+        advance(&now);
         assert!(state.refresh_crawler_fixture(true));
         wait(&mut state);
         assert_eq!(state.feed_items, previous);
@@ -163,6 +226,7 @@ fn failures_keep_previous_feed_and_retry_uses_discovery_again() {
         .unwrap_or_else(PoisonError::into_inner)
         .clear();
     getter.set_top(b"[302]");
+    advance(&now);
     assert!(state.refresh_crawler_fixture(true));
     wait(&mut state);
     assert_eq!(ids(&state), ["302"]);
@@ -211,7 +275,7 @@ fn cancelled_discovery_never_starts_items_or_replaces_the_feed() {
         release: Mutex::new(release_rx),
     });
     let mut state = State::default();
-    scene_with_getter(&mut state, getter);
+    test_scene(&mut state, getter);
     entered_rx
         .recv_timeout(WAIT)
         .expect("discovery GET started");
@@ -239,7 +303,7 @@ fn cancellation_during_an_item_stops_the_remaining_requests() {
         release: Mutex::new(release_rx),
     });
     let mut state = State::default();
-    scene_with_getter(&mut state, getter);
+    test_scene(&mut state, getter);
     entered_rx
         .recv_timeout(WAIT)
         .expect("first item GET started");
@@ -267,14 +331,14 @@ fn discovery_cannot_authorize_an_opted_out_item() {
         .registry_mut()
         .opt_out(SOURCE, "item-302")
         .expect("opt out");
-    let request_ids = (1..=endpoints.len() as u64).collect();
+    let request_ids = (1..=endpoints.len() as u64).collect::<Vec<_>>();
     assert!(
         execute_discovery(
-            endpoints,
-            request_ids,
+            &mut endpoints,
+            &request_ids,
             &std::sync::atomic::AtomicBool::new(false),
-            Vec::new(),
-            OBSERVED_AT
+            OBSERVED_AT,
+            &mut None,
         )
         .is_err()
     );
@@ -296,7 +360,7 @@ fn invalid_discovery_responses_never_start_items() {
             .unwrap_or_else(PoisonError::into_inner)
             .insert(TOP_URL.to_owned(), response);
         let mut state = State::default();
-        scene_with_getter(&mut state, getter.clone());
+        test_scene(&mut state, getter.clone());
         wait(&mut state);
         assert!(matches!(state.status, FeedStatus::CrawlerError(_)));
         assert!(state.feed_items.is_empty());
@@ -304,3 +368,6 @@ fn invalid_discovery_responses_never_start_items() {
         stop(&mut state);
     }
 }
+
+#[path = "refresh_state_tests.rs"]
+mod refresh_state_tests;

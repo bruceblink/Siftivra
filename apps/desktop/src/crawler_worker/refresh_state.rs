@@ -5,7 +5,7 @@ use std::sync::{Arc, Weak};
 use siftivra_crawler_transport::CrawlerRuntime;
 
 use crate::crawler_batch::{
-    CrawlRequest, CrawlerBatchError, CrawlerEndpointRequest, CrawlerRefreshScope,
+    CrawlRequest, CrawlerAcceptedState, CrawlerBatchError, CrawlerRefreshScope,
 };
 
 type EndpointKey = (String, String);
@@ -42,10 +42,11 @@ impl Reservations {
                     .retain_attempt_schedule(attempted, &endpoint.source_id, &endpoint.endpoint_id)
                     .map_err(|error| CrawlerBatchError::Failed(error.to_string()))?;
             }
-            if endpoint
-                .runtime
-                .next_allowed_at_millis(&endpoint.source_id, &endpoint.endpoint_id)
-                .is_some_and(|next| endpoint.now_millis < next)
+            if !request.spec.hackernews_discovery
+                && endpoint
+                    .runtime
+                    .next_allowed_at_millis(&endpoint.source_id, &endpoint.endpoint_id)
+                    .is_some_and(|next| endpoint.now_millis < next)
             {
                 return Err(CrawlerBatchError::NotDue);
             }
@@ -55,10 +56,7 @@ impl Reservations {
 
     /// Only scheduling information is merged on the next request. The UI
     /// accepts response state after validating the ticket and complete Feed.
-    pub(super) fn finish(
-        &mut self,
-        request: &CrawlRequest,
-    ) -> Option<(Arc<CrawlerRefreshScope>, Vec<CrawlerEndpointRequest>)> {
+    pub(super) fn finish(&mut self, request: &CrawlRequest) -> Option<CrawlerAcceptedState> {
         let scope = Arc::clone(request.spec.refresh_scope.as_ref()?);
         self.scopes.retain(|entry| entry.scope.strong_count() > 0);
         let weak = Arc::downgrade(&scope);
@@ -88,6 +86,10 @@ impl Reservations {
                 );
             }
         }
-        Some((scope, request.spec.endpoints.clone()))
+        Some(CrawlerAcceptedState {
+            scope,
+            endpoints: request.spec.endpoints.clone(),
+            discovery_ids: request.spec.discovery_ids.clone(),
+        })
     }
 }

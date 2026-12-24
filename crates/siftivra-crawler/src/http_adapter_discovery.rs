@@ -42,6 +42,7 @@ pub(crate) fn apply_hackernews_story_ids_response(
     response: &CrawlerHttpResponse,
     state: &mut CrawlerState,
     observed_at_millis: u64,
+    previous: Option<&crate::HackerNewsStoryIds>,
 ) -> Result<crate::HackerNewsStoryIds, Box<CrawlerOutcome>> {
     state.last_attempt_at_millis = Some(observed_at_millis);
     if endpoint.kind != CrawlerSourceKind::HackerNewsTopStories {
@@ -56,13 +57,13 @@ pub(crate) fn apply_hackernews_story_ids_response(
         .status
         .is_some_and(|status| (200..300).contains(&status))
     {
-        return Err(Box::new(apply_response(
-            endpoint,
-            response,
-            state,
-            observed_at_millis,
-            None,
-        )));
+        let outcome = apply_response(endpoint, response, state, observed_at_millis, None);
+        if matches!(outcome, CrawlerOutcome::NotModified { .. })
+            && let Some(previous) = previous
+        {
+            return Ok(previous.clone());
+        }
+        return Err(Box::new(outcome));
     }
     let ids = crate::parse_hackernews_story_ids(&response.body, endpoint_limits(endpoint))
         .map_err(|error| Box::new(CrawlerOutcome::InvalidPayload { error }))?;

@@ -192,12 +192,31 @@ impl CrawlerScheduler {
         response: &CrawlerHttpResponse,
         observed_at_millis: u64,
     ) -> Result<Result<crate::HackerNewsStoryIds, Box<CrawlerOutcome>>, SchedulerError> {
+        self.finish_hackernews_story_ids_with_snapshot(
+            registry,
+            lease,
+            response,
+            observed_at_millis,
+            None,
+        )
+    }
+
+    /// Reuses only the caller's accepted ID snapshot for a validated 304 response.
+    pub fn finish_hackernews_story_ids_with_snapshot(
+        &mut self,
+        registry: &SourceRegistry,
+        lease: CrawlLease,
+        response: &CrawlerHttpResponse,
+        observed_at_millis: u64,
+        previous: Option<&crate::HackerNewsStoryIds>,
+    ) -> Result<Result<crate::HackerNewsStoryIds, Box<CrawlerOutcome>>, SchedulerError> {
         self.finish_with(registry, lease, observed_at_millis, |endpoint, state| {
             crate::http_adapter::discovery::apply_hackernews_story_ids_response(
                 endpoint,
                 response,
                 state,
                 observed_at_millis,
+                previous,
             )
         })
     }

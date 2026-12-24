@@ -1,6 +1,7 @@
 //! An explicitly synthetic, one-shot Hacker News discovery scene.
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use siftivra_crawler::{
     CrawlerEndpoint, CrawlerHttpResponse, CrawlerSourceKind, ResponseValidators,
@@ -8,7 +9,7 @@ use siftivra_crawler::{
 };
 use siftivra_crawler_transport::{CrawlerGet, CrawlerRequestId, CrawlerRuntime, TransportError};
 
-use crate::crawler_batch::CrawlerEndpointRequest;
+use crate::crawler_batch::{CrawlerEndpointRequest, CrawlerRefreshScope};
 use crate::feed::FeedStatus;
 use crate::state::{State, Workspace};
 
@@ -120,6 +121,18 @@ pub(crate) fn scene(state: &mut State) {
 }
 
 fn scene_with_getter(state: &mut State, getter: Arc<dyn CrawlerGet>) {
+    let started = Instant::now();
+    let scope = Arc::new(CrawlerRefreshScope::new(move || {
+        NOW.saturating_add(started.elapsed().as_millis().try_into().unwrap_or(u64::MAX))
+    }));
+    scene_with_scope(state, getter, scope);
+}
+
+fn scene_with_scope(
+    state: &mut State,
+    getter: Arc<dyn CrawlerGet>,
+    scope: Arc<CrawlerRefreshScope>,
+) {
     state.cancel_remote_refresh();
     state.cancel_crawler_refresh();
     state.clear_history_results();
@@ -127,7 +140,7 @@ fn scene_with_getter(state: &mut State, getter: Arc<dyn CrawlerGet>) {
     state.workspace = Workspace::Feed;
     match requests(getter) {
         Ok(requests) => {
-            state.install_crawler_fixture_with_discovery(requests, OBSERVED_AT, true, true)
+            state.install_crawler_fixture_scoped(requests, OBSERVED_AT, true, true, Some(scope))
         }
         Err(error) => state.status = FeedStatus::CrawlerError(error),
     }

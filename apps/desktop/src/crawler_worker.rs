@@ -16,8 +16,7 @@ use siftivra_core::refresh::Ticket;
 use siftivra_crawler_transport::{CrawlerRequestId, CrawlerRuntime};
 
 use crate::crawler_batch::{
-    CrawlRequest, CrawlerBatchError, CrawlerEndpointRequest, CrawlerRefreshScope,
-    CrawlerRequestSpec, execute_request,
+    CrawlRequest, CrawlerAcceptedState, CrawlerBatchError, CrawlerRequestSpec, execute_request,
 };
 use crate::persistence_lifecycle::{JoinWatch, wait_for_joins};
 use crate::remote_feed_result::RemoteFeedResult;
@@ -69,7 +68,7 @@ pub(crate) struct CrawlerWorkerEvent {
     pub(crate) ticket: Ticket,
     pub(crate) request_id: CrawlerRequestId,
     pub(crate) result: Result<RemoteFeedResult, CrawlerBatchError>,
-    pub(crate) refresh_state: Option<(Arc<CrawlerRefreshScope>, Vec<CrawlerEndpointRequest>)>,
+    pub(crate) refresh_state: Option<CrawlerAcceptedState>,
 }
 
 /// A caller-owned control for one request. Cancellation is cooperative. The

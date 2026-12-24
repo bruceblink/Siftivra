@@ -55,6 +55,14 @@ pub(crate) struct CrawlerRequestSpec {
     pub(crate) retain_source_items: bool,
     pub(crate) cached_source_ids: BTreeSet<String>,
     pub(crate) refresh_scope: Option<Arc<CrawlerRefreshScope>>,
+    pub(crate) discovery_ids: Option<siftivra_crawler::HackerNewsStoryIds>,
+}
+
+/// Candidate response state. The UI accepts it only with a complete, current Feed.
+pub(crate) struct CrawlerAcceptedState {
+    pub(crate) scope: Arc<CrawlerRefreshScope>,
+    pub(crate) endpoints: Vec<CrawlerEndpointRequest>,
+    pub(crate) discovery_ids: Option<siftivra_crawler::HackerNewsStoryIds>,
 }
 
 pub(crate) struct CrawlRequest {
@@ -85,13 +93,12 @@ pub(crate) fn execute_request(
     let spec = &mut request.spec;
     if spec.hackernews_discovery {
         return crate::crawler_hackernews_discovery::execute_discovery(
-            std::mem::take(&mut spec.endpoints),
-            std::mem::take(&mut request.endpoint_request_ids),
+            &mut spec.endpoints,
+            &request.endpoint_request_ids,
             &request.cancelled,
-            std::mem::take(&mut spec.previous_items),
             spec.observed_at_millis,
-        )
-        .map_err(CrawlerBatchError::Failed);
+            &mut spec.discovery_ids,
+        );
     }
     if spec.refresh_scope.is_some() {
         return scoped::execute(request);

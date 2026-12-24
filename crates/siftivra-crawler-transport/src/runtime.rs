@@ -187,6 +187,24 @@ impl CrawlerRuntime {
         now_millis: u64,
         request_id: Option<CrawlerRequestId>,
     ) -> Result<Result<HackerNewsStoryIds, Box<CrawlerOutcome>>, RuntimeError> {
+        self.run_hackernews_story_ids_with_snapshot(
+            source_id,
+            endpoint_id,
+            now_millis,
+            request_id,
+            None,
+        )
+    }
+
+    /// A 304 response may reuse the ID set accepted by the caller's last complete batch.
+    pub fn run_hackernews_story_ids_with_snapshot(
+        &mut self,
+        source_id: &str,
+        endpoint_id: &str,
+        now_millis: u64,
+        request_id: Option<CrawlerRequestId>,
+        previous: Option<&HackerNewsStoryIds>,
+    ) -> Result<Result<HackerNewsStoryIds, Box<CrawlerOutcome>>, RuntimeError> {
         let lease = self.start(source_id, endpoint_id, now_millis)?;
         let response = match self
             .getter
@@ -199,7 +217,13 @@ impl CrawlerRuntime {
             }
         };
         self.scheduler
-            .finish_hackernews_story_ids(&self.registry, lease, &response, now_millis)
+            .finish_hackernews_story_ids_with_snapshot(
+                &self.registry,
+                lease,
+                &response,
+                now_millis,
+                previous,
+            )
             .map_err(RuntimeError::Scheduler)
     }
 

@@ -31,6 +31,7 @@ pub(crate) struct CrawlerFixture {
     source_items: std::collections::BTreeMap<String, Vec<siftivra_core::feed::FeedItem>>,
     merged_items: Vec<siftivra_core::feed::FeedItem>,
     refresh_scope: Option<Arc<CrawlerRefreshScope>>,
+    discovery_ids: Option<siftivra_crawler::HackerNewsStoryIds>,
 }
 
 impl State {
@@ -104,6 +105,7 @@ impl State {
             source_items: Default::default(),
             merged_items: Vec::new(),
             refresh_scope,
+            discovery_ids: None,
         });
         self.begin_crawler_batch_refresh(endpoints, observed_at_millis, select_first);
         if matches!(self.status, FeedStatus::CrawlerLoading) {
@@ -238,6 +240,10 @@ impl State {
                 .crawler_fixture
                 .as_ref()
                 .and_then(|fixture| fixture.refresh_scope.clone()),
+            discovery_ids: self
+                .crawler_fixture
+                .as_ref()
+                .and_then(|fixture| fixture.discovery_ids.clone()),
             cached_source_ids: self
                 .crawler_fixture
                 .as_ref()
@@ -309,14 +315,15 @@ impl State {
         }
         if complete
             && matches!(self.status, FeedStatus::Refreshed)
-            && let Some((scope, endpoints)) = event.refresh_state
+            && let Some(accepted) = event.refresh_state
             && let Some(fixture) = &mut self.crawler_fixture
             && fixture
                 .refresh_scope
                 .as_ref()
-                .is_some_and(|current| Arc::ptr_eq(current, &scope))
+                .is_some_and(|current| Arc::ptr_eq(current, &accepted.scope))
         {
-            for accepted in endpoints {
+            fixture.discovery_ids = accepted.discovery_ids;
+            for accepted in accepted.endpoints {
                 if let Some(endpoint) = fixture.endpoints.iter_mut().find(|endpoint| {
                     endpoint.source_id == accepted.source_id
                         && endpoint.endpoint_id == accepted.endpoint_id
