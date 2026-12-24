@@ -185,10 +185,11 @@ fn directory_server(responses: Vec<Vec<u8>>) -> (String, JoinHandle<Vec<Value>>)
 }
 
 #[test]
-fn discovered_sources_survive_all_source_and_empty_refreshes() {
+fn discovered_directory_survives_single_source_refresh_and_empty_retry() {
     let (url, server) = directory_server(vec![
         catalog(),
         FIXTURE_BATCH_JSON.to_vec(),
+        batch("rust-blog", false),
         batch("rust-blog", true),
         batch("rust-blog", true),
     ]);
@@ -208,8 +209,21 @@ fn discovered_sources_survive_all_source_and_empty_refreshes() {
     state.selected_source = "rust-blog".into();
     state.begin_remote_refresh();
     assert!(poll_until_changed(&mut state, Duration::from_secs(3)));
+    let after_single_source = state.source_options.clone();
+    let single_source_items = state.feed_items.clone();
+    assert_eq!(state.selected_source, "rust-blog");
+    assert_eq!(state.status, FeedStatus::RemoteRefreshed);
+    assert!(!single_source_items.is_empty());
+    assert_eq!(after_single_source.len(), 2);
+    assert_eq!(after_single_source[0].name, "Discovered Hacker News");
+    assert_eq!(after_single_source[1].name, "Rust Blog");
+    state.begin_remote_refresh();
+    assert!(poll_until_changed(&mut state, Duration::from_secs(3)));
     let after_empty = state.source_options.clone();
     let selected_after_empty = state.selected_source.clone();
+    assert!(state.feed_items.is_empty());
+    assert_eq!(state.status, FeedStatus::RemoteRefreshed);
+    assert_eq!(after_empty, after_single_source);
     state.begin_remote_refresh();
     assert!(poll_until_changed(&mut state, Duration::from_secs(3)));
     let requests = server.join().unwrap();
@@ -217,6 +231,7 @@ fn discovered_sources_survive_all_source_and_empty_refreshes() {
     assert_eq!(requests[1]["sources"], json!(["hackernews", "rust-blog"]));
     assert_eq!(requests[2]["sources"], json!(["rust-blog"]));
     assert_eq!(requests[3]["sources"], json!(["rust-blog"]));
+    assert_eq!(requests[4]["sources"], json!(["rust-blog"]));
     let ids = |sources: &[crate::feed::SourceOption]| {
         sources
             .iter()
@@ -240,6 +255,7 @@ fn discovered_sources_survive_all_source_and_empty_refreshes() {
     assert_eq!(state.feed_items.len(), 0);
     assert_eq!(ids(&after_empty), ["hackernews", "rust-blog"]);
     assert_eq!(selected_after_empty, "rust-blog");
+    assert_eq!(state.source_options, after_empty);
     assert_eq!(state.status, FeedStatus::RemoteRefreshed);
     assert!(state.feed_items.is_empty());
 }
