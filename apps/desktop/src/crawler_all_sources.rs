@@ -4,18 +4,25 @@
 //! It is separate from the product `refreshed` scene so the approved UI-015
 //! fixture and its visual baseline stay stable while crawler coverage expands.
 
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
 use siftivra_core::feed::FeedItem;
 use siftivra_crawler::{
-    CrawlLimits, HACKERNEWS_SOURCE_ID, HackerNewsRequestPlan, RustBlogFeed,
-    parse_github_commit_api, parse_github_release_api, parse_hackernews_item_responses,
-    parse_hackernews_story_ids, parse_rust_blog,
+    CrawlLimits, CrawlerEndpoint, CrawlerHttpResponse, CrawlerSourceKind, HACKERNEWS_SOURCE_ID,
+    HackerNewsRequestPlan, ResponseValidators, RustBlogFeed, SourceEndpointPolicy, SourcePolicy,
+    SourceRegistry, SourceRightsStatus, parse_github_commit_api, parse_github_release_api,
+    parse_hackernews_item_responses, parse_hackernews_story_ids, parse_rust_blog,
 };
+use siftivra_crawler_transport::{CrawlerGet, CrawlerRequestId, CrawlerRuntime, TransportError};
 
+use crate::crawler_batch::CrawlerEndpointRequest;
 use crate::crawler_projection::project_batches_to_feed;
-use crate::feed::{ALL_SOURCES, FeedStatus, source_options_for_items};
+use crate::feed::FeedStatus;
 use crate::state::{State, Workspace};
 
 const OBSERVED_AT_MILLIS: u64 = 1_797_735_600_000;
+const SYNTHETIC_NOW_MILLIS: u64 = 1_700_000_000_000;
 
 const HACKERNEWS_TOPSTORIES: &[u8] = br#"[301,302]"#;
 const HACKERNEWS_ITEM_301: &[u8] = br#"{
@@ -70,6 +77,153 @@ const GITHUB_COMMITS: &[u8] = br#"[
   }
 ]"#;
 
+#[derive(Clone, Copy, Debug)]
+struct SyntheticEndpoint {
+    source_id: &'static str,
+    label: &'static str,
+    endpoint_id: &'static str,
+    url: &'static str,
+    kind: CrawlerSourceKind,
+    body: &'static [u8],
+}
+
+// These endpoints exist only in the local scene. Their approvals do not
+// change the reviewed catalog or authorize requests to the named providers.
+const SYNTHETIC_ENDPOINTS: [SyntheticEndpoint; 6] = [
+    SyntheticEndpoint {
+        source_id: HACKERNEWS_SOURCE_ID,
+        label: "Synthetic Hacker News",
+        endpoint_id: "item-301",
+        url: "https://fixture.example/hackernews/301.json",
+        kind: CrawlerSourceKind::HackerNews,
+        body: HACKERNEWS_ITEM_301,
+    },
+    SyntheticEndpoint {
+        source_id: HACKERNEWS_SOURCE_ID,
+        label: "Synthetic Hacker News",
+        endpoint_id: "item-302",
+        url: "https://fixture.example/hackernews/302.json",
+        kind: CrawlerSourceKind::HackerNews,
+        body: HACKERNEWS_ITEM_302,
+    },
+    SyntheticEndpoint {
+        source_id: "rust-blog",
+        label: "Synthetic Rust Blog",
+        endpoint_id: "main",
+        url: "https://fixture.example/rust/main.xml",
+        kind: CrawlerSourceKind::Rss,
+        body: RUST_BLOG_MAIN,
+    },
+    SyntheticEndpoint {
+        source_id: "rust-blog-inside-rust",
+        label: "Synthetic Inside Rust",
+        endpoint_id: "inside",
+        url: "https://fixture.example/rust/inside.xml",
+        kind: CrawlerSourceKind::Atom,
+        body: RUST_BLOG_INSIDE,
+    },
+    SyntheticEndpoint {
+        source_id: "github-release",
+        label: "Synthetic GitHub releases",
+        endpoint_id: "releases",
+        url: "https://fixture.example/github/releases.json",
+        kind: CrawlerSourceKind::GitHubReleaseApi,
+        body: GITHUB_RELEASES,
+    },
+    SyntheticEndpoint {
+        source_id: "github-commit",
+        label: "Synthetic GitHub commits",
+        endpoint_id: "commits",
+        url: "https://fixture.example/github/commits.json",
+        kind: CrawlerSourceKind::GitHubCommitApi,
+        body: GITHUB_COMMITS,
+    },
+];
+
+#[derive(Debug)]
+struct SyntheticSourcesGet;
+
+impl CrawlerGet for SyntheticSourcesGet {
+    fn get(
+        &self,
+        _request_id: Option<CrawlerRequestId>,
+        endpoint: &CrawlerEndpoint,
+        _validators: &ResponseValidators,
+    ) -> Result<CrawlerHttpResponse, TransportError> {
+        let fixture = SYNTHETIC_ENDPOINTS
+            .iter()
+            .find(|fixture| fixture.url == endpoint.url)
+            .ok_or(TransportError::InvalidUrl)?;
+        Ok(CrawlerHttpResponse::ok(endpoint.url.clone(), fixture.body))
+    }
+
+    fn cancel(&self, _request_id: CrawlerRequestId) {}
+
+    fn fence(&self, _request_id: CrawlerRequestId) {}
+}
+
+fn synthetic_registry() -> Result<SourceRegistry, String> {
+    let mut policies = BTreeMap::new();
+    for endpoint in SYNTHETIC_ENDPOINTS {
+        let source = policies
+            .entry(endpoint.source_id)
+            .or_insert_with(|| SourcePolicy::new(endpoint.source_id, endpoint.label));
+        source
+            .add_endpoint(SourceEndpointPolicy::new(
+                endpoint.source_id,
+                endpoint.endpoint_id,
+                endpoint.url,
+                endpoint.kind,
+            ))
+            .map_err(|error| format!("synthetic endpoint policy failed: {error}"))?;
+    }
+    let mut registry = SourceRegistry::default();
+    for (source_id, source) in policies {
+        registry
+            .register(source)
+            .map_err(|error| format!("synthetic source registration failed: {error}"))?;
+        for status in [SourceRightsStatus::Reviewed, SourceRightsStatus::Approved] {
+            registry
+                .transition_status(source_id, status)
+                .map_err(|error| format!("synthetic source transition failed: {error}"))?;
+        }
+        for endpoint in SYNTHETIC_ENDPOINTS
+            .iter()
+            .filter(|endpoint| endpoint.source_id == source_id)
+        {
+            registry
+                .opt_in(source_id, endpoint.endpoint_id, SYNTHETIC_NOW_MILLIS)
+                .map_err(|error| format!("synthetic endpoint opt-in failed: {error}"))?;
+        }
+    }
+    Ok(registry)
+}
+
+fn synthetic_endpoint_requests(
+    getter: Arc<dyn CrawlerGet>,
+) -> Result<Vec<CrawlerEndpointRequest>, String> {
+    let registry = synthetic_registry()?;
+    SYNTHETIC_ENDPOINTS
+        .iter()
+        .map(|endpoint| {
+            let runtime = CrawlerRuntime::from_registry_with_getter(
+                registry.clone(),
+                endpoint.source_id,
+                endpoint.endpoint_id,
+                SYNTHETIC_NOW_MILLIS,
+                Arc::clone(&getter),
+            )
+            .map_err(|error| format!("synthetic crawler runtime failed: {error}"))?;
+            Ok(CrawlerEndpointRequest {
+                runtime,
+                source_id: endpoint.source_id.to_owned(),
+                endpoint_id: endpoint.endpoint_id.to_owned(),
+                now_millis: SYNTHETIC_NOW_MILLIS,
+            })
+        })
+        .collect()
+}
+
 /// Loads one bounded batch from every implemented first-party source adapter.
 ///
 /// The function never opens a socket. Each response still crosses the same
@@ -118,78 +272,23 @@ pub(crate) fn load_all_crawler_fixture_items() -> Result<Vec<FeedItem>, String> 
 
 /// Opens the all-source scene without changing the default product fixture.
 pub(crate) fn all_sources_scene(state: &mut State) {
+    all_sources_scene_with_getter(state, Arc::new(SyntheticSourcesGet));
+}
+
+fn all_sources_scene_with_getter(state: &mut State, getter: Arc<dyn CrawlerGet>) {
     state.cancel_remote_refresh();
+    state.cancel_crawler_refresh();
     state.clear_history_results();
     state.use_local_reading_scope();
-    match load_all_crawler_fixture_items() {
-        Ok(items) => {
-            state.source_options = source_options_for_items(&items);
-            state.feed_items = items;
-            state.selected_source = ALL_SOURCES.to_owned();
-            state.selected_item = state.feed_items.first().map(|item| item.id.clone());
-            state.status = FeedStatus::Refreshed;
-            state.refreshed = true;
-            state.restore_feed_scroll_after_items_change();
-            state.retain_selected_item();
-        }
+    state.workspace = Workspace::Feed;
+    match synthetic_endpoint_requests(getter) {
+        Ok(endpoints) => state.begin_crawler_batch_refresh(endpoints, OBSERVED_AT_MILLIS, true),
         Err(error) => {
-            state.feed_items.clear();
-            state.source_options.clear();
-            state.selected_item = None;
-            state.status = FeedStatus::Error(error);
-            state.refreshed = false;
+            state.status = FeedStatus::CrawlerError(error);
         }
     }
-    state.workspace = Workspace::Feed;
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::state::State;
-    use std::collections::BTreeSet;
-
-    #[test]
-    fn all_source_fixture_uses_every_rust_adapter_and_unique_ids() {
-        let items = load_all_crawler_fixture_items().expect("all source fixture should load");
-        assert_eq!(items.len(), 6);
-        let sources = items
-            .iter()
-            .flat_map(|item| item.source_ids.iter().map(String::as_str))
-            .collect::<BTreeSet<_>>();
-        assert_eq!(
-            sources,
-            BTreeSet::from([
-                "hackernews",
-                "rust-blog",
-                "rust-blog-inside-rust",
-                "github-release",
-                "github-commit",
-            ])
-        );
-        let ids = items
-            .iter()
-            .map(|item| item.id.as_str())
-            .collect::<BTreeSet<_>>();
-        assert_eq!(ids.len(), items.len());
-    }
-
-    #[test]
-    fn all_source_scene_populates_source_options_and_selects_first_row() {
-        let mut state = State::default();
-        all_sources_scene(&mut state);
-        assert_eq!(state.status, FeedStatus::Refreshed);
-        assert_eq!(state.selected_source, ALL_SOURCES);
-        assert_eq!(
-            state.selected_item.as_deref(),
-            state.feed_items.first().map(|item| item.id.as_str())
-        );
-        assert_eq!(state.source_options.len(), 5);
-        assert!(
-            state
-                .source_options
-                .iter()
-                .any(|source| source.id == "github-release")
-        );
-    }
-}
+#[path = "crawler_all_sources_tests.rs"]
+mod tests;

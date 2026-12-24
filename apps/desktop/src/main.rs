@@ -6,6 +6,7 @@
 #![cfg_attr(target_os = "macos", allow(linker_messages))]
 
 mod crawler_all_sources;
+mod crawler_batch;
 mod crawler_catalog;
 mod crawler_fixture;
 mod crawler_opt_in;

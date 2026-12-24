@@ -4,9 +4,8 @@ use std::thread::JoinHandle;
 
 use siftivra_crawler_transport::CrawlerRuntime;
 
-use crate::crawler_worker::{
-    CrawlerRequestSpec, CrawlerWorker, CrawlerWorkerEvent, TaskId, WorkerTerminal,
-};
+use crate::crawler_batch::{CrawlerEndpointRequest, CrawlerRequestSpec, MAX_ENDPOINTS_PER_REFRESH};
+use crate::crawler_worker::{CrawlerWorker, CrawlerWorkerEvent, TaskId, WorkerTerminal};
 use crate::feed::{ALL_SOURCES, FeedStatus, source_options_for_items};
 use crate::remote_feed_result::RemoteFeedResult;
 
@@ -23,14 +22,40 @@ impl State {
         now_millis: u64,
         observed_at_millis: u64,
     ) {
+        self.begin_crawler_batch_refresh(
+            vec![CrawlerEndpointRequest {
+                runtime,
+                source_id: source_id.to_owned(),
+                endpoint_id: endpoint_id.to_owned(),
+                now_millis,
+            }],
+            observed_at_millis,
+            false,
+        );
+    }
+
+    pub(crate) fn begin_crawler_batch_refresh(
+        &mut self,
+        endpoints: Vec<CrawlerEndpointRequest>,
+        observed_at_millis: u64,
+        select_first: bool,
+    ) {
         self.cancel_crawler_refresh();
         let Some(ticket) = self.crawler_refresh.start() else {
             self.status = FeedStatus::CrawlerError("refresh sequence exhausted".to_owned());
             return;
         };
+        if endpoints.is_empty() || endpoints.len() > MAX_ENDPOINTS_PER_REFRESH {
+            self.crawler_refresh.settle(ticket);
+            self.status = FeedStatus::CrawlerError(
+                "crawler endpoint count is outside the batch limit".to_owned(),
+            );
+            return;
+        }
         if self.crawler_controls.len() >= MAX_TRACKED_REQUESTS {
             self.crawler_refresh.settle(ticket);
-            self.status = FeedStatus::CrawlerError("crawler worker command queue is full".to_owned());
+            self.status =
+                FeedStatus::CrawlerError("crawler worker command queue is full".to_owned());
             return;
         }
         if self.crawler_worker.is_none() {
@@ -43,8 +68,16 @@ impl State {
                 }
             }
         }
-        let worker = self.crawler_worker.as_ref().expect("crawler worker was started");
-        let control = match worker.new_request_control(ticket, runtime.clone()) {
+        let worker = self
+            .crawler_worker
+            .as_ref()
+            .expect("crawler worker was started");
+        let spec = CrawlerRequestSpec {
+            endpoints,
+            observed_at_millis,
+            previous_items: self.feed_items.clone(),
+        };
+        let control = match worker.new_request_control(ticket, &spec) {
             Ok(control) => control,
             Err(error) => {
                 self.crawler_refresh.settle(ticket);
@@ -52,21 +85,12 @@ impl State {
                 return;
             }
         };
-        let submit = worker.submit(
-            &control,
-            CrawlerRequestSpec {
-                runtime,
-                source_id: source_id.to_owned(),
-                endpoint_id: endpoint_id.to_owned(),
-                now_millis,
-                observed_at_millis,
-                previous_items: self.feed_items.clone(),
-            },
-        );
+        let submit = worker.submit(&control, spec);
         match submit {
             Ok(()) => {
                 self.crawler_controls.push(control);
                 self.crawler_previous_status = Some(self.status.clone());
+                self.crawler_select_first = select_first;
                 self.status = FeedStatus::CrawlerLoading;
             }
             Err(error) => {
@@ -105,6 +129,7 @@ impl State {
     pub(crate) fn cancel_crawler_refresh(&mut self) {
         self.crawler_refresh.cancel();
         self.cancel_crawler_requests();
+        self.crawler_select_first = false;
         if matches!(self.status, FeedStatus::CrawlerLoading) {
             self.status = self
                 .crawler_previous_status
@@ -123,6 +148,7 @@ impl State {
 
     fn apply_crawler_result(&mut self, result: Result<RemoteFeedResult, String>) {
         self.crawler_previous_status = None;
+        let select_first = std::mem::take(&mut self.crawler_select_first);
         match result {
             Ok(RemoteFeedResult::Complete(items)) => {
                 self.feed_items = items;
@@ -131,7 +157,11 @@ impl State {
                 self.status = FeedStatus::Refreshed;
                 self.refreshed = true;
                 self.restore_feed_scroll_after_items_change();
-                self.retain_selected_item();
+                if select_first {
+                    self.selected_item = self.feed_items.first().map(|item| item.id.clone());
+                } else {
+                    self.retain_selected_item();
+                }
             }
             Ok(RemoteFeedResult::Stale(items)) => {
                 self.feed_items = items;
@@ -139,7 +169,11 @@ impl State {
                 self.selected_source = ALL_SOURCES.to_owned();
                 self.status = FeedStatus::Stale;
                 self.restore_feed_scroll_after_items_change();
-                self.retain_selected_item();
+                if select_first {
+                    self.selected_item = self.feed_items.first().map(|item| item.id.clone());
+                } else {
+                    self.retain_selected_item();
+                }
             }
             Ok(RemoteFeedResult::Degraded(degraded)) => {
                 self.status = FeedStatus::RemoteDegraded(degraded);
@@ -179,5 +213,4 @@ impl State {
         let event = worker.wait_event(timeout)?;
         Ok(self.accept_crawler_event(event))
     }
-
 }

@@ -289,16 +289,28 @@ fn queue_full_is_reported_and_superseded_successes_cannot_replace_feed() {
     assert_eq!(state.crawler_controls.len(), 2);
 
     release.send(()).expect("release first mock GET");
-    assert!(!state
-        .wait_and_poll_crawler_worker(WORKER_WAIT)
-        .expect("superseded first result arrives"));
-    entered.recv_timeout(WORKER_WAIT).expect("queued mock GET starts");
-    release.send(()).expect("release queued mock GET");
-    assert!(!state
-        .wait_and_poll_crawler_worker(WORKER_WAIT)
-        .expect("superseded queued result arrives"));
+    assert!(
+        !state
+            .wait_and_poll_crawler_worker(WORKER_WAIT)
+            .expect("superseded first result arrives")
+    );
+    assert!(
+        !state
+            .wait_and_poll_crawler_worker(WORKER_WAIT)
+            .expect("cancelled queued request reports its result")
+    );
+    assert!(matches!(
+        entered.try_recv(),
+        Err(mpsc::TryRecvError::Empty | mpsc::TryRecvError::Disconnected)
+    ));
     assert_eq!(state.feed_items, previous);
-    assert_eq!(calls.lock().unwrap_or_else(|error| error.into_inner()).len(), 2);
+    assert_eq!(
+        calls
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .len(),
+        1
+    );
     assert!(stop_and_reap(&mut state).1);
 }
 

@@ -24,26 +24,24 @@
 
 ## 合成 opt-in UI 场景
 
-`crawler-opt-in-fixture` 是独立的软件验收场景。它在内存中构造 `SourcePolicy` 和 `SourceEndpointPolicy`，按 `Candidate → Reviewed → Approved → opt_in → endpoint_for_schedule` 顺序验证 SourceRegistry 边界。验证成功后，场景加载 `crawler-all-sources` 的合成 parser→contract→core→Feed 数据，并把 UI 状态摘要标记为 `Synthetic fixture · approved · explicit opt-in · 1 source(s)`。
+`crawler-opt-in-fixture` 是独立的软件验收场景。它在内存中构造 `SourcePolicy` 和 `SourceEndpointPolicy`，按 `Candidate → Reviewed → Approved → opt_in → endpoint_for_schedule` 顺序验证 SourceRegistry 边界。验证成功后，场景通过后台 worker 读取一个合成 RSS 响应，校验并映射到 Feed。
 
-场景不启动 transport，不打开 socket，不读取凭据，也不改变默认 `refreshed` 场景的来源目录。直接 headless 检查使用 `1280×820`，结果为 viewport `1280×820`、tree `warnings=[]`、`remote-status` key 存在，标签和侧栏卡片正文均包含 `Synthetic fixture`、`approved` 和 `explicit opt-in`。`707f31b` 修复了该状态只存在于可访问标签的问题。该证据只验证本地软件桥接。真实 rights approval、真实来源请求、TLS/DNS、生产配额和原生窗口验收仍未执行。
+场景使用本地注入 GET，不使用原生网络 transport，不打开 socket，不读取凭据，也不改变默认 `refreshed` 场景的来源目录。直接 headless 检查使用 `1280×820`，结果为 viewport `1280×820`、tree `warnings=[]`、`remote-status` key 存在，标签和侧栏卡片正文均包含 `Synthetic fixture`、`approved` 和 `explicit opt-in`。`707f31b` 修复了该状态只存在于可访问标签的问题。该证据只验证本地软件桥接。真实 rights approval、真实来源请求、TLS/DNS、生产配额和原生窗口验收仍未执行。
 
 ## 全来源离线联调场景
 
-新增独立的 `crawler-all-sources` Rune scene，用于在不改变默认 `refreshed` 场景和 UI-015
-视觉基线的前提下检查所有已实现的 Rust source adapter。该场景使用有界合成响应，依次执行：
+独立的 `crawler-all-sources` Rune scene 在后台 worker 中采集合成响应。默认 `refreshed` 场景和 UI-015 视觉基线保持不变。该场景依次执行下列步骤。
 
-1. Hacker News `topstories` ID 列表、`HackerNewsRequestPlan` 和 item 响应合并；
-2. Rust Blog `Main` 与 `InsideRust` RSS/Atom source policy；
+1. Hacker News 两个 item 请求。独立的离线测试继续覆盖 `topstories` 和 `HackerNewsRequestPlan`；
+2. Rust Blog `Main` 与 `InsideRust` RSS/Atom 合成端点；
 3. GitHub release API 与 commit API parser；
 4. 每个 batch 的 contract projection、`SourceResponse::validate`、core reducer 和 Rune
    `State`/Feed 映射。
 
 场景输出 6 条文章，覆盖 `hackernews`、`rust-blog`、`rust-blog-inside-rust`、
-`github-release` 和 `github-commit` 五个 source identity。测试确认文章 ID 不重复、source
-选项完整、首条文章可选中，且错误不会绕过既有 contract/core 边界。该场景不打开 socket、不
-创建 crawler worker，也不改变默认离线启动。三项来源仍是 `reviewed`，逐端点 rights approval、
-真实网络和显式 source UI opt-in 继续保持未完成。
+`github-release` 和 `github-commit` 五个来源身份。测试确认文章 ID 不重复、来源选项完整、首条文章可选中。worker 在全部端点完成后只发送一个结果。合法空端点不贡献文章，失败时保留旧 Feed 并显示来源错误。场景使用本地 GET 实现，不打开 socket。三项真实来源仍是 `reviewed`，逐端点授权、真实网络和显式来源 UI opt-in 尚未执行。
+
+多来源批次定向测试为 `6/6`。测试核对六个 URL 和独立请求 ID，并验证七端点拒绝、取消后的后续端点不启动、过期结果不修改 Feed。desktop 全量测试为 `289/289`。验证环境为 macOS ARM64 和 Rust `1.100.1`。这些结果属于软件测试，原生窗口验收仍未执行。
 
 Rust Blog 的 `Tag("async")` 也有独立的 parser→contract 回归。测试验证 `source_id` 为
 `rust-blog-tag-async`、官方 URL 规范化、元数据保留以及 summary、author、descendants 清除。

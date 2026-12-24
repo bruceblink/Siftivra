@@ -153,6 +153,7 @@ pub(crate) struct State {
     pub(crate) crawler_worker: Option<CrawlerWorker>,
     pub(crate) crawler_controls: Vec<CrawlerRequestControl>,
     pub(crate) crawler_previous_status: Option<FeedStatus>,
+    pub(crate) crawler_select_first: bool,
     #[cfg(test)]
     pub(crate) crawler_cleanup_observer: Option<
         std::sync::mpsc::SyncSender<crate::crawler_worker::CleanupReport>,
@@ -244,6 +245,7 @@ impl Default for State {
             crawler_worker: None,
             crawler_controls: Vec::new(),
             crawler_previous_status: None,
+            crawler_select_first: false,
             #[cfg(test)]
             crawler_cleanup_observer: None,
             refreshed: false,

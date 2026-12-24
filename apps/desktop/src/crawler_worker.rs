@@ -12,11 +12,10 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use rune::{QuitCleanup, Tx, Waker};
-use siftivra_core::feed::FeedItem;
 use siftivra_core::refresh::Ticket;
 use siftivra_crawler_transport::{CrawlerRequestId, CrawlerRuntime};
 
-use crate::crawler_outcome::outcome_to_feed_result;
+use crate::crawler_batch::{CrawlRequest, CrawlerRequestSpec, execute_request};
 use crate::remote_feed_result::RemoteFeedResult;
 use crate::state::State;
 
@@ -50,30 +49,9 @@ enum SupervisorEntry {
     Unreaped(UnreapedTask),
 }
 
-struct CrawlRequest {
-    ticket: Ticket,
-    request_id: CrawlerRequestId,
-    runtime: CrawlerRuntime,
-    source_id: String,
-    endpoint_id: String,
-    now_millis: u64,
-    observed_at_millis: u64,
-    next_cursor: Option<String>,
-    previous_items: Vec<FeedItem>,
-}
-
 enum Command {
     Run(Box<CrawlRequest>),
     Stop,
-}
-
-pub(crate) struct CrawlerRequestSpec {
-    pub(crate) runtime: CrawlerRuntime,
-    pub(crate) source_id: String,
-    pub(crate) endpoint_id: String,
-    pub(crate) now_millis: u64,
-    pub(crate) observed_at_millis: u64,
-    pub(crate) previous_items: Vec<FeedItem>,
 }
 
 pub(crate) struct CrawlerWorkerEvent {
@@ -88,21 +66,39 @@ pub(crate) struct CrawlerWorkerEvent {
 pub(crate) struct CrawlerRequestControl {
     ticket: Ticket,
     pub(crate) request_id: CrawlerRequestId,
-    runtime: CrawlerRuntime,
+    cancelled: Arc<AtomicBool>,
+    endpoints: Vec<(CrawlerRuntime, CrawlerRequestId)>,
 }
 
 impl CrawlerRequestControl {
-    fn new(ticket: Ticket, request_id: CrawlerRequestId, runtime: CrawlerRuntime) -> Self {
-        Self {
+    fn new(
+        ticket: Ticket,
+        request_id: CrawlerRequestId,
+        spec: &CrawlerRequestSpec,
+    ) -> Result<Self, String> {
+        let endpoints = spec
+            .endpoints
+            .iter()
+            .map(|endpoint| {
+                next_request_id()
+                    .map(|id| (endpoint.runtime.clone(), id))
+                    .ok_or_else(|| "crawler request ID exhausted".to_owned())
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Self {
             ticket,
             request_id,
-            runtime,
-        }
+            cancelled: Arc::new(AtomicBool::new(false)),
+            endpoints,
+        })
     }
 
     pub(crate) fn cancel_and_fence(&self) {
-        self.runtime.cancel_request(self.request_id);
-        self.runtime.fence_request(self.request_id);
+        self.cancelled.store(true, Ordering::Release);
+        for (runtime, request_id) in &self.endpoints {
+            runtime.cancel_request(*request_id);
+            runtime.fence_request(*request_id);
+        }
     }
 }
 
@@ -198,11 +194,11 @@ impl CrawlerWorker {
     pub(crate) fn new_request_control(
         &self,
         ticket: Ticket,
-        runtime: CrawlerRuntime,
+        spec: &CrawlerRequestSpec,
     ) -> Result<CrawlerRequestControl, String> {
-        let request_id = next_request_id()
-            .ok_or_else(|| "crawler request ID exhausted".to_owned())?;
-        Ok(CrawlerRequestControl::new(ticket, request_id, runtime))
+        let request_id =
+            next_request_id().ok_or_else(|| "crawler request ID exhausted".to_owned())?;
+        CrawlerRequestControl::new(ticket, request_id, spec)
     }
 
     pub(crate) fn submit(
@@ -213,13 +209,9 @@ impl CrawlerWorker {
         let request = CrawlRequest {
             ticket: control.ticket,
             request_id: control.request_id,
-            runtime: spec.runtime,
-            source_id: spec.source_id,
-            endpoint_id: spec.endpoint_id,
-            now_millis: spec.now_millis,
-            observed_at_millis: spec.observed_at_millis,
-            next_cursor: None,
-            previous_items: spec.previous_items,
+            endpoint_request_ids: control.endpoints.iter().map(|(_, id)| *id).collect(),
+            cancelled: Arc::clone(&control.cancelled),
+            spec,
         };
         match self.commands.try_send(Command::Run(Box::new(request))) {
             Ok(()) => Ok(()),
@@ -328,12 +320,15 @@ fn run_worker(
             Command::Run(request) => {
                 let ticket = request.ticket;
                 let request_id = request.request_id;
-                let event = catch_unwind(AssertUnwindSafe(|| execute_request(*request)))
-                    .unwrap_or_else(|_| CrawlerWorkerEvent {
-                        ticket,
-                        request_id,
-                        result: Err("crawler worker panicked while handling a request".to_owned()),
+                let result = catch_unwind(AssertUnwindSafe(|| execute_request(*request)))
+                    .unwrap_or_else(|_| {
+                        Err("crawler worker panicked while handling a request".to_owned())
                     });
+                let event = CrawlerWorkerEvent {
+                    ticket,
+                    request_id,
+                    result,
+                };
                 pending_results.fetch_add(1, Ordering::AcqRel);
                 if results.send(event).is_err() {
                     pending_results.fetch_sub(1, Ordering::AcqRel);
@@ -342,28 +337,6 @@ fn run_worker(
                 wake(&shared_waker);
             }
         }
-    }
-}
-
-fn execute_request(request: CrawlRequest) -> CrawlerWorkerEvent {
-    let result = request
-        .runtime
-        .clone()
-        .run_once(
-            &request.source_id,
-            &request.endpoint_id,
-            request.now_millis,
-            Some(request.request_id),
-            request.next_cursor.as_deref(),
-        )
-        .map_err(|error| error.to_string())
-        .and_then(|outcome| {
-            outcome_to_feed_result(&outcome, &request.previous_items, request.observed_at_millis)
-        });
-    CrawlerWorkerEvent {
-        ticket: request.ticket,
-        request_id: request.request_id,
-        result,
     }
 }
 

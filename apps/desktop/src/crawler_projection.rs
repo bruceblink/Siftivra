@@ -27,6 +27,15 @@ pub(crate) fn project_batches_to_feed(
         items.append(&mut source_items);
     }
 
+    project_items_to_feed(items, scope_name, context)
+}
+
+/// Combines already validated source items into one atomic Feed snapshot.
+pub(crate) fn project_items_to_feed(
+    items: Vec<FeedItem>,
+    scope_name: &str,
+    context: &str,
+) -> Result<Vec<FeedItem>, String> {
     let mut ids = BTreeSet::new();
     if items.iter().any(|item| !ids.insert(item.id.clone())) {
         return Err(format!("{context} produced duplicate article IDs"));
