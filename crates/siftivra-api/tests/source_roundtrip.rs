@@ -6,6 +6,9 @@ use siftivra_api::{
 };
 use siftivra_contract::{SourceStatus, ValidationError};
 
+#[path = "source_roundtrip/since_wire.rs"]
+mod since_wire;
+
 fn latest_batch_body() -> Vec<u8> {
     serde_json::to_vec(&json!({
         "data": [{

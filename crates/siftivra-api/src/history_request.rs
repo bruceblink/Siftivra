@@ -9,7 +9,7 @@ use std::fmt;
 
 use siftivra_contract::{
     ARCHIVE_EVENT_PAGE_LIMIT, ArticleEventRequest, ArticleSearchRequest,
-    MAX_ARTICLE_SEARCH_SOURCE_ID_LENGTH, normalize_history_since,
+    MAX_ARTICLE_SEARCH_SOURCE_ID_LENGTH, history_since_wire_value,
 };
 
 use super::protocol::{ARTICLE_SEARCH_PATH, EVENTS_PATH, HttpRequest, RequestId};
@@ -77,13 +77,21 @@ pub fn build_article_search_request(
         url.push_str(&percent_encode(source_id));
     }
     if let Some(since) = request.since.as_ref() {
-        let since = normalize_history_since(since)
-            .and_then(|value| value.as_number().map(ToString::to_string))
-            .ok_or(HistoryRequestError::InvalidSince)?;
+        let since = history_since_wire_value(since).ok_or(HistoryRequestError::InvalidSince)?;
+        let since = wire_since_parameter(since).ok_or(HistoryRequestError::InvalidSince)?;
         url.push_str("&since=");
         url.push_str(&percent_encode(&since));
     }
     Ok(HttpRequest::get(request_id, url))
+}
+
+/// Converts a validated wire value to the text accepted by a GET query.
+pub(crate) fn wire_since_parameter(value: serde_json::Value) -> Option<String> {
+    match value {
+        serde_json::Value::String(value) => Some(value),
+        serde_json::Value::Number(value) => Some(value.to_string()),
+        _ => None,
+    }
 }
 
 /// Builds a read-only registered-event page request.

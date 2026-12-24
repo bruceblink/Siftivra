@@ -9,9 +9,9 @@ use std::error::Error;
 use std::fmt;
 
 use serde_json::{Map, Value};
-use siftivra_contract::{SourceBatchRequest, SourceItemsRequest, normalize_history_since};
+use siftivra_contract::{SourceBatchRequest, SourceItemsRequest, history_since_wire_value};
 
-use crate::history_request::{normalize_base_url, percent_encode};
+use crate::history_request::{normalize_base_url, percent_encode, wire_since_parameter};
 use crate::protocol::{BATCH_PATH, HttpRequest, RequestId, SOURCES_PATH};
 
 const MAX_SOURCE_SELECTOR_LENGTH: usize = 160;
@@ -63,7 +63,7 @@ pub fn build_source_items_request(
     let source_id = normalize_source_id(&request.expected_source_id)?;
     validate_limit(request.limit)?;
     let limit = request.effective_limit();
-    let since = normalize_since(request.since.as_ref())?;
+    let since = encode_since(request.since.as_ref())?;
 
     let mut query = Vec::new();
     if request.latest {
@@ -73,7 +73,8 @@ pub fn build_source_items_request(
         query.push(format!("limit={limit}"));
     }
     if let Some(since) = since {
-        query.push(format!("since={}", percent_encode(&since.to_string())));
+        let since = wire_since_parameter(since).ok_or(SourceRequestError::InvalidSince)?;
+        query.push(format!("since={}", percent_encode(&since)));
     }
     let mut url = format!(
         "{base_url}{SOURCES_PATH}/{}/items",
@@ -102,7 +103,7 @@ pub fn build_source_batch_request(
     }
     validate_limit(request.limit)?;
     let limit = request.effective_limit();
-    let since = normalize_since(request.since.as_ref())?;
+    let since = encode_since(request.since.as_ref())?;
 
     let mut payload = Map::new();
     if !source_ids.is_empty() {
@@ -127,7 +128,7 @@ pub fn build_source_batch_request(
         payload.insert("limit".to_owned(), Value::from(limit));
     }
     if let Some(since) = since {
-        payload.insert("since".to_owned(), Value::from(since));
+        payload.insert("since".to_owned(), since);
     }
     if request.latest {
         payload.insert("latest".to_owned(), Value::Bool(true));
@@ -200,13 +201,9 @@ fn validate_limit(limit: Option<usize>) -> Result<(), SourceRequestError> {
     Ok(())
 }
 
-fn normalize_since(since: Option<&Value>) -> Result<Option<u64>, SourceRequestError> {
+fn encode_since(since: Option<&Value>) -> Result<Option<Value>, SourceRequestError> {
     since
-        .map(|value| {
-            normalize_history_since(value)
-                .and_then(|value| value.as_u64())
-                .ok_or(SourceRequestError::InvalidSince)
-        })
+        .map(|value| history_since_wire_value(value).ok_or(SourceRequestError::InvalidSince))
         .transpose()
 }
 

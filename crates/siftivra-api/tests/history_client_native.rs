@@ -95,6 +95,50 @@ fn native_history_client_hides_query_and_response_body_on_non_success() {
 }
 
 #[test]
+fn native_history_client_encodes_early_since_and_accepts_millisecond_echo() {
+    let since_ms = 31_536_000_000_u64;
+    let body = serde_json::json!({
+        "data": {
+            "status": "unavailable",
+            "searchMode": "unavailable",
+            "query": "rust",
+            "items": []
+        },
+        "meta": {
+            "generatedAt": since_ms,
+            "itemCount": 0,
+            "since": since_ms,
+            "limit": 20
+        },
+        "errors": []
+    });
+    let fixture = HttpFixture::start(
+        200,
+        serde_json::to_vec(&body).expect("search response JSON"),
+        Duration::ZERO,
+    );
+    let base_url = fixture.url.strip_suffix("/fixture").expect("fixture path");
+    let mut client = HistoryClient::new(base_url, UreqTransport::new()).unwrap();
+    let request = ArticleSearchRequest {
+        query: "rust".into(),
+        source_id: None,
+        since: Some(serde_json::json!("1971-01-01")),
+        limit: 20,
+    };
+
+    let decoded = client
+        .search(RequestId::new(205), &request)
+        .expect("canonical millisecond echo is valid");
+    assert!(decoded.data.items.is_empty());
+    fixture.wait_until_accepted();
+    let captured = String::from_utf8(fixture.join()).expect("request is valid HTTP text");
+    assert_eq!(
+        captured.lines().next().expect("HTTP request line"),
+        "GET /api/v1/articles/search?q=rust&limit=20&since=1971-01-01T00%3A00%3A00.000Z HTTP/1.1"
+    );
+}
+
+#[test]
 fn native_history_client_rejects_a_row_outside_source_and_since_filters() {
     let since_ms = 1_781_956_800_000_u64;
     let body = serde_json::json!({

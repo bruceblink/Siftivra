@@ -10,7 +10,7 @@ use time::{Date, Month, OffsetDateTime, PrimitiveDateTime, Time, UtcOffset, form
 
 use crate::history::MAX_ARTICLE_MILLISECONDS;
 
-const SECONDS_THRESHOLD: f64 = 100_000_000_000.0;
+const SINCE_UNITS_THRESHOLD: u64 = 100_000_000_000;
 /// Converts a caller or wire `since` value to a UTC millisecond JSON number.
 ///
 /// Numeric values below `1e11` are interpreted as seconds. Numeric strings
@@ -24,6 +24,32 @@ pub fn normalize_history_since(value: &Value) -> Option<Value> {
         _ => return None,
     }?;
     Some(Value::Number(serde_json::Number::from(milliseconds)))
+}
+
+/// Encodes a canonical timestamp so LatestNews does not reinterpret early
+/// millisecond values as seconds.
+///
+/// The service parses numeric inputs below `1e11` as seconds. It therefore
+/// receives UTC RFC3339 text for those dates. Values at and above the boundary
+/// remain integer milliseconds. Response echoes continue to use integer ms.
+pub fn history_since_wire_value(value: &Value) -> Option<Value> {
+    let normalized = normalize_history_since(value)?;
+    let milliseconds = normalized.as_u64()?;
+    if milliseconds >= SINCE_UNITS_THRESHOLD {
+        return Some(normalized);
+    }
+    let timestamp =
+        OffsetDateTime::from_unix_timestamp_nanos(i128::from(milliseconds) * 1_000_000).ok()?;
+    Some(Value::String(format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
+        timestamp.year(),
+        timestamp.month() as u8,
+        timestamp.day(),
+        timestamp.hour(),
+        timestamp.minute(),
+        timestamp.second(),
+        timestamp.millisecond(),
+    )))
 }
 
 fn normalize_string(value: &str) -> Option<u64> {
@@ -60,7 +86,7 @@ fn normalize_numeric(value: f64) -> Option<u64> {
     if !value.is_finite() {
         return None;
     }
-    let milliseconds = if value < SECONDS_THRESHOLD {
+    let milliseconds = if value < SINCE_UNITS_THRESHOLD as f64 {
         value * 1000.0
     } else {
         value
@@ -69,7 +95,8 @@ fn normalize_numeric(value: f64) -> Option<u64> {
         return None;
     }
     let milliseconds = milliseconds.trunc();
-    (milliseconds <= MAX_ARTICLE_MILLISECONDS as f64).then_some(milliseconds as u64)
+    (milliseconds >= 1.0 && milliseconds <= MAX_ARTICLE_MILLISECONDS as f64)
+        .then_some(milliseconds as u64)
 }
 
 fn parse_date(value: &str) -> Option<u64> {
@@ -388,6 +415,52 @@ mod tests {
             number(&serde_json::json!("1780000000000")),
             1_780_000_000_000
         );
+    }
+
+    #[test]
+    fn rejects_positive_seconds_that_truncate_to_zero_milliseconds() {
+        for value in [serde_json::json!(0.0001), serde_json::json!("0.0001")] {
+            assert_eq!(normalize_history_since(&value), None, "{value:?}");
+        }
+    }
+
+    #[test]
+    fn encodes_early_milliseconds_as_utc_dates_and_keeps_modern_milliseconds_numeric() {
+        for (input, expected) in [
+            (
+                serde_json::json!("1970-01-01T00:00:00.001Z"),
+                serde_json::json!("1970-01-01T00:00:00.001Z"),
+            ),
+            (
+                serde_json::json!("1971-01-01"),
+                serde_json::json!("1971-01-01T00:00:00.000Z"),
+            ),
+            (
+                serde_json::json!("1973-03-03T09:46:39.999Z"),
+                serde_json::json!("1973-03-03T09:46:39.999Z"),
+            ),
+            (
+                serde_json::json!("1973-03-03T09:46:40.000Z"),
+                serde_json::json!(100_000_000_000_u64),
+            ),
+            (
+                serde_json::json!("2023-11-14T00:00:00+08:00"),
+                serde_json::json!(1_699_891_200_000_u64),
+            ),
+        ] {
+            assert_eq!(
+                history_since_wire_value(&input),
+                Some(expected.clone()),
+                "{input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn old_wire_timestamp_encoding_rejects_zero_millisecond_values() {
+        for input in [serde_json::json!(0.0001), serde_json::json!("0.0001")] {
+            assert_eq!(history_since_wire_value(&input), None, "{input:?}");
+        }
     }
 
     #[test]

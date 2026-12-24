@@ -86,6 +86,63 @@ fn search_builder_normalizes_second_since_to_milliseconds() {
 }
 
 #[test]
+fn history_search_builder_preserves_old_timestamp_units_on_the_wire() {
+    for (since, expected_wire) in [
+        (
+            serde_json::json!("1970-01-01T00:00:00.001Z"),
+            "1970-01-01T00%3A00%3A00.001Z",
+        ),
+        (
+            serde_json::json!("1971-01-01"),
+            "1971-01-01T00%3A00%3A00.000Z",
+        ),
+        (
+            serde_json::json!("1973-03-03T09:46:39.999Z"),
+            "1973-03-03T09%3A46%3A39.999Z",
+        ),
+        (
+            serde_json::json!("1973-03-03T09:46:40.000Z"),
+            "100000000000",
+        ),
+        (
+            serde_json::json!("2023-11-14T00:00:00+08:00"),
+            "1699891200000",
+        ),
+    ] {
+        let request = ArticleSearchRequest {
+            query: "rust".into(),
+            source_id: None,
+            since: Some(since),
+            limit: 20,
+        };
+        let built =
+            build_article_search_request(RequestId::new(20), "https://news.example.test", &request)
+                .expect("valid since value");
+        assert!(
+            built.url.ends_with(&format!("since={expected_wire}")),
+            "{}",
+            built.url
+        );
+    }
+}
+
+#[test]
+fn history_search_rejects_seconds_that_truncate_to_zero_milliseconds() {
+    for since in [serde_json::json!(0.0001), serde_json::json!("0.0001")] {
+        let request = ArticleSearchRequest {
+            query: "rust".into(),
+            source_id: None,
+            since: Some(since),
+            limit: 20,
+        };
+        assert_eq!(
+            build_article_search_request(RequestId::new(21), "https://news.example.test", &request,),
+            Err(HistoryRequestError::InvalidSince)
+        );
+    }
+}
+
+#[test]
 fn search_builder_matches_service_source_query_limit() {
     let mut request = search_request();
     request.source_id = Some("  rss  ".into());

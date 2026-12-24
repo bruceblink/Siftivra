@@ -29,6 +29,79 @@ fn source_items_builder_encodes_path_and_query_deterministically() {
 }
 
 #[test]
+fn source_items_builder_preserves_old_since_units_on_the_wire() {
+    let request = SourceItemsRequest {
+        expected_source_id: "rss".into(),
+        since: Some(serde_json::json!("1971-01-01")),
+        limit: None,
+        latest: false,
+    };
+    let built =
+        build_source_items_request(RequestId::new(31), "https://news.example.test", &request)
+            .expect("valid old since value");
+    assert!(built.url.ends_with("since=1971-01-01T00%3A00%3A00.000Z"));
+}
+
+#[test]
+fn source_batch_builder_preserves_old_since_units_and_modern_numeric_values() {
+    let request = SourceBatchRequest {
+        source_ids: vec!["rss".into()],
+        columns: Vec::new(),
+        types: Vec::new(),
+        since: Some(serde_json::json!("1970-01-01T00:00:00.001Z")),
+        limit: None,
+        latest: false,
+    };
+    let built =
+        build_source_batch_request(RequestId::new(32), "https://news.example.test", &request)
+            .expect("valid old since value");
+    let body: serde_json::Value = serde_json::from_slice(&built.body).expect("JSON body");
+    assert_eq!(body["since"], serde_json::json!("1970-01-01T00:00:00.001Z"));
+
+    let modern_request = SourceBatchRequest {
+        since: Some(serde_json::json!("2023-11-14T00:00:00+08:00")),
+        ..request
+    };
+    let modern = build_source_batch_request(
+        RequestId::new(33),
+        "https://news.example.test",
+        &modern_request,
+    )
+    .expect("valid modern since value");
+    let body: serde_json::Value = serde_json::from_slice(&modern.body).expect("JSON body");
+    assert_eq!(body["since"], serde_json::json!(1_699_891_200_000_u64));
+}
+
+#[test]
+fn source_builders_reject_seconds_that_truncate_to_zero_milliseconds() {
+    for since in [serde_json::json!(0.0001), serde_json::json!("0.0001")] {
+        let items = SourceItemsRequest {
+            expected_source_id: "rss".into(),
+            since: Some(since.clone()),
+            limit: None,
+            latest: false,
+        };
+        assert_eq!(
+            build_source_items_request(RequestId::new(34), "https://news.example.test", &items),
+            Err(SourceRequestError::InvalidSince)
+        );
+
+        let batch = SourceBatchRequest {
+            source_ids: vec!["rss".into()],
+            columns: Vec::new(),
+            types: Vec::new(),
+            since: Some(since),
+            limit: None,
+            latest: false,
+        };
+        assert_eq!(
+            build_source_batch_request(RequestId::new(35), "https://news.example.test", &batch),
+            Err(SourceRequestError::InvalidSince)
+        );
+    }
+}
+
+#[test]
 fn source_items_builder_omits_optional_query_values() {
     let request = SourceItemsRequest {
         expected_source_id: "rss".into(),
