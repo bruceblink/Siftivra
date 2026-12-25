@@ -1,6 +1,6 @@
 # Siftivra 主线开发计划与产品设计
 
-> 2026-12-25 重设计候选：维护者允许重新设计 Siftivra，而非为旧实现强制兼容。新产品定位、架构与阶段候选见 [VNext 产品定位、参考架构和开发路线](05-vnext-product-and-architecture.md)。VNext 设计 PR 验收前，本文件的原有 S0–S6 状态作为已验收历史与现行运行边界保留；不得据此删除旧目录、迁移真实数据或改变 LatestNews 服务。
+> 2026-12-25 VNext 重设计：维护者允许重新设计 Siftivra，而非为旧实现强制兼容。新产品定位、架构与阶段路线见 [VNext 产品定位、参考架构和开发路线](05-vnext-product-and-architecture.md)。VNext V0 设计与独立契约已经验收，见 [V0 验收与领域身份 ADR](06-vnext-v0-acceptance-and-identity-adr.md)。下一步为 V1 合成 Feed 切片；本文件原有 S0–S6 仍记录旧运行时历史及现行边界，不是 VNext 验收凭证。不得据此删除旧目录、迁移真实数据或改变 LatestNews 服务。
 
 ## 1. 使用范围与术语
 

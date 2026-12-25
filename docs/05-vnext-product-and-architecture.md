@@ -1,6 +1,6 @@
 # Siftivra VNext 产品定位、参考架构和开发路线
 
-状态：候选设计，2026-12-25。维护者同意从最佳实践重新设计 Siftivra，并批准使用版本化 URL 阅读身份、不自动迁移历史记录。设计与原型验收分开。现有 main、用户数据、LatestNews 服务与所有旧客户端不删除、不停机、不实施自动迁移。本设计不等于任何新阶段通过。
+状态：2026-12-25 V0 设计与独立契约已验收。其余阶段未验收。维护者同意从最佳实践重新设计 Siftivra，并批准使用版本化 URL 阅读身份、不自动迁移历史记录。设计与原型验收分开。现有 main、用户数据、LatestNews 服务与所有旧客户端不删除、不停机、不实施自动迁移。本设计本身不等于阶段通过；V0 依据独立验收记录收口。其余阶段须分别验收。
 
 基线：Siftivra `baae8f677df0e1febb773101526529368cee720d`；既有三方研究固定 LatestNews `de296df70c427be159539793e03f533a9208a96a`、Sip `fda4f525e05f3e1b7f56208b54a994ee07e8ea49`。详见 [产品继承矩阵](latestnews-product-parity.md) 和 [Sip 研究](sip-source-research.md)。原阶段、源码和验收记录保留作对照，不直接作为新实现的通过凭证。
 
@@ -65,4 +65,4 @@
 - V4 跨平台与信息增强：Windows/Linux；iOS/Android 宿主逐一验证；Web 仅在 Rune 和服务边界成立时做。可选 Source Registry、独立采集、全文提取、事件线索和解释性排序，在真实需求与授权已确认后逐项做。
 - V5 发行：针对被承诺的平台完成签名、安装、更新、故障恢复、许可/隐私与可访问性；定义数据迁移或保持并行，不自行弃用旧系统。
 
-下一项独立工作：V0 URL 身份与阅读状态纯 Rust/SQLite 证据，验证新命名空间和保守 URL 归一化；在设计 PR 验收后再激活 V1。新数据库、UI 与后端连接均不在本设计 PR 中启用。
+V0 设计与独立契约验收已通过，详见 [VNext V0 验收与领域身份 ADR](06-vnext-v0-acceptance-and-identity-adr.md)。下一项独立工作为 V1 合成 Feed fixture → typed DTO/adapter → application/domain 切片。新数据库、Rune UI 与真实后端连接仍不启用，分别按后续阶段验收。
