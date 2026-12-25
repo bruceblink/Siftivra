@@ -10,9 +10,7 @@ use siftivra_crawler::{
 use siftivra_crawler_transport::{CrawlerGet, CrawlerRequestId, TransportError};
 
 use super::*;
-use crate::crawler_worker::tests::{
-    join_worker_for_test, reap_unreaped_for_test, unreaped_task_snapshot,
-};
+use crate::crawler_worker::tests::join_worker_for_test;
 use crate::state::on_quit_request_with_reason;
 
 const WORKER_WAIT: Duration = Duration::from_secs(2);
@@ -426,14 +424,23 @@ fn session_end_before_first_poll_is_nonblocking_and_reopen_uses_a_new_task() {
         QuitResponse::Quit
     );
     assert!(state.crawler_worker.is_none());
-    assert_eq!(unreaped_task_snapshot(), vec![(first_task, false)]);
+    assert_eq!(
+        state.crawler_supervisor.unreaped_task_snapshot(),
+        vec![(first_task, false)]
+    );
     release
         .send(())
         .expect("release mock GET after nonblocking quit");
-    assert_eq!(reap_unreaped_for_test(), Some((first_task, true)));
+    assert_eq!(
+        state.crawler_supervisor.reap_unreaped_for_test(),
+        Some((first_task, true))
+    );
 
     let (getter, _) = MockGet::immediate(response(SYNTHETIC_RSS));
-    let mut reopened = State::default();
+    let mut reopened = State {
+        crawler_supervisor: state.crawler_supervisor.clone(),
+        ..State::default()
+    };
     crawler_opt_in_fixture_scene_with_getter(&mut reopened, getter);
     let second_task = reopened
         .crawler_worker

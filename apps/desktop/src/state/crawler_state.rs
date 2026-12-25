@@ -1,6 +1,4 @@
 use std::sync::Arc;
-use std::sync::mpsc::Receiver;
-use std::thread::JoinHandle;
 
 #[cfg(test)]
 use siftivra_crawler_transport::CrawlerRuntime;
@@ -9,7 +7,7 @@ use crate::crawler_batch::{
     CrawlerBatchError, CrawlerEndpointRequest, CrawlerRefreshScope, CrawlerRequestSpec,
     MAX_ENDPOINTS_PER_REFRESH,
 };
-use crate::crawler_worker::{CrawlerWorker, CrawlerWorkerEvent, TaskId, WorkerTerminal};
+use crate::crawler_worker::{CrawlerJoin, CrawlerWorker, CrawlerWorkerEvent};
 use crate::feed::{ALL_SOURCES, FeedStatus, SourceOption, source_options_for_items};
 use crate::remote_feed_result::RemoteFeedResult;
 
@@ -214,7 +212,10 @@ impl State {
             return;
         }
         if self.crawler_worker.is_none() {
-            match CrawlerWorker::spawn(Arc::clone(&self.remote_waker)) {
+            match CrawlerWorker::spawn(
+                Arc::clone(&self.remote_waker),
+                self.crawler_supervisor.clone(),
+            ) {
                 Ok(worker) => self.crawler_worker = Some(worker),
                 Err(error) => {
                     self.crawler_refresh.settle(ticket);
@@ -478,9 +479,7 @@ impl State {
         }
     }
 
-    pub(crate) fn take_crawler_worker_join(
-        &mut self,
-    ) -> Option<(TaskId, usize, Receiver<WorkerTerminal>, JoinHandle<()>)> {
+    pub(crate) fn take_crawler_worker_join(&mut self) -> Option<CrawlerJoin> {
         self.crawler_worker.take().map(CrawlerWorker::into_join)
     }
 

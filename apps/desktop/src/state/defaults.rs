@@ -11,6 +11,7 @@ impl Default for State {
             refresh: RefreshGate::default(),
             crawler_refresh: RefreshGate::default(),
             crawler_worker: None,
+            crawler_supervisor: CrawlerSupervisor::default(),
             crawler_controls: Vec::new(),
             crawler_previous_status: None,
             crawler_select_first: false,

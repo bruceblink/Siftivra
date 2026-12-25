@@ -36,9 +36,16 @@ pub(crate) fn on_quit_cleanup(state: &mut State, cleanup: QuitCleanup, _tx: &mut
     if spawned.is_err()
         && let Some(work) = take_cleanup_work(&work)
     {
-        let task_id = work.crawler.as_ref().map(|crawler| crawler.0);
-        if let Some((task_id, slot, _, join)) = work.crawler {
-            store_unreaped(
+        let task_id = work.crawler.as_ref().map(|crawler| crawler.task_id);
+        if let Some(CrawlerJoin {
+            task_id,
+            slot,
+            supervisor,
+            join,
+            ..
+        }) = work.crawler
+        {
+            supervisor.store_unreaped(
                 slot,
                 task_id,
                 join,
@@ -65,8 +72,15 @@ pub(crate) fn transfer_session_end_worker(state: &mut State) {
     state.prepare_crawler_quit();
     let watches = state.take_persistence_join_watches();
     let _ = wait_for_joins(&watches, Instant::now());
-    if let Some((task_id, supervisor_slot, _terminal, join)) = state.take_crawler_worker_join() {
-        store_unreaped(
+    if let Some(CrawlerJoin {
+        task_id,
+        slot: supervisor_slot,
+        supervisor,
+        join,
+        ..
+    }) = state.take_crawler_worker_join()
+    {
+        supervisor.store_unreaped(
             supervisor_slot,
             task_id,
             join,
@@ -87,8 +101,8 @@ fn wait_and_join(work: CleanupWork) {
         cleanup,
         observer,
     } = work;
-    if let Some((task_id, supervisor_slot, terminal, join)) = crawler {
-        join_crawler_at_deadline(task_id, supervisor_slot, terminal, join, deadline, observer);
+    if let Some(crawler) = crawler {
+        join_crawler_at_deadline(crawler, deadline, observer);
     }
     if !wait_for_joins(&persistence, deadline) {
         eprintln!("application persistence cleanup incomplete; inspect worker join results");
@@ -97,16 +111,20 @@ fn wait_and_join(work: CleanupWork) {
 }
 
 pub(super) fn join_crawler_at_deadline(
-    task_id: TaskId,
-    supervisor_slot: usize,
-    terminal: Receiver<WorkerTerminal>,
-    join: JoinHandle<()>,
+    crawler: CrawlerJoin,
     deadline: Instant,
     observer: Option<SyncSender<CleanupReport>>,
 ) {
+    let CrawlerJoin {
+        task_id,
+        slot: supervisor_slot,
+        supervisor,
+        terminal,
+        join,
+    } = crawler;
     match terminal.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
         Err(RecvTimeoutError::Timeout) => {
-            report_crawler_timeout(task_id, supervisor_slot, join, observer);
+            report_crawler_timeout(&supervisor, task_id, supervisor_slot, join, observer);
             return;
         }
         Ok(terminal) => {
@@ -127,7 +145,7 @@ pub(super) fn join_crawler_at_deadline(
     while !join.is_finished() {
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
-            report_crawler_timeout(task_id, supervisor_slot, join, observer);
+            report_crawler_timeout(&supervisor, task_id, supervisor_slot, join, observer);
             return;
         }
         thread::sleep(remaining.min(Duration::from_millis(2)));
@@ -138,7 +156,7 @@ pub(super) fn join_crawler_at_deadline(
     } else {
         eprintln!("crawler worker reaped task_id={} result=panic", task_id.0);
     }
-    release_supervisor_slot(supervisor_slot, task_id);
+    supervisor.release(supervisor_slot, task_id);
     notify_cleanup_observer(
         observer,
         CleanupReport {
@@ -151,12 +169,13 @@ pub(super) fn join_crawler_at_deadline(
 }
 
 fn report_crawler_timeout(
+    supervisor: &CrawlerSupervisor,
     task_id: TaskId,
     slot: usize,
     join: JoinHandle<()>,
     observer: Option<SyncSender<CleanupReport>>,
 ) {
-    store_unreaped(slot, task_id, join, "interactive quit deadline expired");
+    supervisor.store_unreaped(slot, task_id, join, "interactive quit deadline expired");
     notify_cleanup_observer(
         observer,
         CleanupReport {
