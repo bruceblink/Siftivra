@@ -8,3 +8,4 @@ pub mod feed;
 pub mod reading;
 pub mod refresh;
 pub mod virtual_feed;
+pub mod vnext;
