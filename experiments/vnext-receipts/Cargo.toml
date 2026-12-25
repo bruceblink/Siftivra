@@ -1,0 +1,16 @@
+[workspace]
+resolver = "3"
+
+[package]
+name = "siftivra-vnext-receipts-probe"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100.1"
+license = "AGPL-3.0-only"
+publish = false
+
+[dev-dependencies]
+siftivra-core = { path = "../../crates/siftivra-core" }
+rusqlite = { version = "=0.44.0", features = ["bundled"] }
+uuid = "=1.23.3"
+tempfile = "=3.27.0"
