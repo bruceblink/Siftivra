@@ -2,9 +2,9 @@ name: Core quality
 on:
   push:
     branches: [main]
-    paths: ["Cargo.*", "rust-toolchain.toml", "crates/**", ".github/workflows/core.yml"]
+    paths: ["Cargo.*", "rust-toolchain.toml", "crates/**", "experiments/vnext-identity/test_identity_sqlite.py", ".github/workflows/core.yml"]
   pull_request:
-    paths: ["Cargo.*", "rust-toolchain.toml", "crates/**", ".github/workflows/core.yml"]
+    paths: ["Cargo.*", "rust-toolchain.toml", "crates/**", "experiments/vnext-identity/test_identity_sqlite.py", ".github/workflows/core.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -25,3 +25,5 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+      - name: Probe VNext SQLite identity namespace
+        run: python3 experiments/vnext-identity/test_identity_sqlite.py -q
