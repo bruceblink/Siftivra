@@ -2,9 +2,9 @@ name: Core quality
 on:
   push:
     branches: [main]
-    paths: ["Cargo.*", "rust-toolchain.toml", "crates/**", "experiments/vnext-identity/test_identity_sqlite.py", ".github/workflows/core.yml"]
+    paths: ["Cargo.*", "rust-toolchain.toml", "crates/**", "experiments/vnext-identity/test_identity_sqlite.py", "experiments/vnext-receipts/Cargo.toml", "experiments/vnext-receipts/Cargo.lock", "experiments/vnext-receipts/src/**", ".github/workflows/core.yml"]
   pull_request:
-    paths: ["Cargo.*", "rust-toolchain.toml", "crates/**", "experiments/vnext-identity/test_identity_sqlite.py", ".github/workflows/core.yml"]
+    paths: ["Cargo.*", "rust-toolchain.toml", "crates/**", "experiments/vnext-identity/test_identity_sqlite.py", "experiments/vnext-receipts/Cargo.toml", "experiments/vnext-receipts/Cargo.lock", "experiments/vnext-receipts/src/**", ".github/workflows/core.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -27,3 +27,8 @@ jobs:
       - run: cargo test --workspace --locked
       - name: Probe VNext SQLite identity namespace
         run: python3 experiments/vnext-identity/test_identity_sqlite.py -q
+      - name: Probe VNext SQLite transactional receipts
+        run: |
+          cargo fmt --manifest-path experiments/vnext-receipts/Cargo.toml -- --check
+          cargo clippy --manifest-path experiments/vnext-receipts/Cargo.toml --all-targets --locked -- -D warnings
+          cargo test --manifest-path experiments/vnext-receipts/Cargo.toml --locked
