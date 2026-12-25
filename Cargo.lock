@@ -800,6 +800,10 @@ dependencies = [
 [[package]]
 name = "siftivra-core"
 version = "0.1.0"
+dependencies = [
+ "sha2",
+ "url",
+]
 
 [[package]]
 name = "siftivra-crawler"
