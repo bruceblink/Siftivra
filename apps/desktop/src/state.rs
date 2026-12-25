@@ -17,7 +17,7 @@ use siftivra_core::virtual_feed::ScrollAnchor;
 use crate::crawler_all_sources::load_all_crawler_fixture_items;
 use crate::crawler_catalog::{CrawlerSourceSummary, reviewed_sources};
 use crate::crawler_fixture::load_mixed_language_fixture_items;
-use crate::crawler_worker::{CrawlerRequestControl, CrawlerWorker};
+use crate::crawler_worker::{CrawlerRequestControl, CrawlerSupervisor, CrawlerWorker};
 use crate::design_system::Appearance;
 use crate::feed::{
     ALL_SOURCES, DEFAULT_HISTORY_QUERY, FeedStatus, HistorySearchResult, SourceCatalog,
@@ -214,6 +214,7 @@ pub(crate) struct State {
     pub(crate) refresh: RefreshGate,
     pub(crate) crawler_refresh: RefreshGate,
     pub(crate) crawler_worker: Option<CrawlerWorker>,
+    pub(crate) crawler_supervisor: CrawlerSupervisor,
     pub(crate) crawler_controls: Vec<CrawlerRequestControl>,
     pub(crate) crawler_previous_status: Option<FeedStatus>,
     pub(crate) crawler_select_first: bool,

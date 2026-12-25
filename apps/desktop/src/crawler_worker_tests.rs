@@ -58,7 +58,8 @@ fn headless_runtime(state: State, cleanup_budget: Duration) -> rune::Runtime<Sta
 #[test]
 fn worker_stops_before_first_command_and_reports_a_joined_terminal() {
     let waker = Arc::new(Mutex::new(None));
-    let worker = CrawlerWorker::spawn(waker).expect("worker should start");
+    let worker = CrawlerWorker::spawn(waker, super::CrawlerSupervisor::default())
+        .expect("worker should start");
     let task_id = worker.task_id();
     worker.request_stop();
 
@@ -69,9 +70,26 @@ fn worker_stops_before_first_command_and_reports_a_joined_terminal() {
 }
 
 #[test]
+fn shared_worker_capacity_rejects_third_until_join_without_affecting_other_fixtures() {
+    let supervisor = super::CrawlerSupervisor::default();
+    let waker = Arc::new(Mutex::new(None));
+    let first = CrawlerWorker::spawn(Arc::clone(&waker), supervisor.clone()).unwrap();
+    let second = CrawlerWorker::spawn(Arc::clone(&waker), supervisor.clone()).unwrap();
+    assert!(CrawlerWorker::spawn(Arc::clone(&waker), supervisor.clone()).is_err());
+    let independent =
+        CrawlerWorker::spawn(Arc::clone(&waker), super::CrawlerSupervisor::default()).unwrap();
+    assert!(join_worker_for_test(independent, WORKER_WAIT).unwrap().1);
+    assert!(join_worker_for_test(first, WORKER_WAIT).unwrap().1);
+    let replacement = CrawlerWorker::spawn(waker, supervisor).unwrap();
+    assert!(join_worker_for_test(replacement, WORKER_WAIT).unwrap().1);
+    assert!(join_worker_for_test(second, WORKER_WAIT).unwrap().1);
+}
+
+#[test]
 fn terminal_message_does_not_prove_the_crawler_thread_has_joined() {
     let task_id = super::next_task_id().expect("allocate test task");
-    let slot = super::reserve_supervisor_slot(task_id).expect("reserve test task");
+    let supervisor = super::CrawlerSupervisor::default();
+    let slot = supervisor.reserve(task_id).expect("reserve test task");
     let (terminal_tx, terminal_rx) = mpsc::sync_channel(1);
     let (release_tx, release_rx) = mpsc::channel();
     let join = std::thread::spawn(move || {
@@ -85,10 +103,13 @@ fn terminal_message_does_not_prove_the_crawler_thread_has_joined() {
     });
     let (observer_tx, observer_rx) = mpsc::sync_channel(1);
     super::cleanup::join_crawler_at_deadline(
-        task_id,
-        slot,
-        terminal_rx,
-        join,
+        super::CrawlerJoin {
+            task_id,
+            slot,
+            supervisor: supervisor.clone(),
+            terminal: terminal_rx,
+            join,
+        },
         Instant::now() + Duration::from_millis(20),
         Some(observer_tx),
     );
@@ -97,15 +118,16 @@ fn terminal_message_does_not_prove_the_crawler_thread_has_joined() {
     assert!(!report.reaped);
     assert!(report.timed_out);
     assert!(!report.succeeded);
-    assert_eq!(unreaped_task_snapshot(), vec![(task_id, false)]);
+    assert_eq!(supervisor.unreaped_task_snapshot(), vec![(task_id, false)]);
     release_tx.send(()).unwrap();
-    assert_eq!(reap_unreaped_for_test(), Some((task_id, true)));
+    assert_eq!(supervisor.reap_unreaped_for_test(), Some((task_id, true)));
 }
 
 #[test]
 fn crawler_panic_is_joined_without_reporting_success() {
     let task_id = super::next_task_id().unwrap();
-    let slot = super::reserve_supervisor_slot(task_id).unwrap();
+    let supervisor = super::CrawlerSupervisor::default();
+    let slot = supervisor.reserve(task_id).unwrap();
     let (terminal_tx, terminal_rx) = mpsc::sync_channel(1);
     let join = std::thread::spawn(move || {
         drop(terminal_tx);
@@ -113,10 +135,13 @@ fn crawler_panic_is_joined_without_reporting_success() {
     });
     let (observer_tx, observer_rx) = mpsc::sync_channel(1);
     super::cleanup::join_crawler_at_deadline(
-        task_id,
-        slot,
-        terminal_rx,
-        join,
+        super::CrawlerJoin {
+            task_id,
+            slot,
+            supervisor: supervisor.clone(),
+            terminal: terminal_rx,
+            join,
+        },
         Instant::now() + WORKER_WAIT,
         Some(observer_tx),
     );
@@ -126,48 +151,20 @@ fn crawler_panic_is_joined_without_reporting_success() {
     assert!(!report.succeeded);
 }
 
-pub(crate) fn unreaped_task_snapshot() -> Vec<(crate::crawler_worker::TaskId, bool)> {
-    super::lock_supervisor()
-        .iter()
-        .filter_map(|entry| match entry {
-            super::SupervisorEntry::Unreaped(task) => Some((task.task_id, false)),
-            super::SupervisorEntry::Vacant
-            | super::SupervisorEntry::Active(_)
-            | super::SupervisorEntry::Joined { .. } => None,
-        })
-        .collect()
-}
-
-pub(crate) fn reap_unreaped_for_test() -> Option<(crate::crawler_worker::TaskId, bool)> {
-    let deadline = Instant::now() + WORKER_WAIT;
-    loop {
-        let mut supervisor = super::lock_supervisor();
-        if let Some(slot) = supervisor
-            .iter()
-            .position(|entry| matches!(entry, super::SupervisorEntry::Joined { .. }))
-        {
-            let entry = std::mem::replace(&mut supervisor[slot], super::SupervisorEntry::Vacant);
-            if let super::SupervisorEntry::Joined { task_id, succeeded } = entry {
-                return Some((task_id, succeeded));
-            }
-            unreachable!("joined supervisor slot changed under lock");
-        }
-        drop(supervisor);
-        if Instant::now() >= deadline {
-            return None;
-        }
-        std::thread::yield_now();
-    }
-}
-
 pub(crate) fn join_worker_for_test(
     worker: CrawlerWorker,
     timeout: Duration,
 ) -> Result<(super::TaskId, bool), &'static str> {
-    let (task_id, slot, terminal, join) = worker.into_join();
+    let super::CrawlerJoin {
+        task_id,
+        slot,
+        supervisor,
+        terminal,
+        join,
+    } = worker.into_join();
     let terminal_result = terminal.recv_timeout(timeout);
     let join_result = join.join();
-    super::release_supervisor_slot(slot, task_id);
+    supervisor.release(slot, task_id);
     match terminal_result {
         Ok(_) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
             Ok((task_id, join_result.is_ok()))
@@ -213,6 +210,7 @@ fn rune_headless_quit_cleanup_timeout_reports_unreaped_without_waiting_for_the_g
     });
     let mut state = State::default();
     crawler_opt_in_fixture_scene_with_getter(&mut state, getter);
+    let supervisor = state.crawler_supervisor.clone();
     let task_id = state
         .crawler_worker
         .as_ref()
@@ -233,7 +231,7 @@ fn rune_headless_quit_cleanup_timeout_reports_unreaped_without_waiting_for_the_g
     assert_eq!(report.task_id, task_id);
     assert!(!report.reaped);
     assert!(report.timed_out);
-    assert_eq!(unreaped_task_snapshot(), vec![(task_id, false)]);
+    assert_eq!(supervisor.unreaped_task_snapshot(), vec![(task_id, false)]);
     runtime.frame(0.1);
     assert_eq!(runtime.quit_cleanup_status(), QuitCleanupStatus::Completed);
     assert!(runtime.window_closed());
@@ -241,5 +239,5 @@ fn rune_headless_quit_cleanup_timeout_reports_unreaped_without_waiting_for_the_g
     release_tx
         .send(())
         .expect("release GET after app cleanup completes");
-    assert_eq!(reap_unreaped_for_test(), Some((task_id, true)));
+    assert_eq!(supervisor.reap_unreaped_for_test(), Some((task_id, true)));
 }
