@@ -132,8 +132,17 @@ fn main() {
             view,
         )
     };
-    rune::App::new(spec)
-        .on_quit_request_with_reason(on_quit_request_with_reason)
+    let app = rune::App::new(spec);
+    #[cfg(feature = "native-perf")]
+    let app = match State::native_performance_state() {
+        Ok(Some(state)) => app.with_state(state),
+        Ok(None) => app,
+        Err(error) => {
+            eprintln!("S3 native fixture could not be loaded: {error}");
+            std::process::exit(2);
+        }
+    };
+    app.on_quit_request_with_reason(on_quit_request_with_reason)
         .on_close(on_window_close)
         .on_quit_cleanup(std::time::Duration::from_secs(2), on_quit_cleanup)
         .run();

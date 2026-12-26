@@ -9,6 +9,10 @@ rust-version = "1.100.1"
 license = "AGPL-3.0-only"
 publish = false
 
+[features]
+# Enables the isolated, explicitly requested local S3 loaded-feed scene.
+native-perf = []
+
 [dependencies]
 siftivra-api = { path = "../../crates/siftivra-api" }
 siftivra-crawler = { path = "../../crates/siftivra-crawler" }

@@ -15,6 +15,9 @@ use super::{RemotePayload, RemoteTransportControl, State, Workspace};
 
 mod node;
 
+#[cfg(any(test, feature = "native-perf"))]
+mod s3_fixture;
+
 #[cfg(test)]
 mod early_failure_tests;
 #[cfg(test)]

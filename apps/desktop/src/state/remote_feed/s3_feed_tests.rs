@@ -1,131 +1,17 @@
 //! Local, post-normalization Feed snapshots for software performance probes.
 //! These tests never start a transport or use the latest-items API limits.
 
-use std::collections::BTreeSet;
 use std::fs::File;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 use rune::{Env, Runtime};
 use serde_json::Value;
-use siftivra_api::RemoteNodeIdentity;
 use siftivra_core::feed::FeedItem;
 
-use crate::feed::source_catalog::{CatalogSource, SourceCatalog};
-use crate::feed::{ALL_SOURCES, FeedStatus, safe_external_url};
-use crate::remote_feed_result::RemoteFeedResult;
-use crate::state::node_remote::NodeFeed;
+use super::s3_fixture::{Fixture, apply_fixture, parse_fixture};
+use crate::feed::ALL_SOURCES;
 use crate::state::{State, filtered_items_for_state};
-
-const ENDPOINT: &str = "https://example.test";
-
-struct Fixture {
-    catalog: SourceCatalog,
-    items: Vec<FeedItem>,
-}
-
-fn field<'a>(value: &'a Value, name: &str) -> Result<&'a str, String> {
-    value
-        .get(name)
-        .and_then(Value::as_str)
-        .filter(|s| !s.trim().is_empty() && s.trim() == *s)
-        .ok_or_else(|| format!("missing or invalid {name}"))
-}
-
-fn timestamp(value: &Value, name: &str) -> Result<String, String> {
-    let text = field(value, name)?;
-    if !text.contains('T')
-        || siftivra_contract::normalize_history_since(&Value::from(text)).is_none()
-    {
-        return Err(format!("invalid RFC3339 {name}"));
-    }
-    Ok(text.to_owned())
-}
-
-fn parse_fixture(value: &Value) -> Result<Fixture, String> {
-    if value.get("version").and_then(Value::as_u64) != Some(1) {
-        return Err("unsupported fixture version".into());
-    }
-    timestamp(value, "generated_at")?;
-    let sources = value
-        .get("sources")
-        .and_then(Value::as_array)
-        .ok_or("missing sources")?;
-    let articles = value
-        .get("articles")
-        .and_then(Value::as_array)
-        .ok_or("missing articles")?;
-    let mut source_ids = BTreeSet::new();
-    let mut catalog = SourceCatalog {
-        sources: Vec::with_capacity(sources.len()),
-        columns: vec![],
-    };
-    for source in sources {
-        let id = field(source, "id")?;
-        if !source_ids.insert(id.to_owned()) {
-            return Err(format!("duplicate source {id}"));
-        }
-        catalog.sources.push(CatalogSource {
-            id: id.to_owned(),
-            name: field(source, "name")?.to_owned(),
-            title: None,
-            disabled: false,
-            column: None,
-            column_name: None,
-            source_type: "synthetic".into(),
-        });
-    }
-    let mut ids = BTreeSet::new();
-    let mut urls = BTreeSet::new();
-    let mut items = Vec::with_capacity(articles.len());
-    for article in articles {
-        let id = field(article, "id")?;
-        let source = field(article, "source_id")?;
-        let url = field(article, "url")?;
-        if !source_ids.contains(source)
-            || !ids.insert(id.to_owned())
-            || !urls.insert(url.to_owned())
-        {
-            return Err(format!("unknown source or duplicate article {id}"));
-        }
-        if !url.starts_with("https://example.test/") || safe_external_url(url).is_none() {
-            return Err(format!("non-synthetic article URL for {id}"));
-        }
-        items.push(FeedItem::new(
-            id,
-            field(article, "title")?,
-            url,
-            timestamp(article, "published_at")?,
-            source,
-        ));
-    }
-    if catalog.sources.is_empty() || items.is_empty() {
-        return Err("empty fixture".into());
-    }
-    Ok(Fixture { catalog, items })
-}
-
-/// Enter the same completed-snapshot application path used by the desktop.
-/// The synthetic NodeFeed is constructed in memory and never requests an endpoint.
-fn apply_fixture(fixture: Fixture) -> State {
-    let mut state = State::default();
-    state.remote_base_url.text = ENDPOINT.into();
-    let node = RemoteNodeIdentity::new(ENDPOINT, "s3-synthetic").unwrap();
-    let source = state.selected_source.clone();
-    let range = state.feed_time_range;
-    state.apply_node_feed(
-        ENDPOINT.into(),
-        source,
-        range,
-        Ok(NodeFeed {
-            node,
-            catalog: Some(fixture.catalog),
-            result: RemoteFeedResult::Complete(fixture.items),
-        }),
-    );
-    assert_eq!(state.status, FeedStatus::RemoteRefreshed);
-    state
-}
 
 fn check_render(
     state: State,
@@ -276,6 +162,51 @@ fn s3_synthetic_feed_rejects_invalid_local_data() {
     }
 }
 
+#[cfg(feature = "native-perf")]
+#[test]
+fn native_fixture_requires_the_full_s3_workload() {
+    let fixture = parse_fixture(&small_fixture()).unwrap();
+    assert!(super::s3_fixture::validate_native_size(&fixture).is_err());
+}
+
+#[cfg(feature = "native-perf")]
+#[test]
+fn native_fixture_accepts_only_regular_files() {
+    let directory = std::env::temp_dir().join(format!("siftivra-s3-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&directory).unwrap();
+    let file = directory.join("fixture.json");
+    std::fs::write(&file, "{}").unwrap();
+    assert!(super::s3_fixture::open_native_fixture(&file).is_ok());
+    assert!(super::s3_fixture::open_native_fixture(&directory).is_err());
+    assert!(super::s3_fixture::open_native_fixture(&directory.join("missing")).is_err());
+    #[cfg(unix)]
+    {
+        let link = directory.join("link");
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        assert!(super::s3_fixture::open_native_fixture(&link).is_err());
+        let fifo = directory.join("fifo");
+        assert!(
+            std::process::Command::new("mkfifo")
+                .arg(&fifo)
+                .status()
+                .unwrap()
+                .success()
+        );
+        assert!(super::s3_fixture::open_native_fixture(&fifo).is_err());
+        assert!(super::s3_fixture::open_native_fixture(Path::new("/dev/null")).is_err());
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[cfg(feature = "native-perf")]
+#[test]
+fn native_fixture_status_identifies_loaded_synthetic_data() {
+    let mut state = apply_fixture(parse_fixture(&small_fixture()).unwrap());
+    assert_eq!(state.status, crate::feed::FeedStatus::RemoteRefreshed);
+    state.status = crate::feed::FeedStatus::SyntheticLoaded;
+    assert_eq!(state.status.label(), "Synthetic loaded Feed");
+}
+
 #[test]
 #[ignore = "requires SIFTIVRA_S3_FEED_FIXTURE pointing to a generated local JSON file"]
 fn s3_synthetic_feed_external() {
@@ -284,6 +215,8 @@ fn s3_synthetic_feed_external() {
     let value: Value = serde_json::from_reader(File::open(Path::new(&path)).expect("open fixture"))
         .expect("read fixture JSON");
     let fixture = parse_fixture(&value).expect("validate fixture");
+    #[cfg(feature = "native-perf")]
+    super::s3_fixture::validate_native_size(&fixture).expect("validate native workload");
     assert_eq!(fixture.catalog.sources.len(), 30);
     assert!(matches!(fixture.items.len(), 3000 | 10000));
     let count = fixture.items.len();

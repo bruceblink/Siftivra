@@ -246,6 +246,8 @@ pub(crate) enum FeedStatus {
     #[default]
     Idle,
     Refreshed,
+    #[cfg(feature = "native-perf")]
+    SyntheticLoaded,
     Stale,
     Error(String),
     CrawlerLoading,
@@ -283,6 +285,8 @@ impl FeedStatus {
         match self {
             Self::Idle => "Offline fixture · no server connected".to_owned(),
             Self::Refreshed => "Local fixture refreshed.".to_owned(),
+            #[cfg(feature = "native-perf")]
+            Self::SyntheticLoaded => "Synthetic loaded Feed".to_owned(),
             Self::Stale => "Stale cache · refresh recommended".to_owned(),
             Self::Error(error) => format!("Fixture error: {error}"),
             Self::CrawlerLoading => "Collecting approved synthetic source…".to_owned(),
