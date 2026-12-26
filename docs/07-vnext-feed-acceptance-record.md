@@ -121,6 +121,36 @@ cargo test --manifest-path apps/desktop/Cargo.toml --locked --offline
 
 这些结果来自本地测试响应。取消不会中断已经阻塞的传输。任务所有者等待传输完成或达到传输超时，测试通过控制传输的阻塞和释放验证回收。原生窗口关闭回调和真实服务联调仍待验证。账户字段仅用于本地范围划分。V1 整体验收尚未完成。
 
+## 临时构建的 macOS 原生窗口验证
+
+基于 Siftivra `972ef3f4ac6e2bb16b5dd0c6feb7bd0e1d11e125` 的临时导出，树为 `6eda8f8cb4383d7b34ccb705cecd10a93b31da33`。使用 Rust 1.100.1、macOS 27.2.1 ARM64。临时桌面锁文件 SHA-256 为 `5f240616c906c2fed800abbc30940d7027420c4145d400ba2d18d6ea07d52095`。Rune 和 Rune Kit Core 固定为 `080b6271e3f0d3e15b2d7c0a718265217a6a8084`，Rune Components 和契约固定为 `bc7a5291bcbfc8a2a7564adae6aaf68c41b417f2`。在临时桌面工作区执行下列检查。
+
+```sh
+cargo check --locked --offline --bin vnext_probe
+cargo build --locked --offline --bin vnext_probe
+cargo clippy --locked --offline --bin vnext_probe -- -D warnings
+```
+
+原生窗口首轮二进制 SHA-256 为 `ec265f1ebb8659a4f48307e14babbf2df8269981a25dfee4ddaa8b3ebc104168`。点击 Connect 后显示 Research、Systems 和禁用的 Archive。点击 Refresh 前没有发起批量请求。刷新后显示 4 篇文章、5 条来源观测。打开 Shared release notes 可查看 research-1 和 systems-1。搜索 engineering 后仅显示 Systems engineering brief，原选择清除。选择 Last hour 并刷新后显示 3 篇。选择 Systems 并刷新后显示 2 篇，来源目录保留。恢复全部来源和时间后显示 4 篇。部分失败保留同范围的 4 篇并显示 Retained(Partial)。有效空结果清空列表并保留目录。Cmd+Q 后窗口退出。
+
+另一次原生测试在节点请求阻塞时执行 Cmd+W。窗口显示 Connecting，关闭后释放节点请求。日志只有 `node_enter id=3` 和 `node_released id=3`，没有目录或批量请求。生命周期日志记录 `cleanup_begin_closed` 和 `worker_join Reaped`。该结果覆盖受控阻塞传输和窗口关闭路径。
+
+首轮窗口检查发现探针标题区域高度和位置偏差。修正后原生二进制 SHA-256 为 `2bb47e11dd87be0111a744721add4e048a93a3693b9f19e0167bab55fb960ce2`，构建和严格 Clippy 检查通过。1280×800 原生窗口显示贯穿窗口的标题栏，将系统共享控件与三个区域的标题分开。切换浅色后，4 篇文章及详情中的两个来源标识仍可见。
+
+修正后的原生窗口启动时显示连接提示，Refresh 在连接前禁用。连接期间两个操作均禁用。连接成功后显示来源目录和选择来源后刷新提示。受控部分失败保留 4 篇及已选详情，提示保留旧文章并可刷新重试。有效空结果保留目录，清空列表和详情，提示更改筛选或刷新。再次在节点请求阻塞时关闭窗口，日志记录 `window_closed`、`cleanup_begin_closed`、`worker_join Reaped`。传输日志仅含节点进入和释放，没有目录或批量请求。系统运行应用列表中已无两个候选进程。
+
+离屏脚本另在 1280×800 深色和 960×640 浅色下检查完整详情，两个场景均无渲染警告。标题栏起点为 y=0、高度为 36，三个区域从 y=36 开始，Siftivra、Feed 和 Article 标题的 y=63、基线为 86。离屏结果仅用于核对几何位置，原生关闭结果来自上述真实窗口。
+
+紧凑布局修正后的二进制 SHA-256 为 `aa71952014502b085c833dbb4d9fbcbea262a02cfca5db8c947e203dce901b16`。构建和严格 Clippy 通过。960×640 浅色离屏检查显示 Archive 与 Unavailable 各自完整显示，Dark 主题操作文字位于按钮内，三个标题仍为 y=63、基线为 86，渲染警告为空。1280×800 与 960×640 离屏场景均无渲染警告。最终候选在 1280×800 原生窗口连接后显示目录，Archive 在无障碍树中保留完整名称和禁用状态。刷新后显示 4 篇文章，Shared release notes 详情包含两个来源标识。切换浅色后文章和来源标识仍可见，Cmd+Q 后系统运行应用列表中已无候选进程。960×640 仅完成离屏检查。
+
+```sh
+# 在临时桌面工作区，使用测试脚本和临时输出路径
+cargo run --locked --offline --bin vnext_probe -- --size 1280x800 --scale 1 --at <seconds> --script <input.json> --snap <output.png> --tree <output.json>
+cargo run --locked --offline --bin vnext_probe -- --size 960x640 --scale 1 --at <seconds> --script <input.json> --snap <output.png> --tree <output.json>
+```
+
+产品验收按用户完成的任务检查。启动时应让用户知道当前离线，并能找到连接入口。连接后应显示所选来源和时间范围，便于判断列表为何变化。刷新失败时应说明原因并保留同范围文章，有效空结果应明确显示无文章。来源目录应保留，用户可以切换来源。详情应显示合并文章的来源与各自的文章标识。标题栏与内容区的高度、边距和对齐也需在真实窗口核对。首轮结果覆盖上述交互路径，正式界面仍需验证提示文字和布局。
+
 ## 后续验收
 
-V1 整体仍待验收。VNext Rune Feed 与详情、关闭窗口取消、无阻塞界面输入输出、完整 LP-T01/02 矩阵及低频显式只读联调尚未完成。Siftivra 的 Rune 固定版本为 `32ca207`。RoamSend 实验使用 Rune `080b627` 和 Rune Components `bc7a529`。Rune Components 的 `0.1.0` 尚未发布。进入 VNext Rune 接入前需统一两个产品的依赖版本，并验证各自构建。其他平台原生验收仍待完成。
+V1 整体仍待验收。临时探针已验证合成 Feed、详情、显式操作和受控关闭。正式产品的 Rune Feed 接入、窗口生命周期和无阻塞输入输出仍须验收。完整 LP-T01/02 矩阵及低频显式只读联调尚未完成。Siftivra 的正式 Rune 固定版本为 `32ca207`。RoamSend 实验使用 Rune `080b627` 和 Rune Components `bc7a529`。Rune Components 的 `0.1.0` 尚未发布。正式接入仍需统一产品依赖并验证各自构建。其他平台原生验收仍待完成。
