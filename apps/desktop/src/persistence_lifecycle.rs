@@ -3,8 +3,10 @@
 //! A slot is reserved before starting each worker. A timed-out worker keeps its
 //! slot and join owner until it actually exits. UI polling never joins a thread.
 
+#[cfg(not(test))]
+use std::sync::LazyLock;
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -15,7 +17,17 @@ const REAPED: u8 = 2;
 const PANICKED: u8 = 3;
 
 static NEXT_TASK: AtomicU64 = AtomicU64::new(1);
-static SLOTS: Mutex<[Option<Slot>; MAX_WORKERS]> = Mutex::new([const { None }; MAX_WORKERS]);
+type Slots = Mutex<[Option<Slot>; MAX_WORKERS]>;
+
+#[cfg(not(test))]
+static SLOTS: LazyLock<Arc<Slots>> =
+    LazyLock::new(|| Arc::new(Mutex::new([const { None }; MAX_WORKERS])));
+
+// Each test thread owns its capacity. Join coordinators retain that same owner.
+#[cfg(test)]
+thread_local! {
+    static SLOTS: Arc<Slots> = Arc::new(Mutex::new([const { None }; MAX_WORKERS]));
+}
 
 struct Slot {
     id: u64,
@@ -23,6 +35,7 @@ struct Slot {
 }
 
 pub(crate) struct WorkerJoin {
+    slots: Arc<Slots>,
     slot: usize,
     id: u64,
     state: Arc<AtomicU8>,
@@ -35,8 +48,15 @@ pub(crate) struct JoinWatch {
     state: Arc<AtomicU8>,
 }
 
-fn lock_slots() -> std::sync::MutexGuard<'static, [Option<Slot>; MAX_WORKERS]> {
-    SLOTS.lock().unwrap_or_else(PoisonError::into_inner)
+fn slot_owner() -> Arc<Slots> {
+    #[cfg(test)]
+    return SLOTS.with(Arc::clone);
+    #[cfg(not(test))]
+    Arc::clone(&SLOTS)
+}
+
+fn lock_slots(slots: &Slots) -> MutexGuard<'_, [Option<Slot>; MAX_WORKERS]> {
+    slots.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl WorkerJoin {
@@ -48,7 +68,8 @@ impl WorkerJoin {
         let id = NEXT_TASK
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
             .map_err(|_| "persistence task ID exhausted".to_owned())?;
-        let mut slots = lock_slots();
+        let owner = slot_owner();
+        let mut slots = lock_slots(&owner);
         let slot = slots
             .iter()
             .position(Option::is_none)
@@ -61,7 +82,9 @@ impl WorkerJoin {
             id,
             join: Some(join),
         });
+        drop(slots);
         Ok(Self {
+            slots: owner,
             slot,
             id,
             state: Arc::new(AtomicU8::new(RUNNING)),
@@ -71,7 +94,7 @@ impl WorkerJoin {
 
     /// Starts a non-UI join when the worker has exited or shutdown requests it.
     fn start_join(&self) {
-        let mut slots = lock_slots();
+        let mut slots = lock_slots(&self.slots);
         let Some(slot) = slots[self.slot].as_mut().filter(|slot| slot.id == self.id) else {
             return;
         };
@@ -83,6 +106,7 @@ impl WorkerJoin {
         let notify = Arc::clone(&self.notify);
         let index = self.slot;
         let id = self.id;
+        let owner = Arc::clone(&self.slots);
         let started = thread::Builder::new()
             .name(format!("siftivra-reap-{id}"))
             .spawn(move || {
@@ -97,7 +121,7 @@ impl WorkerJoin {
                     PANICKED
                 };
                 eprintln!("persistence worker joined task_id={id} result={result}");
-                let mut slots = lock_slots();
+                let mut slots = lock_slots(&owner);
                 if slots[index].as_ref().is_some_and(|slot| slot.id == id) {
                     slots[index] = None;
                 }

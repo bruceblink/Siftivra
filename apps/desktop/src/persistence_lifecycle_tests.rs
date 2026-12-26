@@ -16,6 +16,51 @@ use crate::state::{
 };
 
 #[test]
+fn test_owners_have_independent_capacity_and_reap_their_slots() {
+    let mut workers = Vec::new();
+    let mut releases = Vec::new();
+    for _ in 0..8 {
+        let (release, blocked) = mpsc::channel::<()>();
+        workers.push(
+            WorkerJoin::spawn("test-capacity", Arc::new(|| {}), move || {
+                let _ = blocked.recv();
+            })
+            .unwrap(),
+        );
+        releases.push(release);
+    }
+    assert!(matches!(
+        WorkerJoin::spawn("test-over-capacity", Arc::new(|| {}), || {}),
+        Err(error) if error.contains("capacity is full")
+    ));
+    std::thread::spawn(|| {
+        let worker = WorkerJoin::spawn("test-other-owner", Arc::new(|| {}), || {}).unwrap();
+        let watch = worker.watch();
+        drop(worker);
+        assert!(wait_for_joins(
+            &[watch],
+            Instant::now() + Duration::from_secs(2)
+        ));
+    })
+    .join()
+    .unwrap();
+    let watches = workers.iter().map(WorkerJoin::watch).collect::<Vec<_>>();
+    drop(releases);
+    drop(workers);
+    assert!(wait_for_joins(
+        &watches,
+        Instant::now() + Duration::from_secs(2)
+    ));
+    let worker = WorkerJoin::spawn("test-reuse", Arc::new(|| {}), || {}).unwrap();
+    let watch = worker.watch();
+    drop(worker);
+    assert!(wait_for_joins(
+        &[watch],
+        Instant::now() + Duration::from_secs(2)
+    ));
+}
+
+#[test]
 #[cfg(unix)]
 fn timed_out_worker_remains_owned_until_its_resource_is_released_and_joined() {
     let (resource, mut peer) = UnixStream::pair().unwrap();
