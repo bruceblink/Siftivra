@@ -2,7 +2,7 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
+use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -14,6 +14,7 @@ use super::connection::{ConnectionError, FeedConnection};
 use super::history_wire::{HistoryFailure, HistoryRead, PreparedHistory};
 use crate::{DEFAULT_REQUEST_TIMEOUT, RedirectFreeTransport, RequestId};
 
+mod admission;
 mod history;
 mod operation;
 mod retry;
@@ -67,6 +68,8 @@ pub enum ReadError {
     Closed,
     Busy,
     WorkerStopped,
+    /// The original operation deadline has elapsed before admission.
+    DeadlineElapsed,
     /// The service requested a delay, or the bounded delay table is full.
     RetryAfter(Duration),
 }
@@ -176,39 +179,6 @@ impl ReadClient {
             connection: Box::new(connection),
             ticket,
         })
-    }
-
-    fn submit(
-        &self,
-        endpoint: Option<&str>,
-        make: impl FnOnce(RequestId) -> Command,
-    ) -> Result<RequestId, ReadError> {
-        let mut state = lock(&self.mailbox);
-        let sender = state.commands.as_ref().ok_or(ReadError::Closed)?;
-        if state.stopped {
-            return Err(ReadError::WorkerStopped);
-        }
-        if let Some(delay) =
-            endpoint.and_then(|endpoint| state.retry.remaining(endpoint, Instant::now()))
-        {
-            return Err(ReadError::RetryAfter(delay));
-        }
-        let id = RequestId::new(next_id().ok_or(ReadError::IdExhausted)?);
-        let deadline = Instant::now()
-            .checked_add(state.timeout)
-            .ok_or(ReadError::TimeoutOverflow)?;
-        match sender.try_send(QueuedCommand {
-            command: make(id),
-            deadline,
-        }) {
-            Ok(()) => {
-                state.active = Some(id);
-                state.result = None;
-                Ok(id)
-            }
-            Err(TrySendError::Full(_)) => Err(ReadError::Busy),
-            Err(TrySendError::Disconnected(_)) => Err(ReadError::WorkerStopped),
-        }
     }
 
     /// Returns the remaining wait for this normalized endpoint. A full delay

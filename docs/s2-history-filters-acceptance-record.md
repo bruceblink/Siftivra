@@ -85,6 +85,61 @@ rm "$parity_fixture"
 
 正式窗口接入、原生交互、历史结果持久化和自动连续加载空页仍待验收。完整 LP-T03 和 S2 尚未通过。
 
+## 后续候选的事件空页连续读取
+
+本节基于 Siftivra `316e36b0a3e5f6d94ee36aff686e08310fb71a01`。验证环境为 macOS 27.2.1 ARM64、Rust 1.100.1。范围为历史事件读取会话和已有读取任务，使用本地合成数据。桌面目录与批准的 `c789316` 一致，两份锁文件保持原样。
+
+用户打开事件、继续分页或重新加载时，会话逐页接受经过验证的结果。页面未增加可见文章时，继续使用已接受的原始游标。无效行和重复文章不会产生新的可见文章。读到新文章或到达末页时停止。单次操作最多连续接受 5 个空页。到达上限且还有游标时，状态为 `Continue`，用户可再次操作。单个事件最多保留 100 页。
+
+同一次操作的请求共用读取任务的截止时间。失败、取消、超时或切换范围后，未接受的页面不能推进游标。重试从最后接受的游标继续。事件成员可能在分页期间变化，结果不保证固定快照。重新加载失败时保留已有页面和身份变化提示。
+
+桌面视觉测试 53/53 和 UI 令牌检查通过。固定 LatestNews 来源对照在禁止网络的环境中运行，20/20 个向量符合上游预期，Siftivra 19/20 个结果一致。另一项按既有约定保留未知错误码。19 个来源选择场景中 11 个有效、8 个无效。
+
+本地 HTTP 测试 10/10 通过。测试覆盖 5 个空页后停止、重复行、失败和取消后的原游标重试、切换范围后的迟到响应、共享截止时间，以及分页期间事件成员变化。读取任务定向测试 19/19 通过，API 严格 Clippy 通过。
+
+```sh
+cargo test --locked --offline -p siftivra-api --test history_session_native -- --nocapture
+cargo test --locked --offline -p siftivra-api --lib vnext_feed::worker -- --nocapture
+cargo clippy --locked --offline -p siftivra-api --all-targets -- -D warnings
+```
+
+| 文件 | SHA-256 |
+| --- | --- |
+| `crates/siftivra-api/src/vnext_feed/history.rs` | `00bbf09d271b25c7e3e25e5c1fd07151ced9252cd6674a899e98f38f94bfcf26` |
+| `crates/siftivra-api/src/vnext_feed/history/event.rs` | `ac6a07e3d50d1a48ba6c06dd0a677cb8b6f7351f8f7c0c8201b42991a9c95117` |
+| `crates/siftivra-api/src/vnext_feed/worker.rs` | `52d798fdecf8209df0086b3d834e4551fe2581f6a1601d64167bf7dde6e7e497` |
+| `crates/siftivra-api/src/vnext_feed/worker/admission.rs` | `ca8cccdb759134e2b3580dcffcbab61f3a8a2728136fcfd43a1d0e11af538ab0` |
+| `crates/siftivra-api/src/vnext_feed/worker/history.rs` | `10b2cb16559e21a58d9273c6d6acf9d07b6f1a8d352ee98ada975d68a9c0c1e4` |
+| `crates/siftivra-api/tests/history_session_native.rs` | `3409f256cdce8fceb01a7d910273d53537e07e7088aee4d37c125a16a2eb4666` |
+| `crates/siftivra-api/tests/history_session_native/empty_pages.rs` | `f5900610308e9c8b68dae1a6006f8efa2a3435e22fa4c7553f211123bc7d6d8c` |
+| `crates/siftivra-api/tests/history_session_native/server.rs` | `ac07e5eb4214f0a22e6505cd65f210a85e840ba252d217b1a69dc8560e924d03` |
+| `Cargo.lock` | `f499ef9a202953ae7f79f397c805c1b48ef477abe9612d652948d518ae50669b` |
+| `apps/desktop/Cargo.lock` | `9cc7633abf1eef62f9db97c2a9471d18a4ab578e568032c5b2662e26addd834e` |
+
+工作区 625 项、桌面 498 项测试通过。固定来源 Rust 对照在禁止网络的环境中单独运行，1/1 通过。工作区和桌面的格式、严格 Clippy、构建及差异检查通过。桌面目录与 `c789316` 一致。修改文件的 UTF-8、LF 和 Rust 文件行数检查通过。
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+cargo build --workspace --locked --offline
+cargo test --workspace --locked --offline --quiet
+cargo fmt --manifest-path apps/desktop/Cargo.toml --all -- --check
+cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked --offline -- -D warnings
+cargo build --manifest-path apps/desktop/Cargo.toml --locked --offline
+cargo test --manifest-path apps/desktop/Cargo.toml --locked --offline --quiet
+git diff --exit-code c78931632f6d710d731b67bce1cc636b288240c1 -- apps/desktop
+git diff --check
+```
+
+```sh
+parity_fixture=$(mktemp /tmp/siftivra-event-parity.XXXXXX)
+/usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' "$(command -v node)" scripts/check_source_batch_parity.mjs "$latestnews_checkout" --selection-fixtures "$parity_fixture"
+SIFTIVRA_PINNED_BATCH_SELECTOR_FIXTURES="$parity_fixture" /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' "$(command -v cargo)" test --locked --offline -p siftivra-api --test pinned_batch_selector_oracle -- --ignored
+rm "$parity_fixture"
+```
+
+正式窗口接入、原生交互、历史结果持久化及完整 LP-T03 和 S2 验收仍待完成。
+
 ## 历史候选的未完成范围
 
 其他平台未验证。此记录仅证明本切片通过。LP-T03 和 S2 整体仍未完成验收。

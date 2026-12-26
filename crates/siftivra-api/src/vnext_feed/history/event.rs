@@ -1,18 +1,22 @@
 //! Explicit registered-event pages with a bounded in-memory list.
 
 use std::collections::HashMap;
+use std::time::Instant;
 
 use siftivra_contract::{ArticleEventIdentity, ArticleEventRequest};
 use siftivra_core::archive::{PageError, Request, Session};
 
 use super::{
-    EventIdentity, HistoryArticle, HistoryEventPage, HistoryEventStatus, HistoryFailure,
-    HistoryInput, HistoryRead, HistorySession, HistorySessionError, Pending,
+    EventIdentity, HistoryAdmissionError, HistoryArticle, HistoryEventPage, HistoryEventStatus,
+    HistoryFailure, HistoryInput, HistoryRead, HistorySession, HistorySessionError, Pending,
+    ReadError,
 };
 use crate::RequestId;
 
 /// Maximum pages retained for one open event. Reload starts a new list.
 pub const MAX_EVENT_PAGES: usize = 100;
+/// Maximum consecutive pages without new visible articles per user action.
+pub const MAX_EMPTY_EVENT_PAGES: usize = 5;
 
 pub(super) struct EventView {
     id: String,
@@ -54,7 +58,11 @@ impl EventView {
         Some((request, wire))
     }
 
-    fn apply(&mut self, request: &Request, result: HistoryEventPage) -> Result<(), HistoryFailure> {
+    fn apply(
+        &mut self,
+        request: &Request,
+        result: HistoryEventPage,
+    ) -> Result<usize, HistoryFailure> {
         let mut articles = HashMap::new();
         for article in result.articles {
             articles
@@ -86,7 +94,7 @@ impl EventView {
         }
         self.pages += 1;
         self.dropped = self.dropped.saturating_add(result.dropped_item_count);
-        Ok(())
+        Ok(self.session.visible_keys().len() - previous)
     }
 
     fn has_next(&self) -> bool {
@@ -101,6 +109,8 @@ impl EventView {
 pub(super) struct EventAttempt {
     request: Request,
     replacement: Option<EventView>,
+    deadline: Instant,
+    empty_pages: usize,
 }
 
 impl EventAttempt {
@@ -132,7 +142,7 @@ impl HistorySession {
         self.start_event(Some(view))
     }
 
-    /// Loads exactly one more page. Empty visible pages may still have a cursor.
+    /// Continues from the last accepted cursor. Empty pages can be followed automatically.
     pub fn next_event_page(&mut self) -> Result<RequestId, HistorySessionError> {
         self.connected()?;
         if self.pending.is_some() {
@@ -164,7 +174,16 @@ impl HistorySession {
 
     fn start_event(
         &mut self,
+        replacement: Option<EventView>,
+    ) -> Result<RequestId, HistorySessionError> {
+        self.start_event_until(replacement, None, 0)
+    }
+
+    fn start_event_until(
+        &mut self,
         mut replacement: Option<EventView>,
+        deadline: Option<Instant>,
+        empty_pages: usize,
     ) -> Result<RequestId, HistorySessionError> {
         let connection = self
             .connection
@@ -175,18 +194,24 @@ impl HistorySession {
             .or(self.event.as_mut())
             .ok_or(HistorySessionError::NoEvent)?;
         let (request, wire) = view.request().ok_or(HistorySessionError::EventComplete)?;
-        let id = match self.client.history(connection, HistoryInput::Event(wire)) {
-            Ok(id) => id,
-            Err(error) => {
-                view.session.fail(&request);
-                return Err(HistorySessionError::Admission(error));
-            }
-        };
+        let (id, deadline) =
+            match self
+                .client
+                .history_with_deadline(connection, HistoryInput::Event(wire), deadline)
+            {
+                Ok(accepted) => accepted,
+                Err(error) => {
+                    view.session.fail(&request);
+                    return Err(HistorySessionError::Admission(error));
+                }
+            };
         self.pending = Some(Pending::Event(
             id,
             Box::new(EventAttempt {
                 request,
                 replacement,
+                deadline,
+                empty_pages,
             }),
         ));
         Ok(id)
@@ -213,17 +238,29 @@ impl HistorySession {
             }
         };
         match outcome {
-            Ok(()) => {
+            Ok(added) => {
                 if let Some(replacement) = attempt.replacement {
                     self.event = Some(replacement);
                 }
                 let view = self.event.as_ref().expect("accepted event view");
-                self.event_status = if view.pages >= MAX_EVENT_PAGES && !view.session.is_complete()
-                {
-                    HistoryEventStatus::Capacity
+                if !view.session.is_complete() && view.pages >= MAX_EVENT_PAGES {
+                    self.event_status = HistoryEventStatus::Capacity;
+                } else if added > 0 || !view.has_next() {
+                    self.event_status = HistoryEventStatus::Ready;
                 } else {
-                    HistoryEventStatus::Ready
-                };
+                    let empty_pages = attempt.empty_pages + 1;
+                    if empty_pages >= MAX_EMPTY_EVENT_PAGES {
+                        self.event_status = HistoryEventStatus::Continue;
+                    } else {
+                        self.event_status = HistoryEventStatus::Ready;
+                        if let Err(error) =
+                            self.start_event_until(None, Some(attempt.deadline), empty_pages)
+                        {
+                            self.event_status =
+                                HistoryEventStatus::Failed(continuation_failure(error));
+                        }
+                    }
+                }
             }
             Err(error) => {
                 // A failed first page for a different event cannot display the
@@ -303,5 +340,21 @@ impl HistorySession {
 
     pub fn event_dropped_item_count(&self) -> usize {
         self.visible_event().map_or(0, |view| view.dropped)
+    }
+}
+
+/// Maps a refused continuation to the same failure shown for a worker result.
+fn continuation_failure(error: HistorySessionError) -> HistoryFailure {
+    match error {
+        HistorySessionError::Admission(HistoryAdmissionError::Read(ReadError::DeadlineElapsed)) => {
+            HistoryFailure::Timeout
+        }
+        HistorySessionError::Admission(HistoryAdmissionError::Read(ReadError::RetryAfter(
+            delay,
+        ))) => HistoryFailure::RetryAfter(delay),
+        HistorySessionError::Admission(HistoryAdmissionError::Request(_)) => {
+            HistoryFailure::InvalidResponse
+        }
+        _ => HistoryFailure::Transport,
     }
 }

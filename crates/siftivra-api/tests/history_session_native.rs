@@ -14,6 +14,8 @@ use siftivra_api::vnext_feed::worker::{ReadError, ReadOutcome, ReadOwner, ReadRe
 use siftivra_api::{ArticleSearchRequest, UreqTransport};
 use siftivra_contract::ArticleSearchMode;
 
+#[path = "history_session_native/empty_pages.rs"]
+mod empty_pages;
 #[path = "history_session_native/server.rs"]
 mod server;
 use server::{Reply, Server};
@@ -82,7 +84,13 @@ fn connect(
 
 fn finish(session: &mut HistorySession, wakes: &Receiver<()>) {
     let deadline = Instant::now() + WAIT;
-    while !session.poll() {
+    loop {
+        while session.poll() {}
+        if session.event_status() != HistoryEventStatus::Loading
+            && session.search_status() != HistorySearchStatus::Loading
+        {
+            break;
+        }
         wakes
             .recv_timeout(deadline.saturating_duration_since(Instant::now()))
             .expect("history wake");
@@ -260,11 +268,7 @@ fn registered_event_retries_the_cursor_and_requires_reload_after_identity_change
         "event-canonical",
         REGISTERED,
     )));
-    session.next_event_page().unwrap();
-    finish(&mut session, &wakes);
-    assert_eq!(session.event_articles().len(), 1);
-    assert!(session.event_has_next());
-
+    // The automatic continuation encounters a nonadvancing cursor.
     server.reply(Reply::json(event_body(
         vec![],
         Some("row-03"),

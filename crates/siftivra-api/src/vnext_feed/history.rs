@@ -14,14 +14,14 @@ pub use super::history_wire::{
     HistoryAdmissionError, HistoryArticle, HistoryEventPage, HistoryFailure, HistoryRead,
     HistorySearchPage,
 };
-use super::worker::{ReadClient, ReadOutcome};
+use super::worker::{ReadClient, ReadError, ReadOutcome};
 use crate::RequestId;
 pub use crate::history_request::HistoryRequestError;
 
 mod event;
 
-pub use event::MAX_EVENT_PAGES;
 use event::{EventAttempt, EventView};
+pub use event::{MAX_EMPTY_EVENT_PAGES, MAX_EVENT_PAGES};
 
 /// The last settled search state, or the current explicit request.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -42,6 +42,8 @@ pub enum HistoryEventStatus {
     Ready,
     Failed(HistoryFailure),
     ReloadRequired,
+    /// Five empty pages were accepted. An explicit action can continue.
+    Continue,
     Capacity,
     Closed,
 }
@@ -115,7 +117,7 @@ impl Pending {
 }
 
 /// A host supplies one exclusive read client and a validated connection.
-/// Searches and event pages are requested only by explicit user actions.
+/// Search starts explicitly. An event action can advance through bounded empty pages.
 pub struct HistorySession {
     client: ReadClient,
     connection: Option<FeedConnection>,

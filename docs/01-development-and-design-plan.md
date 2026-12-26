@@ -96,6 +96,8 @@ History 的来源、时间和数量条件已通过[查询条件切片验收](s2-
 
 历史搜索和已登记事件的读取会话见[后续候选记录](s2-history-filters-acceptance-record.md#后续候选的历史读取会话)。该候选的正式窗口接入和完整 LP-T03 验收仍待完成。
 
+已登记事件的空页连续读取见[事件空页与游标验收记录](s2-history-filters-acceptance-record.md#后续候选的事件空页连续读取)。每次操作最多连续读取 5 个空页，达到上限后由用户继续。完整 LP-T03 和正式窗口验收仍待完成。
+
 本次局部证据见 [远端 Feed 刷新](s2-remote-feed-refresh-acceptance-record.md)、[多来源批次聚合](s2-multi-source-batch-acceptance-record.md) 和 [History 搜索模式](s2-history-search-mode-acceptance-record.md)。
 
 已发现空目录和全部禁用来源的处理见[空来源目录验收](s2-empty-source-directory-acceptance-record.md)。该切片通过，S2 整体验收仍未通过。
