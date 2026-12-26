@@ -50,11 +50,15 @@ pub(super) fn execute<T: RedirectFreeTransport>(
             };
             Some(ReadOutcome::Feed { ticket, result })
         }
+        Command::History { prepared, .. } => {
+            Some(ReadOutcome::History(prepared.execute(transport, id)))
+        }
     }
 }
 
 fn delayed_before_dispatch(command: Command, delay: Duration) -> ReadOutcome {
     match command {
+        Command::History { .. } => ReadOutcome::History(Err(HistoryFailure::RetryAfter(delay))),
         Command::Connect { .. } => ReadOutcome::Connected(Err(ConnectionError::RetryAfter(delay))),
         Command::Fetch { ticket, .. } => {
             let query = ticket.query();
@@ -75,6 +79,7 @@ fn delayed_before_dispatch(command: Command, delay: Duration) -> ReadOutcome {
 
 fn expired_before_dispatch(command: Command) -> ReadOutcome {
     match command {
+        Command::History { .. } => ReadOutcome::History(Err(HistoryFailure::Timeout)),
         Command::Connect { .. } => ReadOutcome::Connected(Err(ConnectionError::Timeout)),
         Command::Fetch { ticket, .. } => {
             let query = ticket.query();
@@ -96,6 +101,7 @@ fn expired_before_dispatch(command: Command) -> ReadOutcome {
 /// Return the original allocation for release after the mailbox lock.
 pub(super) fn expire_success(outcome: ReadOutcome) -> (ReadOutcome, Option<ReadOutcome>) {
     let timeout = match &outcome {
+        ReadOutcome::History(Ok(_)) => ReadOutcome::History(Err(HistoryFailure::Timeout)),
         ReadOutcome::Connected(Ok(_)) => ReadOutcome::Connected(Err(ConnectionError::Timeout)),
         ReadOutcome::Feed {
             ticket,

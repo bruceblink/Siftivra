@@ -29,6 +29,62 @@ cargo test --manifest-path apps/desktop/Cargo.toml --locked persisted_history_fi
 
 真实 macOS 窗口连接本地测试服务。输入 `rust`、`history-source`、`2025-01-01T00:00:00Z` 和 `31` 后，请求参数为 `q=rust&limit=31&source=history-source&since=1735689600000`。合法空结果和 LIKE 模式正常显示。窗口测试二进制 SHA-256 为 `db49a918fb19b25a79256f272de9a9ac1ee2398e7b5d9b65e61064df09fdd731`。
 
-## 未完成范围
+## 后续候选的历史读取会话
+
+本节基于 Siftivra `7eb84e92dbd0a6a094dcf80912d1d9e694e6213d`。验证环境为 macOS 27.2.1 ARM64、Rust 1.100.1。范围为历史读取会话和后台读取任务，使用本地合成数据。桌面目录与批准的 `c789316` 一致，两份锁文件保持原样。
+
+历史会话使用已有的读取任务，由独立的 `ReadOwner` 管理。应用最多使用两个读取任务所有者。会话按服务地址、节点、账户和配置隔离。请求 ID、取消状态和截止时间共同限制结果写回。搜索按归一化后的查询词、来源、时间和数量匹配。相同查询失败时保留已有结果并标记陈旧。其他查询失败时不显示旧结果。合法空结果清空旧列表，搜索模式保留 FTS 或 LIKE。
+
+事件入口只接受搜索结果中已验证的登记事件 ID。每页限 30 条。会话保留原始行数和游标，丢弃无效行后仍可继续分页。重复文章键只显示一次。事件别名或登记时间变化时，保留已有页面并要求重新加载第一页。重新加载成功后才能继续分页。每次操作只读取一页，单个事件最多保留 100 页。文章使用规范 URL 生成本地阅读身份。
+
+已有核心分页测试 7/7 通过。桌面视觉测试 53/53 和 UI 令牌检查通过。固定 LatestNews 对照在禁止网络的环境中运行，20/20 个向量符合上游预期，Siftivra 19/20 个结果一致。另一项按既有约定保留未知错误码。19 个来源选择场景中 11 个有效、8 个无效。
+
+本地 HTTP 测试 5/5 通过。测试覆盖查询回显、搜索模式、空结果、503、旧结果保留、事件游标重试、身份变更后重新加载、服务切换和迟到响应。测试还覆盖非法输入、较早日期、服务要求的等待时间和读取超时。测试只连接本地模拟服务。
+
+工作区 620 项、桌面 498 项测试通过。固定来源 Rust 对照单独运行 1/1 通过。工作区和桌面的格式、严格 Clippy、构建及差异检查通过。桌面目录与 `c789316` 一致。
+
+```sh
+cargo test --locked --offline -p siftivra-core archive::tests -- --nocapture
+cargo test --locked --offline -p siftivra-api --test history_session_native -- --nocapture
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+cargo build --workspace --locked --offline
+cargo test --workspace --locked --offline --quiet
+cargo fmt --manifest-path apps/desktop/Cargo.toml --all -- --check
+cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked --offline -- -D warnings
+cargo build --manifest-path apps/desktop/Cargo.toml --locked --offline
+cargo test --manifest-path apps/desktop/Cargo.toml --locked --offline --quiet
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s apps/desktop/tests/visual -q
+PYTHONDONTWRITEBYTECODE=1 python3 apps/desktop/tests/visual/test_ui_token_audit.py
+git diff --exit-code c78931632f6d710d731b67bce1cc636b288240c1 -- apps/desktop
+git diff --check
+```
+
+固定来源对照在禁止网络的 macOS 沙箱中运行。`latestnews_checkout` 指向固定版本的本机 LatestNews 目录。
+
+```sh
+parity_fixture=$(mktemp /tmp/siftivra-history-parity.XXXXXX)
+/usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' "$(command -v node)" scripts/check_source_batch_parity.mjs "$latestnews_checkout" --selection-fixtures "$parity_fixture"
+SIFTIVRA_PINNED_BATCH_SELECTOR_FIXTURES="$parity_fixture" /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' "$(command -v cargo)" test --locked --offline -p siftivra-api --test pinned_batch_selector_oracle -- --ignored
+rm "$parity_fixture"
+```
+
+| 文件 | SHA-256 |
+| --- | --- |
+| `crates/siftivra-api/src/vnext_feed/history.rs` | `0822d65ec146c532d1ac01e160e058e3bcd75ede5cd4eb645b6b1103748e2436` |
+| `crates/siftivra-api/src/vnext_feed/history/event.rs` | `1acf14bc13390dc4652e286096244ed745547cde2dafea085c13d017e27b8fbf` |
+| `crates/siftivra-api/src/vnext_feed/history_wire.rs` | `08732a27705e3b544563a20ca8dce4b94562ab76c62474aa829145c90b74ad84` |
+| `crates/siftivra-api/src/vnext_feed/worker.rs` | `af6e229a32f3eaa241b405f6f2e4873b6aeb1459a990ad3604b0737c8893cc9b` |
+| `crates/siftivra-api/src/vnext_feed/worker/operation.rs` | `6230e217fae401f6c75dbec118a9adc1c89d54259027f059ff5e08356ae563c1` |
+| `crates/siftivra-api/src/vnext_feed/worker/history.rs` | `794dcb5e686f35dd97c7a21e0e58b49c81175a1b876d8351ca766ab909fd1997` |
+| `crates/siftivra-api/src/vnext_feed/session.rs` | `2dacb895646cc055ae8c2d58afc6d0656773cbbe14fb1aa5d73702d165dd42df` |
+| `crates/siftivra-api/tests/history_session_native.rs` | `dac97fe4f51945d60cff6b1416e6de0694c4482b8170138f368c3e3e698b6c44` |
+| `crates/siftivra-api/tests/history_session_native/server.rs` | `ac07e5eb4214f0a22e6505cd65f210a85e840ba252d217b1a69dc8560e924d03` |
+| `Cargo.lock` | `f499ef9a202953ae7f79f397c805c1b48ef477abe9612d652948d518ae50669b` |
+| `apps/desktop/Cargo.lock` | `9cc7633abf1eef62f9db97c2a9471d18a4ab578e568032c5b2662e26addd834e` |
+
+正式窗口接入、原生交互、历史结果持久化和自动连续加载空页仍待验收。完整 LP-T03 和 S2 尚未通过。
+
+## 历史候选的未完成范围
 
 其他平台未验证。此记录仅证明本切片通过。LP-T03 和 S2 整体仍未完成验收。

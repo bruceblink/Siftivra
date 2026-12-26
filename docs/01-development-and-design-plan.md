@@ -94,6 +94,8 @@ S2-P0 阅读恢复默认值已批准。P1 存储适配、P2 阅读 Worker 和 P3
 
 History 的来源、时间和数量条件已通过[查询条件切片验收](s2-history-filters-acceptance-record.md)。该切片通过不代表 LP-T03 或 S2 整体验收通过。
 
+历史搜索和已登记事件的读取会话见[后续候选记录](s2-history-filters-acceptance-record.md#后续候选的历史读取会话)。该候选的正式窗口接入和完整 LP-T03 验收仍待完成。
+
 本次局部证据见 [远端 Feed 刷新](s2-remote-feed-refresh-acceptance-record.md)、[多来源批次聚合](s2-multi-source-batch-acceptance-record.md) 和 [History 搜索模式](s2-history-search-mode-acceptance-record.md)。
 
 已发现空目录和全部禁用来源的处理见[空来源目录验收](s2-empty-source-directory-acceptance-record.md)。该切片通过，S2 整体验收仍未通过。

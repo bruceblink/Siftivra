@@ -203,6 +203,12 @@ impl FeedSession {
         self.status
     }
 
+    /// Returns the last validated connection. A connection change must finish
+    /// before the host uses the new scope for history reads.
+    pub fn connection(&self) -> Option<&FeedConnection> {
+        self.connection.as_ref()
+    }
+
     /// Returns the remaining retry delay for the edited service endpoint.
     pub fn retry_after(&self, endpoint: &str) -> Option<Duration> {
         self.client.retry_after(endpoint)

@@ -11,8 +11,10 @@ use siftivra_core::vnext::feed::{FeedProblem, FeedTicket, PreparedFeedRead};
 
 use super::MAX_FEED_WIRE_REQUESTS;
 use super::connection::{ConnectionError, FeedConnection};
+use super::history_wire::{HistoryFailure, HistoryRead, PreparedHistory};
 use crate::{DEFAULT_REQUEST_TIMEOUT, RedirectFreeTransport, RequestId};
 
+mod history;
 mod operation;
 mod retry;
 mod transport;
@@ -72,6 +74,7 @@ pub enum ReadError {
 /// A terminal result belongs to exactly one submitted request.
 pub enum ReadOutcome {
     Connected(Result<FeedConnection, ConnectionError>),
+    History(Result<HistoryRead, HistoryFailure>),
     Feed {
         ticket: FeedTicket,
         result: Result<PreparedFeedRead, FeedProblem>,
@@ -96,6 +99,11 @@ enum Command {
         connection: Box<FeedConnection>,
         ticket: FeedTicket,
     },
+    History {
+        id: RequestId,
+        endpoint: String,
+        prepared: Box<PreparedHistory>,
+    },
 }
 
 struct QueuedCommand {
@@ -106,7 +114,7 @@ struct QueuedCommand {
 impl Command {
     fn id(&self) -> RequestId {
         match self {
-            Self::Connect { id, .. } | Self::Fetch { id, .. } => *id,
+            Self::Connect { id, .. } | Self::Fetch { id, .. } | Self::History { id, .. } => *id,
         }
     }
 
@@ -116,6 +124,7 @@ impl Command {
                 crate::node_discovery::normalize_endpoint(endpoint).ok()
             }
             Self::Fetch { connection, .. } => Some(connection.endpoint().to_owned()),
+            Self::History { endpoint, .. } => Some(endpoint.clone()),
         }
     }
 }

@@ -18,6 +18,8 @@ use crate::{DecodeError, HttpResponse, RequestId, decode_batch_for_request};
 mod connection;
 mod diagnostics;
 mod freshness;
+pub mod history;
+mod history_wire;
 pub mod session;
 pub mod worker;
 pub use connection::FeedSource;
