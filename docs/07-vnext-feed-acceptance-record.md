@@ -85,6 +85,42 @@ cargo test --workspace --locked --offline
 cargo check --manifest-path apps/desktop/Cargo.toml --all-targets --locked --offline
 ```
 
+## VNext 显式连接与来源查询
+
+提交 `b774876a2cdc120cb81e5168e812e0ac76bb2400` 的树为 `efca3c66c950d3bb6752b7af513397e29c1c77d9`。在 macOS 27.2.1 ARM64、Rust 1.100.1 下，根工作区格式、严格 Clippy、构建和默认测试 513/513 通过。VNext API 测试 20/20、桌面全目标编译检查通过。两个 Cargo.lock 未变。
+
+本地测试响应先返回节点，再返回来源目录。调用方显式选择来源后，连接才请求固定批量读取接口。请求 ID 和响应 ID 必须一致。端点与节点身份、账户范围、用户配置范围共同限定请求和快照。测试覆盖来源重定向、禁用和未知 ID，空目录不发起文章请求。传输失败保留同范围数据，有效空结果清空列表。
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+cargo build --workspace --locked --offline
+cargo test --workspace --locked --offline
+cargo test --locked --offline -p siftivra-api --lib vnext_feed
+cargo check --manifest-path apps/desktop/Cargo.toml --all-targets --locked --offline
+```
+
+节点声明和本地账户范围不证明用户已认证。实际认证、Rune 窗口交互和真实服务联调仍待验证。
+
+## VNext 读取任务生命周期
+
+提交 `842b00e5a8abe74b02f5c9b67414950734772bc3` 的树为 `9fe38126dc3420aca601a4f71a37f3ce1775d97c`。在 macOS 27.2.1 ARM64、Rust 1.100.1 下，根与桌面工作区的格式、严格全目标 Clippy、锁定依赖的离线构建和默认并行测试均通过。根工作区 521/521，新增 Worker 测试 8/8，桌面 498/498。
+
+生产环境最多使用两个读取任务通道。每个通道最多保留一个执行中任务、一个等待任务和一个完成结果。通道满时返回 `Busy` 并保留已接纳任务。测试覆盖取消、丢弃结果、过期任务被替换、节点发现期间关闭后跳过目录请求，以及任务异常退出。任务异常退出有独立的回收结果。关闭使用固定截止时间，重复关闭不延长期限。只有实际等待任务结束后才报告回收成功，超时任务仍由原所有者保留。销毁 Worker 时启动清理。
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+cargo build --workspace --locked --offline
+cargo test --workspace --locked --offline
+cargo fmt --manifest-path apps/desktop/Cargo.toml --all -- --check
+cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked --offline -- -D warnings
+cargo build --manifest-path apps/desktop/Cargo.toml --locked --offline
+cargo test --manifest-path apps/desktop/Cargo.toml --locked --offline
+```
+
+这些结果来自本地测试响应。取消不会中断已经阻塞的传输。任务所有者等待传输完成或达到传输超时，测试通过控制传输的阻塞和释放验证回收。原生窗口关闭回调和真实服务联调仍待验证。账户字段仅用于本地范围划分。V1 整体验收尚未完成。
+
 ## 后续验收
 
 V1 整体仍待验收。VNext Rune Feed 与详情、关闭窗口取消、无阻塞界面输入输出、完整 LP-T01/02 矩阵及低频显式只读联调尚未完成。Siftivra 的 Rune 固定版本为 `32ca207`。RoamSend 实验使用 Rune `080b627` 和 Rune Components `bc7a529`。Rune Components 的 `0.1.0` 尚未发布。进入 VNext Rune 接入前需统一两个产品的依赖版本，并验证各自构建。其他平台原生验收仍待完成。
