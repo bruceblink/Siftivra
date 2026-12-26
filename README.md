@@ -1,6 +1,10 @@
 # Siftivra
 
+<img src="apps/desktop/assets/siftivra-icon.svg" alt="Siftivra 应用图标" width="80" height="80">
+
 Discover what matters. LatestNews 的下一代 Rust + Rune 信息发现、聚合与阅读客户端。保留现有 LatestNews 服务端，逐步继承核心产品能力。
+
+品牌素材包含[横版 Logo](apps/desktop/assets/siftivra-logo.svg)和[应用图标 PNG](apps/desktop/assets/siftivra-icon.png)。桌面侧栏使用同一图标和随主题变化的文字。
 
 **状态：S2 开发中；S1 已通过验收，S2 尚未通过。** 现有代码包含离线状态机、显式 opt-in 的 LatestNews 读取路径、Rune 桌面工作台、History archive worker 和显式 opt-in 阅读状态配对 Outbox Worker。P1–P3 局部证据见开发计划；不代表完整 S2、跨平台及发布验收。LatestNews 原项目与服务独立运行，不需要修改、替换或停机。
 

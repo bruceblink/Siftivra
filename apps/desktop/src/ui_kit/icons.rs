@@ -4,6 +4,12 @@
 //! notices are preserved in [`icons/README.md`](icons/README.md) and
 //! [`icons/LICENSE.txt`](icons/LICENSE.txt).
 
+/// Siftivra's original full-color mark, shared with the application icon.
+pub(crate) static SIFTIVRA_BRAND: rune::Icon = rune::Icon::svg(
+    "siftivra-brand",
+    include_str!("../../assets/siftivra-icon.svg"),
+);
+
 pub(crate) static SUN: rune::Icon = rune::Icon::svg("lucide-sun", include_str!("icons/sun.svg"));
 pub(crate) static MOON: rune::Icon = rune::Icon::svg("lucide-moon", include_str!("icons/moon.svg"));
 // Original line icons for the Siftivra utility navigation.

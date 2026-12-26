@@ -67,12 +67,25 @@ fn brand_row(state: &State, theme: ThemeTokens, sidebar_width: f32) -> El {
         .justify_between()
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.separator)
         .child(
-            text("Siftivra")
-                .font(TextStyle::new(brand_size, 650.0))
-                .color(theme.text)
+            row()
+                .key("sidebar-brand")
+                .gap(6.0)
+                .center_y()
                 .shrink()
                 .min_w(0.0)
-                .truncate(),
+                .child(
+                    icon(&icons::SIFTIVRA_BRAND, 26.0)
+                        .key("sidebar-brand-mark")
+                        .a11y_hidden(),
+                )
+                .child(
+                    text("Siftivra")
+                        .font(TextStyle::new(brand_size, 650.0))
+                        .color(theme.text)
+                        .shrink()
+                        .min_w(0.0)
+                        .truncate(),
+                ),
         )
         .child(theme_toggle(state, theme))
 }
@@ -412,6 +425,45 @@ mod tests {
             .into_iter()
             .find(|element| element.focused)
             .and_then(|element| element.key)
+    }
+
+    #[test]
+    fn brand_mark_and_title_fit_before_the_theme_control() {
+        fn view(state: &State, _: &mut Cx<State>) -> rune::El {
+            sidebar(state, ThemeTokens::for_mode(state.appearance), false, 150.0)
+        }
+
+        for appearance in [Appearance::Light, Appearance::Dark] {
+            let state = State {
+                appearance,
+                ..State::default()
+            };
+            let mut runtime = Runtime::new(state, view, (150.0, 640.0), Env::new(true, 1.0));
+            runtime.frame(0.0);
+            let elements = runtime.elements();
+            let mark = elements
+                .iter()
+                .find(|element| element.key.as_deref() == Some("sidebar-brand-mark"))
+                .unwrap();
+            let titles: Vec<_> = elements
+                .iter()
+                .filter(|element| element.text.as_deref() == Some("Siftivra"))
+                .collect();
+            let toggle = elements
+                .iter()
+                .find(|element| element.key.as_deref() == Some("theme-toggle"))
+                .unwrap();
+            assert_eq!(titles.len(), 1);
+            let title = titles[0];
+            assert!(!mark.focusable);
+            assert!(mark.rect[0] + mark.rect[2] <= title.rect[0]);
+            assert!(title.rect[0] + title.rect[2] <= toggle.rect[0]);
+            assert!(toggle.rect[0] + toggle.rect[2] <= 150.0);
+            assert!(
+                (mark.rect[1] + mark.rect[3] / 2.0 - toggle.rect[1] - toggle.rect[3] / 2.0).abs()
+                    < 2.0
+            );
+        }
     }
 
     #[test]

@@ -94,6 +94,10 @@ pub(crate) const COMPACT_BREAKPOINT: (f32, f32) = (1200.0, 820.0);
 pub(crate) const WINDOW_INITIAL_SIZE: (f32, f32) = (1920.0, 1080.0);
 
 fn main() {
+    if let Err(error) = rune::set_app_icon(include_bytes!("../assets/siftivra-icon.png").as_slice())
+    {
+        eprintln!("could not set Siftivra application icon: {error}");
+    }
     let spec = AppSpec::<State> {
         scenes: &[
             ("refreshed", State::refresh_fixture),
