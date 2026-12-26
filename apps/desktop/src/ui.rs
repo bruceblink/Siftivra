@@ -43,6 +43,18 @@ pub(crate) fn next_selected_item(
 }
 
 pub(crate) fn on_key(state: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
+    if let Some(panel) = state.utility_panel {
+        if matches!(event.key, Key::Escape) {
+            state.close_utility_panel();
+            let key = match panel {
+                crate::state::UtilityPanel::Settings => "settings-open",
+                crate::state::UtilityPanel::Account => "account-open",
+            };
+            tx.focus(key, true);
+            return true;
+        }
+        return false;
+    }
     if matches!(&event.key, Key::Escape)
         && (state.feed_column_menu_open || state.feed_type_menu_open)
     {
@@ -53,11 +65,7 @@ pub(crate) fn on_key(state: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     // Rune dispatches text editing before the application-level key handler.
     // Keep that focus boundary explicit so an input field never turns an
     // editing key into row navigation or an external-link action.
-    if state.filter_text.focused
-        || state.history_query.focused
-        || state.history_filters.focused()
-        || state.remote_base_url.focused
-    {
+    if state.filter_text.focused || state.history_query.focused || state.history_filters.focused() {
         return false;
     }
     if matches!(&event.key, Key::Down | Key::Up | Key::Escape) {

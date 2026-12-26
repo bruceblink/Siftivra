@@ -49,7 +49,10 @@ pub(super) fn source_button(source: &SourceOption, state: &State, theme: ThemeTo
         .center_y()
         .radius(7.0)
         .fill(if selected { theme.selected } else { theme.card })
-        .on_press(move |state: &mut State| state.select_source(&source_id))
+        .on_press(move |state: &mut State| {
+            state.close_utility_panel();
+            state.select_source(&source_id);
+        })
         .child(icon(&icons::NEWSPAPER, 14.0).color(if theme.dark {
             theme.accent
         } else if selected {

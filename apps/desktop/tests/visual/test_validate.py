@@ -23,6 +23,9 @@ from capture_u3_mixed import (
 )
 from validate import (
     COMMON,
+    ACCOUNT_CONTROLS,
+    REMOTE,
+    SETTINGS_CONTROLS,
     SIDEBAR_CONTROLS,
     PNG_SIGNATURE,
     decode_png,
@@ -53,6 +56,23 @@ def tree(scene="feed", size=(960, 640)):
     return {"viewport": list(size), "scale": 1, "warnings": [], "elements":
             [{"key": k, "rect": r} for k, r in rects.items()] +
             [{"key": "item-a", "rect": [0, 0, 20, 20]}]}
+
+
+def settings_tree(size=(960, 640)):
+    elements = [
+        {"key": "workspace-sidebar", "rect": [0, 36, 240, size[1] - 36]},
+        {"key": "settings-open", "role": "button", "focusable": True,
+         "rect": [14, size[1] - 50, 210, 36]},
+        {"key": "account-open", "role": "button", "focusable": True,
+         "rect": [14, size[1] - 90, 210, 36]},
+        {"key": "settings-panel", "role": "group", "rect": [252, 36, size[0] - 264, size[1] - 48]},
+    ]
+    for index, key in enumerate(sorted(SETTINGS_CONTROLS)):
+        role = ("textbox" if key == "remote-base-url" else "status" if key == "remote-status"
+                else "group" if key == "remote-opt-in-controls" else "button")
+        elements.append({"key": key, "role": role,
+                         "focusable": True, "rect": [268, 60 + index * 40, 200, 32]})
+    return {"viewport": list(size), "scale": 1, "warnings": [], "elements": elements}
 
 
 class EvidenceTests(unittest.TestCase):
@@ -472,6 +492,70 @@ class EvidenceTests(unittest.TestCase):
                             t["elements"].remove(element)
                         with self.assertRaisesRegex(ValueError, "missing/duplicate key"):
                             tree_geometry(t, (960, 640), scene)
+
+    def test_settings_controls_are_absent_from_workspace_scenes(self):
+        for scene in ("feed", "selected", "history"):
+            for key in sorted(SETTINGS_CONTROLS | {"settings-panel"}):
+                with self.subTest(scene=scene, key=key):
+                    t = tree(scene)
+                    t["elements"].append({"key": key, "rect": [0, 0, 10, 10]})
+                    with self.assertRaisesRegex(ValueError, "wrong scene"):
+                        tree_geometry(t, (960, 640), scene)
+
+    def test_settings_panel_requires_accessible_contained_controls(self):
+        for size in ((1920, 1080), (960, 640)):
+            t = settings_tree(size)
+            self.assertEqual(set(tree_geometry(t, size, "settings")),
+                             SETTINGS_CONTROLS | {"settings-panel", "settings-open", "account-open", "workspace-sidebar"})
+            for key in REMOTE | {"settings-back", "settings-open"}:
+                for field, value in (("role", "text"), ("focusable", False)):
+                    with self.subTest(size=size, key=key, field=field):
+                        changed = settings_tree(size)
+                        element = next(e for e in changed["elements"] if e["key"] == key)
+                        element[field] = value
+                        with self.assertRaisesRegex(ValueError, "control semantics"):
+                            tree_geometry(changed, size, "settings")
+            for key in SETTINGS_CONTROLS:
+                with self.subTest(size=size, key=key):
+                    changed = settings_tree(size)
+                    element = next(e for e in changed["elements"] if e["key"] == key)
+                    element["rect"][0] = 0
+                    with self.assertRaisesRegex(ValueError, "outside panel"):
+                        tree_geometry(changed, size, "settings")
+                    element["rect"][0] = 268
+                    changed["elements"].append(element.copy())
+                    with self.assertRaisesRegex(ValueError, "missing/duplicate settings key"):
+                        tree_geometry(changed, size, "settings")
+
+    def test_account_capabilities_are_explicitly_unavailable(self):
+        size = (960, 640)
+        t = settings_tree(size)
+        t["elements"] = [e for e in t["elements"]
+                         if e["key"] in {"workspace-sidebar", "settings-open", "account-open"}]
+        t["elements"].append({"key": "account-panel", "role": "group", "path": "#account-panel",
+                              "rect": [252, 36, 696, 592]})
+        for index, key in enumerate(sorted(ACCOUNT_CONTROLS)):
+            t["elements"].append({"key": key, "role": "button" if key.endswith(("back", "sign-in")) else "group",
+                                  "focusable": key == "account-back", "disabled": key == "account-sign-in",
+                                  "label": "Sign in unavailable" if key == "account-sign-in" else "Unavailable",
+                                  "path": "#account-panel/" + key,
+                                  "rect": [268, 60 + index * 40, 200, 32]})
+            if key in ("account-sync", "account-billing"):
+                t["elements"].append({"role": "text", "path": "#account-panel/" + key + "/text",
+                                      "text": "Unavailable"})
+        self.assertIn("account-sign-in", tree_geometry(t, size, "account"))
+        sign_in = next(e for e in t["elements"] if e.get("key") == "account-sign-in")
+        sign_in["disabled"] = False
+        with self.assertRaisesRegex(ValueError, "explicitly unavailable"):
+            tree_geometry(t, size, "account")
+        sign_in["disabled"] = True
+        t["elements"].append({"role": "textbox", "path": "#account-panel/credentials"})
+        with self.assertRaisesRegex(ValueError, "credential fields"):
+            tree_geometry(t, size, "account")
+        t["elements"].pop()
+        t["elements"].append({"key": "remote-base-url", "rect": [268, 260, 200, 32]})
+        with self.assertRaisesRegex(ValueError, "account must replace"):
+            tree_geometry(t, size, "account")
 
     def test_sidebar_control_must_remain_inside_sidebar_horizontally(self):
         for scene in ("feed", "selected", "history"):

@@ -487,12 +487,17 @@ fn connect_after_crawler_uses_the_matching_remote_directory() {
         rune::Env::new(true, 1.0),
     );
     runtime.frame(0.0);
+    runtime.click("settings-open");
+    runtime.frame(0.0);
     runtime.click("remote-refresh");
     runtime.frame(0.0);
     assert!(poll_until_changed(
         &mut runtime.state,
         Duration::from_secs(3)
     ));
+    runtime.frame(0.0);
+    runtime.click("settings-back");
+    runtime.frame(0.0);
     let requests = server.join().unwrap();
     assert_eq!(requests[1], Value::Null);
     assert_eq!(requests[2]["sources"], json!(sources));

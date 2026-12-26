@@ -22,6 +22,10 @@ fn no_sources() -> Vec<u8> {
 
 fn click(runtime: &mut Runtime<State>, key: &str) {
     runtime.frame(0.0);
+    if matches!(key, "remote-discover" | "remote-refresh") && runtime.find(key).is_none() {
+        runtime.click("settings-open");
+        runtime.frame(0.0);
+    }
     runtime.click(key);
     runtime.frame(0.0);
 }
@@ -31,6 +35,11 @@ fn wait(runtime: &mut Runtime<State>) {
         &mut runtime.state,
         Duration::from_secs(3)
     ));
+    runtime.invalidate();
+    runtime.frame(0.0);
+    if runtime.find("settings-back").is_some() {
+        click(runtime, "settings-back");
+    }
 }
 
 fn runtime(url: &str) -> Runtime<State> {

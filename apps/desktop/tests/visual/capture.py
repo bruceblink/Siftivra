@@ -96,7 +96,7 @@ def provenance(root, binary, metadata, out):
               "platform": platform.platform(), "architecture": platform.machine(),
               "python_version": platform.python_version(),
               "binary_sha256": digest(binary), "renderer": "Rune headless (backend not asserted)",
-              "scale": 1, "theme": "application hard-coded dark",
+              "scale": 1, "theme": "default dark; Settings and Account also captured in light mode",
               "fixture_clock": "static synthetic publication/observation timestamps",
               "process_wall_clock_frozen": False, "random_seed": None,
               "random_seed_reason": "no random fixture generator used",
@@ -146,13 +146,15 @@ def provenance(root, binary, metadata, out):
     return result
 
 
-def capture(root, binary, out, scratch, scene, size, attempt):
-    label = f"{scene}-{size[0]}x{size[1]}-r{attempt}"
+def capture(root, binary, out, scratch, scene, size, attempt, theme="dark"):
+    theme_label = f"-{theme}" if scene in ("settings", "account") else ""
+    label = f"{scene}{theme_label}-{size[0]}x{size[1]}-r{attempt}"
     directory = out / label
     directory.mkdir()
     home = scratch / label
     env = profile(home)
-    args = [str(binary), "--scene", "history-fixture" if scene == "history" else "refreshed",
+    scene_name = {"history": "history-fixture", "settings": "settings", "account": "account"}.get(scene, "refreshed")
+    args = [str(binary), "--scene", scene_name,
             "--size", f"{size[0]}x{size[1]}", "--scale", "1",
             "--at", "0.5", "--snap", str(directory / "actual.png"),
             "--tree", str(directory / "tree.json")]
@@ -160,10 +162,19 @@ def capture(root, binary, out, scratch, scene, size, attempt):
         script = directory / "input.json"
         write_json(script, [{"t": 0.1, "type": "key", "name": "Down"}])
         args += ["--script", str(script)]
+    if theme == "light":
+        script = directory / "theme.json"
+        write_json(script, [{"t": 0.1, "type": "tap", "key": "theme-toggle"}])
+        args += ["--script", str(script)]
     run_logged(SANDBOX + args, directory, "capture", cwd=home, env=env)
     pixels, image = decode_png((directory / "actual.png").read_bytes(), size)
-    geometry = tree_geometry(json.loads((directory / "tree.json").read_text()), size, scene)
-    entry = {"id": label, "scene": scene, "logical_size": size, "attempt": attempt,
+    tree = json.loads((directory / "tree.json").read_text())
+    toggles = [element for element in tree["elements"] if element.get("key") == "theme-toggle"]
+    next_theme = "dark" if theme == "light" else "light"
+    require(len(toggles) == 1 and toggles[0].get("label") == f"Switch to {next_theme} theme",
+            f"{label}: captured theme does not match {theme}")
+    geometry = tree_geometry(tree, size, scene)
+    entry = {"id": label, "scene": scene, "theme": theme, "logical_size": size, "attempt": attempt,
              "image": image, "geometry": geometry, "status": "PASS"}
     write_json(directory / "metadata.json", entry)
     print(f"{label}: PASS {image['pixel_sha256']} colors={image['visible_rgb_colors']}", flush=True)
@@ -207,7 +218,12 @@ def main():
                                 diff["geometry_equal"] = baseline_geometry == entry["geometry"]
                                 record["repeat_diffs"].append(diff)
                                 require(diff["geometry_equal"], "repeat geometry differs")
-            require(len(record["captures"]) == 16 and len(record["repeat_diffs"]) == 4,
+            for scene in ("settings", "account"):
+                for theme in ("dark", "light"):
+                    for size in SIZES:
+                        entry, _ = capture(root, binary, out, scratch, scene, size, 1, theme)
+                        record["captures"].append(entry)
+            require(len(record["captures"]) == 32 and len(record["repeat_diffs"]) == 4,
                     "incomplete capture matrix")
             record["status"] = "PASS"
     except Exception as exc:

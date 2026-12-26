@@ -16,6 +16,7 @@ import sys
 import tempfile
 
 from validate import (
+    SETTINGS_CONTROLS,
     decode_png,
     require,
     sha,
@@ -53,9 +54,10 @@ REQUIRED_COMMON = {
     "article-detail-header",
     "reading-summary",
     "source-summary",
+    "settings-open",
 }
 REQUIRED_BY_WORKSPACE = {
-    "feed": REQUIRED_COMMON | {"remote-base-url", "remote-discover", "remote-refresh", "detail-empty"},
+    "feed": REQUIRED_COMMON | {"detail-empty"},
     "discover": REQUIRED_COMMON,
     "history": REQUIRED_COMMON | {"history-query", "history-event-detail", "detail-open-article"},
     "reading-list": REQUIRED_COMMON | {"detail-empty"},
@@ -150,6 +152,8 @@ def tree_elements(path, size, workspace):
         required = required | {"sidebar-divider", "workspace-divider-line"}
     missing = sorted(required - by_key.keys())
     require(not missing, f"missing keys for {workspace}: {missing}")
+    require(not (SETTINGS_CONTROLS | {"settings-panel"}).intersection(by_key),
+            f"settings controls appear in {workspace} with Settings closed")
     require(any(key.startswith("item-") for key in by_key),
             f"missing ArticleRow key for {workspace}")
     return tree, by_key
@@ -235,6 +239,8 @@ def validate_action_semantics(by_key, workspace):
     """Check key actions are reachable and unavailable refresh is fail-closed."""
     require_control(by_key, "theme-toggle", role="button",
                     label_contains="theme")
+    require_control(by_key, "settings-open", role="button", label_contains="Settings")
+    require_control(by_key, "account-open", role="button", label_contains="Account")
     first_row = next((key for key in by_key if key.startswith("item-")), None)
     require(first_row is not None, f"missing ArticleRow for {workspace}")
     require_control(by_key, first_row, role="article", label_contains="Article")
@@ -250,10 +256,6 @@ def validate_action_semantics(by_key, workspace):
     if workspace == "feed":
         require_control(by_key, "refresh", role="button",
                         label_contains="Refresh local fixture")
-        for key in ("remote-discover", "remote-refresh"):
-            require_control(by_key, key, role="button", label_contains="explicit opt-in")
-        require_control(by_key, "remote-base-url", role="textbox",
-                        label_contains="explicit opt-in")
     elif workspace == "history":
         require_control(by_key, "history-search", role="button",
                         label_contains="explicit opt-in")

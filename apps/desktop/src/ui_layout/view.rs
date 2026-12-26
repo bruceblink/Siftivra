@@ -17,7 +17,13 @@ pub(crate) fn view(state: &State, cx: &mut Cx<State>) -> El {
         cx.window_height(),
         state.panel_widths,
     );
-    let visible_items = visible_items_for_view(state);
+    let content = match state.utility_panel {
+        Some(panel) => ui_settings::view(state, theme, panel),
+        None => {
+            let visible_items = visible_items_for_view(state);
+            workspace_layout(state, &visible_items, theme, geometry, window_width)
+        }
+    };
     let main = col()
         .grow(1.0)
         .h_full()
@@ -29,13 +35,12 @@ pub(crate) fn view(state: &State, cx: &mut Cx<State>) -> El {
             MAIN_PADDING - crate::ui_geometry::SPLITTER_HIT_WIDTH
         })
         .fill(theme.bg)
-        .child(workspace_layout(
-            state,
-            &visible_items,
-            theme,
-            geometry,
-            window_width,
-        ));
+        .child(content);
+    let main = if state.utility_panel.is_some() {
+        main.instant_changes()
+    } else {
+        main
+    };
     let mut body = row()
         .w_full()
         .grow(1.0)

@@ -97,6 +97,8 @@ fn changing_request_scope_clears_old_batch_diagnostics_without_clearing_feed() {
         Env::new(true, 1.0),
     );
     runtime.frame(0.0);
+    runtime.click("settings-open");
+    runtime.frame(0.0);
     runtime.click("remote-base-url");
     runtime.paste("4");
     runtime.frame(0.0);

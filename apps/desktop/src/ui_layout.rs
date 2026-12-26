@@ -34,6 +34,8 @@ mod ui_history_event_panel;
 mod ui_history_filters;
 #[path = "ui_persistence_controls.rs"]
 mod ui_persistence_controls;
+#[path = "ui_settings.rs"]
+mod ui_settings;
 #[path = "ui_sidebar.rs"]
 mod ui_sidebar;
 #[path = "ui_source_diagnostics.rs"]

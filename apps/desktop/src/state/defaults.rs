@@ -4,6 +4,7 @@ impl Default for State {
     fn default() -> Self {
         let reading_scope = reading_scope::local_reading_scope();
         Self {
+            utility_panel: None,
             gallery_mode: false,
             gallery_action_count: 0,
             gallery_last_action: "No gallery action".to_owned(),

@@ -1,4 +1,4 @@
-use super::{Appearance, State, remote_section};
+use super::{Appearance, State, UtilityPanel};
 use crate::design_system::ThemeTokens;
 use rune::{Cx, Env, Runtime};
 
@@ -25,7 +25,11 @@ fn remote_control_boundaries_meet_contrast_in_both_themes() {
 #[test]
 fn remote_card_uses_the_same_spacing_and_control_roles_in_both_themes() {
     fn view(state: &State, _: &mut Cx<State>) -> rune::El {
-        remote_section(state, ThemeTokens::for_mode(state.appearance), 240.0)
+        super::super::ui_settings::view(
+            state,
+            ThemeTokens::for_mode(state.appearance),
+            UtilityPanel::Settings,
+        )
     }
 
     for appearance in [Appearance::Light, Appearance::Dark] {

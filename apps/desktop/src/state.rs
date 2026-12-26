@@ -171,6 +171,12 @@ pub(crate) enum Workspace {
     Hidden,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum UtilityPanel {
+    Settings,
+    Account,
+}
+
 pub(crate) struct WorkspaceFeedView {
     pub(crate) items: Vec<FeedItem>,
     pub(crate) source_options: Vec<SourceOption>,
@@ -198,6 +204,7 @@ pub(crate) struct PendingReadingUpdate {
 }
 
 pub(crate) struct State {
+    pub(crate) utility_panel: Option<UtilityPanel>,
     pub(crate) feed_time_range: FeedTimeRange,
     pub(crate) feed_column_filter: FeedColumnFilter,
     pub(crate) feed_column_menu_open: bool,
@@ -336,6 +343,30 @@ pub(crate) struct State {
 mod defaults;
 
 impl State {
+    /// Opening a utility panel leaves the current workspace and its data intact.
+    pub(crate) fn open_utility_panel(&mut self, panel: UtilityPanel) {
+        if self.utility_panel != Some(panel) {
+            self.remote_base_url.focused = false;
+        }
+        self.utility_panel = Some(panel);
+    }
+
+    /// Remount the workspace at its recorded article position when returning.
+    pub(crate) fn close_utility_panel(&mut self) {
+        self.remote_base_url.focused = false;
+        if self.utility_panel.take().is_some() && self.feed_scroll_offset > 0.0 {
+            self.feed_scroll_restore
+                .get_or_insert(self.feed_scroll_offset);
+        }
+    }
+
+    pub(crate) fn settings_scene(state: &mut Self) {
+        state.open_utility_panel(UtilityPanel::Settings);
+    }
+
+    pub(crate) fn account_scene(state: &mut Self) {
+        state.open_utility_panel(UtilityPanel::Account);
+    }
     pub(crate) fn record_gallery_activation(&mut self, key: &str) {
         self.gallery_action_count = self.gallery_action_count.saturating_add(1);
         self.gallery_last_action = key.to_owned();

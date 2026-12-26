@@ -1,8 +1,7 @@
 use super::ui_components::{source_button, workspace_nav_button};
-use crate::crawler_catalog::status_label;
 use crate::design_system::{Appearance, ThemeTokens};
-use crate::feed::{ALL_SOURCES, DEFAULT_REMOTE_BASE_URL};
-use crate::state::{State, Workspace};
+use crate::feed::ALL_SOURCES;
+use crate::state::{State, UtilityPanel, Workspace};
 use crate::ui_kit::{icons, text_field};
 use rune::tok::TextStyle;
 use rune::{El, ScrollSpec, col, el, icon, row, text};
@@ -113,46 +112,14 @@ fn search_field(state: &State, theme: ThemeTokens) -> El {
             .color(theme.text)
             .on_edit(|state: &mut State| &mut state.filter_text)
             .on_input_change(|state: &mut State, _| {
+                state.close_utility_panel();
                 state.clear_feed_new_items();
                 state.restore_feed_scroll_after_items_change();
             }),
         )
 }
 
-fn remote_context(state: &State, theme: ThemeTokens) -> El {
-    let catalog_status = status_label(state.crawler_catalog);
-    let body = if !state.crawler_catalog.is_empty()
-        && state
-            .crawler_catalog
-            .iter()
-            .all(|source| source.status == "Approved" && source.scope == "synthetic-test-fixture")
-    {
-        catalog_status.clone()
-    } else {
-        "Remote access is explicit opt-in.".to_owned()
-    };
-    col()
-        .key("remote-status")
-        .role("status")
-        .label(format!(
-            "LatestNews remote access explicit opt-in · {catalog_status}"
-        ))
-        .w_full()
-        .gap(3.0)
-        .child(
-            text("LatestNews")
-                .font(SIDEBAR_BODY_STYLE)
-                .color(theme.text),
-        )
-        .child(
-            text(body)
-                .font(SIDEBAR_SMALL_STYLE)
-                .color(theme.text_secondary)
-                .wrap_anywhere(),
-        )
-}
-
-fn remote_action_button(
+pub(super) fn remote_action_button(
     key: &'static str,
     label: &'static str,
     title: &'static str,
@@ -196,75 +163,6 @@ fn remote_action_button(
     )
 }
 
-// These controls need a visible boundary against the card and input surface.
-fn remote_opt_in_controls(state: &State, theme: ThemeTokens, sidebar_width: f32) -> El {
-    let remote_base_style = if sidebar_width < 215.0 {
-        SIDEBAR_SMALL_STYLE
-    } else {
-        SIDEBAR_BODY_STYLE
-    };
-    let remote_base_input = text_field(
-        &state.remote_base_url,
-        remote_base_style,
-        "remote-base-url",
-        "Remote base URL (explicit opt-in)",
-        DEFAULT_REMOTE_BASE_URL,
-        theme,
-    )
-    .w_full()
-    .h(34.0)
-    .px(8.0)
-    .py(5.0)
-    .radius(theme.radius.control)
-    .border(1.0, theme.necessary_control_border)
-    .fill(theme.bg)
-    .focus_visible_within_ring(1.0, 0.0, theme.focus)
-    .color(theme.text)
-    .on_edit(|state: &mut State| &mut state.remote_base_url)
-    .on_input_change(|state: &mut State, _| state.clear_remote_batch_failure());
-    col()
-        .key("remote-opt-in-controls")
-        .w_full()
-        .gap(5.0)
-        .child(
-            text("REMOTE OPT-IN")
-                .font(SIDEBAR_LABEL_STYLE)
-                .color(theme.text_secondary),
-        )
-        .child(remote_base_input)
-        .child(remote_action_button(
-            "remote-discover",
-            "Discover sources",
-            "Discover remote sources (explicit opt-in)",
-            &icons::COMPASS,
-            sidebar_width >= 176.0,
-            theme,
-            |state| state.begin_source_discovery(),
-        ))
-        .child(remote_action_button(
-            "remote-refresh",
-            "Connect service",
-            "Connect to real service (explicit opt-in)",
-            &icons::REFRESH_CW,
-            sidebar_width >= 176.0,
-            theme,
-            |state| state.begin_remote_refresh(),
-        ))
-}
-
-fn remote_section(state: &State, theme: ThemeTokens, sidebar_width: f32) -> El {
-    col()
-        .key("remote-section")
-        .w_full()
-        .padding(10.0)
-        .gap(8.0)
-        .radius(theme.radius.surface)
-        .border(1.0, theme.separator)
-        .fill(theme.card)
-        .child(remote_context(state, theme))
-        .child(remote_opt_in_controls(state, theme, sidebar_width))
-}
-
 fn all_sources_button(state: &State, theme: ThemeTokens) -> El {
     let selected = state.selected_source == ALL_SOURCES;
     row()
@@ -286,7 +184,10 @@ fn all_sources_button(state: &State, theme: ThemeTokens) -> El {
         .radius(theme.radius.control)
         .fill(if selected { theme.selected } else { theme.card })
         .hover_fill(theme.hover)
-        .on_press(|state: &mut State| state.select_source(ALL_SOURCES))
+        .on_press(|state: &mut State| {
+            state.close_utility_panel();
+            state.select_source(ALL_SOURCES);
+        })
         .child(
             icon(&icons::NEWSPAPER, 15.0)
                 .color(if selected && !theme.dark {
@@ -314,38 +215,53 @@ fn workspace_section(state: &State, theme: ThemeTokens) -> El {
     let feed_nav = workspace_nav_button(
         &icons::NEWSPAPER,
         "Feed",
-        state.workspace == Workspace::Feed,
+        state.utility_panel.is_none() && state.workspace == Workspace::Feed,
         theme,
     )
-    .on_press(|state: &mut State| state.set_workspace(Workspace::Feed));
+    .on_press(|state: &mut State| {
+        state.close_utility_panel();
+        state.set_workspace(Workspace::Feed);
+    });
     let discover_nav = workspace_nav_button(
         &icons::COMPASS,
         "Discover",
-        state.workspace == Workspace::Discover,
+        state.utility_panel.is_none() && state.workspace == Workspace::Discover,
         theme,
     )
-    .on_press(|state: &mut State| state.discover_fixture());
+    .on_press(|state: &mut State| {
+        state.close_utility_panel();
+        state.discover_fixture();
+    });
     let history_nav = workspace_nav_button(
         &icons::HISTORY,
         "History archive",
-        state.workspace == Workspace::History,
+        state.utility_panel.is_none() && state.workspace == Workspace::History,
         theme,
     )
-    .on_press(|state: &mut State| state.set_workspace(Workspace::History));
+    .on_press(|state: &mut State| {
+        state.close_utility_panel();
+        state.set_workspace(Workspace::History);
+    });
     let reading_nav = workspace_nav_button(
         &icons::BOOKMARK,
         "Reading list",
-        state.workspace == Workspace::ReadingList,
+        state.utility_panel.is_none() && state.workspace == Workspace::ReadingList,
         theme,
     )
-    .on_press(|state: &mut State| state.set_workspace(Workspace::ReadingList));
+    .on_press(|state: &mut State| {
+        state.close_utility_panel();
+        state.set_workspace(Workspace::ReadingList);
+    });
     let hidden_nav = workspace_nav_button(
         &icons::EYE_OFF,
         "Hidden",
-        state.workspace == Workspace::Hidden,
+        state.utility_panel.is_none() && state.workspace == Workspace::Hidden,
         theme,
     )
-    .on_press(|state: &mut State| state.set_workspace(Workspace::Hidden));
+    .on_press(|state: &mut State| {
+        state.close_utility_panel();
+        state.set_workspace(Workspace::Hidden);
+    });
     col()
         .key("workspace-navigation")
         .w_full()
@@ -387,12 +303,7 @@ fn sources_section(state: &State, theme: ThemeTokens) -> El {
         .child(source_list)
 }
 
-fn sidebar_contents(
-    state: &State,
-    theme: ThemeTokens,
-    compact_height: bool,
-    sidebar_width: f32,
-) -> El {
+fn sidebar_contents(state: &State, theme: ThemeTokens, compact_height: bool) -> El {
     col()
         .key("sidebar-content")
         .w_full()
@@ -402,12 +313,53 @@ fn sidebar_contents(
         .scroll(ScrollSpec::default())
         .child(workspace_section(state, theme))
         .child(sources_section(state, theme))
-        .child(
-            text("SETTINGS")
-                .font(SIDEBAR_LABEL_STYLE)
-                .color(theme.text_secondary),
-        )
-        .child(remote_section(state, theme, sidebar_width))
+}
+
+fn utility_button(state: &State, theme: ThemeTokens, panel: UtilityPanel) -> El {
+    let (key, label, glyph, back) = match panel {
+        UtilityPanel::Settings => (
+            "settings-open",
+            "Settings",
+            &icons::SETTINGS,
+            "settings-back",
+        ),
+        UtilityPanel::Account => ("account-open", "Account", &icons::ACCOUNT, "account-back"),
+    };
+    let active = state.utility_panel == Some(panel);
+    row()
+        .key(key)
+        .role("button")
+        .label(label)
+        .focusable(true)
+        .press_on_return()
+        .tab_always(true)
+        .a11y_selected(active)
+        .w_full()
+        .h(38.0)
+        .px(8.0)
+        .gap(8.0)
+        .center_y()
+        .radius(theme.radius.control)
+        .fill(if active { theme.selected } else { theme.card })
+        .hover_fill(theme.hover)
+        .focus_ring(2.0, 2.0, theme.focus)
+        .child(icon(glyph, 17.0).color(theme.text_secondary).a11y_hidden())
+        .child(text(label).font(SIDEBAR_BODY_STYLE).color(theme.text))
+        .on_press(move |state: &mut State, tx: &mut rune::Tx| {
+            state.open_utility_panel(panel);
+            tx.focus(back, true);
+        })
+}
+
+fn sidebar_footer(state: &State, theme: ThemeTokens) -> El {
+    col()
+        .key("sidebar-footer")
+        .w_full()
+        .gap(3.0)
+        .pt(8.0)
+        .border_sides([1.0, 0.0, 0.0, 0.0], theme.separator)
+        .child(utility_button(state, theme, UtilityPanel::Account))
+        .child(utility_button(state, theme, UtilityPanel::Settings))
 }
 
 pub(super) fn sidebar(
@@ -440,12 +392,8 @@ pub(super) fn sidebar(
         .child(brand_row(state, theme, sidebar_width))
         .child(search_field(state, theme))
         .children(ui_quit_guard::pending_quit_notice(state, theme))
-        .child(sidebar_contents(
-            state,
-            theme,
-            compact_height,
-            sidebar_width,
-        ))
+        .child(sidebar_contents(state, theme, compact_height))
+        .child(sidebar_footer(state, theme))
 }
 
 #[cfg(test)]

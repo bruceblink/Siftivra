@@ -1,5 +1,19 @@
 # 侧栏主题切换与阅读布局
 
+## 已批准的 Settings 与 Account 布局
+
+侧栏底部提供 Settings 和 Account 入口。选择入口时，主内容区显示对应面板，侧栏保持可用。Settings 集中放置 LatestNews 地址、来源发现和显式连接操作，并可提供外观设置。打开或关闭面板保留原阅读工作区和选择，不触发服务请求。用户仍须主动执行来源发现或连接。
+
+Account 显示未登录状态。登录、同步和账单在相应服务获得独立批准前显示为不可用。面板不收集凭据。正式账户、同步及旧数据迁移须另行批准。
+
+### macOS 原生窗口检查
+
+使用隔离 profile 和 release 程序，SHA-256 为 `3b53ec9e2c74f65a52568db1ae398bbe41d1841fa36c8e0c9dd42381230c1b68`。在 macOS ARM64 窗口检查深色 Account 和浅色 Settings。Back 的键盘焦点轮廓完整显示。Account 显示未登录，Sign in、Sync 和 Billing 不可用。按 Escape 返回后焦点回到原入口。Settings 连接本地服务后显示反馈，返回时保留原来源和选中的 `Synthetic article 000003`。单独打开面板没有请求测试服务。
+
+本地服务 A 返回 HTTP 503 和 `Retry-After: 300`。随后 Feed 刷新和 Settings 来源发现均显示等待提示，没有新增请求。原有 4 篇文章和选中项保留。等待期间连接服务 B 成功，服务 B 收到 node、sources 和 batch 请求，显示 120 篇文章。检查未请求生产服务。
+
+桌面测试 534 项通过，1 项既有测试默认跳过。桌面格式、严格 Clippy、release 构建及 59 项视觉验证脚本测试通过。完整视觉采集矩阵尚无本次候选的结果。
+
 `b232c38b31de2dcee2b1e965bb011c90a666044d` 已推送到 `main`。本记录覆盖桌面布局切片。LatestNews 接口、来源审核和存储边界保持原有规则。
 
 ## 布局调整

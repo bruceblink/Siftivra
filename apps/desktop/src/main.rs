@@ -97,6 +97,8 @@ fn main() {
     let spec = AppSpec::<State> {
         scenes: &[
             ("refreshed", State::refresh_fixture),
+            ("settings", State::settings_scene),
+            ("account", State::account_scene),
             ("discover-fixture", State::discover_fixture_scene),
             ("remote", refresh_remote_scene),
             ("discover", discover_remote_sources_scene),
