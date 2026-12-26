@@ -16,8 +16,8 @@ use std::time::{Duration, Instant};
 use siftivra_core::vnext::CanonicalArticleUrl;
 
 use crate::{
-    ReadingCommand, ReadingOutcome, ReadingReceipt, ReadingScope, ReadingState, ReadingStore,
-    ReadingStoreError,
+    ReadingCommand, ReadingListCursor, ReadingListKind, ReadingListPage, ReadingOutcome,
+    ReadingReceipt, ReadingScope, ReadingState, ReadingStore, ReadingStoreError,
 };
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
@@ -31,9 +31,12 @@ type WorkerHook = Option<Notify>;
 type WorkerHook = ();
 
 /// An explicit profile choice. Creation requires a new directory.
+#[derive(Clone)]
 pub enum ReadingProfile {
     Create(PathBuf),
     Open(PathBuf),
+    OpenOrCreate(PathBuf),
+    OpenIfExists(PathBuf),
 }
 
 /// Process-unique, monotonically allocated worker or operation identity.
@@ -64,16 +67,19 @@ impl std::fmt::Display for ReadingWriterError {
 
 impl std::error::Error for ReadingWriterError {}
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ReadingWriterResult {
     Loaded(Result<ReadingState, ReadingStoreError>),
     Applied(Result<ReadingOutcome, ReadingStoreError>),
     Receipt(Result<Option<ReadingReceipt>, ReadingStoreError>),
+    Listed(Result<ReadingListPage, ReadingStoreError>),
+    ProfileOpened(Result<(), ReadingStoreError>),
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ReadingWriterEvent {
     Ready,
+    ProfileMissing,
     StartupFailed(ReadingStoreError),
     Finished {
         task_id: ReadingTaskId,
@@ -93,7 +99,7 @@ pub enum ReadingWriterReap {
 }
 
 /// Cleanup of a dropped owner also returns its unconsumed terminal event.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReadingWriterDeferred {
     pub task_id: ReadingTaskId,
     pub outcome: ReadingWriterReap,
@@ -104,6 +110,14 @@ enum Command {
     Load(ReadingScope, CanonicalArticleUrl),
     Apply(ReadingCommand),
     Receipt(ReadingCommand),
+    List(
+        ReadingScope,
+        ReadingListKind,
+        Option<ReadingListCursor>,
+        usize,
+    ),
+    CreateProfile,
+    RetryProfile,
 }
 
 struct Work {
@@ -114,6 +128,8 @@ struct Work {
 struct Mailbox {
     sender: Option<SyncSender<Work>>,
     starting: bool,
+    profile_missing: bool,
+    startup_failed: bool,
     outstanding: Option<ReadingTaskId>,
     // A panic after publication must not replace an unconsumed result.
     event: Option<ReadingWriterEvent>,
@@ -182,6 +198,8 @@ impl ReadingWriter {
         let mailbox = Arc::new(Mutex::new(Mailbox {
             sender: Some(sender),
             starting: true,
+            profile_missing: false,
+            startup_failed: false,
             outstanding: None,
             event: None,
             panic_event: None,
@@ -249,6 +267,59 @@ impl ReadingWriter {
         command: &ReadingCommand,
     ) -> Result<ReadingTaskId, ReadingWriterError> {
         self.submit(|| Command::Receipt(command.clone()))
+    }
+
+    /// Lists one bounded page of saved or hidden URLs in the supplied scope.
+    pub fn try_list(
+        &self,
+        scope: ReadingScope,
+        kind: ReadingListKind,
+        cursor: Option<ReadingListCursor>,
+        limit: usize,
+    ) -> Result<ReadingTaskId, ReadingWriterError> {
+        self.submit(|| Command::List(scope, kind, cursor, limit))
+    }
+
+    /// Explicitly creates a missing profile after the host receives ProfileMissing.
+    pub fn try_create_profile(&self) -> Result<ReadingTaskId, ReadingWriterError> {
+        self.submit_profile(Command::CreateProfile, true)
+    }
+
+    /// Retries the original profile choice after StartupFailed or a failed retry.
+    pub fn try_retry_profile(&self) -> Result<ReadingTaskId, ReadingWriterError> {
+        self.submit_profile(Command::RetryProfile, false)
+    }
+
+    fn submit_profile(
+        &self,
+        command: Command,
+        missing: bool,
+    ) -> Result<ReadingTaskId, ReadingWriterError> {
+        let mut mailbox = lock(&self.mailbox);
+        let sender = mailbox.sender.as_ref().ok_or(ReadingWriterError::Closed)?;
+        let permitted = if missing {
+            mailbox.profile_missing
+        } else {
+            mailbox.startup_failed
+        };
+        if !permitted || mailbox.event.is_some() || mailbox.panic_event.is_some() {
+            return Err(ReadingWriterError::Starting);
+        }
+        if mailbox.outstanding.is_some() {
+            return Err(ReadingWriterError::Busy);
+        }
+        let id = next_id()?;
+        match sender.try_send(Work { id, command }) {
+            Ok(()) => {
+                mailbox.outstanding = Some(id);
+                Ok(id)
+            }
+            Err(TrySendError::Full(_)) => Err(ReadingWriterError::Busy),
+            Err(TrySendError::Disconnected(_)) => {
+                mailbox.sender.take();
+                Err(ReadingWriterError::Closed)
+            }
+        }
     }
 
     fn submit(
@@ -351,28 +422,36 @@ fn run(
     wake: &Notify,
     _hook: WorkerHook,
 ) {
-    let store = match profile {
-        ReadingProfile::Create(path) => ReadingStore::create(path),
-        ReadingProfile::Open(path) => ReadingStore::open(path),
-    };
-    let mut store = match store {
-        Ok(store) => store,
-        Err(error) => {
-            let mut state = lock(mailbox);
-            state.starting = false;
-            state.sender.take();
-            state.event = Some(ReadingWriterEvent::StartupFailed(error));
-            drop(state);
+    let mut store = match open_profile(&profile) {
+        Ok(store) => {
+            {
+                let mut state = lock(mailbox);
+                state.starting = false;
+                state.event = Some(ReadingWriterEvent::Ready);
+            }
             notify(wake);
-            return;
+            store
+        }
+        Err(error) => {
+            let missing = error == ReadingStoreError::NotFound
+                && matches!(profile, ReadingProfile::OpenIfExists(_));
+            {
+                let mut state = lock(mailbox);
+                state.profile_missing = missing;
+                state.startup_failed = !missing;
+                state.event = Some(if missing {
+                    ReadingWriterEvent::ProfileMissing
+                } else {
+                    ReadingWriterEvent::StartupFailed(error)
+                });
+            }
+            notify(wake);
+            let Some(store) = recover_profile(&profile, &receiver, mailbox, wake) else {
+                return;
+            };
+            store
         }
     };
-    {
-        let mut state = lock(mailbox);
-        state.starting = false;
-        state.event = Some(ReadingWriterEvent::Ready);
-    }
-    notify(wake);
     for work in receiver {
         #[cfg(test)]
         if let Some(hook) = &_hook {
@@ -384,6 +463,12 @@ fn run(
             }
             Command::Apply(command) => ReadingWriterResult::Applied(store.apply(&command)),
             Command::Receipt(command) => ReadingWriterResult::Receipt(store.receipt(&command)),
+            Command::List(scope, kind, cursor, limit) => {
+                ReadingWriterResult::Listed(store.list(&scope, kind, cursor.as_ref(), limit))
+            }
+            Command::CreateProfile | Command::RetryProfile => {
+                ReadingWriterResult::ProfileOpened(Err(ReadingStoreError::InvalidCommand))
+            }
         };
         publish(
             mailbox,
@@ -394,6 +479,52 @@ fn run(
             },
         );
     }
+}
+
+fn open_profile(profile: &ReadingProfile) -> Result<ReadingStore, ReadingStoreError> {
+    match profile {
+        ReadingProfile::Create(path) => ReadingStore::create(path),
+        ReadingProfile::Open(path) => ReadingStore::open(path),
+        ReadingProfile::OpenIfExists(path) => ReadingStore::open_if_exists(path),
+        ReadingProfile::OpenOrCreate(path) => ReadingStore::open_or_create(path),
+    }
+}
+
+fn recover_profile(
+    profile: &ReadingProfile,
+    receiver: &Receiver<Work>,
+    mailbox: &Mutex<Mailbox>,
+    wake: &Notify,
+) -> Option<ReadingStore> {
+    for work in receiver {
+        let opened = match (&work.command, profile) {
+            (Command::CreateProfile, ReadingProfile::OpenIfExists(path)) => {
+                ReadingStore::open_or_create(path)
+            }
+            (Command::RetryProfile, _) => open_profile(profile),
+            _ => Err(ReadingStoreError::InvalidCommand),
+        };
+        let result = opened.as_ref().map(|_| ()).map_err(|error| *error);
+        {
+            let mut state = lock(mailbox);
+            state.starting = opened.is_err();
+            state.profile_missing = matches!(result, Err(ReadingStoreError::NotFound))
+                && matches!(profile, ReadingProfile::OpenIfExists(_));
+            state.startup_failed = opened.is_err() && !state.profile_missing;
+        }
+        publish(
+            mailbox,
+            wake,
+            ReadingWriterEvent::Finished {
+                task_id: work.id,
+                result: ReadingWriterResult::ProfileOpened(result),
+            },
+        );
+        if let Ok(store) = opened {
+            return Some(store);
+        }
+    }
+    None
 }
 
 /// Reaps an owner dropped before joining. Call off the UI thread. On timeout

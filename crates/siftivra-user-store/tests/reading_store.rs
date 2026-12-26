@@ -11,12 +11,16 @@ use uuid::Uuid;
 
 use support::*;
 
+#[path = "reading_store/clock_cache.rs"]
+mod clock_cache;
 #[path = "reading_store/failures.rs"]
 mod failures;
 #[path = "reading_store/process.rs"]
 mod process;
 #[path = "reading_store/profile.rs"]
 mod profile;
+#[path = "reading_store/snapshot.rs"]
+mod snapshot;
 
 fn receipt(id: u128, revision: u64) -> ReadingReceipt {
     ReadingReceipt {

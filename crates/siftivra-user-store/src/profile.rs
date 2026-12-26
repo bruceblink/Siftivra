@@ -13,6 +13,43 @@ use crate::schema::{
 use crate::{READING_DB_FILE, ReadingStore, ReadingStoreError};
 
 impl ReadingStore {
+    /// Opens an existing profile without creating any files when it is missing.
+    pub fn open_if_exists(profile_dir: impl AsRef<Path>) -> Result<Self, ReadingStoreError> {
+        let path = profile_dir.as_ref();
+        match fs::symlink_metadata(path) {
+            Ok(_) => Self::open(path),
+            Err(error) if error.kind() == ErrorKind::NotFound => Err(ReadingStoreError::NotFound),
+            Err(_) => Err(ReadingStoreError::Io),
+        }
+    }
+
+    /// Opens an existing profile or creates a new private profile and its parents.
+    pub fn open_or_create(profile_dir: impl AsRef<Path>) -> Result<Self, ReadingStoreError> {
+        let path = profile_dir.as_ref();
+        match Self::open_if_exists(path) {
+            Ok(store) => return Ok(store),
+            Err(ReadingStoreError::NotFound) => {}
+            Err(error) => return Err(error),
+        }
+        if let Some(parent) = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+        {
+            let mut builder = DirBuilder::new();
+            builder.recursive(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::DirBuilderExt;
+                builder.mode(0o700);
+            }
+            builder.create(parent).map_err(|_| ReadingStoreError::Io)?;
+        }
+        match Self::create(path) {
+            Err(ReadingStoreError::AlreadyExists) => Self::open(path),
+            result => result,
+        }
+    }
+
     /// Creates a new private profile directory. Its parent must already exist.
     /// A failed initialization leaves the new directory in place for inspection.
     pub fn create(profile_dir: impl AsRef<Path>) -> Result<Self, ReadingStoreError> {

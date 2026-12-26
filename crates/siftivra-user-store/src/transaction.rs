@@ -59,48 +59,63 @@ impl ReadingStore {
     /// Commits a decision and its receipt together. Exact retries return the
     /// original receipt even when a later decision has advanced the revision.
     pub fn apply(&mut self, command: &ReadingCommand) -> Result<ReadingOutcome> {
-        let scope = command.scope.key();
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if let Some(stored) = read_receipt(&tx, command, None)? {
-            let receipt = verify_receipt(&tx, command, &scope, &stored)?;
-            return Ok(ReadingOutcome::Replayed(receipt));
+        let outcome = apply_in_transaction(&tx, command)?;
+        if matches!(outcome, ReadingOutcome::Replayed(_)) {
+            return Ok(outcome);
         }
+        tx.commit().map_err(|_| ReadingStoreError::CommitUnknown)?;
+        Ok(outcome)
+    }
+}
 
-        if command.scope.requires_v2() {
-            let version: i32 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
-            if version == crate::schema::PREVIOUS_VERSION {
-                return Err(ReadingStoreError::InvalidScope);
-            }
-        }
+/// Applies a command inside the caller's transaction. The caller must commit
+/// or roll back the entire operation, including its receipt.
+pub(crate) fn apply_in_transaction(
+    tx: &Connection,
+    command: &ReadingCommand,
+) -> Result<ReadingOutcome> {
+    let scope = command.scope.key();
+    if let Some(stored) = read_receipt(tx, command, None)? {
+        let receipt = verify_receipt(tx, command, &scope, &stored)?;
+        return Ok(ReadingOutcome::Replayed(receipt));
+    }
 
-        let exists = article_exists(&tx, &command.article)?;
-        let mut state = read_state(&tx, &scope, &command.article, exists)?;
-        if state.revision != command.expected_revision {
-            return Err(ReadingStoreError::RevisionConflict);
+    if command.scope.requires_v2() {
+        let version: i32 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        if version == crate::schema::PREVIOUS_VERSION {
+            return Err(ReadingStoreError::InvalidScope);
         }
-        let expected = revision_to_sql(command.expected_revision)?;
-        let applied = expected
-            .checked_add(1)
-            .ok_or(ReadingStoreError::InvalidCommand)?;
-        let receipt = ReadingReceipt {
-            operation_id: command.operation_id,
-            revision: u64::try_from(applied).map_err(|_| ReadingStoreError::Database)?,
-        };
-        let (field, value) = decision_payload(command.decision)?;
-        let identity = command.article.identity();
-        let version = i64::from(identity.version() as u8);
-        let digest = identity.digest().as_slice();
-        if !exists {
-            tx.execute(
-                "INSERT INTO articles(identity_version,digest,canonical_url) VALUES(?1,?2,?3)",
-                params![version, digest, command.article.as_str()],
-            )?;
-        }
-        state.decisions.apply(command.decision);
-        let decisions = state.decisions;
+    }
+
+    let exists = article_exists(tx, &command.article)?;
+    let mut state = read_state(tx, &scope, &command.article, exists)?;
+    if state.revision != command.expected_revision {
+        return Err(ReadingStoreError::RevisionConflict);
+    }
+    let expected = revision_to_sql(command.expected_revision)?;
+    let applied = expected
+        .checked_add(1)
+        .ok_or(ReadingStoreError::InvalidCommand)?;
+    let receipt = ReadingReceipt {
+        operation_id: command.operation_id,
+        revision: u64::try_from(applied).map_err(|_| ReadingStoreError::Database)?,
+    };
+    let (field, value) = decision_payload(command.decision)?;
+    let identity = command.article.identity();
+    let version = i64::from(identity.version() as u8);
+    let digest = identity.digest().as_slice();
+    if !exists {
         tx.execute(
+            "INSERT INTO articles(identity_version,digest,canonical_url) VALUES(?1,?2,?3)",
+            params![version, digest, command.article.as_str()],
+        )?;
+    }
+    state.decisions.apply(command.decision);
+    let decisions = state.decisions;
+    tx.execute(
             "INSERT INTO decisions(scope,identity_version,digest,revision,read_at,saved_at,later_at,hidden_at)
              VALUES(?1,?2,?3,?4,?5,?6,?7,?8)
              ON CONFLICT(scope,identity_version,digest) DO UPDATE SET
@@ -112,14 +127,12 @@ impl ReadingStore {
                 timestamp(decisions.hidden_at_ms)?,
             ],
         )?;
-        tx.execute(
+    tx.execute(
             "INSERT INTO receipts(operation_id,scope,identity_version,digest,field,value_ms,expected_revision,applied_revision)
              VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
             params![command.operation_id.as_bytes().as_slice(), scope, version, digest, field, value, expected, applied],
         )?;
-        tx.commit().map_err(|_| ReadingStoreError::CommitUnknown)?;
-        Ok(ReadingOutcome::Committed(receipt))
-    }
+    Ok(ReadingOutcome::Committed(receipt))
 }
 
 fn revision_to_sql(revision: u64) -> Result<i64> {
@@ -156,7 +169,7 @@ fn article_exists(connection: &Connection, article: &CanonicalArticleUrl) -> Res
     }
 }
 
-fn read_state(
+pub(crate) fn read_state(
     connection: &Connection,
     scope: &[u8],
     article: &CanonicalArticleUrl,

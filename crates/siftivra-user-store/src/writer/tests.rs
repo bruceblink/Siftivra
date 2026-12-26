@@ -213,6 +213,95 @@ fn startup_failure_is_reported_without_creating_a_profile() {
     ));
 }
 
+#[test]
+fn startup_failure_can_retry_on_the_same_owned_worker() {
+    let directory = TestDirectory::new();
+    let (mut writer, wakes) = spawn(ReadingProfile::Open(directory.profile()), registry(), None);
+    assert_eq!(
+        event(&writer, &wakes),
+        ReadingWriterEvent::StartupFailed(ReadingStoreError::Io)
+    );
+    let id = writer.try_retry_profile().unwrap();
+    assert_eq!(
+        finished(&writer, &wakes, id),
+        ReadingWriterResult::ProfileOpened(Err(ReadingStoreError::Io))
+    );
+    assert!(!directory.profile().exists());
+    drop(crate::ReadingStore::create(directory.profile()).unwrap());
+    let id = writer.try_retry_profile().unwrap();
+    assert_eq!(
+        finished(&writer, &wakes, id),
+        ReadingWriterResult::ProfileOpened(Ok(()))
+    );
+    let load = writer.try_load(scope("a"), article()).unwrap();
+    assert!(matches!(
+        finished(&writer, &wakes, load),
+        ReadingWriterResult::Loaded(Ok(_))
+    ));
+    writer.close();
+    assert_eq!(writer.try_retry_profile(), Err(ReadingWriterError::Closed));
+    assert_eq!(
+        writer.reap_until(Instant::now() + WAIT),
+        ReadingWriterReap::Reaped
+    );
+}
+
+#[test]
+fn missing_profile_requires_explicit_creation_and_lists_after_reopen() {
+    use crate::ReadingListKind;
+
+    let directory = TestDirectory::new();
+    let registry = registry();
+    let (mut writer, wakes) = spawn(
+        ReadingProfile::OpenIfExists(directory.profile()),
+        registry.clone(),
+        None,
+    );
+    assert_eq!(event(&writer, &wakes), ReadingWriterEvent::ProfileMissing);
+    assert!(!directory.profile().exists());
+    assert!(matches!(
+        writer.try_load(scope("a"), article()),
+        Err(ReadingWriterError::Starting)
+    ));
+    let create = writer.try_create_profile().unwrap();
+    assert_eq!(
+        finished(&writer, &wakes, create),
+        ReadingWriterResult::ProfileOpened(Ok(()))
+    );
+    let operation = command(11, "a", 0, ReadingDecision::Saved(Some(10)));
+    let apply = writer.try_apply(&operation).unwrap();
+    assert!(matches!(
+        finished(&writer, &wakes, apply),
+        ReadingWriterResult::Applied(Ok(ReadingOutcome::Committed(_)))
+    ));
+    writer.close();
+    assert_eq!(
+        writer.reap_until(Instant::now() + WAIT),
+        ReadingWriterReap::Reaped
+    );
+    drop(writer);
+
+    let (mut reopened, wakes) = spawn(
+        ReadingProfile::OpenIfExists(directory.profile()),
+        registry,
+        None,
+    );
+    ready(&reopened, &wakes);
+    let list = reopened
+        .try_list(scope("a"), ReadingListKind::Saved, None, 10)
+        .unwrap();
+    reopened.close();
+    let ReadingWriterResult::Listed(Ok(page)) = finished(&reopened, &wakes, list) else {
+        panic!("expected the accepted list operation to drain");
+    };
+    assert_eq!(page.entries.len(), 1);
+    assert_eq!(page.entries[0].state.decisions.saved_at_ms, Some(10));
+    assert_eq!(
+        reopened.reap_until(Instant::now() + WAIT),
+        ReadingWriterReap::Reaped
+    );
+}
+
 fn gate() -> (
     Arc<dyn Fn() + Send + Sync>,
     mpsc::Receiver<()>,

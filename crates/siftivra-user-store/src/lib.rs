@@ -5,12 +5,17 @@
 //! lifecycles and must never be passed as this store's profile.
 #![forbid(unsafe_code)]
 
+mod list;
 mod model;
 mod profile;
 mod schema;
+mod snapshot;
 mod transaction;
 mod writer;
 
+pub use list::{
+    MAX_READING_LIST_PAGE, ReadingListCursor, ReadingListEntry, ReadingListKind, ReadingListPage,
+};
 pub use model::{ReadingCommand, ReadingOutcome, ReadingReceipt, ReadingScope, ReadingState};
 pub use writer::{
     ReadingProfile, ReadingTaskId, ReadingWriter, ReadingWriterDeferred, ReadingWriterError,
@@ -28,6 +33,7 @@ pub enum ReadingStoreError {
     InvalidScope,
     InvalidCommand,
     AlreadyExists,
+    NotFound,
     WrongStore,
     Io,
     Busy,
@@ -37,6 +43,8 @@ pub enum ReadingStoreError {
     OperationConflict,
     RevisionConflict,
     CommitUnknown,
+    InvalidSnapshot,
+    SnapshotTooLarge,
 }
 
 impl std::fmt::Display for ReadingStoreError {
