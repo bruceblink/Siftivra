@@ -19,6 +19,7 @@ use siftivra_core::vnext::feed::{
 
 const WAIT: Duration = Duration::from_secs(5);
 const SINCE: u64 = 1_797_000_000_000;
+const PENDING_WITHOUT_ERROR: u8 = 4;
 const NODE: &str = "/api/v1/node";
 const CATALOG: &str = "/api/v1/sources";
 const BATCH: &str = "/api/v1/sources/batch";
@@ -223,13 +224,15 @@ fn batch_response(mode: u8) -> (u16, Value) {
             row("same-id", "https://example.test/b"),
         ]
     };
-    let (data, omitted, errors, count) = if mode == 1 {
-        (
-            vec![source("a", a)],
-            json!(["b"]),
-            json!([{"code": "SOURCE_NOT_FOUND", "sourceId": "b", "message": "synthetic unavailable"}]),
-            2,
-        )
+    let partial = matches!(mode, 1 | PENDING_WITHOUT_ERROR);
+    let (data, omitted, errors, count) = if partial {
+        // A warm background read can leave a source pending without an error.
+        let errors = if mode == 1 {
+            json!([{"code": "SOURCE_NOT_FOUND", "sourceId": "b", "message": "synthetic unavailable"}])
+        } else {
+            json!([])
+        };
+        (vec![source("a", a)], json!(["b"]), errors, 2)
     } else {
         let count = a.len() + b.len();
         (
@@ -245,7 +248,7 @@ fn batch_response(mode: u8) -> (u16, Value) {
         json!({
             "data": data,
             "meta": {"generatedAt": SINCE, "requestedSourceCount": 2, "resolvedSourceCount": resolved,
-                "partial": mode == 1, "omittedSourceIds": omitted, "itemCount": count,
+                "partial": partial, "omittedSourceIds": omitted, "itemCount": count,
                 "unfilteredItemCount": count,
                 "filters": {"sourceIds": ["a", "b"], "columns": [], "types": [], "since": SINCE, "limit": 20}},
             "errors": errors
@@ -359,6 +362,22 @@ fn native_feed_preserves_provenance_and_scope_on_partial_failure_and_empty() {
         }]
     );
 
+    server.mode.store(PENDING_WITHOUT_ERROR, Ordering::Release);
+    assert_eq!(
+        fetch(&client, &wakes, &mut app, &connection),
+        FeedApply::Retained(FeedFailure::Partial)
+    );
+    assert_eq!(app.articles().len(), 3);
+    assert_eq!(app.view("").selected().unwrap().identity, identity);
+    assert_eq!(
+        app.view("").diagnostics(),
+        [SourceDiagnostic {
+            source_id: "b".into(),
+            reason: SourceFailureReason::Omitted,
+            omitted: true,
+        }]
+    );
+
     server.mode.store(3, Ordering::Release);
     assert_eq!(
         fetch(&client, &wakes, &mut app, &connection),
@@ -375,7 +394,10 @@ fn native_feed_preserves_provenance_and_scope_on_partial_failure_and_empty() {
     assert_eq!(app.view("").status(), FeedViewStatus::Ready { empty: true });
     assert!(app.view("").selected().is_none());
     assert_eq!(connection.sources().count(), 3);
-    assert_eq!(server.paths(), [NODE, CATALOG, BATCH, BATCH, BATCH, BATCH]);
+    assert_eq!(
+        server.paths(),
+        [NODE, CATALOG, BATCH, BATCH, BATCH, BATCH, BATCH]
+    );
     server.assert_wire(&["a", "b"]);
     assert_eq!(owner.reap_until(Instant::now() + WAIT), ReadReap::Reaped);
 }

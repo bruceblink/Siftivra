@@ -69,7 +69,7 @@ Rune Components 远端 `ad737fc9be82bda3a14175081ef9da32b34e2dd4` 的策略仍�
 node scripts/check_source_batch_parity.mjs /Users/bruceblink/Project/LatestNews
 ```
 
-本次对照覆盖验证函数中的选择条件回显。服务端选择条件展开和完整 LP-T01 仍待验证。
+本次对照覆盖验证函数中的选择条件回显。后续的服务端选择条件展开验证见本文的固定版本对照记录。完整 LP-T01 仍待验证。
 
 ## 来源失败诊断
 
@@ -170,6 +170,30 @@ cargo check --manifest-path apps/desktop/Cargo.toml --all-targets --locked --off
 ```
 
 上述检查均通过。根工作区测试共 523 项通过，包含新增的 2 项回环测试。桌面命令仅验证全目标编译。
+
+## V1 固定版本来源选择对照
+
+以 Siftivra `f4d7356407e0303a3c65e23ebc8b91d37ffd2356` 为基线，对照 LatestNews `de296df70c427be159539793e03f533a9208a96a`。在 macOS 使用固定 Git 导出运行实际 TypeScript 选择函数、批量解析、响应构建和验证函数。测试注入内存读取与缓存函数，并使用系统沙箱禁止网络。未运行 HTTP 路由，未访问真实来源。
+
+对照覆盖显式来源与别名、`source` 和 `sources` 合并、未知和禁用来源、栏目与类型展开、混合及无效选择条件、时区和数量回显、合法空结果、部分失败和后台等待。Rust 适配器与上游生成的 19 个场景结果一致，其中 11 个有效、8 个无效。生成的 JSON 文件 SHA-256 为 `64981b3920f8d5bd4c9a21966fd3643abf850a024b6842f0bdebc96b96d27579`。Node 24.22.2、`tsx` 4.23.15、`zod` 4.6.7 和 `h3` 2.0.8 用于本次验证，依赖版本与上游锁文件一致。原有 20 个响应向量仍有 19 个结果一致。未知错误码的差异见前述记录。
+
+后台等待时，上游可在 `omittedSourceIds` 中列出来源并返回空 `errors`。本地 HTTP 回环测试使用真实 `UreqTransport` 复查该情况，确认 VNext 保留 3 篇旧文章和当前选择，并为来源生成 `Omitted` 诊断及 `omitted=true`。更新后的测试文件 SHA-256 为 `7c14052d99cb7bdfc370968629618090dc765e37ed9a544af3ceccf4bc780cec`，回环测试 2/2 通过。
+
+```sh
+: "${LATESTNEWS_CHECKOUT:?Set LATESTNEWS_CHECKOUT to the local LatestNews checkout}"
+oracle_path=$(mktemp)
+/usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' \
+  node scripts/check_source_batch_parity.mjs "$LATESTNEWS_CHECKOUT" \
+  --selection-fixtures "$oracle_path"
+SIFTIVRA_PINNED_BATCH_SELECTOR_FIXTURES="$oracle_path" \
+  cargo test --locked --offline -p siftivra-api --test pinned_batch_selector_oracle -- --ignored
+cargo test --locked --offline -p siftivra-api --test vnext_feed_loopback
+rm "$oracle_path"
+```
+
+根工作区格式、严格 Clippy、构建、测试及桌面全目标编译检查均通过。根工作区测试为 523 项通过，另有 1 项对照测试默认忽略。该测试使用生成的 JSON 单独执行并通过。
+
+此对照保留已批准的桌面基线 `c789316`。验证范围限于固定版本的合成场景。完整 LP-T01/02、正式窗口接入、真实服务联调及发行仍须分别验收。
 
 ## 后续验收
 
