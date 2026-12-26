@@ -386,7 +386,7 @@ fn apply_event(app: &mut FeedApplication, expected: FeedTicket, event: ReadEvent
         panic!("expected a feed result");
     };
     assert_eq!(ticket, expected);
-    app.apply_read(&ticket, result, Arc::default())
+    app.apply_prepared_read(&ticket, result, Arc::default())
 }
 
 #[test]

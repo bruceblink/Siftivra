@@ -480,6 +480,47 @@ cargo check --manifest-path apps/desktop/Cargo.toml --all-targets --locked --off
 git diff --check
 ```
 
+## Feed 后台分组与排序
+
+基于 Siftivra `5c1572f4e83ead3f3de148af1d04f9b58e7a978e`。验证环境为 macOS 27.2.1 ARM64、Rust 1.100.1。读取任务核验完整响应后，在后台按文章身份分组，保留各来源观测，并按发布时间和规范 URL 确定顺序。准备结果绑定原请求票据，宿主只接纳当前请求的结果。
+
+准备过程每 64 条来源记录、文章观测或分组检查一次取消状态。较大观测组排序前后、最终文章排序前后也检查状态。取消时不发布部分结果，读取任务继续处理已排队的请求。任务异常仍按原规则发布终态并由所有者回收。宿主继续更新快照、选择、滚动锚点和新文章提示，筛选仍按本地视图状态处理。
+
+基线和候选使用相同的 Release 合成数据，包含 512 个来源，每来源 30 条不同文章，共 15,360 条观测和 512 条来源状态。运行 15 轮，丢弃前 2 轮，统计剩余 13 轮。每轮核对输出文章数量。基线首次应用 P50 为 8.410 ms、P95 为 9.556 ms，同查询刷新 P50 为 9.484 ms、P95 为 11.694 ms。该测量仅覆盖软件处理，未测量原生窗口帧耗时。
+
+API 单元测试 42/42、HTTP 回环 15/15、分批回环 1/1 通过。新增的受控测试在旧 Feed 请求阻塞时提交新请求，核对旧请求不发布结果、仅新请求产生通知，随后回收读取任务。
+
+相同合成数据的候选计时分别记录准备和宿主应用。每项统计均为 P50 和 P95，单位为 ms。
+
+| 操作 | 准备 P50 / P95 | 宿主应用 P50 / P95 |
+| --- | --- | --- |
+| 首次加载 | 6.311 / 6.934 | 1.917 / 1.966 |
+| 同查询刷新 | 6.336 / 6.498 | 2.973 / 3.107 |
+
+候选和基线使用相同的 Release 配置、样本与计时方法。候选的准备回调始终返回 `true`。计时排除请求开始、文章观测复制、读取任务的邮箱检查、HTTP、唤醒和原生渲染。刷新时替换旧快照的释放计入宿主应用，可与基线的同步应用时间比较。P95 使用最近秩法。测试程序在独立临时目录运行，命令为 `cargo run --release --offline`。这组结果用于比较软件处理时间，原生帧耗时仍待实测。
+
+| 文件 | SHA-256 |
+| --- | --- |
+| `crates/siftivra-core/src/vnext/feed.rs` | `bcce97955a351c1bf6c31dea8954250330ae67290e8b724eab2cc3bd33c49c7c` |
+| `crates/siftivra-core/src/vnext/feed/prepared.rs` | `cc871e490ece0844d022698cd2d74258d18799bbf4e44ff2e18b347fc66fad72` |
+| `crates/siftivra-core/src/vnext/feed/prepared/tests.rs` | `a495ab7a55a32b57acdcce122b1e1e8319d2ec3f9b25a0eb71f5f5de177c0814` |
+| `crates/siftivra-api/src/vnext_feed/worker.rs` | `490bc2bc110e6ac992c39366e8f5509574abf7280b916aaf68fb78deaeecf1a2` |
+| `crates/siftivra-api/src/vnext_feed/worker/tests.rs` | `92619af8ab8da35d5d7e47c584890821af36a83120f835e6cd1c8305a49d0b6a` |
+| `crates/siftivra-api/src/vnext_feed/session.rs` | `d9f49a0e3011b696c6a9bcdbb77e435e3da6c3b4795e5c24b7ca4c7aeedf1332` |
+| `crates/siftivra-api/tests/vnext_feed_loopback.rs` | `2078f7d900729f4ec571deb3066ecfe6212749e51694f542b8e6f301d5f8cdce` |
+| `crates/siftivra-api/tests/vnext_feed_batched_loopback.rs` | `db8c0a83532e5ed02b4814117e4431fa24101ff5b21b495a3c25a2684ae6a0aa` |
+
+准备过程的 3 项新增核心测试覆盖周期性取消检查、不同票据拒绝和无效来源。工作区 574 项测试通过，另有 1 项固定来源对照测试已单独运行并通过。格式、严格 Clippy、构建、桌面全目标编译检查和差异检查通过。固定 LatestNews 对照在禁止网络的沙箱中运行，20/20 个向量符合上游预期，Siftivra 19/20 个结果一致，另一个按既有约定保留未知错误码。19 个来源选择场景中 11 个有效、8 个无效。桌面目录与 `c789316` 基线一致，正式窗口接入、原生帧耗时及完整 LP-T01/02 仍待验收。
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+cargo build --workspace --locked --offline
+cargo test --workspace --locked --offline --quiet
+cargo check --manifest-path apps/desktop/Cargo.toml --all-targets --locked --offline
+git diff --check
+```
+
 ## 后续验收
 
 V1 整体仍待验收。临时探针已验证合成 Feed、详情、显式操作和受控关闭。正式产品的 Rune Feed 接入、窗口生命周期和无阻塞输入输出仍须验收。完整 LP-T01/02 矩阵及低频显式只读联调尚未完成。Siftivra 的正式 Rune 固定版本为 `32ca207`。RoamSend 实验使用 Rune `080b627` 和 Rune Components `bc7a529`。Rune Components 的 `0.1.0` 尚未发布。正式接入仍需统一产品依赖并验证各自构建。其他平台原生验收仍待完成。

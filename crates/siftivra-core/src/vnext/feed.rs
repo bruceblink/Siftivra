@@ -9,11 +9,13 @@ use super::{ArticleIdentity, CanonicalArticleUrl};
 
 mod catalog;
 mod new_items;
+mod prepared;
 mod read;
 mod scope;
 mod view;
 pub use catalog::{FeedCatalog, FeedColumn, FeedSourceClassification, FeedSourceType};
 pub use new_items::FeedNewItems;
+pub use prepared::PreparedFeedRead;
 pub use read::{FeedRead, FeedSourceStatus, FeedSourceUpdate};
 pub use scope::FeedScope;
 pub use view::{FeedView, FeedViewStatus, VisibleAnchor};
@@ -346,25 +348,35 @@ impl FeedApplication {
         if self.pending.as_ref() != Some(ticket) {
             return FeedApply::Rejected;
         }
-        self.pending = None;
-        let articles = result.and_then(|read| {
-            if read
-                .observations
-                .iter()
-                .any(|row| !ticket.query.sources.contains(&row.source_id))
-                || read
-                    .source_updates
-                    .keys()
-                    .any(|source| !ticket.query.sources.contains(source))
-            {
-                return Err(FeedFailure::InvalidResponse.into());
-            }
-            group_articles(read.observations)
-                .map(|articles| (articles, read.source_updates))
-                .map_err(FeedProblem::from)
+        let prepared = result.and_then(|read| {
+            PreparedFeedRead::prepare(ticket, read, || true)
+                .expect("an always-active preparation cannot be cancelled")
         });
-        match articles {
-            Ok((articles, source_updates)) => {
+        self.apply_prepared_read(ticket, prepared, catalog)
+    }
+
+    /// Apply a prepared result only to its original, still-active ticket.
+    /// A mismatched prepared result leaves the active request untouched.
+    pub fn apply_prepared_read(
+        &mut self,
+        ticket: &FeedTicket,
+        result: Result<PreparedFeedRead, FeedProblem>,
+        catalog: Arc<FeedCatalog>,
+    ) -> FeedApply {
+        if self.pending.as_ref() != Some(ticket)
+            || result
+                .as_ref()
+                .is_ok_and(|prepared| &prepared.ticket != ticket)
+        {
+            return FeedApply::Rejected;
+        }
+        self.pending = None;
+        match result {
+            Ok(PreparedFeedRead {
+                articles,
+                source_updates,
+                ..
+            }) => {
                 let contains = |id| articles.iter().any(|article| article.identity == id);
                 self.selection = self.selection.filter(|id| contains(*id));
                 self.remember_anchor_origin();
@@ -404,38 +416,4 @@ impl FeedApplication {
             }
         }
     }
-}
-
-fn group_articles(rows: Vec<ArticleObservation>) -> Result<Vec<FeedArticle>, FeedFailure> {
-    let mut grouped = BTreeMap::<ArticleIdentity, FeedArticle>::new();
-    for row in rows {
-        let identity = row.canonical_url.identity();
-        let article = grouped.entry(identity).or_insert_with(|| FeedArticle {
-            identity,
-            canonical_url: row.canonical_url.clone(),
-            observations: Vec::new(),
-        });
-        if article.canonical_url != row.canonical_url {
-            return Err(FeedFailure::IdentityCollision);
-        }
-        article.observations.push(row);
-    }
-    let mut articles: Vec<_> = grouped.into_values().collect();
-    for article in &mut articles {
-        article.observations.sort_by(|a, b| {
-            b.published_at_ms
-                .cmp(&a.published_at_ms)
-                .then_with(|| a.source_id.cmp(&b.source_id))
-                .then_with(|| a.remote_id.cmp(&b.remote_id))
-                .then_with(|| a.title.cmp(&b.title))
-                .then_with(|| a.original_url.cmp(&b.original_url))
-        });
-    }
-    articles.sort_by(|a, b| {
-        b.observations[0]
-            .published_at_ms
-            .cmp(&a.observations[0].published_at_ms)
-            .then_with(|| a.canonical_url.as_str().cmp(b.canonical_url.as_str()))
-    });
-    Ok(articles)
 }

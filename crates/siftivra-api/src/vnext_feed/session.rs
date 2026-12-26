@@ -163,7 +163,7 @@ impl FeedSession {
                 self.status = ConnectionStatus::Failed(error);
             }
             (Pending::Refresh(_, catalog), ReadOutcome::Feed { ticket, result }) => {
-                self.feed.apply_read(&ticket, result, catalog);
+                self.feed.apply_prepared_read(&ticket, result, catalog);
             }
             // A stopped worker cannot deliver another result. Keep the last
             // accepted view while clearing its in-flight indication.

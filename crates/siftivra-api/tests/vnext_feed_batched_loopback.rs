@@ -292,7 +292,7 @@ fn refresh(
         panic!("expected a Feed result");
     };
     assert_eq!(received, ticket);
-    app.apply_read(&ticket, result, Arc::default())
+    app.apply_prepared_read(&ticket, result, Arc::default())
 }
 
 fn assert_batch_updates(app: &FeedApplication, empty: bool) {

@@ -7,7 +7,7 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use siftivra_core::vnext::feed::{FeedProblem, FeedRead, FeedTicket};
+use siftivra_core::vnext::feed::{FeedProblem, FeedTicket, PreparedFeedRead};
 
 use super::MAX_FEED_WIRE_REQUESTS;
 use super::connection::{ConnectionError, FeedConnection};
@@ -67,7 +67,7 @@ pub enum ReadOutcome {
     Connected(Result<FeedConnection, ConnectionError>),
     Feed {
         ticket: FeedTicket,
-        result: Result<FeedRead, FeedProblem>,
+        result: Result<PreparedFeedRead, FeedProblem>,
     },
     Panicked,
 }
@@ -474,24 +474,29 @@ fn run<T: RedirectFreeTransport>(
                 ..
             } => {
                 let catalog_id = RequestId::new(id.get() + 1);
-                ReadOutcome::Connected(FeedConnection::connect(
+                Some(ReadOutcome::Connected(FeedConnection::connect(
                     &mut transport,
                     &endpoint,
                     &account,
                     &profile,
                     id,
                     catalog_id,
-                ))
+                )))
             }
             Command::Fetch {
                 connection, ticket, ..
             } => {
-                let result = connection.fetch_read(&mut transport, &ticket, id);
-                ReadOutcome::Feed { ticket, result }
+                let result = match connection.fetch_read(&mut transport, &ticket, id) {
+                    Ok(read) => PreparedFeedRead::prepare(&ticket, read, || current(&mailbox, id))?,
+                    Err(error) => Err(error),
+                };
+                Some(ReadOutcome::Feed { ticket, result })
             }
         }));
         let (outcome, panic) = match outcome {
-            Ok(outcome) => (outcome, None),
+            Ok(Some(outcome)) => (outcome, None),
+            // Cancellation during preparation leaves the next command queued.
+            Ok(None) => continue,
             Err(payload) => (ReadOutcome::Panicked, Some(payload)),
         };
         let published = {

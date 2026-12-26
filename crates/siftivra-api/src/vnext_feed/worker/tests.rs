@@ -77,7 +77,7 @@ fn connected_feed_runs_on_the_owned_lane() {
         panic!("expected a feed result");
     };
     assert_eq!(
-        app.apply_read(&ticket, result, Arc::default()),
+        app.apply_prepared_read(&ticket, result, Arc::default()),
         FeedApply::Applied
     );
     assert!(!app.articles().is_empty());
@@ -258,6 +258,56 @@ fn closing_during_first_batch_stops_later_wire_requests() {
 }
 
 #[test]
+fn superseded_feed_read_never_publishes_and_latest_read_is_reaped() {
+    let (sends, requests) = mpsc::channel();
+    let (release, blocked) = mpsc::channel();
+    let (transport, sources) = batch_transport(sends, Some(blocked));
+    let (wake, wakes) = wake_channel();
+    let mut owner = ReadOwner::spawn(transport, wake).unwrap();
+    let client = owner.client();
+    connect(&client).unwrap();
+    wakes.recv_timeout(WAIT).unwrap();
+    let ReadOutcome::Connected(Ok(connection)) = client.poll().unwrap().outcome else {
+        panic!("connection failed");
+    };
+    requests.recv_timeout(WAIT).unwrap();
+    requests.recv_timeout(WAIT).unwrap();
+
+    let mut app = FeedApplication::default();
+    let old = app
+        .start(connection.query([sources[0].clone()], None, 20).unwrap())
+        .unwrap();
+    let old_id = client.fetch(connection.clone(), old).unwrap();
+    assert_eq!(requests.recv_timeout(WAIT).unwrap(), old_id);
+    let latest = app
+        .start(connection.query([sources[1].clone()], None, 20).unwrap())
+        .unwrap();
+    let latest_id = client.fetch(connection, latest.clone()).unwrap();
+    release.send(()).unwrap();
+
+    wakes.recv_timeout(WAIT).unwrap();
+    let event = client.poll().unwrap();
+    assert_eq!(event.request_id, latest_id);
+    let ReadOutcome::Feed { ticket, result } = event.outcome else {
+        panic!("expected the latest feed result");
+    };
+    assert_eq!(ticket, latest);
+    assert_eq!(
+        app.apply_prepared_read(&ticket, result, Arc::default()),
+        FeedApply::Applied
+    );
+    let view = app.view("");
+    let updates = view.source_updates().unwrap();
+    assert!(updates.contains_key(&sources[1]));
+    assert!(!updates.contains_key(&sources[0]));
+    assert_eq!(requests.recv_timeout(WAIT).unwrap(), latest_id);
+    assert!(requests.try_recv().is_err());
+    assert!(wakes.try_recv().is_err());
+    assert!(client.poll().is_none());
+    assert_eq!(owner.reap_until(Instant::now() + WAIT), ReadReap::Reaped);
+}
+
+#[test]
 fn batched_reads_use_distinct_reserved_ids() {
     let (sends, requests) = mpsc::channel();
     let (transport, sources) = batch_transport(sends, None);
@@ -285,7 +335,7 @@ fn batched_reads_use_distinct_reserved_ids() {
         panic!("expected a feed result");
     };
     assert_eq!(
-        app.apply_read(&ticket, result, Arc::default()),
+        app.apply_prepared_read(&ticket, result, Arc::default()),
         FeedApply::Applied
     );
     for offset in 0..3 {
