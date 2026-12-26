@@ -1,6 +1,7 @@
 //! In-memory VNext Feed use case. Each query owns its complete snapshot.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::convert::Infallible;
 use std::fmt;
 use std::sync::Arc;
 
@@ -175,6 +176,19 @@ impl FeedApplication {
     /// Starts a new request and fences all previous responses in this
     /// application instance. The host must route responses to their owner.
     pub fn start(&mut self, query: FeedQuery) -> Option<FeedTicket> {
+        self.start_with_admission(query, Ok::<_, Infallible>)
+            .unwrap_or_else(|never| match never {})
+    }
+
+    /// Commits the new view only after the host accepts its ticket. The
+    /// callback should submit work without blocking. On error it must leave
+    /// the ticket unaccepted, and the existing view and pending ticket remain
+    /// unchanged. Invalid queries or exhausted generations skip the callback.
+    pub fn start_with_admission<R, E>(
+        &mut self,
+        query: FeedQuery,
+        admit: impl FnOnce(FeedTicket) -> Result<R, E>,
+    ) -> Result<Option<R>, E> {
         if query.sources.is_empty()
             || query.sources.len() > MAX_FEED_QUERY_SOURCES
             || !(1..=30).contains(&query.limit)
@@ -182,9 +196,18 @@ impl FeedApplication {
                 .since_ms
                 .is_some_and(|ms| !(1..=8_640_000_000_000_000).contains(&ms))
         {
-            return None;
+            return Ok(None);
         }
-        self.generation = self.generation.checked_add(1)?;
+        let Some(generation) = self.generation.checked_add(1) else {
+            return Ok(None);
+        };
+        let ticket = FeedTicket {
+            owner: Arc::clone(&self.owner),
+            generation,
+            query: query.clone(),
+        };
+        let admitted = admit(ticket.clone())?;
+        self.generation = generation;
         if self
             .current
             .as_ref()
@@ -213,18 +236,25 @@ impl FeedApplication {
         if self.current.as_ref() != Some(&query) {
             self.diagnostic = None;
         }
-        self.current = Some(query.clone());
-        let ticket = FeedTicket {
-            owner: Arc::clone(&self.owner),
-            generation: self.generation,
-            query,
-        };
-        self.pending = Some(ticket.clone());
-        Some(ticket)
+        self.current = Some(query);
+        self.pending = Some(ticket);
+        Ok(Some(admitted))
     }
 
     pub fn cancel(&mut self) {
         self.pending = None;
+    }
+
+    /// Clear the displayed scope after a new connection is validated. Cached
+    /// queries remain isolated by their full scope, and generations never
+    /// restart, so an earlier ticket cannot become active again.
+    pub fn clear_current(&mut self) {
+        self.pending = None;
+        self.current = None;
+        self.selection = None;
+        self.anchor = None;
+        self.anchor_origin = None;
+        self.diagnostic = None;
     }
 
     pub fn articles(&self) -> &[FeedArticle] {

@@ -10,7 +10,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use siftivra_api::vnext_feed::FeedConnection;
-use siftivra_api::vnext_feed::worker::{ReadClient, ReadEvent, ReadOutcome, ReadOwner, ReadReap};
+use siftivra_api::vnext_feed::worker::{
+    ReadClient, ReadError, ReadEvent, ReadOutcome, ReadOwner, ReadReap,
+};
 use siftivra_api::{RequestId, UreqTransport};
 use siftivra_core::vnext::feed::{
     FeedApplication, FeedApply, FeedFailure, FeedTicket, FeedViewStatus, SourceDiagnostic,
@@ -20,9 +22,13 @@ use siftivra_core::vnext::feed::{
 const WAIT: Duration = Duration::from_secs(5);
 const SINCE: u64 = 1_797_000_000_000;
 const PENDING_WITHOUT_ERROR: u8 = 4;
+const NODE_UNAVAILABLE: u8 = 5;
 const NODE: &str = "/api/v1/node";
 const CATALOG: &str = "/api/v1/sources";
 const BATCH: &str = "/api/v1/sources/batch";
+
+#[path = "vnext_feed_loopback/session.rs"]
+mod session;
 
 #[derive(Debug)]
 struct WireRequest {
@@ -33,6 +39,7 @@ struct WireRequest {
 
 struct Gate {
     path: &'static str,
+    skip: usize,
     entered: Sender<()>,
     release: Receiver<()>,
 }
@@ -74,15 +81,28 @@ impl Server {
                 stream.set_write_timeout(Some(WAIT)).unwrap();
                 let request = read_request(&mut stream);
                 let path = request.path.clone();
+                let source_b_only = path == BATCH
+                    && serde_json::from_slice::<Value>(&request.body).unwrap()["sources"]
+                        == json!(["b"]);
                 worker_requests.lock().unwrap().push(request);
-                if gate.as_ref().is_some_and(|gate| gate.path == path) {
+                if let Some(gate) = gate
+                    .as_mut()
+                    .filter(|gate| gate.path == path && gate.skip > 0)
+                {
+                    gate.skip -= 1;
+                } else if gate.as_ref().is_some_and(|gate| gate.path == path) {
                     let gate = gate.take().unwrap();
                     let _ = gate.entered.send(());
                     let _ = gate.release.recv_timeout(WAIT);
                 }
                 let (status, body) = match path.as_str() {
+                    NODE if worker_mode.load(Ordering::Acquire) == NODE_UNAVAILABLE => {
+                        (503, json!({"error": "synthetic unavailable"}))
+                    }
                     NODE => (200, node_response(node)),
-                    CATALOG => (200, catalog_response()),
+                    CATALOG => (200, catalog_response(node)),
+                    BATCH if node == "node-b" => (200, single_batch_response("c")),
+                    BATCH if source_b_only => (200, single_batch_response("b")),
                     BATCH => batch_response(worker_mode.load(Ordering::Acquire)),
                     _ => panic!("unexpected local route {path}"),
                 };
@@ -185,16 +205,32 @@ fn node_response(node: &str) -> Value {
     })
 }
 
-fn catalog_response() -> Value {
+fn catalog_response(node: &str) -> Value {
     let source = |id: &str, disabled: bool| {
         json!({"id": id, "name": id, "interval": 120, "color": "#123456",
             "type": "normal", "disabled": disabled})
     };
+    let (first, second) = if node == "node-b" {
+        ("c", "d")
+    } else {
+        ("a", "b")
+    };
     json!({
-        "data": {"sources": [source("a", false), source("b", false), source("off", true)],
+        "data": {"sources": [source(first, false), source(second, false), source("off", true)],
             "columns": []},
         "meta": {"generatedAt": SINCE, "sourceCount": 3, "disabledCount": 1,
             "redirectCount": 0, "columnCount": 0},
+        "errors": []
+    })
+}
+
+fn single_batch_response(source: &str) -> Value {
+    json!({
+        "data": [{"id": source, "status": "success", "updatedTime": SINCE,
+            "items": [{"id": format!("{source}-1"), "title": "Single source article", "url": format!("https://example.test/{source}"), "pubDate": SINCE + 1}]}],
+        "meta": {"generatedAt": SINCE, "requestedSourceCount": 1, "resolvedSourceCount": 1,
+            "partial": false, "omittedSourceIds": [], "itemCount": 1, "unfilteredItemCount": 1,
+            "filters": {"sourceIds": [source], "columns": [], "types": [], "since": SINCE, "limit": 20}},
         "errors": []
     })
 }
@@ -258,13 +294,21 @@ fn batch_response(mode: u8) -> (u16, Value) {
 
 fn reader() -> (ReadOwner, ReadClient, Receiver<()>) {
     let (wake, wakes) = mpsc::channel();
-    let owner = ReadOwner::spawn(
-        UreqTransport::with_timeout(WAIT),
-        Arc::new(move || {
-            let _ = wake.send(());
-        }),
-    )
-    .unwrap();
+    let notify: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+        let _ = wake.send(());
+    });
+    // Parallel tests share the production registry's two slots. Wait only
+    // for admission capacity, with a deadline, and surface every other error.
+    let deadline = Instant::now() + WAIT;
+    let owner = loop {
+        match ReadOwner::spawn(UreqTransport::with_timeout(WAIT), Arc::clone(&notify)) {
+            Ok(owner) => break owner,
+            Err(ReadError::Capacity) if Instant::now() < deadline => {
+                thread::sleep(Duration::from_millis(2));
+            }
+            Err(error) => panic!("loopback reader admission failed: {error:?}"),
+        }
+    };
     let client = owner.client();
     (owner, client, wakes)
 }
@@ -410,6 +454,7 @@ fn switching_endpoint_drops_a_late_native_response() {
         "node-a",
         Some(Gate {
             path: BATCH,
+            skip: 0,
             entered,
             release: release_rx,
         }),
@@ -436,7 +481,7 @@ fn switching_endpoint_drops_a_late_native_response() {
         panic!("expected second connection");
     };
     let query = second_connection
-        .query(["a".into(), "b".into()], Some(SINCE), 20)
+        .query(["c".into()], Some(SINCE), 20)
         .unwrap();
     let new_ticket = app.start(query).unwrap();
     assert_eq!(
@@ -460,10 +505,10 @@ fn switching_endpoint_drops_a_late_native_response() {
         apply_event(&mut app, new_ticket, event(&client, &wakes, id)),
         FeedApply::Applied
     );
-    assert_eq!(app.articles().len(), 3);
+    assert_eq!(app.articles().len(), 1);
     assert_eq!(first.paths(), [NODE, CATALOG, BATCH]);
     assert_eq!(second.paths(), [NODE, CATALOG, BATCH]);
     first.assert_wire(&["a", "b"]);
-    second.assert_wire(&["a", "b"]);
+    second.assert_wire(&["c"]);
     assert_eq!(owner.reap_until(Instant::now() + WAIT), ReadReap::Reaped);
 }

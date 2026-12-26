@@ -76,6 +76,99 @@ fn status_distinguishes_empty_retained_failure_and_new_scope() {
 }
 
 #[test]
+fn rejected_admission_keeps_the_current_view_and_pending_ticket() {
+    let mut app = FeedApplication::default();
+    let current = query("node-a", "a", None);
+    let first = app.start(current.clone()).unwrap();
+    app.apply(
+        &first,
+        Ok(vec![article("a", "first", 30), article("a", "second", 20)]),
+    );
+    let selected = app.articles()[1].identity;
+    app.selection = Some(selected);
+    let anchor = Some(FeedAnchor {
+        article: selected,
+        offset_px: 13,
+    });
+    app.anchor = anchor;
+    let pending = app.start(current).unwrap();
+
+    let rejected = app.start_with_admission(query("node-b", "b", None), |_| Err::<(), _>("busy"));
+    assert_eq!(rejected, Err("busy"));
+    assert_eq!(
+        app.view("").status(),
+        FeedViewStatus::Loading { retained: true }
+    );
+    assert_eq!(app.view("").selected().unwrap().identity, selected);
+    assert_eq!(app.anchor, anchor);
+    assert_eq!(app.articles().len(), 2);
+    assert_eq!(
+        app.apply(&pending, Err(FeedFailure::Http(503).into())),
+        FeedApply::Retained(FeedFailure::Http(503))
+    );
+    assert_eq!(app.anchor, anchor);
+    assert_eq!(app.view("").selected().unwrap().identity, selected);
+}
+
+#[test]
+fn invalid_query_or_exhausted_generation_does_not_submit_work() {
+    let mut app = FeedApplication::default();
+    let valid = query("node-a", "a", None);
+    let mut invalid = valid.clone();
+    invalid.sources.clear();
+    let mut called = false;
+    assert_eq!(
+        app.start_with_admission(invalid, |_| {
+            called = true;
+            Ok::<_, ()>(())
+        }),
+        Ok(None)
+    );
+    app.generation = u64::MAX;
+    assert_eq!(
+        app.start_with_admission(valid, |_| {
+            called = true;
+            Ok::<_, ()>(())
+        }),
+        Ok(None)
+    );
+    assert!(!called);
+    assert_eq!(app.view("").status(), FeedViewStatus::Idle);
+}
+
+#[test]
+fn clear_current_fences_pending_results_and_preserves_scoped_snapshots() {
+    let mut app = FeedApplication::default();
+    let current = query("node-a", "a", None);
+    let first = app.start(current.clone()).unwrap();
+    app.apply(&first, Ok(vec![article("a", "first", 30)]));
+    let selected = app.articles()[0].identity;
+    app.selection = Some(selected);
+    app.anchor = Some(FeedAnchor {
+        article: selected,
+        offset_px: 5,
+    });
+    let failed = app.start(current.clone()).unwrap();
+    app.apply(&failed, Err(FeedFailure::Http(503).into()));
+    let pending = app.start(current.clone()).unwrap();
+
+    app.clear_current();
+    assert_eq!(app.view("").status(), FeedViewStatus::Idle);
+    assert!(app.articles().is_empty());
+    assert!(app.view("").diagnostics().is_empty());
+    assert_eq!(app.selection, None);
+    assert_eq!(app.anchor, None);
+    assert_eq!(app.apply(&pending, Ok(vec![])), FeedApply::Rejected);
+
+    let revisit = app.start(current).unwrap();
+    assert!(revisit.generation() > pending.generation());
+    assert_eq!(app.articles()[0].identity, selected);
+    assert_eq!(app.selection, None);
+    assert_eq!(app.apply(&pending, Ok(vec![])), FeedApply::Rejected);
+    assert_eq!(app.apply(&revisit, Ok(vec![])), FeedApply::Applied);
+}
+
+#[test]
 fn search_selection_and_anchor_follow_visible_observations() {
     let mut app = FeedApplication::default();
     let ticket = app.start(query("node-a", "a", None)).unwrap();

@@ -462,34 +462,4 @@ fn shared_registry_keeps_its_two_slots_until_join() {
     assert!(owners(&registry).iter().all(Option::is_none));
 }
 
-struct Panics;
-
-impl HttpTransport for Panics {
-    fn send(&mut self, _: HttpRequest) -> Result<HttpResponse, TransportError> {
-        panic!("synthetic transport panic")
-    }
-}
-
-impl RedirectFreeTransport for Panics {
-    fn send_without_redirects(
-        &mut self,
-        request: HttpRequest,
-    ) -> Result<HttpResponse, TransportError> {
-        self.send(request)
-    }
-}
-
-#[test]
-fn a_panicked_transport_reports_failure_and_is_joined_as_panicked() {
-    let (wake, wakes) = wake_channel();
-    let mut owner = ReadOwner::spawn(Panics, wake).unwrap();
-    let client = owner.client();
-    connect(&client).unwrap();
-    wakes.recv_timeout(WAIT).unwrap();
-    assert!(matches!(
-        client.poll().unwrap().outcome,
-        ReadOutcome::Panicked
-    ));
-    assert_eq!(owner.reap_until(Instant::now() + WAIT), ReadReap::Panicked);
-    assert_eq!(owner.reap_until(Instant::now() + WAIT), ReadReap::Panicked);
-}
+mod panic;

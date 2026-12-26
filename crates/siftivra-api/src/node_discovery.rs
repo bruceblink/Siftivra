@@ -181,7 +181,7 @@ pub fn discover_node<T: RedirectFreeTransport>(
     })
 }
 
-fn normalize_endpoint(endpoint: &str) -> Result<String, NodeDiscoveryError> {
+pub(crate) fn normalize_endpoint(endpoint: &str) -> Result<String, NodeDiscoveryError> {
     let Some((_, authority_and_path)) = endpoint.split_once("://") else {
         return Err(NodeDiscoveryError::InvalidBaseUrl);
     };

@@ -101,6 +101,7 @@ impl Command {
 
 struct Mailbox {
     commands: Option<SyncSender<Command>>,
+    stopped: bool,
     active: Option<RequestId>,
     result: Option<ReadEvent>,
 }
@@ -146,6 +147,9 @@ impl ReadClient {
     fn submit(&self, make: impl FnOnce(RequestId) -> Command) -> Result<RequestId, ReadError> {
         let mut state = lock(&self.mailbox);
         let sender = state.commands.as_ref().ok_or(ReadError::Closed)?;
+        if state.stopped {
+            return Err(ReadError::WorkerStopped);
+        }
         let id = RequestId::new(next_id().ok_or(ReadError::IdExhausted)?);
         match sender.try_send(make(id)) {
             Ok(()) => {
@@ -226,6 +230,7 @@ impl ReadOwner {
         let (commands, receiver) = mpsc::sync_channel(1);
         let mailbox = Arc::new(Mutex::new(Mailbox {
             commands: Some(commands),
+            stopped: false,
             active: None,
             result: None,
         }));
@@ -491,9 +496,18 @@ fn run<T: RedirectFreeTransport>(
         };
         let published = {
             let mut state = lock(&mailbox);
-            if state.active == Some(id) {
+            // Mark the lane stopped before waking the host. If a newer
+            // command was accepted while this one ran, that command can no
+            // longer execute and must receive the terminal failure instead.
+            let result_id = if panic.is_some() {
+                state.stopped = true;
+                state.active
+            } else {
+                state.active.filter(|active| *active == id)
+            };
+            if let Some(request_id) = result_id {
                 state.result = Some(ReadEvent {
-                    request_id: id,
+                    request_id,
                     outcome,
                 });
                 true

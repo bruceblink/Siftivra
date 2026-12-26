@@ -274,6 +274,45 @@ cargo check --manifest-path apps/desktop/Cargo.toml --all-targets --locked --off
 
 此切片使用合成数据。回退会恢复每次查询最多 100 个来源的行为。已批准的桌面基线 `c789316` 保持原样。正式窗口接入、真实服务联调和完整 LP-T01/02 仍待验收。
 
+## VNext 连接会话与请求接纳
+
+基于 Siftivra `e997778f909a7251c2a3845e8571aec5d66565b5`。本次连接会话由宿主持有 `ReadOwner`，负责关闭读取任务并等待句柄回收。会话使用 `ReadClient` 提交请求和读取结果。新节点和来源目录验证成功前，保留原连接、文章和选择。连接失败时仍可查看原列表。刷新需要与已验证连接匹配的服务地址。
+
+核心的 `start_with_admission` 先验证查询并生成候选票据。读取任务接纳成功后，核心才更新当前查询、请求代际、滚动位置和缓存访问顺序。接纳失败时保留原视图及原待处理票据。`clear_current` 清除当前查询、选择、滚动位置和诊断，保留按完整范围区分的缓存与递增代际。清理后迟到票据不能写入当前状态。
+
+在 macOS ARM64、Rust 1.100.1 下，核心视图测试 10/10 和核心严格 Clippy 通过。测试覆盖接纳失败后旧票据仍可处理、无效查询和代际耗尽时不提交任务、清理后拒绝迟到结果，以及重新查看原范围时复用缓存。核心文件 `crates/siftivra-core/src/vnext/feed.rs` 的 SHA-256 为 `af9c0c85aea7854a3747e4aa11ec31e853e2fec85f5ab2c76c83fa18f4bcf770`。视图测试文件的 SHA-256 为 `ec85cdf7ecb0ee9054281d15d3fa98175d14443da7dfc0c52e3a6913b5cd93fc`。
+
+```sh
+cargo test --locked --offline -p siftivra-core --lib vnext::feed::view::tests::
+cargo clippy --locked --offline -p siftivra-core --all-targets -- -D warnings
+```
+
+读取任务异常退出时，任务先在锁内停止接纳请求，再通知宿主。若较新的请求已被接纳，宿主收到该请求的一次 `Panicked` 结果。取消或关闭后不发布结果。任务句柄回收仍报告 `Panicked`。受控测试在通知期间阻塞任务，核对新请求被拒绝且终态结果仍可读取。修复前测试发现，异常后仍可提交新请求。
+
+读取任务测试 12/12、API 严格 Clippy 和差异检查通过。`crates/siftivra-api/src/vnext_feed/worker.rs` 的 SHA-256 为 `38a1b5830c765a349f6f378a6071f98a7bb0228db8cc1e104ce6aa037359f742`。同目录下 `worker/tests.rs` 和 `worker/tests/panic.rs` 的 SHA-256 分别为 `a9013912fcf2ff9ad7d4d0ce26c7d73ad87a9a51ffd747532715d47cb1a52d01` 和 `a5c2de7863512f6075c88e53c037c593b0a79fa7026fcd6648902367b3482af9`。
+
+```sh
+cargo test --locked --offline -p siftivra-api --lib vnext_feed::worker::tests::
+cargo clippy --locked --offline -p siftivra-api --lib -- -D warnings
+```
+
+`FeedSession` 保存已验证的连接和当前 Feed，使用 `ReadClient` 提交和接收结果。宿主继续持有唯一的 `ReadOwner` 并负责回收。连接成功仅加载目录，文章需要显式刷新。编辑服务地址后，刷新请求会被拒绝，用户须先连接新地址。连接 B 返回 503 时，A 的目录、文章、选择和滚动位置保留。B 的节点和目录验证成功后，旧范围的当前视图被清除，显式刷新才加载 B 的文章。取消后迟到结果不再发布。读取队列忙时，连接和刷新保留已接纳的请求及其视图。
+
+本地 HTTP 回环测试 6/6 通过，其中 4 项覆盖上述会话路径。`crates/siftivra-api/src/vnext_feed/session.rs` 的 SHA-256 为 `b77e0b4486731f52e3922392f98d19bb2e475021f2185869fd8df24834b4c5f8`。回环测试文件和会话测试模块的 SHA-256 分别为 `66ed9c18d17dfce8fd04b6b5d4f36c863469f44a1d7df27b3687c4c3c3650abe` 和 `98c2048e9742e91698f266b64c391d8958f025ac1d67b1fb2d621496004d4f74`。
+
+macOS ARM64、Rust 1.100.1 下，工作区 541 项测试通过。默认忽略的对照测试已单独执行并通过。禁止网络的系统沙箱内，固定 LatestNews `de296df70c427be159539793e03f533a9208a96a` 的 20 个原有向量全部符合上游预期。Siftivra 有 19 个结果一致，另一个保留未知未来错误码作为不透明诊断。新增的 19 个来源选择和响应场景均一致，其中 11 个有效、8 个无效。复跑命令如下，对照数据生成方式见本文的固定版本来源选择对照章节。
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+cargo build --workspace --locked --offline
+cargo test --workspace --locked --offline --quiet
+cargo check --manifest-path apps/desktop/Cargo.toml --all-targets --locked --offline
+cargo test --locked --offline -p siftivra-api --test vnext_feed_loopback
+```
+
+本次未连接真实服务。桌面目录与已批准的 `c789316` 基线一致。正式窗口接入、视觉验收和完整 LP-T01/02 仍待完成。
+
 ## 后续验收
 
 V1 整体仍待验收。临时探针已验证合成 Feed、详情、显式操作和受控关闭。正式产品的 Rune Feed 接入、窗口生命周期和无阻塞输入输出仍须验收。完整 LP-T01/02 矩阵及低频显式只读联调尚未完成。Siftivra 的正式 Rune 固定版本为 `32ca207`。RoamSend 实验使用 Rune `080b627` 和 Rune Components `bc7a529`。Rune Components 的 `0.1.0` 尚未发布。正式接入仍需统一产品依赖并验证各自构建。其他平台原生验收仍待完成。

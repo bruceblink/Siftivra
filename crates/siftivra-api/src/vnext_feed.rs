@@ -17,6 +17,7 @@ use crate::{DecodeError, HttpResponse, RequestId, decode_batch_for_request};
 
 mod connection;
 mod diagnostics;
+pub mod session;
 pub mod worker;
 pub use connection::FeedSource;
 pub use connection::{ConnectionError, FeedConnection};

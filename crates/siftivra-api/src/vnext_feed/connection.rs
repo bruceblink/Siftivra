@@ -79,6 +79,18 @@ impl fmt::Debug for FeedConnection {
 }
 
 impl FeedConnection {
+    /// Compares the complete local scope, including the normalized endpoint,
+    /// reported node, account and profile.
+    pub(super) fn same_scope(&self, other: &Self) -> bool {
+        self.scope == other.scope
+    }
+
+    /// Compare an editable endpoint using the same normalization as discovery.
+    pub(super) fn matches_endpoint(&self, endpoint: &str) -> bool {
+        crate::node_discovery::normalize_endpoint(endpoint)
+            .is_ok_and(|endpoint| endpoint == self.node.endpoint())
+    }
+
     /// Discovers the node and then reads its catalog at the same endpoint.
     /// The caller issues distinct nonzero request IDs for every operation.
     pub fn connect<T: RedirectFreeTransport>(
