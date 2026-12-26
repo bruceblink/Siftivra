@@ -21,6 +21,8 @@ mod early_failure_tests;
 mod identity_tests;
 #[cfg(test)]
 mod new_items_tests;
+#[cfg(test)]
+mod s3_feed_tests;
 
 impl State {
     /// Refreshes only a previously connected Feed at the same normalized endpoint.

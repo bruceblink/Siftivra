@@ -96,6 +96,26 @@ flowchart TD
 | S5 | Web/WASM 适配、浏览器存储、输入、辅助技术与 CORS/CSP | 待浏览器验证。服务不允许直连时暂停，不修改上游 |
 | S6 | 先完成核心产品继承、洞察、来源健康、设置和导出，再评估可选采集与排序，最后审查发行 | 待前置条件和专项批准 |
 
+S3 已使用同一组离线合成输入核对固定 LatestNews `de296df70c427be159539793e03f533a9208a96a` 的聚合结果。30 个来源、3000 和 10000 条已加载文章的数量、来源映射和顺序均通过。正常 Feed 页面限制为 120 条，初显 40 条。上游单批响应最多包含 100 个来源，每源最多 30 条。样本不代表合法的单批网络响应。Siftivra 的 `cfg(test)` 软件测试在两组样本中均挂载 11 个文章行。筛选 `source-01` 后分别得到 100 和 334 条，均挂载 14 行。此项只验证聚合和测试运行时的列表行为，S3 同设备性能和其他平台验收仍未完成。
+
+使用已在本机安装依赖的 LatestNews 仓库，离线提取固定提交到临时目录。探针核对 `tsx` 和 `zod` 与该提交的锁文件，拦截 Node 的 `fetch` 和 `Socket` 连接，并禁止 Git 懒取。探针不修改上游工作树。macOS 可用系统沙箱拒绝测试进程的网络访问。运行如下。
+
+```sh
+sample_dir=$(mktemp -d)
+python3 scripts/performance/generate_feed_fixture.py --rows 3000 --output "$sample_dir/feed-3000.json"
+python3 scripts/performance/generate_feed_fixture.py --rows 10000 --output "$sample_dir/feed-10000.json"
+/usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' \
+  node scripts/performance/check_latestnews_loaded_feed.mts /path/to/LatestNews "$sample_dir"
+for rows in 3000 10000; do
+  /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' \
+    /usr/bin/env SIFTIVRA_S3_FEED_FIXTURE="$sample_dir/feed-$rows.json" \
+    cargo test --manifest-path apps/desktop/Cargo.toml --locked --offline \
+      s3_synthetic_feed_external -- --ignored --nocapture --test-threads=1
+done
+```
+
+不使用 macOS 沙箱时，单组桌面测试命令为 `SIFTIVRA_S3_FEED_FIXTURE="$sample_dir/feed-3000.json" cargo test --manifest-path apps/desktop/Cargo.toml --locked --offline s3_synthetic_feed_external -- --ignored --nocapture --test-threads=1`。其他平台须另行限制网络访问。
+
 S2-P0 阅读恢复默认值已批准。旧配对实现的 P1 存储适配、P2 阅读 Worker 和 P3 macOS 本地跨进程软件切片见 [P1](s2-p1-storage-adapter-acceptance-record.md)、[P2](s2-p2-reading-worker-acceptance-record.md)、[P3](s2-p3-subprocess-acceptance-record.md)。P2 的指定 macOS 保存、退出和重开有原生证据。当前新 URL 库使用单事务与回执。完整平台矩阵和实际 Force Quit 仍待验证。
 
 本节以下的历史切片保留当时的验收状态。当前 S2 软件结论以阶段表和[当前验收记录](06-vnext-v0-acceptance-and-identity-adr.md#v2-桌面阅读接入记录)为准。
