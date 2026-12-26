@@ -195,6 +195,32 @@ rm "$oracle_path"
 
 此对照保留已批准的桌面基线 `c789316`。验证范围限于固定版本的合成场景。完整 LP-T01/02、正式窗口接入、真实服务联调及发行仍须分别验收。
 
+## VNext 缓存列表滚动位置恢复
+
+基于 Siftivra `134c83acaa2a1e1844aba78f598b4be2c72bbedc`。本次修复纯核心中的缓存列表切换和刷新位置。已批准的桌面基线 `c789316` 保持原样。验证使用合成文章和请求结果。
+
+- `switching_to_cached_query_restores_anchor_before_refresh_or_failure` 先缓存筛选结果，再回到完整列表并记录滚动位置。切回缓存列表时，原锚点已不在该列表。修复前，界面立即显示缓存列表，锚点仍指向已消失的文章。修复后，客户端立即选择原列表中最近的保留文章并重置行内偏移。刷新返回 HTTP 503 时保留该位置和仍可见的文章选择。
+- `refresh_uses_position_in_displayed_cached_query_after_switch` 在缓存列表刷新期间改变滚动位置，再返回不含该文章的新结果。修复前，恢复过程使用切换前的列表顺序，无法找到新锚点。修复后，客户端根据当前显示的缓存列表选择最近的保留文章。相同文章仍存在时保留行内偏移。
+
+两个回归测试在修复前失败，修复后通过。核心文件 `crates/siftivra-core/src/vnext/feed.rs` 的 SHA-256 为 `1639a08938162d5427ca1c75326fb6a60cc673a18fe75e40456c0b645e7f34c0`。视图测试文件 `crates/siftivra-core/src/vnext/feed/view/tests.rs` 的 SHA-256 为 `b2f920cb4cd39621ea1799c0006ee609899ea196d2faaf80b3372143e5962de6`。
+
+```sh
+cargo test --locked --offline -p siftivra-core --lib vnext::feed::view::tests::
+cargo clippy --locked --offline -p siftivra-core --all-targets -- -D warnings
+```
+
+以上视图测试 7/7、核心严格 Clippy 和 `git diff --check` 通过。在 macOS 27.2.1 ARM64、Rust 1.100.1 下，精确候选的根工作区格式、严格全目标 Clippy、构建、默认并行测试和桌面全目标编译检查均通过。根工作区 525 项通过，另有 1 项生成测试数据后单独执行的对照测试默认忽略。该对照测试已单独执行，19 个来源选择和响应场景均一致。复跑命令如下。
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+cargo build --workspace --locked --offline
+cargo test --workspace --locked --offline --quiet
+cargo check --manifest-path apps/desktop/Cargo.toml --all-targets --locked --offline
+```
+
+此结果覆盖核心软件行为。完整 LP-T02 和正式窗口滚动验收仍待完成。
+
 ## 后续验收
 
 V1 整体仍待验收。临时探针已验证合成 Feed、详情、显式操作和受控关闭。正式产品的 Rune Feed 接入、窗口生命周期和无阻塞输入输出仍须验收。完整 LP-T01/02 矩阵及低频显式只读联调尚未完成。Siftivra 的正式 Rune 固定版本为 `32ca207`。RoamSend 实验使用 Rune `080b627` 和 Rune Components `bc7a529`。Rune Components 的 `0.1.0` 尚未发布。正式接入仍需统一产品依赖并验证各自构建。其他平台原生验收仍待完成。

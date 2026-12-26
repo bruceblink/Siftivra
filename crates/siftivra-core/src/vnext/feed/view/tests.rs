@@ -156,6 +156,103 @@ fn refresh_restores_nearest_surviving_anchor_and_node_change_clears_it() {
 }
 
 #[test]
+fn switching_to_cached_query_restores_anchor_before_refresh_or_failure() {
+    let mut app = FeedApplication::default();
+    let cached = query("node-a", "a", Some(10));
+    let all = query("node-a", "a", None);
+    let ticket = app.start(cached.clone()).unwrap();
+    app.apply(
+        &ticket,
+        Ok(vec![
+            article("a", "first", 50),
+            article("a", "second", 40),
+            article("a", "fifth", 10),
+        ]),
+    );
+    let ticket = app.start(all).unwrap();
+    app.apply(
+        &ticket,
+        Ok(vec![
+            article("a", "first", 50),
+            article("a", "second", 40),
+            article("a", "third", 30),
+            article("a", "fourth", 20),
+            article("a", "fifth", 10),
+        ]),
+    );
+    let second = app.articles()[1].identity;
+    let third = app.articles()[2].identity;
+    app.selection = Some(second);
+    app.anchor = Some(FeedAnchor {
+        article: third,
+        offset_px: 17,
+    });
+
+    let refresh = app.start(cached).unwrap();
+    let restored = Some(FeedAnchor {
+        article: second,
+        offset_px: 0,
+    });
+    assert_eq!(app.anchor, restored);
+    assert_eq!(app.view("").anchor(app.anchor.unwrap()).unwrap().row, 1);
+    assert_eq!(app.view("").selected().unwrap().identity, second);
+    assert_eq!(
+        app.apply(&refresh, Err(FeedFailure::Http(503).into())),
+        FeedApply::Retained(FeedFailure::Http(503))
+    );
+    assert_eq!(app.anchor, restored);
+    assert_eq!(app.view("").anchor(app.anchor.unwrap()).unwrap().row, 1);
+}
+
+#[test]
+fn refresh_uses_position_in_displayed_cached_query_after_switch() {
+    let mut app = FeedApplication::default();
+    let cached = query("node-a", "a", Some(10));
+    let all = query("node-a", "a", None);
+    let ticket = app.start(cached.clone()).unwrap();
+    app.apply(
+        &ticket,
+        Ok(vec![
+            article("a", "first", 50),
+            article("a", "cached-only", 40),
+            article("a", "last", 10),
+        ]),
+    );
+    let ticket = app.start(all).unwrap();
+    app.apply(
+        &ticket,
+        Ok(vec![
+            article("a", "first", 50),
+            article("a", "all-only", 30),
+            article("a", "last", 10),
+        ]),
+    );
+    let first = app.articles()[0].identity;
+    app.anchor = Some(FeedAnchor {
+        article: first,
+        offset_px: 13,
+    });
+
+    let refresh = app.start(cached).unwrap();
+    assert_eq!(app.anchor.unwrap().offset_px, 13);
+    app.anchor = Some(FeedAnchor {
+        article: app.articles()[1].identity,
+        offset_px: 7,
+    });
+    app.apply(
+        &refresh,
+        Ok(vec![article("a", "first", 50), article("a", "last", 10)]),
+    );
+    assert_eq!(
+        app.anchor,
+        Some(FeedAnchor {
+            article: first,
+            offset_px: 0,
+        })
+    );
+}
+
+#[test]
 fn scope_fields_are_bounded_and_redacted() {
     assert!(FeedScope::new("", "account", "profile").is_none());
     assert!(FeedScope::new("node", " ", "profile").is_none());

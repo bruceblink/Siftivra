@@ -180,14 +180,13 @@ impl FeedApplication {
             self.selection = None;
             self.anchor = None;
             self.anchor_origin = None;
-        } else if let Some(anchor) = self.anchor {
-            let articles = self.articles();
-            if articles
-                .iter()
-                .any(|article| article.identity == anchor.article)
-            {
-                self.anchor_origin =
-                    Some(articles.iter().map(|article| article.identity).collect());
+        } else if self.current.as_ref() != Some(&query) {
+            self.remember_anchor_origin();
+            // A cached query becomes visible immediately, before its refresh
+            // completes. Resolve the position against that displayed list now.
+            if let Some(articles) = self.snapshots.get(&query) {
+                self.anchor =
+                    view::restore_anchor(self.anchor, self.anchor_origin.as_deref(), articles);
             }
         }
         if self.current.as_ref() != Some(&query) {
@@ -214,6 +213,21 @@ impl FeedApplication {
             .map_or(&[], Vec::as_slice)
     }
 
+    /// Keep the last displayed order when an uncached query is loading.
+    /// A position changed while loading instead uses the current displayed list.
+    fn remember_anchor_origin(&mut self) {
+        if let Some(anchor) = self.anchor {
+            let articles = self.articles();
+            if articles
+                .iter()
+                .any(|article| article.identity == anchor.article)
+            {
+                self.anchor_origin =
+                    Some(articles.iter().map(|article| article.identity).collect());
+            }
+        }
+    }
+
     /// Consumes the active ticket once. Failed results retain only the
     /// snapshot belonging to the exact query.
     pub fn apply(
@@ -238,6 +252,7 @@ impl FeedApplication {
             Ok(articles) => {
                 let contains = |id| articles.iter().any(|article| article.identity == id);
                 self.selection = self.selection.filter(|id| contains(*id));
+                self.remember_anchor_origin();
                 self.anchor =
                     view::restore_anchor(self.anchor, self.anchor_origin.as_deref(), &articles);
                 self.anchor_origin = None;
