@@ -1,0 +1,39 @@
+{
+  "request": {"sources": ["hackernews", "rust-blog"], "since": 1797000000000, "limit": 2},
+  "response": {
+    "data": [
+      {"id": "hackernews", "status": "success", "updatedTime": 1797000000000, "items": [
+        {"id": "one", "title": "Synthetic one", "url": "https://example.test/one", "pubDate": 1797000001000}
+      ]},
+      {"id": "rust-blog", "status": "empty", "updatedTime": 1797000000000, "items": []}
+    ],
+    "meta": {
+      "generatedAt": 1797000002000, "requestedSourceCount": 2, "resolvedSourceCount": 2,
+      "partial": false, "omittedSourceIds": [], "itemCount": 1, "unfilteredItemCount": 1,
+      "filters": {"sourceIds": ["hackernews", "rust-blog"], "columns": [], "types": [], "since": 1797000000000, "limit": 2}
+    },
+    "errors": []
+  },
+  "cases": [
+    {"name": "complete", "valid": true},
+    {"name": "one-per-source", "valid": true, "request": {"limit": 1}, "response": {"/meta/filters/limit": 1}},
+    {"name": "over-source-limit", "valid": false, "request": {"limit": 1}, "response": {"/meta/filters/limit": 1, "/data/0/items": [{"id": "one", "title": "Synthetic one", "url": "https://example.test/one", "pubDate": 1797000001000}, {"id": "two", "title": "Synthetic two", "url": "https://example.test/two", "pubDate": 1797000001000}], "/meta/itemCount": 2, "/meta/unfilteredItemCount": 2}},
+    {"name": "wrong-limit-echo", "valid": false, "response": {"/meta/filters/limit": 1}},
+    {"name": "wrong-time-echo", "valid": false, "response": {"/meta/filters/since": 1797000000001}},
+    {"name": "wrong-source-echo", "valid": false, "response": {"/meta/filters/sourceIds": ["hackernews", "other"]}},
+    {"name": "old-item", "valid": false, "response": {"/data/0/items/0/pubDate": 1796999999999}},
+    {"name": "date-in-extra", "valid": true, "response": {"/data/0/items/0/extra": {"date": 1797000001000}}, "remove": ["/data/0/items/0/pubDate"]},
+    {"name": "wrong-count", "valid": false, "response": {"/meta/itemCount": 2}},
+    {"name": "duplicate-source", "valid": false, "response": {"/data/1/id": "hackernews"}},
+    {"name": "partial-omitted", "valid": true, "response": {"/data/1": null, "/meta/partial": true, "/meta/omittedSourceIds": ["rust-blog"], "/meta/resolvedSourceCount": 1, "/errors": [{"sourceId": "rust-blog", "message": "Synthetic unavailable"}]} , "remove": ["/data/1"]},
+    {"name": "unexplained-omission", "valid": false, "response": {"/meta/partial": true, "/meta/resolvedSourceCount": 1}, "remove": ["/data/1"]},
+    {"name": "generic-error-cannot-explain-missing", "valid": false, "response": {"/meta/partial": true, "/meta/resolvedSourceCount": 1, "/meta/filters/sourceIds": ["hackernews"], "/errors": [{"message": "Synthetic error"}]}, "remove": ["/data/1"]},
+    {"name": "unknown-source-diagnosed", "valid": true, "request": {"sources": ["hackernews", "unknown-source"]}, "response": {"/meta/partial": true, "/meta/resolvedSourceCount": 1, "/meta/filters/sourceIds": ["hackernews"], "/errors": [{"sourceId": "unknown-source", "message": "Synthetic unknown"}]}, "remove": ["/data/1"]},
+    {"name": "unrelated-error", "valid": false, "response": {"/meta/partial": true, "/errors": [{"sourceId": "other", "message": "Synthetic error"}]}},
+    {"name": "future-error-code", "valid": false, "siftivraValid": true, "difference": "Siftivra preserves unknown codes as opaque diagnostics for forward compatibility.", "response": {"/meta/partial": true, "/errors": [{"sourceId": "hackernews", "code": "FUTURE_SOURCE_ERROR", "message": "Synthetic error"}]}},
+    {"name": "empty-complete", "valid": true, "response": {"/data/0/status": "empty", "/data/0/items": [], "/meta/itemCount": 0, "/meta/unfilteredItemCount": 0}},
+    {"name": "empty-with-items", "valid": false, "response": {"/data/0/status": "empty"}},
+    {"name": "selector-echo", "valid": true, "request": {"column": ["technology"], "type": ["normal"]}, "response": {"/meta/filters/columns": ["technology"], "/meta/filters/types": ["normal"]}},
+    {"name": "wrong-selector-echo", "valid": false, "request": {"column": ["technology"]}, "response": {"/meta/filters/columns": ["other"]}}
+  ]
+}
