@@ -37,7 +37,7 @@ class NativeSamplesTests(unittest.TestCase):
                             "loopback_requests": {"value": 1, "raw": [3]},
                             "loopback_response_bytes": {"value": 50, "raw": [3]}}, "missing": {}}
 
-    def pairs(self, counts=(10, 10, 7)):
+    def pairs(self, counts=(10, 10, 7, 1)):
         pairs = []
         for scenario, count in zip(self.session["scenarios"], counts):
             for _ in range(count):
@@ -61,12 +61,40 @@ class NativeSamplesTests(unittest.TestCase):
         self.assertEqual(cold["metrics"]["phys_footprint_bytes"]["apps"]["siftivra"]["n"], 10)
         self.assertEqual(cold["metrics"]["phys_footprint_bytes"]["completed_pairs"], 9)
         self.assertEqual(report["acceptance"], "NOT_EVALUATED")
-        self.assertEqual(len(report["pairs"]), 27)
+        self.assertEqual(len(report["pairs"]), 28)
         self.assertEqual(cold["unmeasured"]["gpu_percent"], "not requested in this scenario")
 
     def test_complete_and_partial_reports(self):
         self.assertFalse(build_report(self.session, [], self.base)["sampling_complete"])
         self.assertTrue(build_report(self.session, self.pairs(), self.base)["sampling_complete"])
+
+    def test_missing_soak_scenario_cannot_complete_sampling(self):
+        self.session["scenarios"] = [s for s in self.session["scenarios"] if s["kind"] != "soak"]
+        report = build_report(self.session, self.pairs((10, 10, 7)), self.base)
+        self.assertEqual(report["missing_scenario_kinds"], ["soak"])
+        self.assertFalse(report["sampling_complete"])
+
+    def test_soak_requires_a_completed_pair_for_each_metric(self):
+        pairs = self.pairs()
+        attempt = pairs[-1]["attempts"]["siftivra"]
+        del attempt["metrics"]["phys_footprint_bytes"]
+        attempt["missing"]["phys_footprint_bytes"] = "capture unavailable"
+        attempt.update(status="noisy", reason="footprint unavailable")
+        report = build_report(self.session, pairs, self.base)
+        soak = report["scenarios"]["soak"]
+        self.assertFalse(report["sampling_complete"])
+        self.assertEqual(soak["metrics"]["phys_footprint_bytes"]["completed_pairs"], 0)
+        self.assertEqual(soak["metrics"]["loopback_requests"]["completed_pairs"], 1)
+        self.assertEqual(report["acceptance"], "NOT_EVALUATED")
+
+    def test_example_includes_unmeasured_soak(self):
+        session, *pairs = example()
+        report = build_report(session, pairs, self.base)
+        self.assertEqual(report["missing_scenario_kinds"], [])
+        self.assertFalse(report["sampling_complete"])
+        soak = report["scenarios"]["soak"]
+        self.assertEqual(soak["status_counts"]["siftivra"]["not_run"], 1)
+        self.assertEqual(soak["metrics"]["phys_footprint_bytes"]["completed_pairs"], 0)
 
     def test_rejects_order_conditions_hash_and_uncovered_tree(self):
         pairs = self.pairs((2, 0, 0))

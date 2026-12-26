@@ -199,7 +199,7 @@ def build_report(session, pairs, base):
                           "quality_review_required": any(http_errors[key].values()) or any(incomplete_bodies[key].values()) or
                           any(p["attempts"][app]["status"] != "ok" for p in group for app in APPS)}
     measured = {name for s in scenarios.values() for name in s["metrics"]}
-    absent_kinds = sorted({"cold", "warm", "interaction"} - {s["kind"] for s in scenarios.values()})
+    absent_kinds = sorted(set(MIN_PAIRS) - {s["kind"] for s in scenarios.values()})
     return {"version": 1, "session": session, "scenarios": summaries, "missing_scenario_kinds": absent_kinds,
             "unmeasured": {name: session.get("unmeasured", {}).get(name, "not requested or measured")
                            for name in METRICS if name not in measured},
@@ -223,12 +223,16 @@ def example():
                "fixture_sha256": "0" * 64,
                "apps": {app: {"commit": "0" * 40, "lock_sha256": "0" * 64, "runtime": "EXAMPLE"} for app in APPS},
                "scenarios": [{"id": kind, "kind": kind, "cache": kind, "workload": "EXAMPLE",
-                              "update_hz": 0, "metrics": metrics} for kind in ("cold", "warm", "interaction")]}
-    attempts = {app: {"status": "not_run", "reason": "EXAMPLE only", "commit": session["apps"][app]["commit"],
-                      "lock_sha256": session["apps"][app]["lock_sha256"],
-                      "conditions_sha256": condition_hash(session, session["scenarios"][0]), "raw": [], "metrics": {},
-                      "missing": {name: "not measured" for name in metrics}} for app in APPS}
-    return [session, {"type": "pair", "index": 1, "scenario": "cold", "order": list(APPS), "attempts": attempts}]
+                              "update_hz": 0, "metrics": metrics} for kind in MIN_PAIRS]}
+    pairs = []
+    for index, scenario in enumerate(session["scenarios"], 1):
+        attempts = {app: {"status": "not_run", "reason": "EXAMPLE only", "commit": session["apps"][app]["commit"],
+                          "lock_sha256": session["apps"][app]["lock_sha256"],
+                          "conditions_sha256": condition_hash(session, scenario), "raw": [], "metrics": {},
+                          "missing": {name: "not measured" for name in metrics}} for app in APPS}
+        order = list(APPS if index % 2 else reversed(APPS))
+        pairs.append({"type": "pair", "index": index, "scenario": scenario["id"], "order": order, "attempts": attempts})
+    return [session, *pairs]
 
 
 def read_input(path):
