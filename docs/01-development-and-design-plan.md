@@ -91,7 +91,7 @@ flowchart TD
 | S0 | 独立仓库、纯状态机、固定依赖、离线探针和基础验收 | 已通过，见 [S0 记录](s0-acceptance-record.md) |
 | S1 | macOS 显式只读 Feed、来源选择、刷新和原生交互 | 已通过，见 [S1 记录](s1-acceptance-record.md) |
 | S2 | 历史分页、来源范围、数据一致性、阅读持久化与故障恢复 | 当前模拟数据与本地软件范围通过，LP-T01–04 通过。正式发布、共享 Rune 依赖配对及平台条件仍待完成，见[当前验收记录](06-vnext-v0-acceptance-and-identity-adr.md#v2-桌面阅读接入记录) |
-| S3 | 同设备性能对照，macOS 优先，Windows/Linux 分别验证原生窗口、输入、辅助技术和安装恢复 | macOS 模拟来源读取与正常重启恢复通过。性能对照和其他平台待验收 |
+| S3 | 同设备性能对照，macOS 优先，Windows/Linux 分别验证原生窗口、输入、辅助技术和安装恢复 | macOS 模拟来源读取、正常重启与指定强制退出恢复通过。性能对照、其他生命周期场景和其他平台待验收 |
 | S4 | iOS/Android 分别探索与验证触摸、生命周期、网络和恢复 | 待平台验证 |
 | S5 | Web/WASM 适配、浏览器存储、输入、辅助技术与 CORS/CSP | 待浏览器验证。服务不允许直连时暂停，不修改上游 |
 | S6 | 先完成核心产品继承、洞察、来源健康、设置和导出，再评估可选采集与排序，最后审查发行 | 待前置条件和专项批准 |
@@ -138,7 +138,15 @@ python3 scripts/performance/native_samples_report.py "$service_dir/pairs.jsonl" 
 
 模板不包含实测结果。`--require-complete` 可检查最低配对数量。报告不自动判定性能目标通过。原生呈现、GPU 和功耗需要独立的原始证据。历史 LatestNews 对照仍需独立采样。
 
-S2-P0 阅读恢复默认值已批准。旧配对实现的 P1 存储适配、P2 阅读 Worker 和 P3 macOS 本地跨进程软件切片见 [P1](s2-p1-storage-adapter-acceptance-record.md)、[P2](s2-p2-reading-worker-acceptance-record.md)、[P3](s2-p3-subprocess-acceptance-record.md)。P2 的指定 macOS 保存、退出和重开有原生证据。当前新 URL 库使用单事务与回执。完整平台矩阵和实际 Force Quit 仍待验证。
+后续 macOS 原生恢复检查使用候选 `bb9a841a8a90e3511113a9e5d2e4e5c4459dbde6`，桌面锁文件 SHA-256 为 `a1434246eb072beff47c26b49bba860e3e7b489242e5602cf2bf798e37ea5923`，release 程序 SHA-256 为 `47401ff8b36d9449833d4c8682ba6d15876a5a8f659f64a5adb01b27c58747e7`。环境为 macOS 27.2.1（26B131）、ARM64、Rust 1.100.1。`cargo build --manifest-path apps/desktop/Cargo.toml --release --locked --offline` 通过。使用前述 30 来源各 4 篇的本地模拟服务，以独立应用身份和独立阅读目录启动 `Siftivra Recovery Check`。
+
+在真实窗口启用本地阅读后，收藏并标记首篇 `Synthetic article 000001` 为已读。界面显示 Saved 1、Read 1，详情操作显示 Unsave、Mark unread。在活动监视器按测试应用的确切进程身份选中并执行强制退出，确认应用和进程列表中均无该进程。重新打开同一测试应用，显式连接同一本地服务后，Reading 恢复该文章，详情仍显示收藏和已读。Feed 中从首篇按 Down，选择移至 `Synthetic article 000002`。首次连接和重连各记录 3 次 HTTP 200，每次连接共写出 24914 字节。最后使用 Cmd+Q 正常退出并确认进程结束。此检查覆盖操作完成后的强制退出，写入进行中被强制终止、系统会话结束和睡眠恢复仍待独立验证。
+
+同一候选的独立原生窗口检查中，连接本地 30×4 模拟服务后，选择 Synthetic source 03 显示 4 篇。Discover 的 Load local mock sources 显示 5 个来源选项和 5 篇文章。选择 Hacker News 显示 1 篇，立即刷新提示尚未到期并保留 `A bounded Hacker News crawler`。Return to Feed 恢复原本地端点、`source-03` 和 4 篇文章。服务日志仅记录初次连接的 3 次 HTTP 200，Discover 和返回 Feed 期间没有新增服务请求。此检查未请求真实来源。
+
+`cargo test --workspace --locked --offline` 通过。默认跳过的固定来源对照已单独在离线沙箱运行，20/20 个向量符合上游预期，19 个结果等价，另 1 个为已记录的未知错误码差异。`cargo test --manifest-path apps/desktop/Cargo.toml --locked --offline -- --test-threads=1` 通过 526 项，另有 1 项 S3 外部样本测试默认跳过。该项随后在禁止网络的沙箱分别使用 3000 和 10000 条样本通过。两组各挂载 11 行，筛选后分别显示 100 和 334 条，各挂载 14 行。这些数字来自软件测试。
+
+S2-P0 阅读恢复默认值已批准。旧配对实现的 P1 存储适配、P2 阅读 Worker 和 P3 macOS 本地跨进程软件切片见 [P1](s2-p1-storage-adapter-acceptance-record.md)、[P2](s2-p2-reading-worker-acceptance-record.md)、[P3](s2-p3-subprocess-acceptance-record.md)。P2 的指定 macOS 保存、退出和重开有原生证据。当前新 URL 库使用单事务与回执。指定 macOS 操作完成后的强制退出恢复见上方 S3 记录。写入进行中强制退出、系统会话结束和完整平台矩阵仍待验证。
 
 本节以下的历史切片保留当时的验收状态。当前 S2 软件结论以阶段表和[当前验收记录](06-vnext-v0-acceptance-and-identity-adr.md#v2-桌面阅读接入记录)为准。
 
