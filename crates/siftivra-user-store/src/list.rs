@@ -1,4 +1,4 @@
-//! Bounded, scope-specific lists of saved and hidden article URLs.
+//! Bounded, scope-specific lists of saved, later, and hidden article URLs.
 
 use rusqlite::params;
 use siftivra_core::vnext::{CanonicalArticleUrl, ReaderDecisions};
@@ -11,6 +11,7 @@ pub const MAX_READING_LIST_PAGE: usize = 100;
 pub enum ReadingListKind {
     Saved,
     Hidden,
+    Later,
 }
 
 impl ReadingListKind {
@@ -18,6 +19,7 @@ impl ReadingListKind {
         match self {
             Self::Saved => 1,
             Self::Hidden => 2,
+            Self::Later => 3,
         }
     }
 }
@@ -92,7 +94,8 @@ impl ReadingStore {
         let mut query = self.connection.prepare(
             "SELECT a.canonical_url, d.identity_version, d.digest, d.revision,
                     d.read_at, d.saved_at, d.later_at, d.hidden_at,
-                    CASE ?2 WHEN 1 THEN d.saved_at ELSE d.hidden_at END AS list_time
+                    CASE ?2 WHEN 1 THEN d.saved_at WHEN 2 THEN d.hidden_at
+                            WHEN 3 THEN d.later_at END AS list_time
              FROM decisions d LEFT JOIN articles a
                ON a.identity_version=d.identity_version AND a.digest=d.digest
              WHERE d.scope=?1 AND list_time IS NOT NULL

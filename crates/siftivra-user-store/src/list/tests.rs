@@ -174,3 +174,80 @@ fn version_one_lists_existing_urls_without_upgrading() {
         .unwrap();
     assert_eq!(version, 1);
 }
+
+#[test]
+fn later_list_remains_independent_across_reopen_and_page_boundaries() {
+    let profile = Profile::new();
+    let mut store = ReadingStore::open(&profile.0).unwrap();
+    save(&mut store, 1, "a", ReadingDecision::Later(Some(10)));
+    save(&mut store, 2, "a", ReadingDecision::Later(Some(20)));
+    save(&mut store, 3, "a", ReadingDecision::Later(Some(10)));
+    save(&mut store, 4, "a", ReadingDecision::Saved(Some(30)));
+    save(&mut store, 5, "a", ReadingDecision::Hidden(Some(40)));
+    save(&mut store, 6, "b", ReadingDecision::Later(Some(50)));
+    let article = CanonicalArticleUrl::parse("https://articles.example/1").unwrap();
+    let saved = ReadingCommand::new(
+        Uuid::from_u128(7),
+        scope("a"),
+        article.clone(),
+        1,
+        ReadingDecision::Saved(Some(60)),
+    )
+    .unwrap();
+    store.apply(&saved).unwrap();
+    drop(store);
+
+    let mut store = ReadingStore::open(&profile.0).unwrap();
+    let first = store
+        .list(&scope("a"), ReadingListKind::Later, None, 1)
+        .unwrap();
+    assert_eq!(first.entries.len(), 1);
+    assert_eq!(
+        first.entries[0].article.as_str(),
+        "https://articles.example/2"
+    );
+    let cursor = first.next.unwrap();
+    for (account, kind) in [
+        ("b", ReadingListKind::Later),
+        ("a", ReadingListKind::Saved),
+        ("a", ReadingListKind::Hidden),
+    ] {
+        assert_eq!(
+            store.list(&scope(account), kind, Some(&cursor), 2),
+            Err(ReadingStoreError::InvalidCommand)
+        );
+    }
+    let second = store
+        .list(&scope("a"), ReadingListKind::Later, Some(&cursor), 2)
+        .unwrap();
+    assert!(second.next.is_none());
+    assert_eq!(second.entries.len(), 2);
+    assert_ne!(second.entries[0].article, second.entries[1].article);
+    assert!(
+        second
+            .entries
+            .iter()
+            .all(|entry| entry.state.decisions.later_at_ms == Some(10))
+    );
+    let unset = ReadingCommand::new(
+        Uuid::from_u128(8),
+        scope("a"),
+        article.clone(),
+        2,
+        ReadingDecision::Later(None),
+    )
+    .unwrap();
+    store.apply(&unset).unwrap();
+    let later = store
+        .list(&scope("a"), ReadingListKind::Later, None, 10)
+        .unwrap();
+    assert_eq!(later.entries.len(), 2);
+    assert!(later.entries.iter().all(|entry| entry.article != article));
+    let saved = store
+        .list(&scope("a"), ReadingListKind::Saved, None, 10)
+        .unwrap();
+    assert_eq!(saved.entries.len(), 2);
+    assert_eq!(saved.entries[0].article, article);
+    assert_eq!(saved.entries[0].state.decisions.saved_at_ms, Some(60));
+    assert_eq!(saved.entries[0].state.decisions.later_at_ms, None);
+}
