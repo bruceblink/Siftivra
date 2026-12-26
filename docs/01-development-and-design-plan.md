@@ -24,7 +24,7 @@
 
 Siftivra 是 LatestNews 的独立 Rust + Rune 信息发现、聚合与阅读客户端。主要用户是技术从业者、研究者和需要高密度资讯的用户。核心任务是采集并展示有价值的信息，理解来源与时间，识别重复文章和相关事件，保留阅读与收藏状态。评价任务完成时间、有效结果密度、来源可追溯性和数据可靠性。
 
-保留现有 LatestNews 服务端、Web/PWA 和 Electron 客户端。优先使用现有服务的来源、Feed、历史、事件和洞察能力，逐步验证桌面替换条件。Siftivra 使用独立应用身份和数据目录。固定 Rune revision、Rust 工具链和 Cargo.lock，不引入 GPUI、NSH 或 React 作为正式运行时。不得修改上游 Rune、LatestNews 接口或生产部署。Sip 仅提供技术研究参考，按独立规范实现，不复制其代码、测试或素材。
+保留现有 LatestNews 服务端与 Web/PWA。LatestNews 旧桌面应用作为独立的性能对照。Siftivra 通过 API 使用服务的来源、Feed、历史、事件和洞察能力。Siftivra 使用独立应用身份和数据目录，桌面运行时为 Rust 与 Rune。固定 Rune revision、Rust 工具链和 Cargo.lock。正式运行时不支持 GPUI、NSH、React 或 Electron。不得修改上游 Rune、LatestNews 接口或生产部署。Sip 仅提供技术研究参考，按独立规范实现，不复制其代码、测试或素材。
 
 | 优先级 | 范围 | 完成条件 |
 | --- | --- | --- |
@@ -91,7 +91,7 @@ flowchart TD
 | S0 | 独立仓库、纯状态机、固定依赖、离线探针和基础验收 | 已通过，见 [S0 记录](s0-acceptance-record.md) |
 | S1 | macOS 显式只读 Feed、来源选择、刷新和原生交互 | 已通过，见 [S1 记录](s1-acceptance-record.md) |
 | S2 | 历史分页、来源范围、数据一致性、阅读持久化与故障恢复 | 当前模拟数据与本地软件范围通过，LP-T01–04 通过。正式发布、共享 Rune 依赖配对及平台条件仍待完成，见[当前验收记录](06-vnext-v0-acceptance-and-identity-adr.md#v2-桌面阅读接入记录) |
-| S3 | 同设备性能对照，macOS 优先，Windows/Linux 分别验证原生窗口、输入、辅助技术和安装恢复 | 待完整验收 |
+| S3 | 同设备性能对照，macOS 优先，Windows/Linux 分别验证原生窗口、输入、辅助技术和安装恢复 | macOS 模拟来源读取与正常重启恢复通过。性能对照和其他平台待验收 |
 | S4 | iOS/Android 分别探索与验证触摸、生命周期、网络和恢复 | 待平台验证 |
 | S5 | Web/WASM 适配、浏览器存储、输入、辅助技术与 CORS/CSP | 待浏览器验证。服务不允许直连时暂停，不修改上游 |
 | S6 | 先完成核心产品继承、洞察、来源健康、设置和导出，再评估可选采集与排序，最后审查发行 | 待前置条件和专项批准 |
@@ -115,6 +115,28 @@ done
 ```
 
 不使用 macOS 沙箱时，单组桌面测试命令为 `SIFTIVRA_S3_FEED_FIXTURE="$sample_dir/feed-3000.json" cargo test --manifest-path apps/desktop/Cargo.toml --locked --offline s3_synthetic_feed_external -- --ignored --nocapture --test-threads=1`。其他平台须另行限制网络访问。
+
+S3 原生单侧记录基于 `f215614a879ee56ce2a0894bf3f4b178630210b4`，桌面锁文件 SHA-256 为 `a1434246eb072beff47c26b49bba860e3e7b489242e5602cf2bf798e37ea5923`。环境为 macOS 27.2.1（26B131）、ARM64、Apple M5 Pro、使用电池、3456×2234 Retina、标称 120 Hz、系统字体。Rust 1.100.1 的 `cargo build --manifest-path apps/desktop/Cargo.toml --release --locked --offline` 通过。使用 SHA-256 为 `7c108fa715f727ee02ad180caf988b4e7d2b93af30f0053c199e0e99370bac0f` 的 3000 条样本启动本地测试服务。真实窗口收到 30 来源各 4 条，共 120 条。筛选 `source-01` 显示 4 条，切回全部显示 120 条。收藏并标记首篇已读后，Cmd+Q 退出，确认进程结束。用同一隔离 profile 重开并连接同一端口后，Reading 恢复 `Synthetic article 000001`，显示 Saved 1、Read 1。
+
+首次连接的服务日志序号 1–3 为 3 次 HTTP 200 完整写出，共 24914 字节。服务端写出不证明客户端已完整消费。一次原生进程内存样本为 102499456 字节。尚无双端配对、冷热中位数、帧率或输入到呈现数据。其他平台与完整性能验收仍待完成。
+
+本地测试服务可使用上述样本启动。`--port` 固定端口，便于退出后重新连接。服务通过 Ctrl+C 停止。使用新的临时目录保存 ready 文件与日志，避免覆盖既有记录。
+
+```sh
+service_dir=$(mktemp -d)
+python3 scripts/performance/loopback_feed.py --fixture "$sample_dir/feed-3000.json" \
+  --ready-file "$service_dir/ready.json" --log-file "$service_dir/requests.jsonl" --port 60990
+```
+
+在另一终端使用隔离的 `SIFTIVRA_READING_PROFILE_DIR` 启动已构建的桌面程序，在设置中显式启用本地阅读并连接 ready 文件中的地址。原生配对记录使用 `native_samples_report.py` 的 `--example` 生成未测模板，填写实际版本、环境、原始文件摘要和每次尝试。`--conditions` 输出场景摘要，报告保留失败与噪声。未测指标须填写原因。原始文件放在输入 JSONL 所在目录内。配对运行需交替两端顺序，冷热各至少 10 对，每个交互场景至少 7 对。
+
+```sh
+python3 scripts/performance/native_samples_report.py --example > "$service_dir/pairs.jsonl"
+python3 scripts/performance/native_samples_report.py "$service_dir/pairs.jsonl" --conditions
+python3 scripts/performance/native_samples_report.py "$service_dir/pairs.jsonl" --output "$service_dir/report.json"
+```
+
+模板不包含实测结果。`--require-complete` 可检查最低配对数量。报告不自动判定性能目标通过。原生呈现、GPU 和功耗需要独立的原始证据。历史 LatestNews 对照仍需独立采样。
 
 S2-P0 阅读恢复默认值已批准。旧配对实现的 P1 存储适配、P2 阅读 Worker 和 P3 macOS 本地跨进程软件切片见 [P1](s2-p1-storage-adapter-acceptance-record.md)、[P2](s2-p2-reading-worker-acceptance-record.md)、[P3](s2-p3-subprocess-acceptance-record.md)。P2 的指定 macOS 保存、退出和重开有原生证据。当前新 URL 库使用单事务与回执。完整平台矩阵和实际 Force Quit 仍待验证。
 
