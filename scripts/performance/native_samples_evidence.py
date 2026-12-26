@@ -120,6 +120,58 @@ def loopback_events(entry, data):
     return events
 
 
+def cpu_interval_percent(interval):
+    """Recalculate a macOS CPU sample from cumulative Mach ticks and monotonic times."""
+    require(isinstance(interval, dict) and interval.get("platform") == "darwin-arm64",
+            "invalid CPU interval platform")
+    timebase = interval.get("timebase", {})
+    require(isinstance(timebase, dict), "invalid Mach timebase")
+    numerator, denominator = timebase.get("numer"), timebase.get("denom")
+    require(type(numerator) is int and type(denominator) is int and numerator > 0 and denominator > 0,
+            "invalid Mach timebase")
+    root = interval.get("root_pid")
+    require(type(root) is int and root > 0, "invalid CPU root PID")
+    snapshots = interval.get("snapshots")
+    require(isinstance(snapshots, list) and len(snapshots) == 2, "CPU interval needs two snapshots")
+    trees = []
+    for snapshot in snapshots:
+        require(isinstance(snapshot, list) and 0 < len(snapshot) <= 32, "invalid CPU process count")
+        tree = {}
+        for sample in snapshot:
+            require(isinstance(sample, dict), "invalid CPU sample")
+            fields = ("pid", "ppid", "start_ticks", "user_ticks", "system_ticks", "before_ns", "after_ns")
+            require(all(type(sample.get(k)) is int and sample[k] >= 0 for k in fields), "invalid CPU sample fields")
+            pid = sample["pid"]
+            require(pid > 0 and pid not in tree and sample["start_ticks"] > 0
+                    and sample["before_ns"] <= sample["after_ns"], "invalid CPU sample identity or time")
+            tree[pid] = sample
+        require(root in tree, "CPU root missing")
+        descendants = {root}
+        while True:
+            children = {pid for pid, sample in tree.items() if sample["ppid"] in descendants} - descendants
+            if not children:
+                break
+            descendants.update(children)
+        require(descendants == set(tree) and tree[root]["ppid"] not in tree, "invalid CPU process tree")
+        trees.append(tree)
+    first, last = trees
+    require(set(first) == set(last), "CPU process family changed")
+    percent = 0.0
+    for pid, before in first.items():
+        after = last[pid]
+        require((before["ppid"], before["start_ticks"]) == (after["ppid"], after["start_ticks"]),
+                "CPU process identity changed")
+        require(after["before_ns"] >= before["after_ns"], "CPU sample intervals overlap")
+        user = after["user_ticks"] - before["user_ticks"]
+        system = after["system_ticks"] - before["system_ticks"]
+        require(user >= 0 and system >= 0, "CPU counters moved backwards")
+        elapsed = ((after["before_ns"] - before["before_ns"]) +
+                   (after["after_ns"] - before["after_ns"])) / 2
+        require(elapsed > 0, "CPU sample duration must be positive")
+        percent += (user + system) * numerator / denominator / elapsed * 100
+    return round(percent, 6)
+
+
 def validate_metric(name, metric, artifacts):
     require(name in METRICS and isinstance(metric, dict) and number(metric.get("value")), "invalid metric value")
     indexes = metric.get("raw")
@@ -148,4 +200,7 @@ def validate_metric(name, metric, artifacts):
         require(measurement.get("method") == method, f"{name} requires {method}")
         expected = measurement.get("metrics", {}).get(name)
         require(number(expected), "measurement artifact lacks a valid metric")
+        if name == "cpu_percent" and "cpu_interval" in measurement:
+            require(expected == cpu_interval_percent(measurement["cpu_interval"]),
+                    "CPU metric disagrees with interval counters")
     require(metric["value"] == expected, f"{name} disagrees with raw evidence")
