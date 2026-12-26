@@ -1,10 +1,11 @@
 use std::net::{SocketAddr, TcpListener};
+use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use siftivra_api::{
-    HttpRequest, HttpTransport, NetworkErrorKind, RequestError, RequestId, ResponseError,
-    TransportError, UreqTransport,
+    HttpRequest, HttpTransport, NetworkErrorKind, RedirectFreeTransport, RequestError, RequestId,
+    ResponseError, TransportError, UreqTransport,
 };
 
 mod support;
@@ -92,6 +93,96 @@ fn native_transport_maps_response_timeout() {
         })
     );
     fixture.join();
+}
+
+#[test]
+fn expired_deadline_never_dispatches_a_native_request() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let address = listener.local_addr().unwrap();
+    let request_id = RequestId::new(109);
+    let mut transport = UreqTransport::with_timeout(Duration::from_millis(250));
+    let result = transport.send_without_redirects_until(
+        HttpRequest::get(request_id, format!("http://{address}/fixture")),
+        Instant::now(),
+    );
+    assert_eq!(
+        result,
+        Err(ResponseError::DeadlineElapsed { request_id }.into())
+    );
+    assert!(
+        matches!(listener.accept(), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock)
+    );
+    assert!(
+        !result
+            .unwrap_err()
+            .to_string()
+            .contains(&address.to_string())
+    );
+}
+
+#[test]
+fn native_deadline_and_configured_timeout_each_bound_stalled_io() {
+    for (configured, remaining) in [
+        (Duration::from_secs(2), Duration::from_millis(200)),
+        (Duration::from_millis(200), Duration::from_secs(2)),
+    ] {
+        let request_id = RequestId::new(110);
+        let (result, elapsed) = stalled_request(request_id, configured, remaining);
+        assert_eq!(
+            result,
+            Err(ResponseError::Network {
+                request_id,
+                kind: NetworkErrorKind::Timeout,
+            }
+            .into())
+        );
+        assert!(
+            elapsed < Duration::from_millis(1_300),
+            "elapsed {elapsed:?}"
+        );
+    }
+}
+
+fn stalled_request(
+    request_id: RequestId,
+    configured: Duration,
+    remaining: Duration,
+) -> (Result<siftivra_api::HttpResponse, TransportError>, Duration) {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let address = listener.local_addr().unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let (accepted, accepted_rx) = mpsc::channel();
+    let (release, release_rx) = mpsc::channel();
+    let server = thread::spawn(move || {
+        let until = Instant::now() + Duration::from_secs(3);
+        let stream = loop {
+            match listener.accept() {
+                Ok((stream, _)) => break stream,
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::WouldBlock && Instant::now() < until =>
+                {
+                    thread::sleep(Duration::from_millis(1));
+                }
+                Err(error) => panic!("fixture accept failed: {error}"),
+            }
+        };
+        accepted.send(()).unwrap();
+        let _ = release_rx.recv_timeout(Duration::from_secs(4));
+        drop(stream);
+    });
+    let mut transport = UreqTransport::with_timeout(configured);
+    let started = Instant::now();
+    let result = transport.send_without_redirects_until(
+        HttpRequest::get(request_id, format!("http://{address}/fixture")),
+        started + remaining,
+    );
+    let elapsed = started.elapsed();
+    let accepted = accepted_rx.recv_timeout(Duration::from_secs(3));
+    let _ = release.send(());
+    server.join().expect("fixture server");
+    accepted.expect("request reached the fixture");
+    (result, elapsed)
 }
 
 #[test]

@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::errors::{
     HttpTransport, NetworkErrorKind, RedirectFreeTransport, RequestError, ResponseError,
@@ -120,6 +120,7 @@ impl UreqTransport {
         &self,
         request: HttpRequest,
         follow_redirects: bool,
+        deadline: Option<Instant>,
     ) -> Result<HttpResponse, TransportError> {
         validate_request(&request)?;
         if let Some(error) = self.rejection(request.request_id) {
@@ -127,13 +128,43 @@ impl UreqTransport {
         }
 
         let limit = self.response_body_limit.min(request.max_response_bytes);
+        let timeout = if let Some(deadline) = deadline {
+            let remaining = deadline
+                .checked_duration_since(Instant::now())
+                .filter(|remaining| !remaining.is_zero())
+                .ok_or(ResponseError::DeadlineElapsed {
+                    request_id: request.request_id,
+                })?;
+            Some(
+                self.agent
+                    .config()
+                    .timeouts()
+                    .global
+                    .map_or(remaining, |limit| limit.min(remaining)),
+            )
+        } else {
+            None
+        };
         let response = match match (request.method, follow_redirects) {
-            (HttpMethod::Get, true) => self.agent.get(&request.url).call(),
-            (HttpMethod::Post, true) => self.agent.post(&request.url).send(request.body.as_slice()),
+            (HttpMethod::Get, true) => self
+                .agent
+                .get(&request.url)
+                .config()
+                .timeout_per_call(timeout)
+                .build()
+                .call(),
+            (HttpMethod::Post, true) => self
+                .agent
+                .post(&request.url)
+                .config()
+                .timeout_per_call(timeout)
+                .build()
+                .send(request.body.as_slice()),
             (HttpMethod::Get, false) => self
                 .agent
                 .get(&request.url)
                 .config()
+                .timeout_per_call(timeout)
                 .max_redirects(0)
                 .build()
                 .call(),
@@ -141,6 +172,7 @@ impl UreqTransport {
                 .agent
                 .post(&request.url)
                 .config()
+                .timeout_per_call(timeout)
                 .max_redirects(0)
                 .build()
                 .send(request.body.as_slice()),
@@ -200,7 +232,7 @@ impl UreqTransport {
 
 impl HttpTransport for UreqTransport {
     fn send(&mut self, request: HttpRequest) -> Result<HttpResponse, TransportError> {
-        self.send_inner(request, self.follow_redirects)
+        self.send_inner(request, self.follow_redirects, None)
     }
 
     fn cancel(&mut self, request_id: RequestId) {
@@ -217,7 +249,15 @@ impl RedirectFreeTransport for UreqTransport {
         &mut self,
         request: HttpRequest,
     ) -> Result<HttpResponse, TransportError> {
-        self.send_inner(request, false)
+        self.send_inner(request, false, None)
+    }
+
+    fn send_without_redirects_until(
+        &mut self,
+        request: HttpRequest,
+        deadline: Instant,
+    ) -> Result<HttpResponse, TransportError> {
+        self.send_inner(request, false, Some(deadline))
     }
 }
 

@@ -11,8 +11,13 @@ use siftivra_core::vnext::feed::{FeedProblem, FeedTicket, PreparedFeedRead};
 
 use super::MAX_FEED_WIRE_REQUESTS;
 use super::connection::{ConnectionError, FeedConnection};
-use crate::{HttpRequest, HttpResponse, HttpTransport, RedirectFreeTransport, RequestId};
-use crate::{ResponseError, TransportError};
+use crate::{
+    DEFAULT_REQUEST_TIMEOUT, HttpRequest, HttpResponse, HttpTransport, RedirectFreeTransport,
+    RequestId,
+};
+use crate::{NetworkErrorKind, ResponseError, TransportError};
+
+mod operation;
 
 const MAX_WORKERS: usize = 2;
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
@@ -56,6 +61,7 @@ fn next_id() -> Option<u64> {
 pub enum ReadError {
     Capacity,
     IdExhausted,
+    TimeoutOverflow,
     SpawnFailed,
     Closed,
     Busy,
@@ -91,6 +97,11 @@ enum Command {
     },
 }
 
+struct QueuedCommand {
+    command: Command,
+    deadline: Instant,
+}
+
 impl Command {
     fn id(&self) -> RequestId {
         match self {
@@ -100,7 +111,8 @@ impl Command {
 }
 
 struct Mailbox {
-    commands: Option<SyncSender<Command>>,
+    commands: Option<SyncSender<QueuedCommand>>,
+    timeout: Duration,
     stopped: bool,
     active: Option<RequestId>,
     result: Option<ReadEvent>,
@@ -151,7 +163,13 @@ impl ReadClient {
             return Err(ReadError::WorkerStopped);
         }
         let id = RequestId::new(next_id().ok_or(ReadError::IdExhausted)?);
-        match sender.try_send(make(id)) {
+        let deadline = Instant::now()
+            .checked_add(state.timeout)
+            .ok_or(ReadError::TimeoutOverflow)?;
+        match sender.try_send(QueuedCommand {
+            command: make(id),
+            deadline,
+        }) {
             Ok(()) => {
                 state.active = Some(id);
                 state.result = None;
@@ -216,11 +234,33 @@ impl ReadOwner {
         Self::spawn_in(transport, wake, owner_registry())
     }
 
+    /// Sets the total budget for each admitted operation, including queue
+    /// wait, every HTTP request and preparation. Zero expires before dispatch.
+    pub fn spawn_with_timeout<T: RedirectFreeTransport + Send + 'static>(
+        transport: T,
+        wake: Arc<dyn Fn() + Send + Sync>,
+        timeout: Duration,
+    ) -> Result<Self, ReadError> {
+        Self::spawn_in_with_timeout(transport, wake, owner_registry(), timeout)
+    }
+
     fn spawn_in<T: RedirectFreeTransport + Send + 'static>(
         transport: T,
         wake: Arc<dyn Fn() + Send + Sync>,
         registry: Registry,
     ) -> Result<Self, ReadError> {
+        Self::spawn_in_with_timeout(transport, wake, registry, DEFAULT_REQUEST_TIMEOUT)
+    }
+
+    fn spawn_in_with_timeout<T: RedirectFreeTransport + Send + 'static>(
+        transport: T,
+        wake: Arc<dyn Fn() + Send + Sync>,
+        registry: Registry,
+        timeout: Duration,
+    ) -> Result<Self, ReadError> {
+        if Instant::now().checked_add(timeout).is_none() {
+            return Err(ReadError::TimeoutOverflow);
+        }
         let id = next_id().ok_or(ReadError::IdExhausted)?;
         let mut slots = owners(&registry);
         let slot = slots
@@ -230,6 +270,7 @@ impl ReadOwner {
         let (commands, receiver) = mpsc::sync_channel(1);
         let mailbox = Arc::new(Mutex::new(Mailbox {
             commands: Some(commands),
+            timeout,
             stopped: false,
             active: None,
             result: None,
@@ -427,6 +468,7 @@ struct Cancellable<'a, T> {
     transport: &'a mut T,
     mailbox: &'a Mutex<Mailbox>,
     id: RequestId,
+    deadline: Instant,
 }
 
 impl<T: RedirectFreeTransport> HttpTransport for Cancellable<'_, T> {
@@ -446,17 +488,38 @@ impl<T: RedirectFreeTransport> RedirectFreeTransport for Cancellable<'_, T> {
             }
             .into());
         }
-        self.transport.send_without_redirects(request)
+        let request_id = request.request_id;
+        let result = self
+            .transport
+            .send_without_redirects_until(request, self.deadline);
+        if !current(self.mailbox, self.id) {
+            return Err(ResponseError::Cancelled { request_id }.into());
+        }
+        if Instant::now() >= self.deadline
+            && !matches!(
+                result,
+                Err(TransportError::Response(
+                    ResponseError::DeadlineElapsed { .. }
+                ))
+            )
+        {
+            return Err(ResponseError::Network {
+                request_id,
+                kind: NetworkErrorKind::Timeout,
+            }
+            .into());
+        }
+        result
     }
 }
 
 fn run<T: RedirectFreeTransport>(
     mut transport: T,
-    commands: Receiver<Command>,
+    commands: Receiver<QueuedCommand>,
     mailbox: Arc<Mutex<Mailbox>>,
     wake: Arc<dyn Fn() + Send + Sync>,
 ) {
-    while let Ok(command) = commands.recv() {
+    while let Ok(QueuedCommand { command, deadline }) = commands.recv() {
         let id = command.id();
         if !current(&mailbox, id) {
             continue;
@@ -465,33 +528,10 @@ fn run<T: RedirectFreeTransport>(
             transport: &mut transport,
             mailbox: &mailbox,
             id,
+            deadline,
         };
-        let outcome = catch_unwind(AssertUnwindSafe(|| match command {
-            Command::Connect {
-                endpoint,
-                account,
-                profile,
-                ..
-            } => {
-                let catalog_id = RequestId::new(id.get() + 1);
-                Some(ReadOutcome::Connected(FeedConnection::connect(
-                    &mut transport,
-                    &endpoint,
-                    &account,
-                    &profile,
-                    id,
-                    catalog_id,
-                )))
-            }
-            Command::Fetch {
-                connection, ticket, ..
-            } => {
-                let result = match connection.fetch_read(&mut transport, &ticket, id) {
-                    Ok(read) => PreparedFeedRead::prepare(&ticket, read, || current(&mailbox, id))?,
-                    Err(error) => Err(error),
-                };
-                Some(ReadOutcome::Feed { ticket, result })
-            }
+        let outcome = catch_unwind(AssertUnwindSafe(|| {
+            operation::execute(&mut transport, command, &mailbox, deadline)
         }));
         let (outcome, panic) = match outcome {
             Ok(Some(outcome)) => (outcome, None),
@@ -499,6 +539,8 @@ fn run<T: RedirectFreeTransport>(
             Ok(None) => continue,
             Err(payload) => (ReadOutcome::Panicked, Some(payload)),
         };
+        let mut outcome = Some(outcome);
+        let mut discarded = None;
         let published = {
             let mut state = lock(&mailbox);
             // Mark the lane stopped before waking the host. If a newer
@@ -511,15 +553,26 @@ fn run<T: RedirectFreeTransport>(
                 state.active.filter(|active| *active == id)
             };
             if let Some(request_id) = result_id {
+                let result = outcome.take().expect("worker result");
+                let result = if panic.is_none() && Instant::now() >= deadline {
+                    let (result, old) = operation::expire_success(result);
+                    discarded = old;
+                    result
+                } else {
+                    result
+                };
                 state.result = Some(ReadEvent {
                     request_id,
-                    outcome,
+                    outcome: result,
                 });
                 true
             } else {
                 false
             }
         };
+        // Release a late, potentially large prepared result outside the lock.
+        drop(discarded);
+        drop(outcome);
         if published {
             // Close may race this wake. Poll still checks the active ID under
             // the same lock, so a wake cannot publish a closed result.

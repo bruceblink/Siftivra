@@ -518,4 +518,5 @@ fn shared_registry_keeps_its_two_slots_until_join() {
     assert!(owners(&registry).iter().all(Option::is_none));
 }
 
+mod deadline;
 mod panic;

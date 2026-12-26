@@ -3,7 +3,7 @@
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -26,6 +26,10 @@ const SECOND_UNAVAILABLE: u8 = 1;
 const SECOND_PARTIAL: u8 = 2;
 const EMPTY: u8 = 3;
 const UPDATED: u8 = 4;
+const TIMEOUT_SECOND: u8 = 5;
+
+#[path = "vnext_feed_batched_loopback/deadline.rs"]
+mod deadline;
 
 fn source_id(index: usize) -> String {
     format!("source-{index:03}")
@@ -35,6 +39,11 @@ struct Request {
     method: String,
     path: String,
     body: Vec<u8>,
+}
+
+struct Gate {
+    entered: Sender<()>,
+    release: Receiver<()>,
 }
 
 /// Only loopback sockets are accepted. Stop and join the server even if a
@@ -50,6 +59,10 @@ struct Server {
 
 impl Server {
     fn start() -> Self {
+        Self::start_with_gate(None)
+    }
+
+    fn start_with_gate(gate: Option<Gate>) -> Self {
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         listener.set_nonblocking(true).unwrap();
         let endpoint = format!("http://{}", listener.local_addr().unwrap());
@@ -62,6 +75,7 @@ impl Server {
         let worker_requests = Arc::clone(&requests);
         let worker_stop = Arc::clone(&stop);
         let worker = thread::spawn(move || {
+            let mut gate = gate;
             while !worker_stop.load(Ordering::Acquire) {
                 let mut stream = match listener.accept() {
                     Ok((stream, _)) => stream,
@@ -87,6 +101,13 @@ impl Server {
                     path => panic!("unexpected loopback route {path}"),
                 };
                 worker_requests.lock().unwrap().push(request);
+                if worker_mode.load(Ordering::Acquire) == TIMEOUT_SECOND
+                    && worker_index.load(Ordering::Acquire) == 2
+                    && let Some(gate) = gate.take()
+                {
+                    let _ = gate.entered.send(());
+                    let _ = gate.release.recv_timeout(WAIT);
+                }
                 let bytes = serde_json::to_vec(&body).unwrap();
                 let header = format!(
                     "HTTP/1.1 {status} Fixture\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",

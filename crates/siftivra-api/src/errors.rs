@@ -2,6 +2,7 @@
 
 use std::error::Error;
 use std::fmt;
+use std::time::Instant;
 
 use super::protocol::{HttpMethod, HttpRequest, HttpResponse, RequestId};
 
@@ -46,6 +47,10 @@ pub enum ResponseError {
     Fenced {
         request_id: RequestId,
     },
+    /// The operation budget expired before this request was dispatched.
+    DeadlineElapsed {
+        request_id: RequestId,
+    },
     BodyTooLarge {
         request_id: RequestId,
         limit: usize,
@@ -82,6 +87,12 @@ impl fmt::Display for ResponseError {
                 write!(formatter, "request {request_id} was cancelled")
             }
             Self::Fenced { request_id } => write!(formatter, "request {request_id} was fenced"),
+            Self::DeadlineElapsed { request_id } => {
+                write!(
+                    formatter,
+                    "request {request_id} deadline elapsed before dispatch"
+                )
+            }
             Self::BodyTooLarge {
                 request_id,
                 limit,
@@ -164,6 +175,22 @@ pub trait RedirectFreeTransport: HttpTransport {
         &mut self,
         request: HttpRequest,
     ) -> Result<HttpResponse, TransportError>;
+
+    /// Reject an expired operation before dispatch. Blocking implementations
+    /// must also enforce the remaining budget during I/O when supported.
+    fn send_without_redirects_until(
+        &mut self,
+        request: HttpRequest,
+        deadline: Instant,
+    ) -> Result<HttpResponse, TransportError> {
+        if Instant::now() >= deadline {
+            return Err(ResponseError::DeadlineElapsed {
+                request_id: request.request_id,
+            }
+            .into());
+        }
+        self.send_without_redirects(request)
+    }
 }
 
 pub(crate) fn validate_request(request: &HttpRequest) -> Result<(), RequestError> {

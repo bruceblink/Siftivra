@@ -521,6 +521,48 @@ cargo check --manifest-path apps/desktop/Cargo.toml --all-targets --locked --off
 git diff --check
 ```
 
+## Feed 读取期限与超时处理
+
+基于 Siftivra `8d043c4b4dacd690c51951df37fb480a0fbd4f2f`。验证环境为 macOS 27.2.1 ARM64、Rust 1.100.1。默认每次连接或刷新共有 15 秒。读取任务接纳请求时确定截止时间，队列等待、节点与目录读取、来源分批请求、后台准备和结果发布均使用该时间。超过期限的成功结果不能替换当前快照。
+
+原生 HTTP 传输使用剩余时间与配置超时中较短的值。请求发出前期限已过时返回 `DeadlineElapsed`。已发送请求超时返回网络超时，Feed 会话返回 `Timeout`。尚未发送的来源记为 `NotRequested`，已发送但未取得有效结果的来源记为 `Unverified`。失败或取消时保留同范围已接受的旧列表及其状态。用户可显式重试原查询，读取任务不会自动重试。
+
+读取任务仍由原所有者回收，队列和并发上限保持原值。阻塞的自定义传输若未实现剩余时间限制，可能在截止后继续运行。读取任务会在传输返回后检查期限，退出时仍须等待实际句柄回收或报告超时。
+
+原生传输测试 9/9 通过。回环测试确认过期请求未连接监听端口。受控服务保持响应时，200 ms 期限与 2 秒配置超时的两种组合均在 1.3 秒内返回网络超时。严格 API Clippy、格式和差异检查通过。
+
+本地 HTTP 回环测试 16/16、分批回环 2/2 通过。连接和第二批来源请求分别使用 2 秒操作期限与 5 秒网络超时。测试在服务端等待释放时，于 4 秒内收到超时结果。连接超时保留原连接的文章、选择和滚动锚点。201 个来源的第二批超时后，第三批未发送，原快照保留。显式重试成功后更新快照，读取任务已回收。
+
+API 单元测试 46/46 通过。新增 4 项测试核对节点、目录和三批来源请求共享同一截止时间。零期限时没有发送请求，所有来源标记为 `NotRequested`。节点和目录超时分别返回明确结果。后续批次超时时，当前批次标记为 `Unverified`，后续批次标记为 `NotRequested`。
+
+工作区 582 项测试、格式、严格 Clippy、构建、桌面全目标编译检查和差异检查通过。固定版本来源对照和单独执行的 Rust 对照测试通过。禁止网络的对照运行中，20/20 个向量符合 LatestNews 预期，Siftivra 19/20 个结果一致。另一项按既有约定保留未知错误码。19 个来源选择场景中 11 个有效、8 个无效。桌面目录与 `c789316` 基线一致。
+
+| 文件 | SHA-256 |
+| --- | --- |
+| `crates/siftivra-api/src/errors.rs` | `126ae4bde94d8c9dbbd111d6cc8338be2f13ecba04d04b4b62b481807cbcf8fb` |
+| `crates/siftivra-api/src/native.rs` | `cf71de5da178cea7431b87d4e180240b1476d7e76426c25367f4ac757148593a` |
+| `crates/siftivra-api/tests/ureq_transport.rs` | `4ade91456e6e01997d363aa8852f40b8a10ac278a2faa4fce1908b0ec27ec638` |
+| `crates/siftivra-api/tests/vnext_feed_loopback/deadline.rs` | `744fa3eb62cb7a741622986f02cfdc1a63fb45a4314161450c396299c698965a` |
+| `crates/siftivra-api/tests/vnext_feed_batched_loopback/deadline.rs` | `d67d178dfd0269e155ca2fb3ec2dc861306f885630bb3e945ce7c3914c4d39bb` |
+| `crates/siftivra-api/src/vnext_feed/worker.rs` | `4e0f11712c16dfba0dabf1ab2d976cb050c1a1807a1317999f5ad1d5454d2b57` |
+| `crates/siftivra-api/src/vnext_feed/worker/operation.rs` | `6788572e358ba23ad93da7bd431393025315fe4366f394ef386cfc8f0388b7e2` |
+| `crates/siftivra-api/src/vnext_feed/worker/tests/deadline.rs` | `20f5f9f5726dc2f35353cba19c4961ebf4e31802918f2588bf8f8187a3d4f605` |
+| `crates/siftivra-api/src/vnext_feed/connection.rs` | `6405e26fe827d8186eb87105e7871bc60247aeed473d510005c6c88d369b2921` |
+
+```sh
+cargo test --locked --offline -p siftivra-api --test ureq_transport
+cargo test --locked --offline -p siftivra-api --test vnext_feed_loopback --test vnext_feed_batched_loopback
+cargo clippy --locked --offline -p siftivra-api --all-targets -- -D warnings
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+cargo build --workspace --locked --offline
+cargo test --workspace --locked --offline --quiet
+cargo check --manifest-path apps/desktop/Cargo.toml --all-targets --locked --offline
+git diff --check
+```
+
+本次使用本地模拟服务。正式 Rune 窗口接入和原生交互仍待验收。完整 LP-T01/02 和真实服务联调的验收状态保持待完成。
+
 ## 后续验收
 
 V1 整体仍待验收。临时探针已验证合成 Feed、详情、显式操作和受控关闭。正式产品的 Rune Feed 接入、窗口生命周期和无阻塞输入输出仍须验收。完整 LP-T01/02 矩阵及低频显式只读联调尚未完成。Siftivra 的正式 Rune 固定版本为 `32ca207`。RoamSend 实验使用 Rune `080b627` 和 Rune Components `bc7a529`。Rune Components 的 `0.1.0` 尚未发布。正式接入仍需统一产品依赖并验证各自构建。其他平台原生验收仍待完成。

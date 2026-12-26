@@ -5,6 +5,8 @@ use super::*;
 use crate::vnext_feed::test_support::{endpoint, transport};
 use crate::{FixtureResponse, FixtureTransport, HttpResponse, HttpTransport, TransportError};
 
+mod deadline;
+
 struct Observed {
     inner: FixtureTransport,
     calls: Vec<RequestId>,

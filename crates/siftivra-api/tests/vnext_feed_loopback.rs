@@ -27,6 +27,8 @@ const NODE: &str = "/api/v1/node";
 const CATALOG: &str = "/api/v1/sources";
 const BATCH: &str = "/api/v1/sources/batch";
 
+#[path = "vnext_feed_loopback/deadline.rs"]
+mod deadline;
 #[path = "vnext_feed_loopback/filters.rs"]
 mod filters;
 #[path = "vnext_feed_loopback/freshness.rs"]
@@ -324,6 +326,10 @@ fn batch_response(mode: u8) -> (u16, Value) {
 }
 
 fn reader() -> (ReadOwner, ReadClient, Receiver<()>) {
+    reader_with_timeout(siftivra_api::DEFAULT_REQUEST_TIMEOUT)
+}
+
+fn reader_with_timeout(timeout: Duration) -> (ReadOwner, ReadClient, Receiver<()>) {
     let (wake, wakes) = mpsc::channel();
     let notify: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
         let _ = wake.send(());
@@ -332,7 +338,11 @@ fn reader() -> (ReadOwner, ReadClient, Receiver<()>) {
     // for admission capacity, with a deadline, and surface every other error.
     let deadline = Instant::now() + WAIT;
     let owner = loop {
-        match ReadOwner::spawn(UreqTransport::with_timeout(WAIT), Arc::clone(&notify)) {
+        match ReadOwner::spawn_with_timeout(
+            UreqTransport::with_timeout(WAIT),
+            Arc::clone(&notify),
+            timeout,
+        ) {
             Ok(owner) => break owner,
             Err(ReadError::Capacity) if Instant::now() < deadline => {
                 thread::sleep(Duration::from_millis(2));

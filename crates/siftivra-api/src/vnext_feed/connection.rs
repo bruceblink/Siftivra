@@ -16,8 +16,9 @@ use super::{decode_feed_for_request, diagnostics, feed_query, query_batch_reques
 use crate::protocol::HttpRequest;
 use crate::source_request::MAX_SOURCE_SELECTOR_COUNT;
 use crate::{
-    RedirectFreeTransport, RemoteNodeIdentity, RequestId, SOURCES_PATH, build_source_batch_request,
-    decode_sources, discover_node,
+    NetworkErrorKind, NodeDiscoveryError, RedirectFreeTransport, RemoteNodeIdentity, RequestId,
+    ResponseError, SOURCES_PATH, TransportError, build_source_batch_request, decode_sources,
+    discover_node,
 };
 
 const MAX_CATALOG_SOURCES: usize = 512;
@@ -32,6 +33,7 @@ pub enum ConnectionError {
     InvalidRequestId,
     Node,
     Catalog,
+    Timeout,
     InvalidQuery,
     UnknownSource,
     DisabledSource,
@@ -119,7 +121,12 @@ impl FeedConnection {
             return Err(ConnectionError::InvalidScope);
         }
         let node = discover_node(node_request_id, endpoint, transport)
-            .map_err(|_| ConnectionError::Node)?
+            .map_err(|error| match error {
+                NodeDiscoveryError::Transport(error) if is_timeout(&error) => {
+                    ConnectionError::Timeout
+                }
+                _ => ConnectionError::Node,
+            })?
             .identity()
             .clone();
         let scope = FeedScope::new(node.scope_key(), account, profile)
@@ -128,9 +135,13 @@ impl FeedConnection {
             catalog_request_id,
             format!("{}{SOURCES_PATH}", node.endpoint()),
         );
-        let response = transport
-            .send_without_redirects(request)
-            .map_err(|_| ConnectionError::Catalog)?;
+        let response = transport.send_without_redirects(request).map_err(|error| {
+            if is_timeout(&error) {
+                ConnectionError::Timeout
+            } else {
+                ConnectionError::Catalog
+            }
+        })?;
         if response.request_id != catalog_request_id {
             return Err(ConnectionError::Catalog);
         }
@@ -237,9 +248,16 @@ impl FeedConnection {
         let mut read = FeedRead::default();
         while let Some((query, request)) = requests.next() {
             let id = request.request_id;
-            let result = transport
-                .send_without_redirects(request)
-                .map_err(|_| FeedProblem::from(FeedFailure::Transport))
+            let response = transport.send_without_redirects(request);
+            let not_started = response.as_ref().err().is_some_and(is_deadline_elapsed);
+            let result = response
+                .map_err(|error| {
+                    FeedProblem::from(if is_timeout(&error) {
+                        FeedFailure::Timeout
+                    } else {
+                        FeedFailure::Transport
+                    })
+                })
                 .and_then(|response| decode_feed_for_request(&query, &response, id));
             match result {
                 Ok(batch) => {
@@ -247,7 +265,18 @@ impl FeedConnection {
                     read.source_updates.extend(batch.source_updates);
                 }
                 Err(mut problem) => {
-                    if multiple {
+                    if not_started {
+                        diagnostics::incomplete_batches(
+                            &mut problem.sources,
+                            &query,
+                            query
+                                .sources
+                                .iter()
+                                .cloned()
+                                .chain(requests.flat_map(|(query, _)| query.sources)),
+                            false,
+                        );
+                    } else if multiple || problem.failure == FeedFailure::Timeout {
                         let unverified =
                             !matches!(problem.failure, FeedFailure::Partial | FeedFailure::Stale)
                                 || problem.sources.is_empty();
@@ -325,6 +354,24 @@ impl FeedConnection {
         }
         Ok(())
     }
+}
+
+fn is_deadline_elapsed(error: &TransportError) -> bool {
+    matches!(
+        error,
+        TransportError::Response(ResponseError::DeadlineElapsed { .. })
+    )
+}
+
+fn is_timeout(error: &TransportError) -> bool {
+    is_deadline_elapsed(error)
+        || matches!(
+            error,
+            TransportError::Response(ResponseError::Network {
+                kind: NetworkErrorKind::Timeout,
+                ..
+            })
+        )
 }
 
 fn valid_directory(catalog: &siftivra_contract::SourcesResponse) -> bool {

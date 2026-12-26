@@ -77,6 +77,7 @@ pub struct FeedArticle {
 pub enum FeedFailure {
     Http(u16),
     Transport,
+    Timeout,
     InvalidResponse,
     Partial,
     Stale,
