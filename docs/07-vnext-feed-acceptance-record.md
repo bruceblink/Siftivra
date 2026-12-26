@@ -151,6 +151,26 @@ cargo run --locked --offline --bin vnext_probe -- --size 960x640 --scale 1 --at 
 
 产品验收按用户完成的任务检查。启动时应让用户知道当前离线，并能找到连接入口。连接后应显示所选来源和时间范围，便于判断列表为何变化。刷新失败时应说明原因并保留同范围文章，有效空结果应明确显示无文章。来源目录应保留，用户可以切换来源。详情应显示合并文章的来源与各自的文章标识。标题栏与内容区的高度、边距和对齐也需在真实窗口核对。首轮结果覆盖上述交互路径，正式界面仍需验证提示文字和布局。
 
+## V1 本地 HTTP 回环回归
+
+以 `6becf5c68cc656716191b3e0d391cf9ca91675a5` 为基线，测试文件 `crates/siftivra-api/tests/vnext_feed_loopback.rs` 的 SHA-256 为 `d064c29a37a707f7a0f7980e4f4e1fb1d3b72b039227ecb6e4715e38e287157b`。在 macOS 27.2.1 ARM64、Rust 1.100.1 下，通过真实 `UreqTransport` 和读取任务访问临时回环 HTTP 服务。服务只返回合成数据，测试结束后等待服务线程和读取任务退出。
+
+`native_feed_preserves_provenance_and_scope_on_partial_failure_and_empty` 验证先读取节点和目录，显式刷新后才提交批量请求。测试核对 GET、POST、来源、时间和数量。规范 URL 相同的文章合并并保留两条来源观测。部分失败保留原列表、选择和来源诊断。HTTP 503 保留原列表和选择。合法空结果清空列表和选择，目录仍可用。
+
+`switching_endpoint_drops_a_late_native_response` 在首个服务的批量响应阻塞时切换服务。旧响应不进入新范围，跨连接使用的票据被拒绝且不发请求。第二个服务的有效响应正常展示。两个测试均通过。这些结果覆盖显式 Feed 查询的本地回归。完整 LP-T01/02 矩阵、正式窗口接入和真实服务联调仍需分别验收。
+
+```sh
+cargo test --locked --offline -p siftivra-api --test vnext_feed_loopback
+cargo clippy --locked --offline -p siftivra-api --test vnext_feed_loopback -- -D warnings
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+cargo build --workspace --locked --offline
+cargo test --workspace --locked --offline --quiet
+cargo check --manifest-path apps/desktop/Cargo.toml --all-targets --locked --offline
+```
+
+上述检查均通过。根工作区测试共 523 项通过，包含新增的 2 项回环测试。桌面命令仅验证全目标编译。
+
 ## 后续验收
 
 V1 整体仍待验收。临时探针已验证合成 Feed、详情、显式操作和受控关闭。正式产品的 Rune Feed 接入、窗口生命周期和无阻塞输入输出仍须验收。完整 LP-T01/02 矩阵及低频显式只读联调尚未完成。Siftivra 的正式 Rune 固定版本为 `32ca207`。RoamSend 实验使用 Rune `080b627` 和 Rune Components `bc7a529`。Rune Components 的 `0.1.0` 尚未发布。正式接入仍需统一产品依赖并验证各自构建。其他平台原生验收仍待完成。
