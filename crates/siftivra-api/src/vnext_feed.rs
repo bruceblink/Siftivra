@@ -10,6 +10,7 @@ use siftivra_contract::{
 use siftivra_core::vnext::CanonicalArticleUrl;
 use siftivra_core::vnext::feed::{
     ArticleObservation, FeedFailure, FeedProblem, FeedQuery, FeedScope, FeedTicket,
+    MAX_FEED_QUERY_SOURCES,
 };
 
 use crate::{DecodeError, HttpResponse, RequestId, decode_batch_for_request};
@@ -21,6 +22,10 @@ pub use connection::FeedSource;
 pub use connection::{ConnectionError, FeedConnection};
 #[cfg(test)]
 pub(super) mod test_support;
+
+/// A read reserves this many consecutive wire IDs before it is submitted.
+const MAX_FEED_WIRE_REQUESTS: usize =
+    MAX_FEED_QUERY_SOURCES.div_ceil(crate::source_request::MAX_SOURCE_SELECTOR_COUNT);
 
 /// Normalizes explicit source aliases before the query becomes a cache key.
 pub fn feed_query(
@@ -42,7 +47,8 @@ pub fn feed_query(
 }
 
 /// Builds the wire request from the exact application query attached to the
-/// ticket. Generation is local and is carried by the transport request ID.
+/// ticket. This describes one response for queries of at most 100 sources.
+/// Larger queries are split by `FeedConnection::fetch` before sending.
 pub fn batch_request(ticket: &FeedTicket) -> SourceBatchRequest {
     query_batch_request(ticket.query())
 }
@@ -60,24 +66,28 @@ fn query_batch_request(query: &FeedQuery) -> SourceBatchRequest {
     }
 }
 
-/// Checks the local request identity and the protocol's source, time and
-/// limit echo before converting any rows to domain observations.
+/// Checks a single batch's request identity and source, time and limit echo
+/// before converting any rows to domain observations.
 pub fn decode_feed(
     ticket: &FeedTicket,
     response: &HttpResponse,
 ) -> Result<Vec<ArticleObservation>, FeedProblem> {
-    decode_feed_for_request(ticket, response, RequestId::new(ticket.generation()))
+    decode_feed_for_request(
+        ticket.query(),
+        response,
+        RequestId::new(ticket.generation()),
+    )
 }
 
 fn decode_feed_for_request(
-    ticket: &FeedTicket,
+    query: &FeedQuery,
     response: &HttpResponse,
     request_id: RequestId,
 ) -> Result<Vec<ArticleObservation>, FeedProblem> {
     if !request_id.is_valid() || response.request_id != request_id {
         return Err(FeedFailure::InvalidResponse.into());
     }
-    let batch = decode_batch_for_request(response, &batch_request(ticket))
+    let batch = decode_batch_for_request(response, &query_batch_request(query))
         .map_err(|error| match error {
             DecodeError::UnexpectedStatus { status, .. } => FeedFailure::Http(status),
             _ => FeedFailure::InvalidResponse,
@@ -85,7 +95,7 @@ fn decode_feed_for_request(
         .map_err(FeedProblem::from)?;
     // Validate every row before exposing source diagnostics, including rows
     // in partial or stale responses.
-    let sources = diagnostics::source_diagnostics(ticket, &batch);
+    let sources = diagnostics::source_diagnostics(query, &batch);
     let partial = batch.meta.partial || !batch.errors.is_empty();
     let stale = batch.data.iter().any(|source| {
         matches!(

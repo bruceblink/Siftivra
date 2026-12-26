@@ -13,6 +13,9 @@ pub use view::{FeedView, FeedViewStatus, VisibleAnchor};
 
 const MAX_SNAPSHOTS: usize = 16;
 
+/// Maximum sources in one Feed refresh, including all of its wire batches.
+pub const MAX_FEED_QUERY_SOURCES: usize = 512;
+
 /// A query is bound to the endpoint/node, account and profile supplied by the host.
 #[derive(Clone, Eq, Ord, PartialEq, PartialOrd)]
 pub struct FeedQuery {
@@ -79,6 +82,10 @@ pub enum SourceFailureReason {
     SourceError,
     StaleCache,
     DegradedCache,
+    /// The batch was sent but no valid response was received.
+    Unverified,
+    /// A preceding batch failed before this source was requested.
+    NotRequested,
 }
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -169,7 +176,7 @@ impl FeedApplication {
     /// application instance. The host must route responses to their owner.
     pub fn start(&mut self, query: FeedQuery) -> Option<FeedTicket> {
         if query.sources.is_empty()
-            || query.sources.len() > 100
+            || query.sources.len() > MAX_FEED_QUERY_SOURCES
             || !(1..=30).contains(&query.limit)
             || query
                 .since_ms

@@ -56,6 +56,155 @@ impl RedirectFreeTransport for Observed {
     }
 }
 
+/// Returns an empty valid response for each requested source, with an
+/// optional mismatched response ID for a later batch.
+#[derive(Default)]
+struct BatchProbe {
+    requests: Vec<crate::HttpRequest>,
+    corrupt_batch: Option<usize>,
+}
+
+impl HttpTransport for BatchProbe {
+    fn send(&mut self, request: crate::HttpRequest) -> Result<HttpResponse, TransportError> {
+        self.send_without_redirects(request)
+    }
+}
+
+impl RedirectFreeTransport for BatchProbe {
+    fn send_without_redirects(
+        &mut self,
+        request: crate::HttpRequest,
+    ) -> Result<HttpResponse, TransportError> {
+        let payload: Value = serde_json::from_slice(&request.body).unwrap();
+        let sources = payload["sources"].as_array().unwrap();
+        let data: Vec<_> = sources
+            .iter()
+            .map(|id| json!({"id": id, "status": "empty", "updatedTime": 1_797_000_000_000_u64, "items": []}))
+            .collect();
+        let body = json!({
+            "data": data,
+            "meta": {"generatedAt": 1_797_000_000_000_u64,
+                "requestedSourceCount": sources.len(), "resolvedSourceCount": sources.len(),
+                "partial": false, "omittedSourceIds": [], "itemCount": 0, "unfilteredItemCount": 0,
+                "filters": {"sourceIds": sources, "columns": [], "types": [],
+                    "since": payload["since"], "limit": payload["limit"]}},
+            "errors": []
+        });
+        self.requests.push(request.clone());
+        Ok(HttpResponse {
+            request_id: if self.corrupt_batch == Some(self.requests.len()) {
+                RequestId::new(999_999)
+            } else {
+                request.request_id
+            },
+            status: 200,
+            headers: Default::default(),
+            body: serde_json::to_vec(&body).unwrap(),
+        })
+    }
+}
+
+fn connection_with_sources(count: usize) -> FeedConnection {
+    let mut connection = connect(&mut Observed::new("node-a"), "account", "profile").unwrap();
+    connection.sources = (0..count)
+        .map(|index| {
+            let id = format!("source-{index:03}");
+            (
+                id.clone(),
+                FeedSource {
+                    name: id.clone(),
+                    id,
+                    enabled: true,
+                    redirect: false,
+                },
+            )
+        })
+        .collect();
+    connection
+}
+
+#[test]
+fn batch_id_overflow_is_rejected_before_io_and_later_ids_are_checked() {
+    use siftivra_core::vnext::feed::SourceFailureReason;
+
+    let connection = connection_with_sources(201);
+    let query = connection
+        .query(
+            connection.sources.keys().cloned(),
+            Some(1_797_000_000_000),
+            20,
+        )
+        .unwrap();
+    let mut app = FeedApplication::default();
+    let ticket = app.start(query).unwrap();
+    let mut probe = BatchProbe::default();
+    assert_eq!(
+        connection.fetch(&mut probe, &ticket, RequestId::new(u64::MAX - 1)),
+        Err(FeedFailure::InvalidResponse.into())
+    );
+    assert!(probe.requests.is_empty());
+
+    probe.corrupt_batch = Some(2);
+    let problem = connection
+        .fetch(&mut probe, &ticket, RequestId::new(200))
+        .unwrap_err();
+    assert_eq!(problem.failure, FeedFailure::InvalidResponse);
+    assert_eq!(probe.requests.len(), 2);
+    assert_eq!(probe.requests[0].request_id, RequestId::new(200));
+    assert_eq!(probe.requests[1].request_id, RequestId::new(201));
+    assert_eq!(problem.sources.len(), 101);
+    assert_eq!(problem.sources[0].source_id, "source-100");
+    assert_eq!(problem.sources[0].reason, SourceFailureReason::Unverified);
+    assert_eq!(problem.sources[100].source_id, "source-200");
+    assert_eq!(
+        problem.sources[100].reason,
+        SourceFailureReason::NotRequested
+    );
+    assert!(problem.sources.iter().all(|source| !source.omitted));
+}
+
+#[test]
+fn maximum_source_query_uses_six_bounded_wire_requests() {
+    let connection = connection_with_sources(MAX_FEED_QUERY_SOURCES);
+    let since = 1_797_000_000_000;
+    let query = connection
+        .query(connection.sources.keys().cloned(), Some(since), 20)
+        .unwrap();
+    assert_eq!(
+        connection.query(
+            (0..=MAX_FEED_QUERY_SOURCES).map(|i| format!("source-{i:03}")),
+            None,
+            20
+        ),
+        Err(ConnectionError::InvalidQuery)
+    );
+    let mut app = FeedApplication::default();
+    let ticket = app.start(query).unwrap();
+    let mut probe = BatchProbe::default();
+    let result = connection.fetch(&mut probe, &ticket, RequestId::new(200));
+    assert_eq!(app.apply(&ticket, result), FeedApply::Applied);
+    assert!(app.articles().is_empty());
+    assert_eq!(probe.requests.len(), super::super::MAX_FEED_WIRE_REQUESTS);
+    let mut requested = Vec::new();
+    for (index, request) in probe.requests.iter().enumerate() {
+        assert_eq!(request.request_id, RequestId::new(200 + index as u64));
+        let payload: Value = serde_json::from_slice(&request.body).unwrap();
+        let sources = payload["sources"].as_array().unwrap();
+        assert_eq!(sources.len(), if index == 5 { 12 } else { 100 });
+        assert_eq!(payload["since"], json!(since));
+        assert_eq!(payload["limit"], 20);
+        requested.extend(
+            sources
+                .iter()
+                .map(|source| source.as_str().unwrap().to_owned()),
+        );
+    }
+    assert_eq!(
+        requested,
+        connection.sources.keys().cloned().collect::<Vec<_>>()
+    );
+}
+
 fn connect(
     transport: &mut Observed,
     account: &str,

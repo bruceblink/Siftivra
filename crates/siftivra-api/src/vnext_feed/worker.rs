@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use siftivra_core::vnext::feed::{ArticleObservation, FeedProblem, FeedTicket};
 
+use super::MAX_FEED_WIRE_REQUESTS;
 use super::connection::{ConnectionError, FeedConnection};
 use crate::{HttpRequest, HttpResponse, HttpTransport, RedirectFreeTransport, RequestId};
 use crate::{ResponseError, TransportError};
@@ -41,8 +42,12 @@ fn owners(registry: &Registry) -> MutexGuard<'_, [Option<WorkerSlot>; MAX_WORKER
 }
 
 fn next_id() -> Option<u64> {
+    // Reserve a disjoint range for all wire requests in a Feed operation.
+    // Discovery uses the first two IDs for the node and catalog.
     NEXT_ID
-        .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(2))
+        .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| {
+            id.checked_add(MAX_FEED_WIRE_REQUESTS as u64)
+        })
         .ok()
 }
 

@@ -7,11 +7,13 @@ use std::net::IpAddr;
 use siftivra_contract::canonical_batch_source_id;
 use siftivra_core::vnext::feed::{
     ArticleObservation, FeedFailure, FeedProblem, FeedQuery, FeedScope, FeedTicket,
+    MAX_FEED_QUERY_SOURCES,
 };
 use url::Url;
 
-use super::{batch_request, decode_feed_for_request, feed_query};
+use super::{decode_feed_for_request, diagnostics, feed_query, query_batch_request};
 use crate::protocol::HttpRequest;
+use crate::source_request::MAX_SOURCE_SELECTOR_COUNT;
 use crate::{
     RedirectFreeTransport, RemoteNodeIdentity, RequestId, SOURCES_PATH, build_source_batch_request,
     decode_sources, discover_node,
@@ -153,8 +155,11 @@ impl FeedConnection {
         since_ms: Option<u64>,
         limit: usize,
     ) -> Result<FeedQuery, ConnectionError> {
-        let sources: Vec<_> = sources.into_iter().take(101).collect();
-        if sources.len() > 100 {
+        let sources: Vec<_> = sources
+            .into_iter()
+            .take(MAX_FEED_QUERY_SOURCES + 1)
+            .collect();
+        if sources.len() > MAX_FEED_QUERY_SOURCES {
             return Err(ConnectionError::InvalidQuery);
         }
         for source in &sources {
@@ -173,31 +178,89 @@ impl FeedConnection {
         }
         let query = feed_query(self.scope.clone(), sources, since_ms, limit);
         self.check_query(&query)?;
-        // Reuse the wire builder's selector and time validation.
-        let request = super::query_batch_request(&query);
-        build_source_batch_request(RequestId::new(1), self.node.endpoint(), &request)
-            .map_err(|_| ConnectionError::InvalidQuery)?;
+        // Validate every wire batch before the query can be submitted.
+        self.batch_requests(&query, RequestId::new(1))?;
         Ok(query)
     }
 
-    /// Fetches a ticket belonging to this connection. Scope and source checks
-    /// precede I/O. The host must allocate a unique wire ID for this request.
+    /// Fetches a ticket belonging to this connection in sequential batches.
+    /// The caller reserves a unique contiguous wire ID range starting at
+    /// `request_id`, with one ID per batch. No partial list is returned.
     pub fn fetch<T: RedirectFreeTransport>(
         &self,
         transport: &mut T,
         ticket: &FeedTicket,
         request_id: RequestId,
     ) -> Result<Vec<ArticleObservation>, FeedProblem> {
-        if !request_id.is_valid() || self.check_query(ticket.query()).is_err() {
+        if self.check_query(ticket.query()).is_err() {
             return Err(FeedFailure::InvalidResponse.into());
         }
-        let request =
-            build_source_batch_request(request_id, self.node.endpoint(), &batch_request(ticket))
-                .map_err(|_| FeedProblem::from(FeedFailure::InvalidResponse))?;
-        let response = transport
-            .send_without_redirects(request)
-            .map_err(|_| FeedProblem::from(FeedFailure::Transport))?;
-        decode_feed_for_request(ticket, &response, request_id)
+        let requests = self
+            .batch_requests(ticket.query(), request_id)
+            .map_err(|_| FeedProblem::from(FeedFailure::InvalidResponse))?;
+        let multiple = requests.len() > 1;
+        let mut requests = requests.into_iter();
+        let mut articles = Vec::new();
+        while let Some((query, request)) = requests.next() {
+            let id = request.request_id;
+            let result = transport
+                .send_without_redirects(request)
+                .map_err(|_| FeedProblem::from(FeedFailure::Transport))
+                .and_then(|response| decode_feed_for_request(&query, &response, id));
+            match result {
+                Ok(rows) => articles.extend(rows),
+                Err(mut problem) => {
+                    if multiple {
+                        let unverified =
+                            !matches!(problem.failure, FeedFailure::Partial | FeedFailure::Stale)
+                                || problem.sources.is_empty();
+                        diagnostics::incomplete_batches(
+                            &mut problem.sources,
+                            &query,
+                            requests.flat_map(|(query, _)| query.sources),
+                            unverified,
+                        );
+                    }
+                    return Err(problem);
+                }
+            }
+        }
+        Ok(articles)
+    }
+
+    /// Prepare all bounded requests before sending any, including ID checks.
+    fn batch_requests(
+        &self,
+        query: &FeedQuery,
+        first_id: RequestId,
+    ) -> Result<Vec<(FeedQuery, crate::HttpRequest)>, ConnectionError> {
+        if !first_id.is_valid() {
+            return Err(ConnectionError::InvalidRequestId);
+        }
+        let sources: Vec<_> = query.sources.iter().cloned().collect();
+        sources
+            .chunks(MAX_SOURCE_SELECTOR_COUNT)
+            .enumerate()
+            .map(|(index, sources)| {
+                let id = first_id
+                    .get()
+                    .checked_add(index as u64)
+                    .ok_or(ConnectionError::InvalidRequestId)?;
+                let batch = FeedQuery {
+                    scope: query.scope.clone(),
+                    sources: sources.iter().cloned().collect(),
+                    since_ms: query.since_ms,
+                    limit: query.limit,
+                };
+                let request = build_source_batch_request(
+                    RequestId::new(id),
+                    self.node.endpoint(),
+                    &query_batch_request(&batch),
+                )
+                .map_err(|_| ConnectionError::InvalidQuery)?;
+                Ok((batch, request))
+            })
+            .collect()
     }
 
     fn check_query(&self, query: &FeedQuery) -> Result<(), ConnectionError> {
@@ -205,7 +268,7 @@ impl FeedConnection {
             return Err(ConnectionError::ScopeMismatch);
         }
         if query.sources.is_empty()
-            || query.sources.len() > 100
+            || query.sources.len() > MAX_FEED_QUERY_SOURCES
             || !(1..=30).contains(&query.limit)
             || query
                 .since_ms

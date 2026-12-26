@@ -1,10 +1,11 @@
 use std::sync::mpsc::{Receiver, Sender};
 
+use serde_json::{Value, json};
 use siftivra_core::vnext::feed::{FeedApplication, FeedApply};
 
 use super::*;
 use crate::vnext_feed::test_support;
-use crate::{FixtureTransport, HttpTransport};
+use crate::{FixtureTransport, HttpMethod, HttpTransport};
 
 const WAIT: Duration = Duration::from_secs(5);
 
@@ -145,6 +146,161 @@ fn superseding_blocked_request_publishes_only_the_new_result() {
     assert!(requests.try_recv().is_err());
     assert!(wakes.try_recv().is_err());
     assert!(client.poll().is_none());
+    assert_eq!(owner.reap_until(Instant::now() + WAIT), ReadReap::Reaped);
+}
+
+/// Supplies a large synthetic catalog and blocks the first batch until the
+/// caller cancels. All sends are observed before the fixture handles them.
+struct BlockFirstBatch {
+    inner: FixtureTransport,
+    sends: Sender<RequestId>,
+    release: Option<Receiver<()>>,
+}
+
+impl HttpTransport for BlockFirstBatch {
+    fn send(&mut self, request: HttpRequest) -> Result<HttpResponse, TransportError> {
+        self.send_without_redirects(request)
+    }
+}
+
+impl RedirectFreeTransport for BlockFirstBatch {
+    fn send_without_redirects(
+        &mut self,
+        request: HttpRequest,
+    ) -> Result<HttpResponse, TransportError> {
+        self.sends.send(request.request_id).unwrap();
+        if request.method != HttpMethod::Post {
+            return self.inner.send_without_redirects(request);
+        }
+        if let Some(release) = self.release.take() {
+            release.recv_timeout(WAIT).unwrap();
+        }
+        let payload: Value = serde_json::from_slice(&request.body).unwrap();
+        let sources = payload["sources"].as_array().unwrap();
+        let data: Vec<_> = sources
+            .iter()
+            .map(|id| json!({"id": id, "status": "empty", "updatedTime": 1797000000000_u64, "items": []}))
+            .collect();
+        let response = json!({
+            "data": data,
+            "meta": {"generatedAt": 1797000000000_u64, "requestedSourceCount": sources.len(),
+                "resolvedSourceCount": sources.len(), "partial": false, "omittedSourceIds": [],
+                "itemCount": 0, "unfilteredItemCount": 0,
+                "filters": {"sourceIds": sources, "columns": [], "types": [], "limit": 20}},
+            "errors": []
+        });
+        Ok(HttpResponse {
+            request_id: request.request_id,
+            status: 200,
+            headers: Default::default(),
+            body: serde_json::to_vec(&response).unwrap(),
+        })
+    }
+}
+
+fn batch_transport(
+    sends: Sender<RequestId>,
+    release: Option<Receiver<()>>,
+) -> (BlockFirstBatch, Vec<String>) {
+    let sources: Vec<_> = (0..201).map(|index| format!("source-{index:03}")).collect();
+    let catalog_sources: Vec<_> = sources
+        .iter()
+        .map(|id| json!({"id": id, "name": id, "interval": 120, "color": "#123456", "type": "normal", "disabled": false}))
+        .collect();
+    let catalog = json!({
+        "data": {"sources": catalog_sources, "columns": []},
+        "meta": {"generatedAt": 1797000000000_u64, "sourceCount": sources.len(),
+            "disabledCount": 0, "redirectCount": 0, "columnCount": 0},
+        "errors": []
+    });
+    (
+        BlockFirstBatch {
+            inner: test_support::transport("node-a").sources(serde_json::to_vec(&catalog).unwrap()),
+            sends,
+            release,
+        },
+        sources,
+    )
+}
+
+#[test]
+fn closing_during_first_batch_stops_later_wire_requests() {
+    let (sends, requests) = mpsc::channel();
+    let (release, blocked) = mpsc::channel();
+    let (transport, sources) = batch_transport(sends, Some(blocked));
+    let (wake, wakes) = wake_channel();
+    let mut owner = ReadOwner::spawn(transport, wake).unwrap();
+    let client = owner.client();
+    connect(&client).unwrap();
+    wakes.recv_timeout(WAIT).unwrap();
+    let ReadOutcome::Connected(Ok(connection)) = client.poll().unwrap().outcome else {
+        panic!("connection failed");
+    };
+    requests.recv_timeout(WAIT).unwrap();
+    requests.recv_timeout(WAIT).unwrap();
+    let mut app = FeedApplication::default();
+    let ticket = app
+        .start(connection.query(sources, None, 20).unwrap())
+        .unwrap();
+    let request = client.fetch(connection, ticket).unwrap();
+    assert_eq!(requests.recv_timeout(WAIT).unwrap(), request);
+
+    client.close();
+    release.send(()).unwrap();
+    assert_eq!(owner.reap_until(Instant::now() + WAIT), ReadReap::Reaped);
+    assert!(requests.try_recv().is_err());
+    assert!(wakes.try_recv().is_err());
+    assert!(client.poll().is_none());
+    assert!(app.articles().is_empty());
+}
+
+#[test]
+fn batched_reads_use_distinct_reserved_ids() {
+    let (sends, requests) = mpsc::channel();
+    let (transport, sources) = batch_transport(sends, None);
+    let (wake, wakes) = wake_channel();
+    let mut owner = ReadOwner::spawn(transport, wake).unwrap();
+    let client = owner.client();
+    let connect_id = connect(&client).unwrap();
+    wakes.recv_timeout(WAIT).unwrap();
+    let ReadOutcome::Connected(Ok(connection)) = client.poll().unwrap().outcome else {
+        panic!("connection failed");
+    };
+    assert_eq!(requests.recv_timeout(WAIT).unwrap(), connect_id);
+    assert_eq!(
+        requests.recv_timeout(WAIT).unwrap().get(),
+        connect_id.get() + 1
+    );
+
+    let mut app = FeedApplication::default();
+    let ticket = app
+        .start(connection.query(sources, None, 20).unwrap())
+        .unwrap();
+    let fetch_id = client.fetch(connection, ticket.clone()).unwrap();
+    wakes.recv_timeout(WAIT).unwrap();
+    let ReadOutcome::Feed { ticket, result } = client.poll().unwrap().outcome else {
+        panic!("expected a feed result");
+    };
+    assert_eq!(app.apply(&ticket, result), FeedApply::Applied);
+    for offset in 0..3 {
+        assert_eq!(
+            requests.recv_timeout(WAIT).unwrap().get(),
+            fetch_id.get() + offset
+        );
+    }
+    let next_id = connect(&client).unwrap();
+    assert!(next_id.get() >= fetch_id.get() + MAX_FEED_WIRE_REQUESTS as u64);
+    wakes.recv_timeout(WAIT).unwrap();
+    assert!(matches!(
+        client.poll().unwrap().outcome,
+        ReadOutcome::Connected(Ok(_))
+    ));
+    assert_eq!(requests.recv_timeout(WAIT).unwrap(), next_id);
+    assert_eq!(
+        requests.recv_timeout(WAIT).unwrap().get(),
+        next_id.get() + 1
+    );
+    assert!(requests.try_recv().is_err());
     assert_eq!(owner.reap_until(Instant::now() + WAIT), ReadReap::Reaped);
 }
 

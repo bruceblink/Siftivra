@@ -15,7 +15,7 @@ use crate::history_request::{normalize_base_url, percent_encode, wire_since_para
 use crate::protocol::{BATCH_PATH, HttpRequest, RequestId, SOURCES_PATH};
 
 const MAX_SOURCE_SELECTOR_LENGTH: usize = 160;
-const MAX_SOURCE_SELECTOR_COUNT: usize = 100;
+pub(crate) const MAX_SOURCE_SELECTOR_COUNT: usize = 100;
 const MAX_SOURCE_BATCH_BODY_BYTES: usize = 512 * 1024;
 
 /// Validation failures for source endpoint request construction.

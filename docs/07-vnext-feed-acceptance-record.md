@@ -240,6 +240,40 @@ cargo test --locked --offline -p siftivra-core --test vnext_feed_cache
 cargo clippy --locked --offline -p siftivra-core --all-targets -- -D warnings
 ```
 
+## VNext 多来源分批读取
+
+基于 Siftivra `005cf47232738773d3244a1a7d87d192c8919d07`。本次在 VNext 核心和读取任务中实现最多 512 个来源的刷新。每个 HTTP 请求最多包含 100 个来源，最多顺序发送 6 批。各批共享可选的 UTC 起始时间和每来源数量限制，并核验各自的请求身份、来源与筛选回显。旧运行时的分批规则见[来源请求分批验收](s2-source-request-batching-acceptance-record.md)。
+
+读取任务保留单通道所有权，为每批分配独立请求 ID。全部批次成功后才发布完整结果。任一批次失败、部分返回或陈旧时停止后续请求，保留同一查询范围的旧列表。已请求但无法核验的来源标为 `Unverified`，尚未请求的来源标为 `NotRequested`。经过验证的来源诊断保留原有含义。每次发送前检查取消状态。已经阻塞的调用仍由读取任务持有，直到返回或传输超时后回收。界面线程不执行网络读取或等待回收。
+
+核心文件 `crates/siftivra-core/src/vnext/feed.rs` 的 SHA-256 为 `564b475581a7fbf24bfd82af2b157f216f4bee43266cd94d75d21a6628409435`。读取任务文件 `crates/siftivra-api/src/vnext_feed/worker.rs` 的 SHA-256 为 `32aa5f4ff8e984f48597205d5b02ad40d12f8bcae39dc0dcde51decd8c55d395`。任务测试文件 SHA-256 为 `c26f7ec101c4477861c1b20bc2ab5cfefd763039a31630c060c622b4a383fbf6`。
+
+macOS ARM64、Rust 1.100.1 下，读取任务测试 10/10 通过。合成传输验证 201 个来源使用 3 个独立请求 ID，后续操作使用独立编号范围。关闭测试在首批传输阻塞时关闭任务，确认后续批次不发送、迟到结果不发布，任务句柄已回收。复跑命令如下。
+
+```sh
+cargo test --locked --offline -p siftivra-api --lib vnext_feed::worker::tests::
+```
+
+201 来源 HTTP 回环测试 1/1 通过。基线拒绝该查询。修复后，真实 `UreqTransport` 在回环上发送 100、100、1 个来源。201 条来源观测合并为 200 篇文章，共享文章保留两条来源观测。第二批返回 503 或部分结果时不发送第三批，旧文章和选择保留。测试核对已请求但未核验、尚未请求及来源专属诊断。重试成功后更新列表。合法空结果清空列表并保留目录。测试结束时读取任务和回环服务线程均已回收。测试文件 `crates/siftivra-api/tests/vnext_feed_batched_loopback.rs` 的 SHA-256 为 `952d5a8a5d05b9de037dfff3de6d1ab6f291bab7f0eb3b281d4e018667d218a3`。
+
+```sh
+cargo test --locked --offline -p siftivra-api --test vnext_feed_batched_loopback
+```
+
+适配测试覆盖 512 个来源的 `100×5+12` 分批、513 个来源拒绝、请求 ID 溢出时不发送，以及第二批请求 ID 不匹配时停止后续发送。适配测试 9/9、VNext 单元测试 31/31 通过。连接文件 `crates/siftivra-api/src/vnext_feed/connection.rs` 的 SHA-256 为 `0fd2934428371769361521eac55e7c760ed84400cb0d3694263ad814e6fce53c`，对应测试文件的 SHA-256 为 `d767c57d04de72cffc1ae9bfd53660d72e364b5ee68fba22e422dcd4164758c3`。
+
+根工作区格式、严格 Clippy、构建、默认测试和桌面全目标编译检查通过。根工作区 532 项通过，另有 1 项对照测试默认忽略。单独生成固定版本的对照数据后，该测试通过，19 个来源选择和响应场景一致。复跑命令如下。
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+cargo build --workspace --locked --offline
+cargo test --workspace --locked --offline --quiet
+cargo check --manifest-path apps/desktop/Cargo.toml --all-targets --locked --offline
+```
+
+此切片使用合成数据。回退会恢复每次查询最多 100 个来源的行为。已批准的桌面基线 `c789316` 保持原样。正式窗口接入、真实服务联调和完整 LP-T01/02 仍待验收。
+
 ## 后续验收
 
 V1 整体仍待验收。临时探针已验证合成 Feed、详情、显式操作和受控关闭。正式产品的 Rune Feed 接入、窗口生命周期和无阻塞输入输出仍须验收。完整 LP-T01/02 矩阵及低频显式只读联调尚未完成。Siftivra 的正式 Rune 固定版本为 `32ca207`。RoamSend 实验使用 Rune `080b627` 和 Rune Components `bc7a529`。Rune Components 的 `0.1.0` 尚未发布。正式接入仍需统一产品依赖并验证各自构建。其他平台原生验收仍待完成。

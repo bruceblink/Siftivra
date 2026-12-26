@@ -3,17 +3,17 @@
 use std::collections::BTreeMap;
 
 use siftivra_contract::{SourceBatchResponse, SourceStatus, canonical_batch_source_id};
-use siftivra_core::vnext::feed::{FeedTicket, SourceDiagnostic, SourceFailureReason};
+use siftivra_core::vnext::feed::{FeedQuery, SourceDiagnostic, SourceFailureReason};
 
 pub(super) fn source_diagnostics(
-    ticket: &FeedTicket,
+    query: &FeedQuery,
     batch: &SourceBatchResponse,
 ) -> Vec<SourceDiagnostic> {
     let mut reasons = BTreeMap::new();
     let mut add = |id: &str, reason: SourceFailureReason| {
         let id = canonical_batch_source_id(id.trim());
         // Only display identifiers from the requested scope with safe spelling.
-        if ticket.query().sources.contains(id) && display_id(id) {
+        if query.sources.contains(id) && display_id(id) {
             let existing = reasons.entry(id.to_owned()).or_insert(reason);
             if *existing == SourceFailureReason::SourceError
                 && reason == SourceFailureReason::Unavailable
@@ -56,6 +56,38 @@ pub(super) fn source_diagnostics(
             }
         })
         .collect()
+}
+
+/// Add only safe, caller-owned source IDs to an incomplete multi-batch read.
+/// Validated source diagnostics take precedence over inferred request status.
+pub(super) fn incomplete_batches(
+    sources: &mut Vec<SourceDiagnostic>,
+    current: &FeedQuery,
+    remaining: impl IntoIterator<Item = String>,
+    current_unverified: bool,
+) {
+    let mut reasons: BTreeMap<_, _> = std::mem::take(sources)
+        .into_iter()
+        .map(|diagnostic| (diagnostic.source_id.clone(), diagnostic))
+        .collect();
+    let mut add = |id: String, reason| {
+        if display_id(&id) {
+            reasons.entry(id.clone()).or_insert(SourceDiagnostic {
+                source_id: id,
+                reason,
+                omitted: false,
+            });
+        }
+    };
+    if current_unverified {
+        for id in &current.sources {
+            add(id.clone(), SourceFailureReason::Unverified);
+        }
+    }
+    for id in remaining {
+        add(id, SourceFailureReason::NotRequested);
+    }
+    *sources = reasons.into_values().collect();
 }
 
 fn display_id(id: &str) -> bool {
