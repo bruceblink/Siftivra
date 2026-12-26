@@ -45,8 +45,13 @@ pub(crate) fn execute_endpoints(
             None,
         ) {
             Ok(outcome) => outcome,
-            Err(RuntimeError::Scheduler(siftivra_crawler::SchedulerError::NotDue { .. })) => {
-                return Err(CrawlerBatchError::NotDue);
+            Err(RuntimeError::Scheduler(siftivra_crawler::SchedulerError::NotDue {
+                next_allowed_at_millis,
+            })) => {
+                return Err(CrawlerBatchError::NotDue {
+                    retry_at_millis: next_allowed_at_millis,
+                    now_millis: endpoint.now_millis,
+                });
             }
             Err(error) => {
                 return Ok(failed_batch(

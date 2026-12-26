@@ -82,9 +82,12 @@ pub(crate) struct CrawlRequest {
     pub(crate) spec: CrawlerRequestSpec,
 }
 
-/// A scheduled refresh can be skipped before any source request is sent.
+/// A scheduled refresh can stop before the remaining source requests are sent.
 pub(crate) enum CrawlerBatchError {
-    NotDue,
+    NotDue {
+        retry_at_millis: u64,
+        now_millis: u64,
+    },
     Failed(String),
 }
 
@@ -140,8 +143,15 @@ pub(crate) fn execute_request(
         ) {
             Ok(outcome) => outcome,
             Err(siftivra_crawler_transport::RuntimeError::Scheduler(
-                siftivra_crawler::SchedulerError::NotDue { .. },
-            )) if spec.refresh_scope.is_some() => return Err(CrawlerBatchError::NotDue),
+                siftivra_crawler::SchedulerError::NotDue {
+                    next_allowed_at_millis,
+                },
+            )) if spec.refresh_scope.is_some() => {
+                return Err(CrawlerBatchError::NotDue {
+                    retry_at_millis: next_allowed_at_millis,
+                    now_millis: endpoint.now_millis,
+                });
+            }
             Err(error) => {
                 return Ok(failed_batch(
                     previous_items,

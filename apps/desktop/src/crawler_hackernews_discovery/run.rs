@@ -74,8 +74,26 @@ pub(super) fn run_discovery(
     let selected = select_items(items, &story_ids, source, max_items)?;
     // Discovery can change the selection. Check every selected endpoint before
     // starting any item request, so a not-due endpoint cannot split the batch.
-    for &index in &selected {
-        check_due(&items[index])?;
+    let blocked_until = selected
+        .iter()
+        .filter_map(|&index| {
+            let item = &items[index];
+            item.runtime
+                .next_allowed_at_millis(&item.source_id, &item.endpoint_id)
+                .filter(|&next| item.now_millis < next)
+        })
+        .max();
+    if let Some(blocked_until) = blocked_until {
+        // The next attempt must discover the stories again. Its reservation
+        // also applies even though no selected item request was started.
+        let discovery_until = discovery
+            .runtime
+            .next_allowed_at_millis(&discovery.source_id, &discovery.endpoint_id)
+            .unwrap_or(discovery.now_millis);
+        return Err(CrawlerBatchError::NotDue {
+            retry_at_millis: blocked_until.max(discovery_until),
+            now_millis: discovery.now_millis,
+        });
     }
     let mut rows = Vec::new();
     for index in selected {
@@ -166,12 +184,15 @@ fn select_items(
 }
 
 pub(super) fn check_due(request: &CrawlerEndpointRequest) -> Result<(), CrawlerBatchError> {
-    if request
+    if let Some(next) = request
         .runtime
         .next_allowed_at_millis(&request.source_id, &request.endpoint_id)
-        .is_some_and(|next| request.now_millis < next)
+        && request.now_millis < next
     {
-        Err(CrawlerBatchError::NotDue)
+        Err(CrawlerBatchError::NotDue {
+            retry_at_millis: next,
+            now_millis: request.now_millis,
+        })
     } else {
         Ok(())
     }

@@ -34,6 +34,7 @@ impl Reservations {
             .scopes
             .iter()
             .find(|entry| entry.scope.ptr_eq(&Arc::downgrade(scope)));
+        let mut retry_at: Option<(u64, u64)> = None;
         for endpoint in &mut request.spec.endpoints {
             let key = (endpoint.source_id.clone(), endpoint.endpoint_id.clone());
             if let Some(attempted) = saved.and_then(|entry| entry.endpoints.get(&key)) {
@@ -53,15 +54,22 @@ impl Reservations {
                 }
             };
             if !deferred_item
-                && endpoint
+                && let Some(next) = endpoint
                     .runtime
                     .next_allowed_at_millis(&endpoint.source_id, &endpoint.endpoint_id)
-                    .is_some_and(|next| endpoint.now_millis < next)
+                && endpoint.now_millis < next
+                && retry_at.is_none_or(|(current, _)| next > current)
             {
-                return Err(CrawlerBatchError::NotDue);
+                retry_at = Some((next, endpoint.now_millis));
             }
         }
-        Ok(())
+        match retry_at {
+            Some((retry_at_millis, now_millis)) => Err(CrawlerBatchError::NotDue {
+                retry_at_millis,
+                now_millis,
+            }),
+            None => Ok(()),
+        }
     }
 
     /// Only scheduling information is merged on the next request. The UI

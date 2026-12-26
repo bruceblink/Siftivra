@@ -151,7 +151,12 @@ fn immediate_discovery_refresh_does_not_repeat_gets() {
     wait(&mut state);
     assert_eq!(state.feed_items, previous);
     assert_eq!(getter.urls().len(), 3);
-    assert_eq!(state.status, FeedStatus::CrawlerNotDue);
+    assert_eq!(
+        state.status,
+        FeedStatus::CrawlerNotDue {
+            retry_after_millis: 120_000
+        }
+    );
     stop(&mut state);
 }
 

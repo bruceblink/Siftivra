@@ -53,6 +53,8 @@ Rust Blog 的 `Tag("async")` 也有独立的 parser→contract 回归。测试�
 
 `apps/desktop/src/crawler_outcome.rs` 定义了 crawler 结果到 Feed 的映射边界：`Parsed` 先经过 contract projection、`SourceResponse::validate` 和 core reducer；合法空结果替换为空 Feed；`NotModified` 保留旧 Feed；HTTP、解析、重定向、取消、限速和撤销失败都返回结构化 degraded 结果并保留旧 Feed。非法 URL 在 contract 层拒绝，不进入界面。
 
+刷新未到期时，界面按本次请求的调度时钟计算剩余毫秒，向上取整为秒并提示重试时间。固定批次取已知阻塞端点中最晚的截止时间。Hacker News 的发现结果可能重新选择文章，重试时间也计入发现请求自身的调度限制。被阻止的刷新保留已显示的文章。切换来源会清除旧提示，并保留各端点的调度记录。该行为使用合成来源验证。
+
 ## fixture 内容
 
 - `rust-blog` 使用两个 RSS 条目。

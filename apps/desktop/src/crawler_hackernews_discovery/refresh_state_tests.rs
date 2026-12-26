@@ -204,7 +204,7 @@ fn discovery_reserves_only_started_requests_when_a_selected_item_is_not_due() {
         .run_once(SOURCE, "item-302", NOW + 120_000, None, None)
         .expect("independent item request");
     for endpoint in &mut endpoints {
-        endpoint.now_millis = NOW + 120_000;
+        endpoint.now_millis = NOW + 150_000;
     }
     getter.set_top(b"[303,302]");
     let before = getter.urls().len();
@@ -216,7 +216,8 @@ fn discovery_reserves_only_started_requests_when_a_selected_item_is_not_due() {
             OBSERVED_AT,
             &mut accepted_ids
         ),
-        Err(CrawlerBatchError::NotDue)
+        Err(CrawlerBatchError::NotDue { retry_at_millis, now_millis })
+            if retry_at_millis == NOW + 270_000 && now_millis == NOW + 150_000
     ));
     assert_eq!(&getter.urls()[before..], [TOP_URL]);
     assert_eq!(accepted_ids, previous_ids);
@@ -224,7 +225,7 @@ fn discovery_reserves_only_started_requests_when_a_selected_item_is_not_due() {
         endpoints[0]
             .runtime
             .next_allowed_at_millis(SOURCE, "topstories"),
-        Some(NOW + 240_000)
+        Some(NOW + 270_000)
     );
     let unselected = endpoints
         .iter()
@@ -236,6 +237,66 @@ fn discovery_reserves_only_started_requests_when_a_selected_item_is_not_due() {
             .next_allowed_at_millis(SOURCE, "item-303"),
         None
     );
+}
+
+#[test]
+fn discovery_reports_the_latest_selected_item_retry_without_starting_items() {
+    let getter = TestGet::new(b"[301,302]");
+    let mut endpoints = requests(getter.clone()).expect("synthetic endpoints register");
+    let request_ids = (1..=endpoints.len() as u64).collect::<Vec<_>>();
+    let cancelled = AtomicBool::new(false);
+    let mut accepted_ids = None;
+    assert!(
+        execute_discovery(
+            &mut endpoints,
+            &request_ids,
+            &cancelled,
+            OBSERVED_AT,
+            &mut accepted_ids
+        )
+        .is_ok()
+    );
+    let mut limited = CrawlerHttpResponse::status(429, item_url(302), b"");
+    limited.headers.retry_after = Some("600".into());
+    getter.respond(&item_url(302), limited);
+    for (id, at) in [(302, NOW + 120_000), (301, NOW + 140_000)] {
+        endpoints
+            .iter_mut()
+            .find(|item| item.endpoint_id == format!("item-{id}"))
+            .unwrap()
+            .runtime
+            .run_once(SOURCE, &format!("item-{id}"), at, None, None)
+            .expect("independent item request");
+    }
+    let rate_limited_until = endpoints
+        .iter()
+        .find(|item| item.endpoint_id == "item-302")
+        .unwrap()
+        .runtime
+        .next_allowed_at_millis(SOURCE, "item-302")
+        .unwrap();
+    assert!(rate_limited_until >= NOW + 720_000);
+    for endpoint in &mut endpoints {
+        endpoint.now_millis = NOW + 150_000;
+    }
+    let before = getter.urls().len();
+    match execute_discovery(
+        &mut endpoints,
+        &request_ids,
+        &cancelled,
+        OBSERVED_AT,
+        &mut accepted_ids,
+    ) {
+        Err(CrawlerBatchError::NotDue {
+            retry_at_millis,
+            now_millis,
+        }) => {
+            assert_eq!(retry_at_millis, rate_limited_until);
+            assert_eq!(now_millis, NOW + 150_000);
+        }
+        _ => panic!("discovery must defer the selected items"),
+    }
+    assert_eq!(&getter.urls()[before..], [TOP_URL]);
 }
 
 #[test]

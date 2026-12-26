@@ -80,14 +80,30 @@ fn immediate_multi_source_refresh_does_not_repeat_gets() {
     let getter = Arc::new(ConditionalGet::default());
     let now = Arc::new(AtomicU64::new(SYNTHETIC_NOW_MILLIS));
     let mut state = State::default();
-    install(&mut state, getter.clone(), now);
+    install(&mut state, getter.clone(), now.clone());
     let previous = state.feed_items.clone();
     assert_eq!(getter.calls.lock().unwrap().len(), 6);
     assert!(state.refresh_crawler_fixture(true));
     assert!(state.wait_and_poll_crawler_worker(WAIT).unwrap());
     assert_eq!(state.feed_items, previous);
     assert_eq!(getter.calls.lock().unwrap().len(), 6);
-    assert_eq!(state.status, FeedStatus::CrawlerNotDue);
+    assert!(matches!(state.status, FeedStatus::CrawlerNotDue { .. }));
+    assert_eq!(
+        state.status.label(),
+        "Retry after 120 s. Keeping the current articles."
+    );
+    now.fetch_add(119_999, Ordering::AcqRel);
+    refresh(&mut state, true);
+    assert_eq!(state.feed_items, previous);
+    assert_eq!(getter.calls.lock().unwrap().len(), 6);
+    assert_eq!(
+        state.status.label(),
+        "Retry after 1 s. Keeping the current articles."
+    );
+    now.fetch_add(1, Ordering::AcqRel);
+    refresh(&mut state, true);
+    assert_eq!(state.status, FeedStatus::Refreshed);
+    assert_eq!(getter.calls.lock().unwrap().len(), 12);
     stop_and_reap(&mut state);
 }
 
@@ -143,11 +159,17 @@ fn mixed_due_sources_do_not_start_any_part_of_an_all_batch() {
     state.select_source(ALL_SOURCES);
     let previous = state.feed_items.clone();
     refresh(&mut state, true);
-    assert_eq!(state.status, FeedStatus::CrawlerNotDue);
+    assert_eq!(
+        state.status,
+        FeedStatus::CrawlerNotDue {
+            retry_after_millis: 120_000
+        }
+    );
     assert_eq!(state.feed_items, previous);
     assert_eq!(getter.calls.lock().unwrap().len(), 8);
     // The other source was not requested by the rejected batch.
     state.select_source("rust-blog");
+    assert_eq!(state.status, FeedStatus::Refreshed);
     refresh(&mut state, false);
     assert_eq!(state.status, FeedStatus::Refreshed);
     assert_eq!(getter.calls.lock().unwrap().len(), 9);
@@ -155,6 +177,49 @@ fn mixed_due_sources_do_not_start_any_part_of_an_all_batch() {
     state.select_source("hackernews");
     refresh(&mut state, false);
     assert_eq!(getter.calls.lock().unwrap().len(), 11);
+    stop_and_reap(&mut state);
+}
+
+#[test]
+fn changing_source_while_loading_clears_the_previous_retry_notice() {
+    let getter = Arc::new(ConditionalGet::default());
+    let now = Arc::new(AtomicU64::new(SYNTHETIC_NOW_MILLIS));
+    let mut state = State::default();
+    install(&mut state, getter.clone(), now);
+    refresh(&mut state, true);
+    assert!(matches!(state.status, FeedStatus::CrawlerNotDue { .. }));
+    assert!(state.refresh_crawler_fixture(true));
+    assert_eq!(state.status, FeedStatus::CrawlerLoading);
+    state.select_source("rust-blog");
+    assert_eq!(state.status, FeedStatus::Refreshed);
+    assert_eq!(getter.calls.lock().unwrap().len(), 6);
+    stop_and_reap(&mut state);
+}
+
+#[test]
+fn blocked_batch_reports_the_latest_known_endpoint_deadline() {
+    let getter = Arc::new(ConditionalGet::default());
+    let now = Arc::new(AtomicU64::new(SYNTHETIC_NOW_MILLIS));
+    let mut state = State::default();
+    install(&mut state, getter.clone(), now.clone());
+    advance(&now);
+    state.select_source("hackernews");
+    refresh(&mut state, false);
+    now.fetch_add(30_000, Ordering::AcqRel);
+    state.select_source("rust-blog");
+    refresh(&mut state, false);
+    let previous = state.feed_items.clone();
+    assert_eq!(getter.calls.lock().unwrap().len(), 9);
+    state.select_source(ALL_SOURCES);
+    refresh(&mut state, true);
+    assert_eq!(state.feed_items, previous);
+    assert_eq!(getter.calls.lock().unwrap().len(), 9);
+    assert_eq!(
+        state.status,
+        FeedStatus::CrawlerNotDue {
+            retry_after_millis: 120_000
+        }
+    );
     stop_and_reap(&mut state);
 }
 
@@ -181,7 +246,7 @@ fn failed_batch_keeps_accepted_validators_and_only_reserves_started_endpoints() 
     assert_eq!(getter.calls.lock().unwrap().len(), 9);
     state.select_source(ALL_SOURCES);
     refresh(&mut state, true);
-    assert_eq!(state.status, FeedStatus::CrawlerNotDue);
+    assert!(matches!(state.status, FeedStatus::CrawlerNotDue { .. }));
     assert_eq!(getter.calls.lock().unwrap().len(), 9);
     advance(&now);
     override_status(&getter, 304);
@@ -221,7 +286,7 @@ fn queued_result_cancel_does_not_accept_new_endpoint_validators() {
     assert!(!state.wait_and_poll_crawler_worker(WAIT).unwrap());
     assert_eq!(state.feed_items, previous);
     refresh(&mut state, true);
-    assert_eq!(state.status, FeedStatus::CrawlerNotDue);
+    assert!(matches!(state.status, FeedStatus::CrawlerNotDue { .. }));
     assert_eq!(getter.calls.lock().unwrap().len(), 12);
     advance(&now);
     override_status(&getter, 304);
@@ -290,7 +355,7 @@ fn cancelled_batch_reserves_only_started_endpoints() {
     assert_eq!(getter.calls.lock().unwrap().len(), 9);
     state.select_source("hackernews");
     refresh(&mut state, false);
-    assert_eq!(state.status, FeedStatus::CrawlerNotDue);
+    assert!(matches!(state.status, FeedStatus::CrawlerNotDue { .. }));
     assert_eq!(getter.calls.lock().unwrap().len(), 9);
     advance(&now);
     override_status(&getter, 304);
@@ -391,7 +456,7 @@ fn discover_preview_reentry_starts_a_fresh_installation() {
     assert!(state.wait_and_poll_crawler_worker(WAIT).unwrap());
     assert_eq!(state.status, FeedStatus::Refreshed);
     refresh(&mut state, true);
-    assert_eq!(state.status, FeedStatus::CrawlerNotDue);
+    assert!(matches!(state.status, FeedStatus::CrawlerNotDue { .. }));
     state.set_workspace(Workspace::Feed);
     state.discover_fixture();
     state.load_discover_mock();

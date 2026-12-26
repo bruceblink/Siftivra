@@ -58,7 +58,7 @@ fn immediate_rss_refresh_does_not_get_again_before_the_interval() {
     assert_eq!(calls.lock().unwrap().len(), 1);
     assert_eq!(
         state.status.label(),
-        "Refresh is not due yet. Keeping the current articles."
+        "Retry after 120 s. Keeping the current articles."
     );
     assert!(!matches!(
         state.status,

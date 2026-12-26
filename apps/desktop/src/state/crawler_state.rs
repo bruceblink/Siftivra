@@ -304,7 +304,11 @@ impl State {
                     fixture.pending_time_ms = Some(request_time_ms);
                 }
                 self.crawler_controls.push(control);
-                self.crawler_previous_status = Some(self.status.clone());
+                if !matches!(self.status, FeedStatus::CrawlerNotDue { .. })
+                    || self.crawler_previous_status.is_none()
+                {
+                    self.crawler_previous_status = Some(self.status.clone());
+                }
                 self.crawler_select_first = select_first;
                 self.status = FeedStatus::CrawlerLoading;
             }
@@ -339,14 +343,18 @@ impl State {
         }
         let complete = matches!(&event.result, Ok(RemoteFeedResult::Complete(_)));
         match event.result {
-            Err(CrawlerBatchError::NotDue) => {
-                self.crawler_previous_status = None;
+            Err(CrawlerBatchError::NotDue {
+                retry_at_millis,
+                now_millis,
+            }) => {
                 self.crawler_select_first = false;
                 if let Some(fixture) = &mut self.crawler_fixture {
                     fixture.pending_source = None;
                     fixture.pending_time_ms = None;
                 }
-                self.status = FeedStatus::CrawlerNotDue;
+                self.status = FeedStatus::CrawlerNotDue {
+                    retry_after_millis: retry_at_millis.saturating_sub(now_millis),
+                };
             }
             Err(CrawlerBatchError::Failed(error)) => self.apply_crawler_result(Err(error)),
             Ok(result) => self.apply_crawler_result(Ok(result)),
@@ -421,7 +429,10 @@ impl State {
             fixture.pending_source = None;
             fixture.pending_time_ms = None;
         }
-        if matches!(self.status, FeedStatus::CrawlerLoading) {
+        if matches!(
+            self.status,
+            FeedStatus::CrawlerLoading | FeedStatus::CrawlerNotDue { .. }
+        ) {
             self.status = self
                 .crawler_previous_status
                 .take()
