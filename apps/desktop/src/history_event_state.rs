@@ -43,7 +43,9 @@ impl State {
         else {
             return;
         };
-        let mut transport = UreqTransport::new().without_redirects();
+        let mut transport = UreqTransport::new()
+            .without_redirects()
+            .with_service_retry_delays(&base_url, self.service_retry_delays.clone());
         let node = self.history_results_node.clone();
         let control =
             RemoteTransportControl::new(transport.clone(), REMOTE_HISTORY_EVENT_REQUEST_ID);
@@ -104,7 +106,9 @@ impl State {
             self.fail_history_event_request(&request, "history event deadline elapsed".into());
             return;
         }
-        let mut transport = UreqTransport::with_timeout(remaining).without_redirects();
+        let mut transport = UreqTransport::with_timeout(remaining)
+            .without_redirects()
+            .with_service_retry_delays(&base_url, self.service_retry_delays.clone());
         let node = self.history_results_node.clone();
         let control =
             RemoteTransportControl::new(transport.clone(), REMOTE_HISTORY_EVENT_REQUEST_ID);

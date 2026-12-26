@@ -43,7 +43,9 @@ impl State {
             return;
         };
         self.status = FeedStatus::HistoryLoading;
-        let mut transport = UreqTransport::new().without_redirects();
+        let mut transport = UreqTransport::new()
+            .without_redirects()
+            .with_service_retry_delays(&base_url, self.service_retry_delays.clone());
         let control = RemoteTransportControl::new(transport.clone(), REMOTE_HISTORY_REQUEST_ID);
         let operation: RemoteWorkerOperation = Box::new(move || {
             let result =

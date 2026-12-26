@@ -24,6 +24,8 @@ mod catalog;
 mod column_filter;
 #[path = "node_scopes/failed_refresh.rs"]
 mod failed_refresh;
+#[path = "node_scopes/history_service_retry.rs"]
+mod history_service_retry;
 #[path = "node_scopes/service_retry.rs"]
 mod service_retry;
 
@@ -91,6 +93,9 @@ impl Mock {
                     (101, "/api/v1/node") => "Retry-After: 1\r\n",
                     (102, "/api/v1/sources/batch") => "Retry-After: invalid\r\n",
                     (103, "/api/v1/sources/batch") => "Retry-After: 1\r\nRetry-After: 2\r\n",
+                    (104, "/api/v1/articles/search") => "Retry-After: 1\r\n",
+                    (105, "/api/v1/events/event-1") => "Retry-After: 1\r\n",
+                    (106, "/api/v1/node") => "Retry-After: 1\r\n",
                     _ => "",
                 };
                 let (status, response) = if route == "/api/v1/node" && mode == 3 {
@@ -102,13 +107,13 @@ impl Mock {
                     || (mode == 7 && route == "/api/v1/sources/batch")
                 {
                     (
-                        if mode == 100 { 429 } else { 503 },
+                        if matches!(mode, 100 | 104) { 429 } else { 503 },
                         json!({"error": "unavailable"}),
                     )
                 } else {
                     (
                         200,
-                        response(route, if mode >= 100 { 0 } else { mode }, &body),
+                        response(&path, if mode >= 100 { 0 } else { mode }, &body),
                     )
                 };
                 let delay = if route == "/api/v1/sources/batch" {

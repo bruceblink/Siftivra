@@ -1,5 +1,6 @@
 use siftivra_api::{
-    ArticleSearchRequest, DecodeError, HistoryClient, HistoryClientError, UreqTransport,
+    ArticleSearchRequest, DecodeError, HistoryClient, HistoryClientError, ResponseError,
+    TransportError, UreqTransport,
 };
 use siftivra_contract::{ArticleSearchResponse, ArticleSearchStatus, HistoryValidationError};
 use siftivra_core::feed::Scope;
@@ -75,16 +76,15 @@ pub(crate) fn load_remote_history_snapshot_with_transport(
 }
 
 fn history_search_error(error: HistoryClientError) -> String {
-    if matches!(
-        &error,
+    match error {
         HistoryClientError::Decode(DecodeError::HistoryContractViolation {
             error: HistoryValidationError::SearchUnavailable,
             ..
-        })
-    ) {
-        "history index is unavailable (search mode: unavailable)".to_owned()
-    } else {
-        format!("history request failed: {error}")
+        }) => "history index is unavailable (search mode: unavailable)".to_owned(),
+        HistoryClientError::Transport(TransportError::Response(
+            retry @ ResponseError::RetryAfter { .. },
+        )) => format!("history request deferred: {retry}"),
+        error => format!("history request failed: {error}"),
     }
 }
 

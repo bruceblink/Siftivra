@@ -2,7 +2,8 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use siftivra_api::{
-    ArticleEventRequest, DecodeError, HistoryClient, HistoryClientError, UreqTransport,
+    ArticleEventRequest, DecodeError, HistoryClient, HistoryClientError, ResponseError,
+    TransportError, UreqTransport,
 };
 use siftivra_contract::{
     ArticleEventPage, ArticleSearchItem, HistoryValidationError, MAX_ARTICLE_MILLISECONDS,
@@ -105,6 +106,9 @@ fn map_history_event_error(error: HistoryClientError) -> HistoryEventLoadError {
             error: HistoryValidationError::IdentityChanged,
             ..
         }) => HistoryEventLoadError::IdentityChanged,
+        HistoryClientError::Transport(TransportError::Response(
+            retry @ ResponseError::RetryAfter { .. },
+        )) => HistoryEventLoadError::Request(format!("history event request deferred: {retry}")),
         error => HistoryEventLoadError::Request(format!("history event request failed: {error}")),
     }
 }

@@ -4,6 +4,7 @@ use super::super::source_directory;
 use crate::feed::FIXTURE_REMOTE_BATCH_JSON;
 
 pub(super) fn response(path: &str, node: usize, request: &Value) -> Value {
+    let (path, query) = path.split_once('?').unwrap_or((path, ""));
     if (18..=20).contains(&node) {
         match path {
             "/api/v1/sources" => return column_catalog(node),
@@ -56,6 +57,19 @@ pub(super) fn response(path: &str, node: usize, request: &Value) -> Value {
                 }]
             },
             "meta": {"generatedAt": 1780000000000_u64, "itemCount": 1, "sourceId": null, "since": null, "limit": 20},
+            "errors": []
+        }),
+        "/api/v1/events/event-1" if query.contains("after=") => json!({
+            "data": {
+                "eventId": "event-1", "canonicalEventId": "canonical-event",
+                "registeredAt": 1780000000000_u64,
+                "items": [{
+                    "articleKey": "event-row-2", "canonicalUrl": "https://example.test/event-row-2",
+                    "title": format!("Event next {name}"), "sourceIds": [source],
+                    "item": {"id": "event-row-2", "title": format!("Event next {name}"), "url": "https://example.test/event-row-2"}
+                }]
+            },
+            "meta": {"generatedAt": 1780000000000_u64, "itemCount": 1, "limit": 30, "nextCursor": null},
             "errors": []
         }),
         "/api/v1/events/event-1" => json!({
