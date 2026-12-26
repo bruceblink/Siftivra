@@ -563,6 +563,60 @@ git diff --check
 
 本次使用本地模拟服务。正式 Rune 窗口接入和原生交互仍待验收。完整 LP-T01/02 和真实服务联调的验收状态保持待完成。
 
+## Feed 服务要求的重试等待
+
+基于 Siftivra `bebb6754d8b0355b98bb1753a46d743b033fa3d4`。验证环境为 macOS 27.2.1 ARM64、Rust 1.100.1。连接和 Feed 读取任务只处理请求 ID 匹配的 429、503 响应中的单个 `Retry-After` 字段。字段支持秒数及三种 HTTP 日期格式。日期按收到响应时的系统时间换算为等待时长，随后用单调时钟计算剩余时间。过去的日期和零秒无需等待。无效或重复字段不产生等待。
+
+读取通道按规范服务地址保存等待时间。切换账户或配置不能绕过同一地址的等待。切换到其他地址后仍可连接和刷新。每个通道最多保留 16 个有效地址记录。记录满时，新地址须等到最早的记录到期。已生效的等待不会为新地址提前清除。
+
+服务返回 429 或 503 时，会话保留同范围已接受的文章、选择和滚动位置，并保留原 HTTP 失败状态。等待期间提交连接或刷新会返回 `ReadError::RetryAfter`，原查询和列表保持不变。已排队但尚未发送的请求在发送前再次检查等待时间。即使旧请求已取消，其匹配的响应仍可设置等待时间，迟到结果不能更新列表。读取任务不会休眠等待或自动重试。用户可在到期后显式重试原查询。等待记录仅在当前读取通道生命周期内有效。传输未返回完整 HTTP 响应时无法读取该字段。本次未实现通用失败退避。
+
+本切片使用本地合成 HTTP 服务。固定 LatestNews 对照在禁止网络的环境中运行，20/20 个向量符合上游预期，Siftivra 19/20 个结果一致。另一项按既有约定保留未知错误码。19 个来源选择场景中 11 个有效、8 个无效。桌面目录与批准的 `c789316` 基线一致，根目录和桌面的锁文件保持原样。
+
+解析测试 5/5、读取任务测试 19/19、HTTP 回环重试测试 4/4 通过。完整 Feed 回环 20/20、分批回环 2/2 通过。回环测试检查等待期间没有新请求，到期后按原来源、时间和数量重试。另检查服务切换、重复与无效字段，以及旧响应对已排队请求的影响。严格 API 和契约 Clippy、工作区格式、严格 Clippy 和构建检查通过。
+
+工作区 595 项测试通过，固定来源 Rust 对照测试单独运行 1/1 通过。桌面全目标编译检查、桌面回归测试 498/498、批准目录基线比较和差异检查通过。
+
+| 文件 | SHA-256 |
+| --- | --- |
+| `crates/siftivra-contract/src/retry_after.rs` | `9f56905c2069f3259b5ad5662069008dae5340c750ba6d0a4e15eb83b32acdee` |
+| `crates/siftivra-contract/src/retry_after/tests.rs` | `0a0f940a46035d23c71db72032ef8c8ba145f124939db7a82fcddf80c0299f93` |
+| `crates/siftivra-api/src/native.rs` | `1111efbb60b4ca171c557e86dea4bbecb831e24c58f0c1074e14baf8352cd9ed` |
+| `crates/siftivra-api/src/vnext_feed/worker.rs` | `8c4d6c679c0788ee1f35d2dcfcd0de4b7be7b4bebb7f6407f0e485ba0204be0f` |
+| `crates/siftivra-api/src/vnext_feed/worker/retry.rs` | `6fdd27772fffb6444c893fdc7de06dac5a065866c0828b151e7f37155ef884e4` |
+| `crates/siftivra-api/src/vnext_feed/worker/transport.rs` | `93d68652eb58857389e35ef6c065a5d4e10cdb3a06a8fb54960789942e72ff57` |
+| `crates/siftivra-api/src/vnext_feed/worker/operation.rs` | `1a6875aa28bb8f28e3b0b91993547ba885f897f7abea079c7d2fcd090fbf833c` |
+| `crates/siftivra-api/tests/vnext_feed_loopback/retry_after.rs` | `d0eb6e479cab3eb88145148646f4d958a35547ede23b22406cd5ab6ecc633e12` |
+| `Cargo.lock` | `f499ef9a202953ae7f79f397c805c1b48ef477abe9612d652948d518ae50669b` |
+| `apps/desktop/Cargo.lock` | `9cc7633abf1eef62f9db97c2a9471d18a4ab578e568032c5b2662e26addd834e` |
+
+```sh
+cargo test --locked --offline -p siftivra-contract retry_after
+cargo test --locked --offline -p siftivra-api --lib vnext_feed::worker -- --nocapture
+cargo test --locked --offline -p siftivra-api --test vnext_feed_loopback retry_after -- --nocapture
+cargo clippy --locked --offline -p siftivra-contract --all-targets -- -D warnings
+cargo clippy --locked --offline -p siftivra-api --all-targets -- -D warnings
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+cargo build --workspace --locked --offline
+cargo test --workspace --locked --offline --quiet
+cargo check --manifest-path apps/desktop/Cargo.toml --all-targets --locked --offline
+cargo test --manifest-path apps/desktop/Cargo.toml --locked --offline --quiet
+git diff --exit-code c78931632f6d710d731b67bce1cc636b288240c1 -- apps/desktop
+git diff --check
+```
+
+固定来源对照使用本机 LatestNews `de296df70c427be159539793e03f533a9208a96a`。在禁止网络的 macOS 环境中生成测试数据并运行 Rust 对照。
+
+```sh
+parity_fixture=$(mktemp /tmp/siftivra-retry-after-parity.XXXXXX)
+/usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' "$(command -v node)" scripts/check_source_batch_parity.mjs /Users/bruceblink/Project/LatestNews --selection-fixtures "$parity_fixture"
+SIFTIVRA_PINNED_BATCH_SELECTOR_FIXTURES="$parity_fixture" cargo test --locked --offline -p siftivra-api --test pinned_batch_selector_oracle -- --ignored
+rm "$parity_fixture"
+```
+
+正式 Rune 窗口接入、原生交互及完整 LP-T01/02 仍待验收。真实服务联调未执行。
+
 ## 后续验收
 
 V1 整体仍待验收。临时探针已验证合成 Feed、详情、显式操作和受控关闭。正式产品的 Rune Feed 接入、窗口生命周期和无阻塞输入输出仍须验收。完整 LP-T01/02 矩阵及低频显式只读联调尚未完成。Siftivra 的正式 Rune 固定版本为 `32ca207`。RoamSend 实验使用 Rune `080b627` 和 Rune Components `bc7a529`。Rune Components 的 `0.1.0` 尚未发布。正式接入仍需统一产品依赖并验证各自构建。其他平台原生验收仍待完成。

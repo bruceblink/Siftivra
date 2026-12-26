@@ -10,10 +10,16 @@ pub(super) fn execute<T: RedirectFreeTransport>(
     command: Command,
     mailbox: &Mutex<Mailbox>,
     deadline: Instant,
+    endpoint: Option<&str>,
 ) -> Option<ReadOutcome> {
     let id = command.id();
     if Instant::now() >= deadline {
         return Some(expired_before_dispatch(command));
+    }
+    let delay =
+        endpoint.and_then(|endpoint| lock(mailbox).retry.remaining(endpoint, Instant::now()));
+    if let Some(delay) = delay {
+        return Some(delayed_before_dispatch(command, delay));
     }
     match command {
         Command::Connect {
@@ -43,6 +49,26 @@ pub(super) fn execute<T: RedirectFreeTransport>(
                 Err(error) => Err(error),
             };
             Some(ReadOutcome::Feed { ticket, result })
+        }
+    }
+}
+
+fn delayed_before_dispatch(command: Command, delay: Duration) -> ReadOutcome {
+    match command {
+        Command::Connect { .. } => ReadOutcome::Connected(Err(ConnectionError::RetryAfter(delay))),
+        Command::Fetch { ticket, .. } => {
+            let query = ticket.query();
+            let mut problem = FeedProblem::from(FeedFailure::RetryAfter(delay));
+            diagnostics::incomplete_batches(
+                &mut problem.sources,
+                query,
+                query.sources.iter().cloned(),
+                false,
+            );
+            ReadOutcome::Feed {
+                ticket,
+                result: Err(problem),
+            }
         }
     }
 }

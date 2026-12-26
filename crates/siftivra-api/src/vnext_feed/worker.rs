@@ -11,13 +11,12 @@ use siftivra_core::vnext::feed::{FeedProblem, FeedTicket, PreparedFeedRead};
 
 use super::MAX_FEED_WIRE_REQUESTS;
 use super::connection::{ConnectionError, FeedConnection};
-use crate::{
-    DEFAULT_REQUEST_TIMEOUT, HttpRequest, HttpResponse, HttpTransport, RedirectFreeTransport,
-    RequestId,
-};
-use crate::{NetworkErrorKind, ResponseError, TransportError};
+use crate::{DEFAULT_REQUEST_TIMEOUT, RedirectFreeTransport, RequestId};
 
 mod operation;
+mod retry;
+mod transport;
+use transport::Cancellable;
 
 const MAX_WORKERS: usize = 2;
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
@@ -66,6 +65,8 @@ pub enum ReadError {
     Closed,
     Busy,
     WorkerStopped,
+    /// The service requested a delay, or the bounded delay table is full.
+    RetryAfter(Duration),
 }
 
 /// A terminal result belongs to exactly one submitted request.
@@ -108,6 +109,15 @@ impl Command {
             Self::Connect { id, .. } | Self::Fetch { id, .. } => *id,
         }
     }
+
+    fn endpoint(&self) -> Option<String> {
+        match self {
+            Self::Connect { endpoint, .. } => {
+                crate::node_discovery::normalize_endpoint(endpoint).ok()
+            }
+            Self::Fetch { connection, .. } => Some(connection.endpoint().to_owned()),
+        }
+    }
 }
 
 struct Mailbox {
@@ -116,6 +126,7 @@ struct Mailbox {
     stopped: bool,
     active: Option<RequestId>,
     result: Option<ReadEvent>,
+    retry: retry::RetryDelays,
 }
 
 fn lock(mailbox: &Mutex<Mailbox>) -> MutexGuard<'_, Mailbox> {
@@ -136,7 +147,8 @@ impl ReadClient {
         account: String,
         profile: String,
     ) -> Result<RequestId, ReadError> {
-        self.submit(|id| Command::Connect {
+        let normalized = crate::node_discovery::normalize_endpoint(&endpoint).ok();
+        self.submit(normalized.as_deref(), |id| Command::Connect {
             id,
             endpoint,
             account,
@@ -149,18 +161,28 @@ impl ReadClient {
         connection: FeedConnection,
         ticket: FeedTicket,
     ) -> Result<RequestId, ReadError> {
-        self.submit(|id| Command::Fetch {
+        let endpoint = connection.endpoint().to_owned();
+        self.submit(Some(&endpoint), |id| Command::Fetch {
             id,
             connection: Box::new(connection),
             ticket,
         })
     }
 
-    fn submit(&self, make: impl FnOnce(RequestId) -> Command) -> Result<RequestId, ReadError> {
+    fn submit(
+        &self,
+        endpoint: Option<&str>,
+        make: impl FnOnce(RequestId) -> Command,
+    ) -> Result<RequestId, ReadError> {
         let mut state = lock(&self.mailbox);
         let sender = state.commands.as_ref().ok_or(ReadError::Closed)?;
         if state.stopped {
             return Err(ReadError::WorkerStopped);
+        }
+        if let Some(delay) =
+            endpoint.and_then(|endpoint| state.retry.remaining(endpoint, Instant::now()))
+        {
+            return Err(ReadError::RetryAfter(delay));
         }
         let id = RequestId::new(next_id().ok_or(ReadError::IdExhausted)?);
         let deadline = Instant::now()
@@ -178,6 +200,15 @@ impl ReadClient {
             Err(TrySendError::Full(_)) => Err(ReadError::Busy),
             Err(TrySendError::Disconnected(_)) => Err(ReadError::WorkerStopped),
         }
+    }
+
+    /// Returns the remaining wait for this normalized endpoint. A full delay
+    /// table also delays new endpoints until a slot becomes available.
+    pub fn retry_after(&self, endpoint: &str) -> Option<Duration> {
+        let endpoint = crate::node_discovery::normalize_endpoint(endpoint).ok()?;
+        lock(&self.mailbox)
+            .retry
+            .remaining(&endpoint, Instant::now())
     }
 
     /// Invalidates an in-flight or already published result without waiting
@@ -274,6 +305,7 @@ impl ReadOwner {
             stopped: false,
             active: None,
             result: None,
+            retry: retry::RetryDelays::default(),
         }));
         let worker_mailbox = Arc::clone(&mailbox);
         let join = thread::Builder::new()
@@ -462,57 +494,6 @@ fn current(mailbox: &Mutex<Mailbox>, id: RequestId) -> bool {
     lock(mailbox).active == Some(id)
 }
 
-/// Checks cancellation between the two discovery requests as well as before
-/// the Feed request. An already blocked send remains owned by the worker.
-struct Cancellable<'a, T> {
-    transport: &'a mut T,
-    mailbox: &'a Mutex<Mailbox>,
-    id: RequestId,
-    deadline: Instant,
-}
-
-impl<T: RedirectFreeTransport> HttpTransport for Cancellable<'_, T> {
-    fn send(&mut self, request: HttpRequest) -> Result<HttpResponse, TransportError> {
-        self.send_without_redirects(request)
-    }
-}
-
-impl<T: RedirectFreeTransport> RedirectFreeTransport for Cancellable<'_, T> {
-    fn send_without_redirects(
-        &mut self,
-        request: HttpRequest,
-    ) -> Result<HttpResponse, TransportError> {
-        if !current(self.mailbox, self.id) {
-            return Err(ResponseError::Cancelled {
-                request_id: request.request_id,
-            }
-            .into());
-        }
-        let request_id = request.request_id;
-        let result = self
-            .transport
-            .send_without_redirects_until(request, self.deadline);
-        if !current(self.mailbox, self.id) {
-            return Err(ResponseError::Cancelled { request_id }.into());
-        }
-        if Instant::now() >= self.deadline
-            && !matches!(
-                result,
-                Err(TransportError::Response(
-                    ResponseError::DeadlineElapsed { .. }
-                ))
-            )
-        {
-            return Err(ResponseError::Network {
-                request_id,
-                kind: NetworkErrorKind::Timeout,
-            }
-            .into());
-        }
-        result
-    }
-}
-
 fn run<T: RedirectFreeTransport>(
     mut transport: T,
     commands: Receiver<QueuedCommand>,
@@ -524,14 +505,17 @@ fn run<T: RedirectFreeTransport>(
         if !current(&mailbox, id) {
             continue;
         }
-        let mut transport = Cancellable {
-            transport: &mut transport,
-            mailbox: &mailbox,
-            id,
-            deadline,
-        };
+        let endpoint = command.endpoint();
+        let mut transport =
+            Cancellable::new(&mut transport, &mailbox, id, deadline, endpoint.as_deref());
         let outcome = catch_unwind(AssertUnwindSafe(|| {
-            operation::execute(&mut transport, command, &mailbox, deadline)
+            operation::execute(
+                &mut transport,
+                command,
+                &mailbox,
+                deadline,
+                endpoint.as_deref(),
+            )
         }));
         let (outcome, panic) = match outcome {
             Ok(Some(outcome)) => (outcome, None),

@@ -5,7 +5,9 @@ use siftivra_core::vnext::feed::{FeedApplication, FeedApply};
 
 use super::*;
 use crate::vnext_feed::test_support;
-use crate::{FixtureTransport, HttpMethod, HttpTransport};
+use crate::{
+    FixtureTransport, HttpMethod, HttpRequest, HttpResponse, HttpTransport, TransportError,
+};
 
 const WAIT: Duration = Duration::from_secs(5);
 

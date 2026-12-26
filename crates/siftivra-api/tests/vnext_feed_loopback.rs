@@ -37,6 +37,8 @@ mod freshness;
 mod new_items;
 #[path = "vnext_feed_loopback/retry.rs"]
 mod retry;
+#[path = "vnext_feed_loopback/retry_after.rs"]
+mod retry_after;
 #[path = "vnext_feed_loopback/session.rs"]
 mod session;
 
@@ -123,6 +125,9 @@ impl Server {
                         retry::catalog_response(node, worker_mode.load(Ordering::Acquire)),
                     ),
                     CATALOG => (200, catalog_response(node)),
+                    BATCH if retry_after::is_limited(worker_mode.load(Ordering::Acquire)) => {
+                        retry_after::response(worker_mode.load(Ordering::Acquire))
+                    }
                     BATCH if worker_mode.load(Ordering::Acquire) == 3 => batch_response(3),
                     BATCH if matches!(worker_mode.load(Ordering::Acquire), 17 | 18 | 21 | 22) => {
                         new_items::batch_response(worker_mode.load(Ordering::Acquire))
@@ -140,8 +145,13 @@ impl Server {
                     _ => panic!("unexpected local route {path}"),
                 };
                 let bytes = serde_json::to_vec(&body).unwrap();
+                let retry_header = if path == BATCH {
+                    retry_after::headers(worker_mode.load(Ordering::Acquire))
+                } else {
+                    String::new()
+                };
                 let header = format!(
-                    "HTTP/1.1 {status} Fixture\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    "HTTP/1.1 {status} Fixture\r\nContent-Type: application/json\r\nContent-Length: {}\r\n{retry_header}Connection: close\r\n\r\n",
                     bytes.len()
                 );
                 // A cancelled request may already have closed its socket.

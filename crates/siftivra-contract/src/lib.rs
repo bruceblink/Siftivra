@@ -7,6 +7,7 @@
 pub mod history;
 pub mod history_projection;
 pub mod history_since;
+mod retry_after;
 mod source_ids;
 mod types;
 mod validation;
@@ -14,6 +15,7 @@ mod validation;
 pub use history::*;
 pub use history_projection::*;
 pub use history_since::*;
+pub use retry_after::parse_retry_after;
 pub use source_ids::canonical_batch_source_id;
 pub use types::*;
 

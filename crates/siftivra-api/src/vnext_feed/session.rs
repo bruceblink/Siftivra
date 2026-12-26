@@ -5,6 +5,7 @@
 
 use std::fmt;
 use std::sync::Arc;
+use std::time::Duration;
 
 use siftivra_core::vnext::ArticleIdentity;
 use siftivra_core::vnext::feed::{
@@ -200,6 +201,11 @@ impl FeedSession {
 
     pub fn connection_status(&self) -> ConnectionStatus {
         self.status
+    }
+
+    /// Returns the remaining retry delay for the edited service endpoint.
+    pub fn retry_after(&self, endpoint: &str) -> Option<Duration> {
+        self.client.retry_after(endpoint)
     }
 
     pub fn sources(&self) -> impl Iterator<Item = &FeedSource> {

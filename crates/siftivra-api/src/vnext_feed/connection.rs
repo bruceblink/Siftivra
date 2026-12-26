@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::net::IpAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use siftivra_contract::canonical_batch_source_id;
 use siftivra_core::vnext::feed::{
@@ -34,6 +35,8 @@ pub enum ConnectionError {
     Node,
     Catalog,
     Timeout,
+    /// The service requested a delay before another read.
+    RetryAfter(Duration),
     InvalidQuery,
     UnknownSource,
     DisabledSource,
@@ -85,6 +88,10 @@ impl fmt::Debug for FeedConnection {
 }
 
 impl FeedConnection {
+    pub(super) fn endpoint(&self) -> &str {
+        self.node.endpoint()
+    }
+
     /// Compares the complete local scope, including the normalized endpoint,
     /// reported node, account and profile.
     pub(super) fn same_scope(&self, other: &Self) -> bool {

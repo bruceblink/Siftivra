@@ -76,6 +76,8 @@ pub struct FeedArticle {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FeedFailure {
     Http(u16),
+    /// A queued read could not start before the service retry delay expired.
+    RetryAfter(std::time::Duration),
     Transport,
     Timeout,
     InvalidResponse,

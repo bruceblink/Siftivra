@@ -187,9 +187,13 @@ impl UreqTransport {
         };
 
         let status = response.status().as_u16();
+        let retry_after = ureq::http::header::RETRY_AFTER;
+        let omit_retry_after = matches!(status, 429 | 503)
+            && response.headers().get_all(&retry_after).iter().count() != 1;
         let headers = response
             .headers()
             .iter()
+            .filter(|(name, _)| !omit_retry_after || *name != retry_after)
             .map(|(name, value)| {
                 (
                     name.as_str().to_owned(),
