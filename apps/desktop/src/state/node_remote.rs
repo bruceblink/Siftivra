@@ -3,7 +3,10 @@
 //! detect a node change during a request or replacement with the same ID.
 
 use siftivra_api::ArticleEventRequest;
-use siftivra_api::{DiscoveredNode, RemoteNodeIdentity, RequestId, UreqTransport, discover_node};
+use siftivra_api::{
+    DiscoveredNode, NodeDiscoveryError, RemoteNodeIdentity, RequestId, ResponseError,
+    TransportError, UreqTransport, discover_node,
+};
 use siftivra_contract::ArticleEventPage;
 
 use crate::feed::{ALL_SOURCES, REMOTE_HISTORY_EVENT_REQUEST_ID};
@@ -45,8 +48,12 @@ pub(crate) fn discover(
     endpoint: &str,
     transport: &mut UreqTransport,
 ) -> Result<DiscoveredNode, String> {
-    discover_node(request_id, endpoint, transport)
-        .map_err(|error| format!("node discovery failed: {error}"))
+    discover_node(request_id, endpoint, transport).map_err(|error| match error {
+        NodeDiscoveryError::Transport(TransportError::Response(
+            retry @ ResponseError::RetryAfter { .. },
+        )) => format!("remote request deferred: {retry}"),
+        _ => format!("node discovery failed: {error}"),
+    })
 }
 
 /// A changed node must use its own directory, including when it is empty.

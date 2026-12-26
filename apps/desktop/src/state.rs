@@ -237,6 +237,8 @@ pub(crate) struct State {
     pub(crate) history_query: TextEdit,
     pub(crate) history_filters: crate::history_state::HistoryFilters,
     pub(crate) remote_base_url: TextEdit,
+    /// Retry limits shared by Feed and source discovery across cancelled workers.
+    pub(crate) service_retry_delays: siftivra_api::ServiceRetryDelays,
     pub(crate) history_results_base_url: Option<String>,
     pub(crate) history_results_request: Option<siftivra_api::ArticleSearchRequest>,
     pub(crate) history_search_mode: Option<siftivra_contract::ArticleSearchMode>,

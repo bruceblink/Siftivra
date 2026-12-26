@@ -56,8 +56,6 @@ impl State {
     pub(crate) fn begin_remote_refresh_at(&mut self, now_ms: u64) {
         self.activate_feed_workspace_for_remote_action();
         let base_url = validate_remote_base_url(&self.remote_base_url.text);
-        let mut transport = UreqTransport::new().without_redirects();
-        let control = RemoteTransportControl::new(transport.clone(), REMOTE_FEED_REQUEST_ID);
         self.cancel_remote_refresh();
         let base_url = match base_url {
             Ok(url) => url,
@@ -71,6 +69,10 @@ impl State {
             self.status = FeedStatus::RemoteError("refresh sequence exhausted".into());
             return;
         };
+        let mut transport = UreqTransport::new()
+            .without_redirects()
+            .with_service_retry_delays(&base_url, self.service_retry_delays.clone());
+        let control = RemoteTransportControl::new(transport.clone(), REMOTE_FEED_REQUEST_ID);
         self.remember_remote_status_before_loading();
         self.status = FeedStatus::RemoteLoading;
         let selected_source = self.selected_source.clone();
@@ -229,8 +231,6 @@ impl State {
     }
 
     pub(crate) fn begin_source_discovery(&mut self) {
-        let mut transport = UreqTransport::new().without_redirects();
-        let control = RemoteTransportControl::new(transport.clone(), REMOTE_SOURCES_REQUEST_ID);
         self.activate_feed_workspace_for_remote_action();
         self.cancel_remote_refresh();
         let base_url = match validate_remote_base_url(&self.remote_base_url.text) {
@@ -244,6 +244,10 @@ impl State {
             self.status = FeedStatus::RemoteSourcesError("refresh sequence exhausted".into());
             return;
         };
+        let mut transport = UreqTransport::new()
+            .without_redirects()
+            .with_service_retry_delays(&base_url, self.service_retry_delays.clone());
+        let control = RemoteTransportControl::new(transport.clone(), REMOTE_SOURCES_REQUEST_ID);
         self.remember_remote_status_before_loading();
         self.status = FeedStatus::RemoteSourcesLoading;
         let operation: RemoteWorkerOperation = Box::new(move || {

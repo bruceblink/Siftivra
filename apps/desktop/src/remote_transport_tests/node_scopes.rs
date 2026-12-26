@@ -24,6 +24,8 @@ mod catalog;
 mod column_filter;
 #[path = "node_scopes/failed_refresh.rs"]
 mod failed_refresh;
+#[path = "node_scopes/service_retry.rs"]
+mod service_retry;
 
 struct Request {
     path: String,
@@ -84,16 +86,30 @@ impl Mock {
                     body: body.clone(),
                 });
                 let route = path.split('?').next().unwrap();
+                let retry_headers = match (mode, route) {
+                    (100, "/api/v1/sources/batch") => "Retry-After: 1\r\n",
+                    (101, "/api/v1/node") => "Retry-After: 1\r\n",
+                    (102, "/api/v1/sources/batch") => "Retry-After: invalid\r\n",
+                    (103, "/api/v1/sources/batch") => "Retry-After: 1\r\nRetry-After: 2\r\n",
+                    _ => "",
+                };
                 let (status, response) = if route == "/api/v1/node" && mode == 3 {
                     stream.write_all(b"HTTP/1.1 302 Found\r\nLocation: /redirect-target\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
                     continue;
                 } else if matches!(mode, 2 | 3)
+                    || !retry_headers.is_empty()
                     || (mode == 5 && route != "/api/v1/node")
                     || (mode == 7 && route == "/api/v1/sources/batch")
                 {
-                    (503, json!({"error": "unavailable"}))
+                    (
+                        if mode == 100 { 429 } else { 503 },
+                        json!({"error": "unavailable"}),
+                    )
                 } else {
-                    (200, response(route, mode, &body))
+                    (
+                        200,
+                        response(route, if mode >= 100 { 0 } else { mode }, &body),
+                    )
                 };
                 let delay = if route == "/api/v1/sources/batch" {
                     worker_delay.lock().unwrap().take()
@@ -104,10 +120,10 @@ impl Mock {
                     delayed_workers.push(thread::spawn(move || {
                         let _ = entered.send(());
                         let _ = release.recv_timeout(Duration::from_secs(4));
-                        write_response(&mut stream, status, response);
+                        write_response(&mut stream, status, response, retry_headers);
                     }));
                 } else {
-                    write_response(&mut stream, status, response);
+                    write_response(&mut stream, status, response, retry_headers);
                 }
             }
             for worker in delayed_workers {
@@ -146,11 +162,16 @@ impl Mock {
     }
 }
 
-fn write_response(stream: &mut std::net::TcpStream, status: u16, response: Value) {
+fn write_response(
+    stream: &mut std::net::TcpStream,
+    status: u16,
+    response: Value,
+    retry_headers: &str,
+) {
     let bytes = serde_json::to_vec(&response).unwrap();
     let _ = write!(
         stream,
-        "HTTP/1.1 {status} Response\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {status} Response\r\nContent-Type: application/json\r\nContent-Length: {}\r\n{retry_headers}Connection: close\r\n\r\n",
         bytes.len()
     );
     let _ = stream.write_all(&bytes);

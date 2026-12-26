@@ -246,6 +246,9 @@ fn batch_failure(
 
 fn transport_failure(error: TransportError) -> String {
     match error {
+        TransportError::Response(retry @ ResponseError::RetryAfter { .. }) => {
+            format!("remote request deferred: {retry}")
+        }
         TransportError::Response(ResponseError::Network { kind, .. }) => {
             format!("remote request failed: {kind:?} network error")
         }

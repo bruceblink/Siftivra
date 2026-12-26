@@ -34,6 +34,7 @@ impl Default for State {
             history_query: TextEdit::new(DEFAULT_HISTORY_QUERY),
             history_filters: Default::default(),
             remote_base_url: TextEdit::new(crate::feed::DEFAULT_REMOTE_BASE_URL),
+            service_retry_delays: Default::default(),
             history_results_base_url: None,
             history_results_request: None,
             history_search_mode: None,
