@@ -6,15 +6,17 @@ use std::sync::Arc;
 
 use super::{ArticleIdentity, CanonicalArticleUrl};
 
+mod scope;
 mod view;
+pub use scope::FeedScope;
 pub use view::{FeedView, FeedViewStatus, VisibleAnchor};
 
 const MAX_SNAPSHOTS: usize = 16;
 
-/// The host supplies a namespace for the endpoint and reported node.
+/// A query is bound to the endpoint/node, account and profile supplied by the host.
 #[derive(Clone, Eq, Ord, PartialEq, PartialOrd)]
 pub struct FeedQuery {
-    pub namespace: String,
+    pub scope: FeedScope,
     pub sources: BTreeSet<String>,
     pub since_ms: Option<u64>,
     pub limit: usize,
@@ -23,7 +25,7 @@ pub struct FeedQuery {
 impl fmt::Debug for FeedQuery {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("FeedQuery")
-            .field("namespace", &"<redacted>")
+            .field("scope", &self.scope)
             .field("source_count", &self.sources.len())
             .field("since_ms", &self.since_ms)
             .field("limit", &self.limit)
@@ -62,6 +64,7 @@ pub struct FeedArticle {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FeedFailure {
     Http(u16),
+    Transport,
     InvalidResponse,
     Partial,
     Stale,
@@ -159,8 +162,7 @@ impl FeedApplication {
     /// Starts a new request and fences all previous responses in this
     /// application instance. The host must route responses to their owner.
     pub fn start(&mut self, query: FeedQuery) -> Option<FeedTicket> {
-        if query.namespace.is_empty()
-            || query.sources.is_empty()
+        if query.sources.is_empty()
             || query.sources.len() > 100
             || !(1..=30).contains(&query.limit)
             || query
@@ -173,7 +175,7 @@ impl FeedApplication {
         if self
             .current
             .as_ref()
-            .is_some_and(|current| current.namespace != query.namespace)
+            .is_some_and(|current| current.scope != query.scope)
         {
             self.selection = None;
             self.anchor = None;

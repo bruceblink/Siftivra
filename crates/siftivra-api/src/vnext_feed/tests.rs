@@ -8,7 +8,7 @@ const SINCE: u64 = 1_797_000_000_000;
 
 fn query(namespace: &str, sources: &[&str]) -> FeedQuery {
     feed_query(
-        namespace.into(),
+        FeedScope::new(namespace, "account", "profile").unwrap(),
         sources.iter().map(|s| (*s).to_owned()),
         Some(SINCE),
         20,
@@ -391,7 +391,7 @@ fn generation_namespace_and_source_changes_fence_responses() {
 fn aliases_and_early_milliseconds_round_trip() {
     let mut app = FeedApplication::default();
     let q = feed_query(
-        "node".into(),
+        FeedScope::new("node", "account", "profile").unwrap(),
         ["github".into(), "github-trending-today".into()],
         Some(12_345),
         10,
@@ -486,7 +486,12 @@ fn request_builder_preserves_millisecond_boundaries() {
     let mut app = FeedApplication::default();
     for ms in [1, 12_345, 99_999_999_999, 100_000_000_000, SINCE] {
         let ticket = app
-            .start(feed_query("node".into(), ["a".into()], Some(ms), 20))
+            .start(feed_query(
+                FeedScope::new("node", "account", "profile").unwrap(),
+                ["a".into()],
+                Some(ms),
+                20,
+            ))
             .unwrap();
         let request = build_source_batch_request(
             RequestId::new(ticket.generation()),

@@ -9,16 +9,21 @@ use siftivra_contract::{
 };
 use siftivra_core::vnext::CanonicalArticleUrl;
 use siftivra_core::vnext::feed::{
-    ArticleObservation, FeedFailure, FeedProblem, FeedQuery, FeedTicket,
+    ArticleObservation, FeedFailure, FeedProblem, FeedQuery, FeedScope, FeedTicket,
 };
 
 use crate::{DecodeError, HttpResponse, RequestId, decode_batch_for_request};
 
+mod connection;
 mod diagnostics;
+pub use connection::FeedSource;
+pub use connection::{ConnectionError, FeedConnection};
+#[cfg(test)]
+pub(super) mod test_support;
 
 /// Normalizes explicit source aliases before the query becomes a cache key.
 pub fn feed_query(
-    namespace: String,
+    scope: FeedScope,
     sources: impl IntoIterator<Item = String>,
     since_ms: Option<u64>,
     limit: usize,
@@ -28,7 +33,7 @@ pub fn feed_query(
         .map(|source| canonical_batch_source_id(source.trim()).to_owned())
         .collect();
     FeedQuery {
-        namespace,
+        scope,
         sources,
         since_ms,
         limit,
@@ -38,7 +43,10 @@ pub fn feed_query(
 /// Builds the wire request from the exact application query attached to the
 /// ticket. Generation is local and is carried by the transport request ID.
 pub fn batch_request(ticket: &FeedTicket) -> SourceBatchRequest {
-    let query = ticket.query();
+    query_batch_request(ticket.query())
+}
+
+fn query_batch_request(query: &FeedQuery) -> SourceBatchRequest {
     SourceBatchRequest {
         source_ids: query.sources.iter().cloned().collect(),
         columns: Vec::new(),
@@ -57,7 +65,15 @@ pub fn decode_feed(
     ticket: &FeedTicket,
     response: &HttpResponse,
 ) -> Result<Vec<ArticleObservation>, FeedProblem> {
-    if response.request_id != RequestId::new(ticket.generation()) {
+    decode_feed_for_request(ticket, response, RequestId::new(ticket.generation()))
+}
+
+fn decode_feed_for_request(
+    ticket: &FeedTicket,
+    response: &HttpResponse,
+    request_id: RequestId,
+) -> Result<Vec<ArticleObservation>, FeedProblem> {
+    if !request_id.is_valid() || response.request_id != request_id {
         return Err(FeedFailure::InvalidResponse.into());
     }
     let batch = decode_batch_for_request(response, &batch_request(ticket))

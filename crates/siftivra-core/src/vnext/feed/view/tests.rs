@@ -1,10 +1,10 @@
 use super::*;
 use crate::vnext::CanonicalArticleUrl;
-use crate::vnext::feed::{ArticleObservation, FeedApply, FeedQuery};
+use crate::vnext::feed::{ArticleObservation, FeedApply, FeedQuery, FeedScope};
 
 fn query(namespace: &str, source: &str, since_ms: Option<u64>) -> FeedQuery {
     FeedQuery {
-        namespace: namespace.into(),
+        scope: FeedScope::new(namespace, "account", "profile").unwrap(),
         sources: [source.to_owned()].into_iter().collect(),
         since_ms,
         limit: 10,
@@ -153,4 +153,70 @@ fn refresh_restores_nearest_surviving_anchor_and_node_change_clears_it() {
     app.start(query("node-b", "a", None)).unwrap();
     assert_eq!(app.anchor, None);
     assert!(app.view("").selected().is_none());
+}
+
+#[test]
+fn scope_fields_are_bounded_and_redacted() {
+    assert!(FeedScope::new("", "account", "profile").is_none());
+    assert!(FeedScope::new("node", " ", "profile").is_none());
+    assert!(FeedScope::new("node", "account", "profile\n").is_none());
+    assert!(FeedScope::new("node", "account", "x".repeat(257)).is_none());
+    let scope = FeedScope::new("node-secret", "account-secret", "profile-secret").unwrap();
+    let debug = format!("{scope:?}");
+    assert!(!debug.contains("secret"));
+    assert_ne!(
+        FeedScope::new("a", "bc", "d"),
+        FeedScope::new("ab", "c", "d")
+    );
+}
+
+#[test]
+fn each_scope_field_fences_snapshots_positions_and_diagnostics() {
+    let original = query("node-a", "a", None);
+    for scope in [
+        FeedScope::new("node-b", "account", "profile").unwrap(),
+        FeedScope::new("node-a", "other-account", "profile").unwrap(),
+        FeedScope::new("node-a", "account", "other-profile").unwrap(),
+    ] {
+        let mut app = FeedApplication::default();
+        let first = app.start(original.clone()).unwrap();
+        assert_eq!(
+            app.apply(&first, Ok(vec![article("a", "first", 30)])),
+            FeedApply::Applied
+        );
+        let id = app.articles()[0].identity;
+        app.selection = Some(id);
+        app.anchor = Some(FeedAnchor {
+            article: id,
+            offset_px: 9,
+        });
+        let failed = app.start(original.clone()).unwrap();
+        app.apply(&failed, Err(FeedFailure::Http(503).into()));
+        let old = app.start(original.clone()).unwrap();
+        let changed = app
+            .start(FeedQuery {
+                scope,
+                ..original.clone()
+            })
+            .unwrap();
+        assert!(app.articles().is_empty());
+        assert_eq!(app.selection, None);
+        assert_eq!(app.anchor, None);
+        assert_eq!(
+            app.view("").status(),
+            FeedViewStatus::Loading { retained: false }
+        );
+        assert!(app.view("").diagnostics().is_empty());
+        assert_eq!(
+            app.apply(&old, Ok(vec![article("a", "first", 30)])),
+            FeedApply::Rejected
+        );
+        app.cancel();
+        assert_eq!(app.apply(&changed, Ok(vec![])), FeedApply::Rejected);
+        let back = app.start(original.clone()).unwrap();
+        assert_eq!(app.articles()[0].identity, id);
+        assert_eq!(app.selection, None);
+        assert_eq!(app.apply(&old, Ok(vec![])), FeedApply::Rejected);
+        assert_eq!(app.apply(&back, Ok(vec![])), FeedApply::Applied);
+    }
 }
