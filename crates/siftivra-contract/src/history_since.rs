@@ -35,8 +35,17 @@ pub fn normalize_history_since(value: &Value) -> Option<Value> {
 pub fn history_since_wire_value(value: &Value) -> Option<Value> {
     let normalized = normalize_history_since(value)?;
     let milliseconds = normalized.as_u64()?;
+    history_since_wire_value_from_millis(milliseconds)
+}
+
+/// Encodes an already normalized millisecond timestamp without interpreting it
+/// as seconds. Returns None for timestamps outside the supported range.
+pub fn history_since_wire_value_from_millis(milliseconds: u64) -> Option<Value> {
+    if milliseconds == 0 || milliseconds > MAX_ARTICLE_MILLISECONDS {
+        return None;
+    }
     if milliseconds >= SINCE_UNITS_THRESHOLD {
-        return Some(normalized);
+        return Some(Value::from(milliseconds));
     }
     let timestamp =
         OffsetDateTime::from_unix_timestamp_nanos(i128::from(milliseconds) * 1_000_000).ok()?;

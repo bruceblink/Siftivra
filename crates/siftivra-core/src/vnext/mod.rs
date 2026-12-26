@@ -6,6 +6,8 @@ use std::fmt;
 use sha2::{Digest, Sha256};
 use url::Url;
 
+pub mod feed;
+
 const MAX_URL_BYTES: usize = 4096;
 const URL_V1_DOMAIN: &[u8] = b"siftivra:article:url:v1\0";
 

@@ -784,6 +784,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "siftivra-contract",
+ "siftivra-core",
  "ureq",
  "url",
 ]

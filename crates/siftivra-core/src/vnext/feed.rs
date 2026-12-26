@@ -1,0 +1,241 @@
+//! In-memory VNext Feed use case. Each query owns its complete snapshot.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+use std::sync::Arc;
+
+use super::{ArticleIdentity, CanonicalArticleUrl};
+
+const MAX_SNAPSHOTS: usize = 16;
+
+/// The host supplies a namespace for the endpoint and reported node.
+#[derive(Clone, Eq, Ord, PartialEq, PartialOrd)]
+pub struct FeedQuery {
+    pub namespace: String,
+    pub sources: BTreeSet<String>,
+    pub since_ms: Option<u64>,
+    pub limit: usize,
+}
+
+impl fmt::Debug for FeedQuery {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FeedQuery")
+            .field("namespace", &"<redacted>")
+            .field("source_count", &self.sources.len())
+            .field("since_ms", &self.since_ms)
+            .field("limit", &self.limit)
+            .finish()
+    }
+}
+
+/// One source's evidence for an article. Remote IDs are never reading keys.
+#[derive(Clone, Eq, PartialEq)]
+pub struct ArticleObservation {
+    pub source_id: String,
+    pub remote_id: String,
+    pub original_url: String,
+    pub canonical_url: CanonicalArticleUrl,
+    pub title: String,
+    pub published_at_ms: Option<u64>,
+}
+
+impl fmt::Debug for ArticleObservation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ArticleObservation")
+            .field("source_id", &self.source_id)
+            .field("url", &"<redacted>")
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FeedArticle {
+    pub identity: ArticleIdentity,
+    pub canonical_url: CanonicalArticleUrl,
+    pub observations: Vec<ArticleObservation>,
+}
+
+/// Only a complete result may replace a snapshot.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FeedFailure {
+    Http(u16),
+    InvalidResponse,
+    Partial,
+    Stale,
+    IdentityCollision,
+}
+
+#[derive(Clone, Debug)]
+pub struct FeedTicket {
+    owner: Arc<()>,
+    generation: u64,
+    query: FeedQuery,
+}
+
+impl PartialEq for FeedTicket {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.owner, &other.owner)
+            && self.generation == other.generation
+            && self.query == other.query
+    }
+}
+
+impl Eq for FeedTicket {}
+
+impl FeedTicket {
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    pub fn query(&self) -> &FeedQuery {
+        &self.query
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FeedApply {
+    Applied,
+    Retained(FeedFailure),
+    Rejected,
+}
+
+/// The host can restore these positions by identity after a successful refresh.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FeedAnchor {
+    pub article: ArticleIdentity,
+    pub offset_px: u32,
+}
+
+#[derive(Debug, Default)]
+pub struct FeedApplication {
+    owner: Arc<()>,
+    generation: u64,
+    pending: Option<FeedTicket>,
+    current: Option<FeedQuery>,
+    snapshots: BTreeMap<FeedQuery, Vec<FeedArticle>>,
+    pub selection: Option<ArticleIdentity>,
+    pub anchor: Option<FeedAnchor>,
+    pub diagnostic: Option<FeedFailure>,
+}
+
+impl FeedApplication {
+    /// Starts a new request and fences all previous responses in this
+    /// application instance. The host must route responses to their owner.
+    pub fn start(&mut self, query: FeedQuery) -> Option<FeedTicket> {
+        if query.namespace.is_empty()
+            || query.sources.is_empty()
+            || query.sources.len() > 100
+            || !(1..=30).contains(&query.limit)
+            || query
+                .since_ms
+                .is_some_and(|ms| !(1..=8_640_000_000_000_000).contains(&ms))
+        {
+            return None;
+        }
+        self.generation = self.generation.checked_add(1)?;
+        if self
+            .current
+            .as_ref()
+            .is_some_and(|current| current.namespace != query.namespace)
+        {
+            self.selection = None;
+            self.anchor = None;
+        }
+        self.current = Some(query.clone());
+        self.diagnostic = None;
+        let ticket = FeedTicket {
+            owner: Arc::clone(&self.owner),
+            generation: self.generation,
+            query,
+        };
+        self.pending = Some(ticket.clone());
+        Some(ticket)
+    }
+
+    pub fn cancel(&mut self) {
+        self.pending = None;
+    }
+
+    pub fn articles(&self) -> &[FeedArticle] {
+        self.current
+            .as_ref()
+            .and_then(|query| self.snapshots.get(query))
+            .map_or(&[], Vec::as_slice)
+    }
+
+    /// Consumes the active ticket once. Failed results retain only the
+    /// snapshot belonging to the exact query.
+    pub fn apply(
+        &mut self,
+        ticket: &FeedTicket,
+        result: Result<Vec<ArticleObservation>, FeedFailure>,
+    ) -> FeedApply {
+        if self.pending.as_ref() != Some(ticket) {
+            return FeedApply::Rejected;
+        }
+        self.pending = None;
+        let articles = result.and_then(|rows| {
+            if rows
+                .iter()
+                .any(|row| !ticket.query.sources.contains(&row.source_id))
+            {
+                return Err(FeedFailure::InvalidResponse);
+            }
+            group_articles(rows)
+        });
+        match articles {
+            Ok(articles) => {
+                let contains = |id| articles.iter().any(|article| article.identity == id);
+                self.selection = self.selection.filter(|id| contains(*id));
+                self.anchor = self.anchor.filter(|anchor| contains(anchor.article));
+                self.diagnostic = None;
+                if !self.snapshots.contains_key(&ticket.query)
+                    && self.snapshots.len() >= MAX_SNAPSHOTS
+                    && let Some(old) = self.snapshots.keys().next().cloned()
+                {
+                    self.snapshots.remove(&old);
+                }
+                self.snapshots.insert(ticket.query.clone(), articles);
+                FeedApply::Applied
+            }
+            Err(failure) => {
+                self.diagnostic = Some(failure);
+                FeedApply::Retained(failure)
+            }
+        }
+    }
+}
+
+fn group_articles(rows: Vec<ArticleObservation>) -> Result<Vec<FeedArticle>, FeedFailure> {
+    let mut grouped = BTreeMap::<ArticleIdentity, FeedArticle>::new();
+    for row in rows {
+        let identity = row.canonical_url.identity();
+        let article = grouped.entry(identity).or_insert_with(|| FeedArticle {
+            identity,
+            canonical_url: row.canonical_url.clone(),
+            observations: Vec::new(),
+        });
+        if article.canonical_url != row.canonical_url {
+            return Err(FeedFailure::IdentityCollision);
+        }
+        article.observations.push(row);
+    }
+    let mut articles: Vec<_> = grouped.into_values().collect();
+    for article in &mut articles {
+        article.observations.sort_by(|a, b| {
+            b.published_at_ms
+                .cmp(&a.published_at_ms)
+                .then_with(|| a.source_id.cmp(&b.source_id))
+                .then_with(|| a.remote_id.cmp(&b.remote_id))
+                .then_with(|| a.title.cmp(&b.title))
+                .then_with(|| a.original_url.cmp(&b.original_url))
+        });
+    }
+    articles.sort_by(|a, b| {
+        b.observations[0]
+            .published_at_ms
+            .cmp(&a.observations[0].published_at_ms)
+            .then_with(|| a.canonical_url.as_str().cmp(b.canonical_url.as_str()))
+    });
+    Ok(articles)
+}

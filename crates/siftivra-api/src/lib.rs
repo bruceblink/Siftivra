@@ -13,6 +13,7 @@ mod native;
 mod node_discovery;
 mod protocol;
 mod source_request;
+pub mod vnext_feed;
 
 pub use errors::{
     HttpTransport, NetworkErrorKind, RedirectFreeTransport, RequestError, ResponseError,
