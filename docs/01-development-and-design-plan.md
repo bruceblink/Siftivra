@@ -224,6 +224,12 @@ python3 -B -m unittest discover -s scripts/performance -p 'test_*.py' -q
 
 本轮性能脚本 34 项测试通过。macOS ARM64 使用 LatestNews 根进程短测，2/2 槽通过。30 分钟持续运行结果须单独记录。冷热配对、交互呈现、GPU、功耗和其他平台验收仍待完成。
 
+#### 单端持续采样中断记录
+
+使用上述采样命令，对候选 `76bf7eac` 的 Siftivra 原生窗口采集 30 来源、120 篇合成 Feed。默认间隔 15 秒，计划 120 槽。进程结束前保存了 94 槽，序号 0–93 均记录为成功。`summary.json` 仍为 `running`，未写入终态，余下 26 槽未采集。最后一次摘要写入时间为 2026-12-26 16:00:00（UTC+8）。
+
+复核 376 个原始文件的 SHA-256，并核对 CPU 和内存数值。已保存样本的 CPU 使用率为 0–2.461674%，进程组物理内存为 82232328–119505928 字节。第 58 槽附近另一个应用进程短暂启动，可能影响该时段及后续样本。保留全部已记录样本。摘要 SHA-256 为 `be4c2c038ff793dd976a0b02927f512712cd4b0e54ea7029dbc6cde96b16ff5a`。完整 30 分钟采样和双端持续配对仍待复测。
+
 ### S3 macOS 阅读恢复与退出检查
 
 后续 macOS 原生恢复检查使用候选 `bb9a841a8a90e3511113a9e5d2e4e5c4459dbde6`，桌面锁文件 SHA-256 为 `a1434246eb072beff47c26b49bba860e3e7b489242e5602cf2bf798e37ea5923`，release 程序 SHA-256 为 `47401ff8b36d9449833d4c8682ba6d15876a5a8f659f64a5adb01b27c58747e7`。环境为 macOS 27.2.1（26B131）、ARM64、Rust 1.100.1。`cargo build --manifest-path apps/desktop/Cargo.toml --release --locked --offline` 通过。使用前述 30 来源各 4 篇的本地模拟服务，以独立应用身份和独立阅读目录启动 `Siftivra Recovery Check`。
