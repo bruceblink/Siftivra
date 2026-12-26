@@ -389,6 +389,58 @@ git diff --check
 
 工作区 557 项测试通过，固定版本来源选择对照已单独运行通过。禁止网络的沙箱中，固定 LatestNews 的 20/20 个向量符合上游预期。Siftivra 19/20 个结果一致，另一个按既有约定保留未知错误码。19 个来源选择场景中 11 个有效、8 个无效，均通过。桌面目录与批准的 `c789316` 基线一致。本次使用本地模拟服务，正式窗口接入、原生视觉和完整 LP-T01/02 仍待验收。
 
+## LP-T01 与 LP-T02 证据核对
+
+以 Siftivra `5c4572072477a62728fe726993233df1a27fc2c6` 为代码基线。下表区分纯软件测试、回环 HTTP 和原生窗口证据。现有证据覆盖列出的场景，两个用例的整体结论仍待验收。测试使用合成数据。
+
+| 要求 | 已有证据与边界 |
+| --- | --- |
+| LP-T01 来源分区与未知 ID | `source_explicit_count_matrix` 核对 100 个显式来源的请求、状态、计数与遗漏；`explicit_source_omission_needs_a_matching_source_diagnostic` 检查通用及错误来源诊断不能解释遗漏。`source_explicit_diagnostics` 检查解码后的来源和诊断 ID。 |
+| LP-T01 选择条件 | 固定 LatestNews 选择函数和响应验证的 19 个场景覆盖别名、`source`/`sources` 合并、未知及禁用来源、栏目和类型展开、混合和无效选择。脚本检查指定场景的选择集合和诊断，Rust 对照检查请求构造与响应接受/拒绝。服务负责展开栏目和类型，客户端检查返回分区、显式来源及回显。`selector_expansion_accepts_explicit_source_and_rejects_unscoped_mismatch` 和 `selector_expansion_rejects_missing_explicit_source` 检查该边界。 |
+| LP-T01 回显 | `batch_request_context_checks_selector_echo_and_accepts_partial_empty_result`、`source_and_time_echo_are_required_and_failures_do_not_cross_queries` 和固定对照的 wrong-time/limit/column/type/source 场景核对时间、数量、栏目、类型和来源。 |
+| LP-T01 失败与空 | `failures_retain_exact_scope_and_empty_clears` 覆盖 503、partial、无效回显与合法空；`stale_and_degraded_sources_are_typed_and_do_not_replace_a_complete_feed` 覆盖陈旧和降级。回环 `native_feed_preserves_provenance_and_scope_on_partial_failure_and_empty` 与 `complete_refresh_is_atomic_across_source_batches` 验证请求失败和后续批次失败保留原范围数据。 |
+| LP-T01 遗漏诊断 | `validated_source_diagnostics_survive_retry_and_never_cross_scope` 核对来源专属原因、遗漏标记和范围隔离。已选来源出现在 `omittedSourceIds` 时可无 `errors`，回环检查 `Omitted` 诊断。未被选择的显式来源仍需匹配的来源错误。无效响应不产生来源专属诊断。 |
+| LP-T02 URL 与排序 | `url_identity_is_independent_of_upstream_id`、`reused_upstream_id_cannot_transfer_state_between_distinct_urls` 和 `potentially_semantic_variations_remain_distinct` 覆盖主机与默认端口归一化、不同 ID 和语义 URL 差异。`complete_partitions_group_by_url_and_keep_each_observation` 核对同 URL 多来源、同 ID 不同 URL 及同时间排序。 |
+| LP-T02 范围与迟到 | `each_scope_field_fences_snapshots_positions_and_diagnostics` 检查节点、账户、配置隔离及迟到票据；`switching_endpoint_drops_a_late_native_response` 和 `failed_connection_retains_current_feed_and_success_switches_directory` 通过回环服务核对端点切换、失败保留与目录隔离。读取任务的取消、关闭和队列满另有 Worker 测试。 |
+| LP-T02 选择与滚动 | `refresh_restores_nearest_surviving_anchor_and_node_change_clears_it`、`switching_to_cached_query_restores_anchor_before_refresh_or_failure` 和 `refresh_uses_position_in_displayed_cached_query_after_switch` 检查可见列表锚点与选择。正式 Rune 窗口的滚动、焦点及刷新位置仍须原生验证。 |
+| 范围边界 | 回环使用本地 HTTP 服务和真实传输适配器，未访问真实来源。正式窗口接入、原生交互和真实服务联调仍待分别验收。 |
+
+固定对照使用 LatestNews `de296df70c427be159539793e03f533a9208a96a`。20 个原有向量均符合上游预期，Siftivra 19 个结果一致，另一个保留未知未来错误码，差异见[来源批量响应对照](#来源批量响应对照)。19 个选择场景中 11 个有效、8 个无效，单独运行 Rust 对照测试通过。脚本不执行远端 HTTP 路由。
+
+针对性复跑命令如下。固定版本对照的样本生成方式见[固定版本来源选择对照](#v1-固定版本来源选择对照)。
+
+```sh
+cargo test --locked --offline -p siftivra-contract source_context_tests
+cargo test --locked --offline -p siftivra-core --lib vnext::feed::view::tests::
+cargo test --locked --offline -p siftivra-api --lib vnext_feed::tests::
+cargo test --locked --offline -p siftivra-api --test source_explicit_count_matrix --test source_explicit_diagnostics --test vnext_feed_loopback --test vnext_feed_batched_loopback
+```
+
+### 显式重试
+
+`FeedSession::retry` 使用最近一次已接纳的来源、起始时间和数量。无已接纳查询时返回 `NoRefreshToRetry`。重试前按当前连接目录重新核验来源，禁用或移除的来源会在发送请求前被拒绝。
+
+回环测试 `retry_preserves_the_requested_query_after_failure_and_empty` 检查 503、合法空结果和再次成功时请求参数不变。`retry_cannot_cross_endpoint_account_or_profile` 检查切换失败后仅可重试原端点，切换成功或变更账户、配置后清除重试范围。`retry_revalidates_sources_after_same_scope_directory_changes` 检查目录变更后不发送无效请求。`cancelled_retry_cannot_replace_a_new_retry` 使用受控等待检查取消后的迟到结果。核心的 `current_query_tracks_admission_even_without_a_snapshot` 核对接纳、拒绝和清除后的查询状态。
+
+取消测试让旧请求返回空结果，新请求返回文章。客户端只采纳新请求。最终回环测试 13/13、分批回环 1/1 通过。macOS 27.2.1 ARM64、Rust 1.100.1 下，工作区 562 项测试、格式、严格 Clippy、构建和桌面全目标编译检查通过。固定来源对照与单独运行的 Rust 对照测试通过，已记录的未知错误码差异保持不变。桌面目录与 `c789316` 一致。原生窗口验收仍待完成。
+
+| 文件 | SHA-256 |
+| --- | --- |
+| `crates/siftivra-api/src/vnext_feed/session.rs` | `fde55a77c7b809ac82e53b99a42a269292b83459fa66066628e9016e5f2ab5aa` |
+| `crates/siftivra-api/tests/vnext_feed_loopback.rs` | `8fd488a9ba53f0c87db5bfdb9feb7c73004e9e906253189afc8673131a5fec2a` |
+| `crates/siftivra-api/tests/vnext_feed_loopback/retry.rs` | `981061325f423817ae8a697ffbfe849ab8dc148f65d5975ad1802540a19e9b2a` |
+| `crates/siftivra-core/src/vnext/feed.rs` | `a080129b3108a5e688aa20d4cf1f0cbf3592e6a5329401a28bc85d35417f7da6` |
+| `Cargo.lock` | `f499ef9a202953ae7f79f397c805c1b48ef477abe9612d652948d518ae50669b` |
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+cargo build --workspace --locked --offline
+cargo test --workspace --locked --offline --quiet
+cargo check --manifest-path apps/desktop/Cargo.toml --all-targets --locked --offline
+git diff --check
+```
+
 ## 后续验收
 
 V1 整体仍待验收。临时探针已验证合成 Feed、详情、显式操作和受控关闭。正式产品的 Rune Feed 接入、窗口生命周期和无阻塞输入输出仍须验收。完整 LP-T01/02 矩阵及低频显式只读联调尚未完成。Siftivra 的正式 Rune 固定版本为 `32ca207`。RoamSend 实验使用 Rune `080b627` 和 Rune Components `bc7a529`。Rune Components 的 `0.1.0` 尚未发布。正式接入仍需统一产品依赖并验证各自构建。其他平台原生验收仍待完成。

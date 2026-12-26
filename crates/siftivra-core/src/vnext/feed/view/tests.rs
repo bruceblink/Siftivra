@@ -172,6 +172,28 @@ fn clear_current_fences_pending_results_and_preserves_scoped_snapshots() {
 }
 
 #[test]
+fn current_query_tracks_admission_even_without_a_snapshot() {
+    let mut app = FeedApplication::default();
+    assert!(app.current_query().is_none());
+    let first = query("node-a", "a", Some(100));
+    let ticket = app.start(first.clone()).unwrap();
+    assert_eq!(app.current_query(), Some(&first));
+    app.apply(&ticket, Err(FeedFailure::Http(503).into()));
+    assert_eq!(app.current_query(), Some(&first));
+
+    let second = query("node-a", "b", None);
+    let ticket = app.start(second.clone()).unwrap();
+    app.apply(&ticket, Ok(vec![]));
+    app.cancel();
+    assert_eq!(app.current_query(), Some(&second));
+    let rejected = app.start_with_admission(first, |_| Err::<(), _>("busy"));
+    assert_eq!(rejected, Err("busy"));
+    assert_eq!(app.current_query(), Some(&second));
+    app.clear_current();
+    assert!(app.current_query().is_none());
+}
+
+#[test]
 fn search_selection_and_anchor_follow_visible_observations() {
     let mut app = FeedApplication::default();
     let ticket = app.start(query("node-a", "a", None)).unwrap();

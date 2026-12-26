@@ -31,6 +31,8 @@ const BATCH: &str = "/api/v1/sources/batch";
 mod filters;
 #[path = "vnext_feed_loopback/freshness.rs"]
 mod freshness;
+#[path = "vnext_feed_loopback/retry.rs"]
+mod retry;
 #[path = "vnext_feed_loopback/session.rs"]
 mod session;
 
@@ -88,6 +90,10 @@ impl Server {
                 let source_b_only = path == BATCH
                     && serde_json::from_slice::<Value>(&request.body).unwrap()["sources"]
                         == json!(["b"]);
+                // Capture the retry response mode before a controlled gate.
+                let retry_mode = worker_mode.load(Ordering::Acquire);
+                let retry_payload = (path == BATCH && matches!(retry_mode, 12 | 16))
+                    .then(|| serde_json::from_slice::<Value>(&request.body).unwrap());
                 worker_requests.lock().unwrap().push(request);
                 if let Some(gate) = gate
                     .as_mut()
@@ -108,8 +114,16 @@ impl Server {
                         200,
                         filters::catalog_response(node, worker_mode.load(Ordering::Acquire) == 7),
                     ),
+                    CATALOG if matches!(worker_mode.load(Ordering::Acquire), 14 | 15) => (
+                        200,
+                        retry::catalog_response(node, worker_mode.load(Ordering::Acquire)),
+                    ),
                     CATALOG => (200, catalog_response(node)),
                     BATCH if worker_mode.load(Ordering::Acquire) == 3 => batch_response(3),
+                    BATCH if retry_payload.is_some() => (
+                        200,
+                        retry::batch_response(retry_payload.as_ref().unwrap(), retry_mode == 12),
+                    ),
                     BATCH if matches!(worker_mode.load(Ordering::Acquire), 8..=11) => {
                         freshness::batch_response(worker_mode.load(Ordering::Acquire))
                     }

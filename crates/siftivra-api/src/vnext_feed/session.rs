@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use siftivra_core::vnext::ArticleIdentity;
 use siftivra_core::vnext::feed::{
-    FeedAnchor, FeedApplication, FeedCatalog, FeedColumn, FeedSourceType,
+    FeedAnchor, FeedApplication, FeedCatalog, FeedColumn, FeedQuery, FeedSourceType,
 };
 
 use super::connection::{ConnectionError, FeedConnection, FeedSource};
@@ -32,6 +32,7 @@ pub enum ConnectionStatus {
 pub enum FeedSessionError {
     ConnectionRequired,
     ConnectPending,
+    NoRefreshToRetry,
     Query(ConnectionError),
     Read(ReadError),
     QueryRejected,
@@ -108,28 +109,32 @@ impl FeedSession {
         since_ms: Option<u64>,
         limit: usize,
     ) -> Result<RequestId, FeedSessionError> {
-        self.ensure_reader()?;
-        if matches!(self.pending, Some(Pending::Connect(_))) {
-            return Err(FeedSessionError::ConnectPending);
-        }
-        let connection = self
-            .connection
-            .as_ref()
-            .filter(|connection| connection.matches_endpoint(endpoint))
-            .ok_or(FeedSessionError::ConnectionRequired)?;
+        let connection = self.connected(endpoint)?;
         let query = connection
             .query(sources, since_ms, limit)
             .map_err(FeedSessionError::Query)?;
-        let id = self
+        let connection = connection.clone();
+        self.admit_refresh(connection, query)
+    }
+
+    /// Retries the last admitted query for this connection, including an
+    /// empty or failed result. Revalidates the sources against the current
+    /// directory before submitting work.
+    pub fn retry(&mut self, endpoint: &str) -> Result<RequestId, FeedSessionError> {
+        let connection = self.connected(endpoint)?;
+        let current = self
             .feed
-            .start_with_admission(query, |ticket| {
-                self.client.fetch(connection.clone(), ticket)
-            })
-            .map_err(FeedSessionError::Read)?
-            .ok_or(FeedSessionError::QueryRejected)?;
-        self.pending = Some(Pending::Refresh(id, connection.shared_catalog()));
-        self.status = ConnectionStatus::Connected;
-        Ok(id)
+            .current_query()
+            .ok_or(FeedSessionError::NoRefreshToRetry)?;
+        let query = connection
+            .query(
+                current.sources.iter().cloned(),
+                current.since_ms,
+                current.limit,
+            )
+            .map_err(FeedSessionError::Query)?;
+        let connection = connection.clone();
+        self.admit_refresh(connection, query)
     }
 
     /// Applies at most one accepted result. Worker admission and polling never
@@ -245,6 +250,35 @@ impl FeedSession {
         }
         self.feed.anchor = anchor;
         true
+    }
+
+    /// Admit a validated query before changing the current view or pending
+    /// request. A rejected submission leaves both intact.
+    fn admit_refresh(
+        &mut self,
+        connection: FeedConnection,
+        query: FeedQuery,
+    ) -> Result<RequestId, FeedSessionError> {
+        let catalog = connection.shared_catalog();
+        let id = self
+            .feed
+            .start_with_admission(query, |ticket| self.client.fetch(connection, ticket))
+            .map_err(FeedSessionError::Read)?
+            .ok_or(FeedSessionError::QueryRejected)?;
+        self.pending = Some(Pending::Refresh(id, catalog));
+        self.status = ConnectionStatus::Connected;
+        Ok(id)
+    }
+
+    fn connected(&self, endpoint: &str) -> Result<&FeedConnection, FeedSessionError> {
+        self.ensure_reader()?;
+        if matches!(self.pending, Some(Pending::Connect(_))) {
+            return Err(FeedSessionError::ConnectPending);
+        }
+        self.connection
+            .as_ref()
+            .filter(|connection| connection.matches_endpoint(endpoint))
+            .ok_or(FeedSessionError::ConnectionRequired)
     }
 
     fn ensure_reader(&self) -> Result<(), FeedSessionError> {

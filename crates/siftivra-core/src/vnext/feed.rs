@@ -263,6 +263,12 @@ impl FeedApplication {
         self.diagnostic = None;
     }
 
+    /// The latest admitted query, even if it has no successful snapshot yet.
+    /// Clearing the current scope removes the query.
+    pub fn current_query(&self) -> Option<&FeedQuery> {
+        self.current.as_ref()
+    }
+
     pub fn articles(&self) -> &[FeedArticle] {
         self.current
             .as_ref()
