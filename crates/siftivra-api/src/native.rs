@@ -5,6 +5,8 @@ use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use url::Url;
+
 use super::errors::{
     HttpTransport, NetworkErrorKind, RedirectFreeTransport, RequestError, ResponseError,
     TransportError, validate_request,
@@ -13,6 +15,38 @@ use super::protocol::{
     DEFAULT_REQUEST_TIMEOUT, DEFAULT_RESPONSE_BODY_LIMIT, HttpMethod, HttpRequest, HttpResponse,
     RequestId,
 };
+use super::service_retry::ServiceRetryDelays;
+
+#[derive(Clone)]
+struct ServiceRetryScope {
+    endpoint: Option<String>,
+    delays: ServiceRetryDelays,
+}
+
+impl ServiceRetryScope {
+    fn endpoint_for(&self, request: &HttpRequest) -> Result<&str, RequestError> {
+        let outside_scope = || RequestError::OutsideServiceScope {
+            request_id: request.request_id,
+        };
+        let endpoint = self.endpoint.as_deref().ok_or_else(outside_scope)?;
+        let base = Url::parse(endpoint).map_err(|_| outside_scope())?;
+        let url = Url::parse(&request.url).map_err(|_| outside_scope())?;
+        let base_path = base.path().trim_end_matches('/');
+        let path = url.path();
+        if !url.username().is_empty()
+            || url.password().is_some()
+            || url.fragment().is_some()
+            || url.origin() != base.origin()
+            || !(path == base_path
+                || path
+                    .strip_prefix(base_path)
+                    .is_some_and(|rest| rest.starts_with('/')))
+        {
+            return Err(outside_scope());
+        }
+        Ok(endpoint)
+    }
+}
 
 /// A blocking native HTTP(S) transport backed by `ureq` and rustls.
 ///
@@ -28,6 +62,7 @@ pub struct UreqTransport {
     fenced: Arc<Mutex<BTreeSet<RequestId>>>,
     response_body_limit: usize,
     follow_redirects: bool,
+    service_retry: Option<ServiceRetryScope>,
 }
 
 impl fmt::Debug for UreqTransport {
@@ -67,6 +102,7 @@ impl UreqTransport {
             fenced: Arc::new(Mutex::new(BTreeSet::new())),
             response_body_limit: DEFAULT_RESPONSE_BODY_LIMIT,
             follow_redirects: true,
+            service_retry: None,
         }
     }
 
@@ -74,6 +110,17 @@ impl UreqTransport {
     /// Clones retain the policy and share cancellation and fencing marks.
     pub fn without_redirects(mut self) -> Self {
         self.follow_redirects = false;
+        self
+    }
+
+    /// Applies shared service delays to requests within this base URL. Requests
+    /// outside the base are rejected and redirects are disabled for this adapter.
+    /// An invalid base rejects every request before dispatch.
+    pub fn with_service_retry_delays(mut self, endpoint: &str, delays: ServiceRetryDelays) -> Self {
+        self.service_retry = Some(ServiceRetryScope {
+            endpoint: crate::node_discovery::normalize_endpoint(endpoint).ok(),
+            delays,
+        });
         self
     }
 
@@ -145,6 +192,21 @@ impl UreqTransport {
         } else {
             None
         };
+        let service = match &self.service_retry {
+            Some(scope) => {
+                let endpoint = scope.endpoint_for(&request)?;
+                if let Some(remaining) = scope.delays.remaining(endpoint) {
+                    return Err(ResponseError::RetryAfter {
+                        request_id: request.request_id,
+                        remaining,
+                    }
+                    .into());
+                }
+                Some((scope, endpoint))
+            }
+            None => None,
+        };
+        let follow_redirects = follow_redirects && service.is_none();
         let response = match match (request.method, follow_redirects) {
             (HttpMethod::Get, true) => self
                 .agent
@@ -190,7 +252,7 @@ impl UreqTransport {
         let retry_after = ureq::http::header::RETRY_AFTER;
         let omit_retry_after = matches!(status, 429 | 503)
             && response.headers().get_all(&retry_after).iter().count() != 1;
-        let headers = response
+        let headers: std::collections::BTreeMap<String, String> = response
             .headers()
             .iter()
             .filter(|(name, _)| !omit_retry_after || *name != retry_after)
@@ -201,6 +263,11 @@ impl UreqTransport {
                 )
             })
             .collect();
+        // Record service instructions as soon as headers arrive. A cancelled or
+        // oversized body must not permit an immediate second request.
+        if let Some((scope, endpoint)) = service {
+            scope.delays.observe(endpoint, status, &headers);
+        }
         if let Some(content_length) = response.body().content_length()
             && content_length > limit as u64
         {

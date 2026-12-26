@@ -3,9 +3,8 @@
 use std::sync::Mutex;
 use std::time::{Instant, SystemTime};
 
-use siftivra_contract::parse_retry_after;
-
 use super::{Mailbox, current, lock};
+use crate::service_retry::response_delay;
 use crate::{
     HttpRequest, HttpResponse, HttpTransport, NetworkErrorKind, RedirectFreeTransport, RequestId,
     ResponseError, TransportError,
@@ -89,22 +88,19 @@ fn observe_retry_after(
     request_id: RequestId,
     response: &HttpResponse,
 ) {
-    if response.request_id != request_id || !matches!(response.status, 429 | 503) {
-        return;
-    }
-    let mut headers = response
-        .headers
-        .iter()
-        .filter(|(name, _)| name.eq_ignore_ascii_case("retry-after"));
-    let Some((_, value)) = headers.next() else {
-        return;
-    };
-    if headers.next().is_some() {
+    if response.request_id != request_id {
         return;
     }
     let received_at = SystemTime::now();
     let received = Instant::now();
-    if let Some(delay) = parse_retry_after(value, received_at) {
+    if let Some(delay) = response_delay(
+        response.status,
+        response
+            .headers
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.as_str())),
+        received_at,
+    ) {
         lock(mailbox).retry.record(endpoint, received, delay);
     }
 }
@@ -115,7 +111,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use crate::vnext_feed::worker::retry::RetryDelays;
+    use crate::service_retry::RetryDelays;
 
     #[test]
     fn only_matching_unambiguous_throttling_responses_record_a_delay() {

@@ -17,7 +17,7 @@ use crate::{DEFAULT_REQUEST_TIMEOUT, RedirectFreeTransport, RequestId};
 mod admission;
 mod history;
 mod operation;
-mod retry;
+use crate::service_retry as retry;
 mod transport;
 use transport::Cancellable;
 

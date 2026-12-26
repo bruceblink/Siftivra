@@ -12,6 +12,7 @@ mod history_request;
 mod native;
 mod node_discovery;
 mod protocol;
+mod service_retry;
 mod source_request;
 pub mod vnext_feed;
 
@@ -35,6 +36,7 @@ pub use protocol::{
     decode_article_search, decode_article_search_page, decode_batch, decode_batch_for_request,
     decode_node, decode_source_items, decode_source_items_for_request, decode_sources,
 };
+pub use service_retry::ServiceRetryDelays;
 pub use siftivra_contract::{
     ArticleEventPage, ArticleEventPageRow, ArticleEventRequest, ArticleSearchPage,
     ArticleSearchRequest, SourceBatchRequest, SourceItemsRequest,

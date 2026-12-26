@@ -2,7 +2,7 @@
 
 use std::error::Error;
 use std::fmt;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use super::protocol::{HttpMethod, HttpRequest, HttpResponse, RequestId};
 
@@ -12,6 +12,7 @@ pub enum RequestError {
     InvalidRequestId { request_id: RequestId },
     InvalidUrl { url: String },
     InvalidResponseBodyLimit { limit: usize },
+    OutsideServiceScope { request_id: RequestId },
 }
 
 impl fmt::Display for RequestError {
@@ -25,6 +26,12 @@ impl fmt::Display for RequestError {
                 write!(
                     formatter,
                     "response body limit must be greater than zero: {limit}"
+                )
+            }
+            Self::OutsideServiceScope { request_id } => {
+                write!(
+                    formatter,
+                    "request {request_id} is outside the configured service scope"
                 )
             }
         }
@@ -50,6 +57,11 @@ pub enum ResponseError {
     /// The operation budget expired before this request was dispatched.
     DeadlineElapsed {
         request_id: RequestId,
+    },
+    /// A service requested that this read wait before dispatch.
+    RetryAfter {
+        request_id: RequestId,
+        remaining: Duration,
     },
     BodyTooLarge {
         request_id: RequestId,
@@ -91,6 +103,18 @@ impl fmt::Display for ResponseError {
                 write!(
                     formatter,
                     "request {request_id} deadline elapsed before dispatch"
+                )
+            }
+            Self::RetryAfter {
+                request_id,
+                remaining,
+            } => {
+                let seconds = remaining
+                    .as_secs()
+                    .saturating_add(u64::from(remaining.subsec_nanos() > 0));
+                write!(
+                    formatter,
+                    "request {request_id} must retry after {seconds} s"
                 )
             }
             Self::BodyTooLarge {
