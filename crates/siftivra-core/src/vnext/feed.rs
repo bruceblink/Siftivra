@@ -6,6 +6,9 @@ use std::sync::Arc;
 
 use super::{ArticleIdentity, CanonicalArticleUrl};
 
+mod view;
+pub use view::{FeedView, FeedViewStatus, VisibleAnchor};
+
 const MAX_SNAPSHOTS: usize = 16;
 
 /// The host supplies a namespace for the endpoint and reported node.
@@ -113,6 +116,7 @@ pub struct FeedApplication {
     pending: Option<FeedTicket>,
     current: Option<FeedQuery>,
     snapshots: BTreeMap<FeedQuery, Vec<FeedArticle>>,
+    anchor_origin: Option<Vec<ArticleIdentity>>,
     pub selection: Option<ArticleIdentity>,
     pub anchor: Option<FeedAnchor>,
     pub diagnostic: Option<FeedFailure>,
@@ -140,9 +144,21 @@ impl FeedApplication {
         {
             self.selection = None;
             self.anchor = None;
+            self.anchor_origin = None;
+        } else if let Some(anchor) = self.anchor {
+            let articles = self.articles();
+            if articles
+                .iter()
+                .any(|article| article.identity == anchor.article)
+            {
+                self.anchor_origin =
+                    Some(articles.iter().map(|article| article.identity).collect());
+            }
+        }
+        if self.current.as_ref() != Some(&query) {
+            self.diagnostic = None;
         }
         self.current = Some(query.clone());
-        self.diagnostic = None;
         let ticket = FeedTicket {
             owner: Arc::clone(&self.owner),
             generation: self.generation,
@@ -187,7 +203,9 @@ impl FeedApplication {
             Ok(articles) => {
                 let contains = |id| articles.iter().any(|article| article.identity == id);
                 self.selection = self.selection.filter(|id| contains(*id));
-                self.anchor = self.anchor.filter(|anchor| contains(anchor.article));
+                self.anchor =
+                    view::restore_anchor(self.anchor, self.anchor_origin.as_deref(), &articles);
+                self.anchor_origin = None;
                 self.diagnostic = None;
                 if !self.snapshots.contains_key(&ticket.query)
                     && self.snapshots.len() >= MAX_SNAPSHOTS

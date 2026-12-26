@@ -86,6 +86,45 @@ fn complete_partitions_group_by_url_and_keep_each_observation() {
 }
 
 #[test]
+fn fixture_observations_drive_search_and_selection_in_the_view() {
+    use siftivra_core::vnext::feed::FeedViewStatus;
+
+    let mut app = FeedApplication::default();
+    let query = query("node-a", &["alpha", "beta"]);
+    let ticket = app.start(query.clone()).unwrap();
+    let mut alternate = row("beta-id", "https://example.test/shared");
+    alternate["title"] = json!("Alternate source headline");
+    let wire = body(
+        &ticket,
+        vec![
+            vec![row("alpha-id", "https://example.test/shared")],
+            vec![alternate],
+        ],
+    );
+    let result = decode_feed(&ticket, &response(&ticket, wire, 200));
+    assert_eq!(app.apply(&ticket, result), FeedApply::Applied);
+    assert_eq!(app.view("alternate").articles().count(), 1);
+    let identity = app.view("beta").articles().next().unwrap().identity;
+    assert!(app.select_visible("alternate", identity));
+    assert_eq!(
+        app.view("alternate").selected().unwrap().observations.len(),
+        2
+    );
+
+    let refresh = app.start(query).unwrap();
+    let result = decode_feed(
+        &refresh,
+        &response(&refresh, body(&refresh, vec![vec![], vec![]]), 200),
+    );
+    assert_eq!(app.apply(&refresh, result), FeedApply::Applied);
+    assert_eq!(
+        app.view("alternate").status(),
+        FeedViewStatus::Ready { empty: true }
+    );
+    assert!(app.view("alternate").selected().is_none());
+}
+
+#[test]
 fn failures_retain_exact_scope_and_empty_clears() {
     let mut app = FeedApplication::default();
     let q = query("node-a", &["a", "b"]);
