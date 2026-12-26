@@ -278,7 +278,9 @@ Siftivra 原生窗口预检在临时 60 Hz 模式下显示 120 篇，内容区�
 
 Siftivra `eb7bedbb7ca182bb679715fd614608c7668f5564` 的 debug 程序通过 `--scene remote --native --trace <文件> --frames 180` 采集。测试使用本地 HTTP 的 30 来源、120 篇 Feed，窗口为 1728×1028 点，缩放 2 倍，刷新率 120 Hz。强制连续绘制产生 180 帧记录，其中 179 帧确认呈现，1 帧的呈现时间为空。178 个呈现间隔的 p50 为 16.667 ms，p95 为 25.000 ms，p99 为 28.834 ms，最大值为 66.667 ms。首篇 `item-source-01-item-000001` 的行在第 0 帧有视口内布局记录。第 1 帧未出现该行的更新或移除记录，首个非空 `present_ms` 为跟踪开始后 192.795 ms。此判断使用 Rune 增量记录的行状态。
 
-LatestNews `de296df70c427be159539793e03f533a9208a96a` 使用隔离配置及 Electron 44.9.0，通过 Chromium 启动追踪采集 20 秒。原始 trace 有 34467 个事件，其中 84 个 `Display::FrameDisplayed`。83 个 renderer surface ID 与 GPU 聚合记录匹配。显示事件缺少 `display_trace_id`，采集也缺少文章 DOM 标记和同一原生输入时钟，因此文章呈现和输入到呈现延迟仍待验证。两端采样条件不同。正式配对与人工窗口交互延迟仍待实测。
+LatestNews `de296df70c427be159539793e03f533a9208a96a` 使用隔离配置及 Electron 44.9.0，通过 Chromium 启动追踪采集 20 秒。原始 trace 有 34467 个事件，其中 84 个 `Display::FrameDisplayed` 均缺少 `display_trace_id`。按整数 ID 核对，83 个生成帧 ID 中 81 个出现在聚合记录，84 个提交帧 ID 均可匹配。84 条 `PipelineReporter` 的帧 ID 组合与聚合记录一致，其中 77 条为 `STATE_PRESENTED_ALL`，7 条为 `STATE_PRESENTED_PARTIAL`。同一 surface 可进入多个 display，不能按数量关联显示事件。
+
+49 条 `EventLatency` 均为鼠标移动，只有 2 条带可匹配的帧 ID。记录缺少目标文章的 DOM 标记和目标操作的输入证据，文章呈现与交互延迟仍待验证。两端采样条件不同，交互配对仍待实测。核对依据为[固定 Chromium trace 字段定义](https://chromium.googlesource.com/chromium/src/base/+/3df327c0593aa630c17fe147ccec8af475789f3d/tracing/protos/chrome_track_event.proto)。离线核查报告 SHA-256 为 `ecdace75cd015b7d78e65c6d9e05ed0ea8e4fec6f4899da19648f68f412f468c`，对应原始 trace SHA-256 为 `7da0102d6d7801186aa8f0b6ae892b1a190ba598046cd36cefb9ba6ff1349102`。
 
 Siftivra debug 程序 SHA-256 为 `5b49238f68f62ccb55e677099bc0ad5ac40c10af5c41e53d8badf7d0c23f5fac`，桌面锁文件 SHA-256 为 `a1434246eb072beff47c26b49bba860e3e7b489242e5602cf2bf798e37ea5923`。两份原始 trace 的 SHA-256 分别为 `2862f765129aff76772e68db7e429178434eafb1d9083cd941d32a6b30d48e85` 和 `7da0102d6d7801186aa8f0b6ae892b1a190ba598046cd36cefb9ba6ff1349102`。完整 30 分钟采样、冷热与交互配对、GPU、功耗及其他平台检查仍待完成。
 
