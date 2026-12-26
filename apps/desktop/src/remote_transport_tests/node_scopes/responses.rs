@@ -5,7 +5,7 @@ use crate::feed::FIXTURE_REMOTE_BATCH_JSON;
 
 pub(super) fn response(path: &str, node: usize, request: &Value) -> Value {
     let (path, query) = path.split_once('?').unwrap_or((path, ""));
-    if (18..=20).contains(&node) {
+    if (18..=21).contains(&node) {
         match path {
             "/api/v1/sources" => return column_catalog(node),
             "/api/v1/sources/batch" => return column_batch(request, node),
@@ -126,21 +126,29 @@ fn column_batch(request: &Value, mode: usize) -> Value {
                 id == "source-z"
             };
             row["id"] = id.clone();
-            row["items"] = json!([{
-                "id": if is_newer { "newer" } else { "older" },
-                "title": if is_newer { "Newer article" } else { "Older article" },
-                "url": "https://example.test/shared-column",
-                "pubDate": if is_newer { "2026-12-20T03:00:00Z" } else { "2026-12-20T02:00:00Z" }
-            }]);
+            row["items"] = if mode == 21 && id == "source-a" {
+                json!([])
+            } else {
+                json!([{
+                    "id": if is_newer { "newer" } else { "older" },
+                    "title": if is_newer { "Newer article" } else { "Older article" },
+                    "url": "https://example.test/shared-column",
+                    "pubDate": if is_newer { "2026-12-20T03:00:00Z" } else { "2026-12-20T02:00:00Z" }
+                }])
+            };
             row
         })
         .collect();
+    let count = rows
+        .iter()
+        .map(|row| row["items"].as_array().unwrap().len())
+        .sum::<usize>();
     batch["data"] = json!(rows);
     batch["meta"]["requestedSourceCount"] = json!(ids.len());
     batch["meta"]["resolvedSourceCount"] = json!(ids.len());
     batch["meta"]["filters"]["sourceIds"] = json!(ids);
-    batch["meta"]["itemCount"] = json!(ids.len());
-    batch["meta"]["unfilteredItemCount"] = json!(ids.len());
+    batch["meta"]["itemCount"] = json!(count);
+    batch["meta"]["unfilteredItemCount"] = json!(count);
     batch
 }
 

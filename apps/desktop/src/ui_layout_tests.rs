@@ -514,7 +514,7 @@ fn empty_feed_states_explain_offline_empty_result_filters_and_failures() {
     state.status = FeedStatus::RemoteRefreshed;
     assert_eq!(
         empty_state_label(&state),
-        Some("The selected service returned no articles.")
+        Some("The last refresh loaded no articles. Refresh to load the current selection.")
     );
 
     state.status = FeedStatus::RemoteNoSources;
@@ -571,4 +571,20 @@ fn empty_feed_states_explain_offline_empty_result_filters_and_failures() {
         empty_state_label(&state),
         Some("No articles match this source and search.")
     );
+}
+
+#[test]
+fn switching_source_after_a_successful_empty_response_prompts_refresh() {
+    let mut state = State {
+        status: FeedStatus::RemoteRefreshed,
+        selected_source: "source-a".into(),
+        ..State::default()
+    };
+    let message = empty_state_label(&state);
+    assert_eq!(
+        message,
+        Some("The last refresh loaded no articles. Refresh to load the current selection.")
+    );
+    state.select_source("source-z");
+    assert_eq!(empty_state_label(&state), message);
 }

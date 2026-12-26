@@ -7,6 +7,55 @@ use crate::state::{FeedColumnFilter, FeedTypeFilter};
 use crate::ui::filtered_items_for_state;
 
 #[test]
+fn empty_source_then_selecting_another_waits_for_explicit_refresh() {
+    let mock = Mock::start();
+    mock.mode.store(21, Ordering::Release);
+    let mut state = State {
+        remote_base_url: TextEdit::new(mock.url.clone()),
+        ..State::default()
+    };
+    state.begin_source_discovery();
+    settle(&mut state);
+    assert_eq!(state.source_options.len(), 2);
+    mock.paths();
+
+    state.select_source("source-a");
+    state.begin_remote_refresh();
+    settle(&mut state);
+    assert_eq!(state.status, crate::feed::FeedStatus::RemoteRefreshed);
+    assert!(state.feed_items.is_empty());
+    assert_eq!(
+        state
+            .source_options
+            .iter()
+            .map(|source| source.id.as_str())
+            .collect::<Vec<_>>(),
+        ["source-a", "source-z"]
+    );
+    assert_eq!(
+        mock.paths(),
+        ["/api/v1/node", "/api/v1/sources/batch:source-a"]
+    );
+
+    state.select_source("source-z");
+    assert!(filtered_items_for_state(&state).is_empty());
+    assert!(mock.paths().is_empty());
+    state.begin_remote_refresh();
+    settle(&mut state);
+    assert_eq!(
+        mock.paths(),
+        ["/api/v1/node", "/api/v1/sources/batch:source-z"]
+    );
+    assert_eq!(
+        filtered_items_for_state(&state)
+            .iter()
+            .map(|item| item.id.as_str())
+            .collect::<Vec<_>>(),
+        ["newer"]
+    );
+}
+
+#[test]
 fn source_types_filter_the_displayed_representative_without_requests() {
     let mock = Mock::start();
     mock.mode.store(18, Ordering::Release);

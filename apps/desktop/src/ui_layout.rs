@@ -179,7 +179,7 @@ fn empty_state_label(state: &State) -> Option<&'static str> {
                 Some("The local feed could not be loaded. Check the error above.")
             }
             (Workspace::Feed | Workspace::Discover, FeedStatus::RemoteRefreshed) => {
-                Some("The selected service returned no articles.")
+                Some("The last refresh loaded no articles. Refresh to load the current selection.")
             }
             (Workspace::Feed | Workspace::Discover, FeedStatus::RemoteNoSources) => Some(
                 "No enabled sources are available for this service. Discover sources again after the service enables a source.",
