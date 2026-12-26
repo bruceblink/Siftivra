@@ -158,7 +158,7 @@ python3 scripts/performance/capture_native_footprint.py \
 
 配对服务和报告的客户端归属检查见提交 `06d4b9d8a1f2d52eb8c552625c1f8e3e92174d6e`。进程内存采集工具见提交 `24eb23aa219bb1be2226941676cd0e2ffa13434f`。本轮性能脚本 23 项测试通过。
 
-在独立目录启用仅允许指定回环地址的 HTTP 代理，并显式配置 LatestNews 测试端点后，macOS 原生窗口显示 LatestNews 阅读洞察。仓库内的配对服务收到带 `latestnews` 标记的来源目录请求，返回 HTTP 200，共 30 个来源。其他未提供的数据接口返回预期的 HTTP 404。代理拒绝 CONNECT，Cmd+Q 后确认窗口关闭。该代理未提供系统级网络隔离证据，本次结果仅覆盖启动和目录读取。尚未加载旧客户端 Feed，尚无双端配对计时数据。
+在独立目录启用仅允许指定回环地址的 HTTP 代理，并显式配置 LatestNews 测试端点后，macOS 原生窗口显示 LatestNews 阅读洞察。仓库内的配对服务收到带 `latestnews` 标记的来源目录请求，返回 HTTP 200，共 30 个来源。其他未提供的数据接口返回预期的 HTTP 404。代理拒绝 CONNECT，Cmd+Q 后确认窗口关闭。该代理未提供系统级网络隔离证据。此次目录检查尚未加载旧客户端 Feed，尚无双端配对计时数据。
 
 本轮 macOS 27.2.1 ARM64 原生窗口检查使用源码 `7092558` 的 release 程序，SHA-256 为 `ee836bb6f03722bcab88f222078d57bc5eb5ba82541de6d7a07723074d53ee3f`。使用新的隔离阅读目录并显式启用本地阅读。选择 `source-03` 后显示 4 篇，收藏并标记 `Synthetic article 000003` 为已读。Cmd+W 关闭最后一个窗口，确认进程结束。使用同一目录重开并显式连接同一本地服务，Reading 显示同一文章及 Saved 1、Read 1。两次正常连接共记录 6 次 HTTP 200。返回 Feed 后显示 120 篇。一次单端内存采集为 `148440096` 字节，采集区间为 `70.839459` 毫秒。该数值仅对应此窗口和采集时刻，尚无双端配对计时。
 
@@ -181,6 +181,31 @@ python3 scripts/performance/native_samples_report.py "$service_dir/pairs.jsonl" 
 ```
 
 模板不包含实测结果。`--require-complete` 可检查最低配对数量。报告不自动判定性能目标通过。原生呈现、GPU 和功耗需要独立的原始证据。历史 LatestNews 对照仍需独立采样。
+
+### S3 原生已加载文章与 CPU 采样
+
+使用 `native-perf` 构建隔离的桌面测试程序。`SIFTIVRA_S3_NATIVE_FIXTURE` 指向生成的样本文件，`SIFTIVRA_READING_PROFILE_DIR` 指向独立阅读目录。测试场景将已加载文章送入桌面状态和正常视图，不发送刷新请求。使用以下命令构建程序。
+
+```sh
+cargo build --manifest-path apps/desktop/Cargo.toml --release --locked --offline --features native-perf
+```
+
+在 macOS 27.2.1、Mac17,8、Apple M5 Pro、ARM64、3456×2234 Retina、接通电源的环境中，原生窗口分别显示 3000 篇和 10000 篇。两组均有 30 个来源。选择 `source-01` 后分别显示 100 篇和 334 篇，返回全部来源后恢复 3000 篇和 10000 篇。两份输入的 SHA-256 分别为 `7c108fa715f727ee02ad180caf988b4e7d2b93af30f0053c199e0e99370bac0f` 和 `783bb0856277152b378a8615ff831035a90e00e01478347eff676e14d31b57ad`。程序 SHA-256 为 `565b1f267d0ba773451bf414c0ac611664edfd8f815791f069d35f9dbd4dc5aa`，桌面锁文件 SHA-256 为 `a1434246eb072beff47c26b49bba860e3e7b489242e5602cf2bf798e37ea5923`。测试场景见提交 `16b00ce45a4fe57371bb7d4ab7e44ae3ecd5ccc7`。默认桌面测试通过 543 项，启用该功能后通过 546 项，两组各默认跳过 1 项。两种配置的严格 Clippy 和 release 构建均通过。
+
+窗口注册在禁止网络的系统沙箱中失败。实际窗口检查使用独立阅读目录，未启用系统级网络隔离。大规模样本从本地文件加载，不经过来源接口。
+
+固定 LatestNews `de296df70c427be159539793e03f533a9208a96a` 的临时测试构建将同一份 JSON 注入 Feed 查询初始数据，关闭该页面的网络请求。测试使用独立目录和不可用的回环代理。Node 24.24.0、Electron 44.9.0 的原生窗口显示 30 个来源。两组样本经 `source-01` 筛选和返回后，匹配数依次为 3000、100、3000 和 10000、334、10000。两组初次载入均为 40/120，3000 组单源为 40/100。两端首篇均为 `Synthetic article 000001`。测试补丁 SHA-256 为 `4864f03d2f3e4a82de7658128b0db2d2a49fe55abe8a96374ea6cca8b018db2d`，打包清单 SHA-256 为 `c6231e6e5e208ee72c4a4203c642131e6aae332f3731d4b6dbe2e7739b0079a6`。首次构建缺少 `package.json`，窗口未进入渲染页面。修正临时包后完成检查。
+
+在返回全部来源并等待窗口空闲后，使用测试应用的根 PID 采集 CPU 和内存。以下命令中的 `app_pid` 和 `service_dir` 分别指本次测试进程和新建的采集目录。
+
+```sh
+python3 scripts/performance/capture_native_cpu.py --pid "$app_pid" --seconds 1 --out "$service_dir/cpu.json"
+python3 scripts/performance/capture_native_footprint.py --pid "$app_pid" --out "$service_dir/footprint"
+```
+
+CPU 工具按两个采样点的进程 CPU 时间差和单调时钟间隔计算使用率，单核满载为 100%。两个采样点须包含相同进程组。仅在采样区间内创建并退出的子进程无法计入。两次各 1 秒的空闲采样中，3000 篇的 CPU 使用率为 `0.036365%`，内存为 `150963256` 字节。10000 篇的 CPU 使用率为 `0.022592%`，内存为 `138773584` 字节。数值仅对应各次采样。冷热各 10 对、每个交互场景 7 对、相同条件的电源与窗口设置、呈现和 GPU 记录、持续运行及其他平台检查仍待完成。
+
+LatestNews 返回全部来源后，3000 篇的空闲 CPU 使用率为 `0.151758%`，内存为 `225596840` 字节。10000 篇的 CPU 使用率为 `0.154374%`，内存为 `277436032` 字节。测试构建将样本打包进程序，Siftivra 从外部文件读取。两端窗口尺寸、主题和列表展示方式不同。上述单次采样用于检查工具与数据，不支持性能排名。CPU 采集和报告脚本见提交 `01f9575be6949d428caa57ccb6e2ddea7bbde59b`，共 26 项测试通过。两端共四组 CPU 和内存原始采样已重新计算核对。该 Mac 的 `xcrun` 未找到 `xctrace`，呈现时间记录仍待可用的采集工具和实测。
 
 后续 macOS 原生恢复检查使用候选 `bb9a841a8a90e3511113a9e5d2e4e5c4459dbde6`，桌面锁文件 SHA-256 为 `a1434246eb072beff47c26b49bba860e3e7b489242e5602cf2bf798e37ea5923`，release 程序 SHA-256 为 `47401ff8b36d9449833d4c8682ba6d15876a5a8f659f64a5adb01b27c58747e7`。环境为 macOS 27.2.1（26B131）、ARM64、Rust 1.100.1。`cargo build --manifest-path apps/desktop/Cargo.toml --release --locked --offline` 通过。使用前述 30 来源各 4 篇的本地模拟服务，以独立应用身份和独立阅读目录启动 `Siftivra Recovery Check`。
 
