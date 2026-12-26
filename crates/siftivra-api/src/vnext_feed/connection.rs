@@ -3,10 +3,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::net::IpAddr;
+use std::sync::Arc;
 
 use siftivra_contract::canonical_batch_source_id;
 use siftivra_core::vnext::feed::{
-    ArticleObservation, FeedFailure, FeedProblem, FeedQuery, FeedScope, FeedTicket,
+    ArticleObservation, FeedCatalog, FeedFailure, FeedProblem, FeedQuery, FeedScope, FeedTicket,
     MAX_FEED_QUERY_SOURCES,
 };
 use url::Url;
@@ -20,6 +21,8 @@ use crate::{
 };
 
 const MAX_CATALOG_SOURCES: usize = 512;
+
+mod catalog;
 
 /// Errors expose only the stage that failed. Transport details can contain URLs.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -50,6 +53,7 @@ pub struct FeedConnection {
     node: RemoteNodeIdentity,
     scope: FeedScope,
     sources: BTreeMap<String, FeedSource>,
+    catalog: Arc<FeedCatalog>,
 }
 
 /// Catalog entries retain disabled and redirect states for the source picker.
@@ -134,6 +138,7 @@ impl FeedConnection {
         if !valid_directory(&catalog) {
             return Err(ConnectionError::Catalog);
         }
+        let classification = Arc::new(catalog::classify(&catalog.data));
         let sources = catalog
             .data
             .sources
@@ -152,7 +157,13 @@ impl FeedConnection {
             node,
             scope,
             sources,
+            catalog: classification,
         })
+    }
+
+    /// Shares the validated directory's local filter metadata with the view.
+    pub(super) fn shared_catalog(&self) -> Arc<FeedCatalog> {
+        Arc::clone(&self.catalog)
     }
 
     /// Returns the validated catalog, including disabled and redirect entries.

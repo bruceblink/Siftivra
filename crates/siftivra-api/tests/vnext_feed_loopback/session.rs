@@ -4,7 +4,7 @@ use super::*;
 use siftivra_api::vnext_feed::session::{ConnectionStatus, FeedSession, FeedSessionError};
 use siftivra_core::vnext::feed::FeedAnchor;
 
-fn finish(session: &mut FeedSession, wakes: &Receiver<()>) {
+pub(super) fn finish(session: &mut FeedSession, wakes: &Receiver<()>) {
     let deadline = Instant::now() + WAIT;
     while !session.poll() {
         wakes

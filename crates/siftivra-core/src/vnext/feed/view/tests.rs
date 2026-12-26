@@ -2,6 +2,8 @@ use super::*;
 use crate::vnext::CanonicalArticleUrl;
 use crate::vnext::feed::{ArticleObservation, FeedApply, FeedQuery, FeedScope};
 
+mod filters;
+
 fn query(namespace: &str, source: &str, since_ms: Option<u64>) -> FeedQuery {
     FeedQuery {
         scope: FeedScope::new(namespace, "account", "profile").unwrap(),

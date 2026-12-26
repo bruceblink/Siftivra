@@ -4,9 +4,12 @@
 //! closing and joining the worker on a non-UI thread.
 
 use std::fmt;
+use std::sync::Arc;
 
 use siftivra_core::vnext::ArticleIdentity;
-use siftivra_core::vnext::feed::{FeedAnchor, FeedApplication};
+use siftivra_core::vnext::feed::{
+    FeedAnchor, FeedApplication, FeedCatalog, FeedColumn, FeedSourceType,
+};
 
 use super::connection::{ConnectionError, FeedConnection, FeedSource};
 use super::worker::{ReadClient, ReadError, ReadOutcome};
@@ -42,16 +45,15 @@ impl fmt::Display for FeedSessionError {
 
 impl std::error::Error for FeedSessionError {}
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Pending {
     Connect(RequestId),
-    Refresh(RequestId),
+    Refresh(RequestId, Arc<FeedCatalog>),
 }
 
 impl Pending {
-    fn id(self) -> RequestId {
+    fn id(&self) -> RequestId {
         match self {
-            Self::Connect(id) | Self::Refresh(id) => id,
+            Self::Connect(id) | Self::Refresh(id, _) => *id,
         }
     }
 }
@@ -125,7 +127,7 @@ impl FeedSession {
             })
             .map_err(FeedSessionError::Read)?
             .ok_or(FeedSessionError::QueryRejected)?;
-        self.pending = Some(Pending::Refresh(id));
+        self.pending = Some(Pending::Refresh(id, connection.shared_catalog()));
         self.status = ConnectionStatus::Connected;
         Ok(id)
     }
@@ -136,13 +138,10 @@ impl FeedSession {
         let Some(event) = self.client.poll() else {
             return false;
         };
-        let Some(pending) = self
-            .pending
-            .filter(|pending| pending.id() == event.request_id)
-        else {
+        if self.pending.as_ref().map(Pending::id) != Some(event.request_id) {
             return false;
-        };
-        self.pending = None;
+        }
+        let pending = self.pending.take().expect("matching pending request");
         match (pending, event.outcome) {
             (Pending::Connect(_), ReadOutcome::Connected(Ok(connection))) => {
                 if self
@@ -158,8 +157,8 @@ impl FeedSession {
             (Pending::Connect(_), ReadOutcome::Connected(Err(error))) => {
                 self.status = ConnectionStatus::Failed(error);
             }
-            (Pending::Refresh(_), ReadOutcome::Feed { ticket, result }) => {
-                self.feed.apply(&ticket, result);
+            (Pending::Refresh(_, catalog), ReadOutcome::Feed { ticket, result }) => {
+                self.feed.apply_with_catalog(&ticket, result, catalog);
             }
             // A stopped worker cannot deliver another result. Keep the last
             // accepted view while clearing its in-flight indication.
@@ -208,6 +207,29 @@ impl FeedSession {
 
     pub fn select_visible(&mut self, search: &str, article: ArticleIdentity) -> bool {
         self.feed.select_visible(search, article)
+    }
+
+    /// Select only a row visible under the same local filters as the host view.
+    pub fn select_visible_filtered(
+        &mut self,
+        search: &str,
+        column: Option<&FeedColumn>,
+        source_type: Option<FeedSourceType>,
+        article: ArticleIdentity,
+    ) -> bool {
+        self.feed
+            .select_visible_filtered(search, column, source_type, article)
+    }
+
+    /// Clear a selection that became hidden after a local filter change.
+    pub fn retain_visible_selection(
+        &mut self,
+        search: &str,
+        column: Option<&FeedColumn>,
+        source_type: Option<FeedSourceType>,
+    ) -> bool {
+        self.feed
+            .retain_visible_selection(search, column, source_type)
     }
 
     /// A host may only anchor a row in the currently displayed snapshot.

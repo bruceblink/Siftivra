@@ -1,7 +1,8 @@
 //! Read-only presentation of the current query's accepted articles.
 
 use super::{
-    ArticleIdentity, FeedAnchor, FeedApplication, FeedArticle, FeedFailure, SourceDiagnostic,
+    ArticleIdentity, FeedAnchor, FeedApplication, FeedArticle, FeedCatalog, FeedColumn,
+    FeedFailure, FeedSourceType, SourceDiagnostic,
 };
 use std::collections::BTreeSet;
 
@@ -31,22 +32,50 @@ pub struct VisibleAnchor {
 /// A borrowed view of one query. Search applies to all observations of a row.
 pub struct FeedView<'a> {
     app: &'a FeedApplication,
+    catalog: Option<&'a FeedCatalog>,
     search: String,
+    column: Option<FeedColumn>,
+    source_type: Option<FeedSourceType>,
 }
 
 impl FeedApplication {
     /// Search only the current accepted snapshot. No request is started.
     pub fn view(&self, search: &str) -> FeedView<'_> {
+        self.view_filtered(search, None, None)
+    }
+
+    /// Filter the displayed snapshot by its representative source. Search
+    /// still matches all observations. Filters do not change the query.
+    pub fn view_filtered(
+        &self,
+        search: &str,
+        column: Option<&FeedColumn>,
+        source_type: Option<FeedSourceType>,
+    ) -> FeedView<'_> {
         FeedView {
             app: self,
+            catalog: self.displayed_catalog(),
             search: search.trim().to_lowercase(),
+            column: column.cloned(),
+            source_type,
         }
     }
 
     /// Select a row only if it is visible in the current search.
     pub fn select_visible(&mut self, search: &str, article: ArticleIdentity) -> bool {
+        self.select_visible_filtered(search, None, None, article)
+    }
+
+    /// Select a row only when it matches the current local filters.
+    pub fn select_visible_filtered(
+        &mut self,
+        search: &str,
+        column: Option<&FeedColumn>,
+        source_type: Option<FeedSourceType>,
+        article: ArticleIdentity,
+    ) -> bool {
         if !self
-            .view(search)
+            .view_filtered(search, column, source_type)
             .articles()
             .any(|row| row.identity == article)
         {
@@ -54,6 +83,26 @@ impl FeedApplication {
         }
         self.selection = Some(article);
         true
+    }
+
+    /// Clear a selection hidden by a changed filter. Returns true only when
+    /// an existing selection was cleared.
+    pub fn retain_visible_selection(
+        &mut self,
+        search: &str,
+        column: Option<&FeedColumn>,
+        source_type: Option<FeedSourceType>,
+    ) -> bool {
+        if self.selection.is_some()
+            && self
+                .view_filtered(search, column, source_type)
+                .selected()
+                .is_none()
+        {
+            self.selection = None;
+            return true;
+        }
+        false
     }
 }
 
@@ -99,20 +148,35 @@ impl FeedView<'_> {
     }
 
     fn matches(&self, article: &FeedArticle) -> bool {
-        self.search.is_empty()
+        let search_matches = self.search.is_empty()
             || article.observations.iter().any(|observation| {
                 observation.title.to_lowercase().contains(&self.search)
                     || observation.source_id.to_lowercase().contains(&self.search)
-            })
+            });
+        if !search_matches {
+            return false;
+        }
+        if self.column.is_none() && self.source_type.is_none() {
+            return true;
+        }
+        let classification = article
+            .observations
+            .first()
+            .and_then(|representative| self.catalog?.sources.get(&representative.source_id));
+        let column = classification.map_or(&FeedColumn::Unknown, |source| &source.column);
+        let source_type =
+            classification.map_or(FeedSourceType::Unknown, |source| source.source_type);
+        self.column.as_ref().is_none_or(|filter| filter == column)
+            && self.source_type.is_none_or(|filter| filter == source_type)
     }
 
-    /// A selection outside the current search cannot open a detail view.
+    /// A selection outside the current search or filters cannot open a detail view.
     pub fn selected(&self) -> Option<&FeedArticle> {
         let selected = self.app.selection?;
         self.articles().find(|article| article.identity == selected)
     }
 
-    /// Resolve an identity to a visible row. If search hides it, use the
+    /// Resolve an identity to a visible row. If search or filters hide it, use the
     /// closest visible row in the unfiltered order and reset the offset.
     pub fn anchor(&self, anchor: FeedAnchor) -> Option<VisibleAnchor> {
         let articles = self.app.articles();

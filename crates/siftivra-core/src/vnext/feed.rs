@@ -7,8 +7,10 @@ use std::sync::Arc;
 
 use super::{ArticleIdentity, CanonicalArticleUrl};
 
+mod catalog;
 mod scope;
 mod view;
+pub use catalog::{FeedCatalog, FeedColumn, FeedSourceClassification, FeedSourceType};
 pub use scope::FeedScope;
 pub use view::{FeedView, FeedViewStatus, VisibleAnchor};
 
@@ -156,6 +158,7 @@ pub struct FeedAnchor {
 #[derive(Debug)]
 struct FeedSnapshot {
     articles: Vec<FeedArticle>,
+    catalog: Arc<FeedCatalog>,
     last_viewed_generation: u64,
 }
 
@@ -264,6 +267,14 @@ impl FeedApplication {
             .map_or(&[], |snapshot| snapshot.articles.as_slice())
     }
 
+    /// Catalog belonging to the currently displayed query snapshot.
+    pub fn displayed_catalog(&self) -> Option<&FeedCatalog> {
+        self.current
+            .as_ref()
+            .and_then(|query| self.snapshots.get(query))
+            .map(|snapshot| snapshot.catalog.as_ref())
+    }
+
     /// Keep the last displayed order when an uncached query is loading.
     /// A position changed while loading instead uses the current displayed list.
     fn remember_anchor_origin(&mut self) {
@@ -285,6 +296,17 @@ impl FeedApplication {
         &mut self,
         ticket: &FeedTicket,
         result: Result<Vec<ArticleObservation>, FeedProblem>,
+    ) -> FeedApply {
+        self.apply_with_catalog(ticket, result, Arc::default())
+    }
+
+    /// Store the catalog only with a successfully validated snapshot. A failed
+    /// or obsolete response cannot replace the displayed catalog.
+    pub fn apply_with_catalog(
+        &mut self,
+        ticket: &FeedTicket,
+        result: Result<Vec<ArticleObservation>, FeedProblem>,
+        catalog: Arc<FeedCatalog>,
     ) -> FeedApply {
         if self.pending.as_ref() != Some(ticket) {
             return FeedApply::Rejected;
@@ -322,6 +344,7 @@ impl FeedApplication {
                     ticket.query.clone(),
                     FeedSnapshot {
                         articles,
+                        catalog,
                         last_viewed_generation: self.generation,
                     },
                 );
