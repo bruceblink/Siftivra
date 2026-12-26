@@ -6,6 +6,7 @@
 //! and retry policy are separate adapter concerns.
 #![forbid(unsafe_code)]
 
+mod backoff;
 mod contract_projection;
 mod github;
 mod hackernews;

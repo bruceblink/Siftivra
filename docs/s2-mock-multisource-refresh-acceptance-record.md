@@ -95,6 +95,58 @@ rm "$parity_fixture"
 | `Cargo.lock` | `f499ef9a202953ae7f79f397c805c1b48ef477abe9612d652948d518ae50669b` |
 | `apps/desktop/Cargo.lock` | `9cc7633abf1eef62f9db97c2a9471d18a4ab578e568032c5b2662e26addd834e` |
 
+## 后续候选的采集失败退避
+
+本节基于 Siftivra `7b6d24a21a3c216c91bdefc5caa4662cff85510d`。验证环境为 macOS 27.2.1 ARM64、Rust 1.100.1。前一候选处理服务提供的 `Retry-After`。本候选为采集端的连续失败增加按端点计算的等待时间。
+
+429、5xx、超时和连接失败增加对应端点的连续失败次数。有效的解析结果、已有快照对应的 304 和通过验证的 Hacker News ID 列表会重置次数。取消、权限错误和无效响应保留次数。首次失败使用配置的最小间隔，默认 120 秒。后续失败将计划等待时间逐次翻倍，并在计划值的 75% 至 100% 之间加入随机差异，实际等待不低于最小间隔。计划值上限为最小间隔与 30 分钟中的较大值。已有间隔、本地等待和服务要求的等待取最晚时间。
+
+每个调度器使用独立的随机种子，根据端点和请求代际计算随机差异。克隆调度器后，同一次请求使用相同的计算结果。批次未被采用时，较新的失败次数或成功重置仍可保留，原快照保持不变。用户在到期后手动刷新。当前验证使用模拟响应和可控时间。真实来源、跨进程保留等待时间、远端 Feed 的通用退避和本次原生窗口交互仍待验证。本次修改仅影响内存中的采集调度，无需迁移存储数据。
+
+调度器定向测试 8/8、传输运行时定向测试 3/3 通过。修复前运行的 6 项新增调度回归中，5 项失败、1 项通过。测试覆盖等待到期前不发送请求、成功后重置、端点隔离、快照保留及服务要求的等待时间。两个采集包的严格 Clippy 检查通过。
+
+```sh
+cargo test --locked --offline -p siftivra-crawler scheduler_tests::failure_backoff -- --nocapture
+cargo test --locked --offline -p siftivra-crawler-transport failure_backoff -- --nocapture
+cargo clippy --locked --offline -p siftivra-crawler --all-targets -- -D warnings
+cargo clippy --locked --offline -p siftivra-crawler-transport --all-targets -- -D warnings
+```
+
+工作区 615 项、桌面 498 项测试通过。两处格式、严格 Clippy 和构建检查通过。桌面目录与 `c789316` 基线一致。视觉测试 53/53 和 UI 令牌检查通过。固定 LatestNews 对照在禁止网络的环境中运行，20/20 个向量符合上游预期，Siftivra 19/20 个结果一致。另一项按既有约定保留未知错误码。11 个来源选择场景被接受，8 个被拒绝。固定来源 Rust 对照单独运行 1/1 通过。差异检查通过。
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+cargo build --workspace --locked --offline
+cargo test --workspace --locked --offline --quiet
+cargo fmt --manifest-path apps/desktop/Cargo.toml --all -- --check
+cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked --offline -- -D warnings
+cargo build --manifest-path apps/desktop/Cargo.toml --locked --offline
+cargo test --manifest-path apps/desktop/Cargo.toml --locked --offline --quiet
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s apps/desktop/tests/visual -q
+PYTHONDONTWRITEBYTECODE=1 python3 apps/desktop/tests/visual/test_ui_token_audit.py
+git diff --exit-code c78931632f6d710d731b67bce1cc636b288240c1 -- apps/desktop
+git diff --check
+```
+
+固定来源对照使用禁止网络的 macOS 沙箱。`latestnews_checkout` 指向固定版本的本机 LatestNews 目录。
+
+```sh
+parity_fixture=$(mktemp /tmp/siftivra-backoff-parity.XXXXXX)
+/usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' "$(command -v node)" scripts/check_source_batch_parity.mjs "$latestnews_checkout" --selection-fixtures "$parity_fixture"
+SIFTIVRA_PINNED_BATCH_SELECTOR_FIXTURES="$parity_fixture" /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' "$(command -v cargo)" test --locked --offline -p siftivra-api --test pinned_batch_selector_oracle -- --ignored
+rm "$parity_fixture"
+```
+
+| 文件 | SHA-256 |
+| --- | --- |
+| `crates/siftivra-crawler/src/backoff.rs` | `7b61e29fc7ac2c9fa02d76acd53d4c5c516490120f5b066e6fc044f3faba8cae` |
+| `crates/siftivra-crawler/src/scheduler.rs` | `68c95d07d4cd30315e0e5176c85ff1583f32ebeddc5c7480754a096ae7921517` |
+| `crates/siftivra-crawler/src/scheduler_tests/failure_backoff.rs` | `32a653e7c32bd083a7b2db64b7911a1a63d53ba2581d2e82e6ad00fc0215fefd` |
+| `crates/siftivra-crawler-transport/src/runtime_tests/failure_backoff.rs` | `82c52a92119d169e9fa8f0e8601d7a4bad60065fed4190fae7c681f953c7049c` |
+| `Cargo.lock` | `f499ef9a202953ae7f79f397c805c1b48ef477abe9612d652948d518ae50669b` |
+| `apps/desktop/Cargo.lock` | `9cc7633abf1eef62f9db97c2a9471d18a4ab578e568032c5b2662e26addd834e` |
+
 ## 历史候选的未完成范围
 
 状态仅保存在同一次模拟预览的内存中。跨进程持久化、动态 `topstories` 的跨刷新状态、真实来源和网络、其他平台尚未验收。工作区仍保留两项未通过的文章身份回归。完整 S2 尚未通过。

@@ -7,7 +7,10 @@
 //! cancelled request cannot create an unbounded retry loop.
 
 use std::collections::BTreeMap;
+use std::collections::hash_map::RandomState;
+use std::hash::BuildHasher;
 
+use crate::backoff::FailureBackoff;
 use crate::source_registry::{RegistryError, SourceRegistry};
 use crate::{
     CrawlerEndpoint, CrawlerHttpResponse, CrawlerOutcome, CrawlerState, ResponseValidators,
@@ -16,7 +19,7 @@ use crate::{
 
 /// A source and endpoint identity. Release and commit endpoints remain
 /// independent scheduling keys.
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 struct EndpointKey {
     source_id: String,
     endpoint_id: String,
@@ -38,6 +41,7 @@ struct ScheduledEndpoint {
     next_allowed_at_millis: Option<u64>,
     in_flight: bool,
     generation: u64,
+    backoff: FailureBackoff,
 }
 
 /// A caller-owned lease for one bounded transport request.
@@ -71,6 +75,7 @@ impl CrawlLease {
 #[derive(Clone, Debug, Default)]
 pub struct CrawlerScheduler {
     endpoints: BTreeMap<EndpointKey, ScheduledEndpoint>,
+    jitter: RandomState,
 }
 
 impl CrawlerScheduler {
@@ -112,6 +117,7 @@ impl CrawlerScheduler {
                 next_allowed_at_millis: None,
                 in_flight: false,
                 generation: 0,
+                backoff: FailureBackoff::default(),
             },
         );
         Ok(())
@@ -187,8 +193,8 @@ impl CrawlerScheduler {
             |endpoint, state| {
                 let outcome =
                     apply_response(endpoint, response, state, observed_at_millis, next_cursor);
-                let limited = is_server_limited(&outcome);
-                (outcome, limited)
+                let action = backoff_action(&outcome);
+                (outcome, action)
             },
         )
     }
@@ -232,11 +238,11 @@ impl CrawlerScheduler {
                     observed_at_millis,
                     previous,
                 );
-                let limited = result
-                    .as_ref()
-                    .err()
-                    .is_some_and(|outcome| is_server_limited(outcome));
-                (result, limited)
+                let action = match &result {
+                    Ok(_) => BackoffAction::Recover,
+                    Err(outcome) => backoff_action(outcome),
+                };
+                (result, action)
             },
         )
     }
@@ -247,7 +253,7 @@ impl CrawlerScheduler {
         lease: CrawlLease,
         response: &CrawlerHttpResponse,
         observed_at_millis: u64,
-        apply: impl FnOnce(&CrawlerEndpoint, &mut CrawlerState) -> (T, bool),
+        apply: impl FnOnce(&CrawlerEndpoint, &mut CrawlerState) -> (T, BackoffAction),
     ) -> Result<T, SchedulerError> {
         if let Err(error) = self.revalidate_lease(registry, &lease, observed_at_millis) {
             if let Some(scheduled) = self.endpoints.get_mut(&lease.key)
@@ -258,18 +264,27 @@ impl CrawlerScheduler {
             }
             return Err(error);
         }
+        let sample = self.jitter.hash_one((&lease.key, lease.generation));
         let scheduled = self.current_lease_mut(&lease)?;
-        let (outcome, limited) = apply(&scheduled.endpoint, &mut scheduled.state);
+        let (outcome, action) = apply(&scheduled.endpoint, &mut scheduled.state);
         scheduled.in_flight = false;
-        let minimum = next_allowed_at(
-            observed_at_millis,
-            scheduled.endpoint.request_policy.min_interval,
-        );
+        let interval = scheduled.endpoint.request_policy.min_interval;
+        let minimum = next_allowed_at(observed_at_millis, interval);
+        let local_deadline = match action {
+            BackoffAction::Limited | BackoffAction::Failed => {
+                next_allowed_at(observed_at_millis, scheduled.backoff.fail(interval, sample))
+            }
+            BackoffAction::Recover => {
+                scheduled.backoff.recover();
+                minimum
+            }
+            BackoffAction::Neutral => minimum,
+        };
         let server_deadline = response
             .headers
             .retry_after
             .as_deref()
-            .filter(|_| limited)
+            .filter(|_| matches!(action, BackoffAction::Limited))
             .and_then(|value| crate::retry_after::duration(value, observed_at_millis))
             .map(|delay| next_allowed_at(observed_at_millis, delay))
             .unwrap_or(minimum);
@@ -278,6 +293,7 @@ impl CrawlerScheduler {
                 .next_allowed_at_millis
                 .unwrap_or(minimum)
                 .max(minimum)
+                .max(local_deadline)
                 .max(server_deadline),
         );
         Ok(outcome)
@@ -339,7 +355,18 @@ impl CrawlerScheduler {
         current.next_allowed_at_millis = current
             .next_allowed_at_millis
             .max(other.next_allowed_at_millis);
-        current.generation = current.generation.max(other.generation);
+        // A completed later attempt can reset the streak even if its batch
+        // was rejected by the caller. An older attempt cannot restore it.
+        match other.generation.cmp(&current.generation) {
+            std::cmp::Ordering::Greater => {
+                current.backoff = other.backoff;
+                current.generation = other.generation;
+            }
+            std::cmp::Ordering::Equal => {
+                current.backoff.failures = current.backoff.failures.max(other.backoff.failures);
+            }
+            std::cmp::Ordering::Less => {}
+        }
         Ok(())
     }
 
@@ -376,14 +403,32 @@ impl CrawlerScheduler {
     }
 }
 
-fn is_server_limited(outcome: &CrawlerOutcome) -> bool {
-    matches!(
-        outcome,
+#[derive(Clone, Copy)]
+enum BackoffAction {
+    Limited,
+    Failed,
+    Recover,
+    Neutral,
+}
+
+fn backoff_action(outcome: &CrawlerOutcome) -> BackoffAction {
+    match outcome {
         CrawlerOutcome::RateLimited { .. }
-            | CrawlerOutcome::Unreachable {
-                reason: UnreachableReason::Server { status: 503 }
-            }
-    )
+        | CrawlerOutcome::Unreachable {
+            reason: UnreachableReason::Server { status: 503 },
+        } => BackoffAction::Limited,
+        CrawlerOutcome::Unreachable {
+            reason:
+                UnreachableReason::Server { .. }
+                | UnreachableReason::Timeout
+                | UnreachableReason::ConnectionFailed,
+        } => BackoffAction::Failed,
+        CrawlerOutcome::Parsed { .. }
+        | CrawlerOutcome::NotModified {
+            retained_batch: Some(_),
+        } => BackoffAction::Recover,
+        _ => BackoffAction::Neutral,
+    }
 }
 
 fn next_allowed_at(now_millis: u64, interval: std::time::Duration) -> u64 {

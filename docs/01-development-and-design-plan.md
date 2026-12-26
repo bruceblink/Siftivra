@@ -141,6 +141,8 @@ Discover 多来源模拟预览的跨刷新状态已通过[多来源刷新验收]
 
 采集端处理来源限流的后续候选见[多来源刷新验收记录](s2-mock-multisource-refresh-acceptance-record.md#后续候选的来源限流处理)。调度按端点保留 429 和 503 的有效等待时间。
 
+采集端连续失败的退避候选见[采集失败退避记录](s2-mock-multisource-refresh-acceptance-record.md#后续候选的采集失败退避)。调度按端点延长连续失败后的等待时间，成功读取或确认已有快照有效后恢复正常间隔。
+
 Discover 多来源预览现已支持动态 Hacker News。单源刷新、空结果重试和服务切换的测试及原生窗口检查见 [V1 合成 Feed 验收记录](07-vnext-feed-acceptance-record.md) 的旧运行时章节。
 
 S6 的 LP-01–09 继承范围见 [产品继承矩阵](latestnews-product-parity.md)。其中 LP-01–04 的契约和恢复缺口在 S2 收口，完整产品等价在 S6 核验。LP-05/06 优先复用现有服务。LP-07/09 的本地采集和同步需要独立决策。LP-08 按平台验收。旧客户端退出和真实数据迁移须另行批准。

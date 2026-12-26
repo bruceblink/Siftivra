@@ -7,6 +7,7 @@ use siftivra_crawler::{
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, PoisonError};
 
+mod failure_backoff;
 mod retry_after;
 
 const NOW: u64 = 1_700_000_000_000;
