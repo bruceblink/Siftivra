@@ -1,0 +1,511 @@
+//! A bounded, explicitly owned lane for VNext connection and Feed reads.
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use siftivra_core::vnext::feed::{ArticleObservation, FeedProblem, FeedTicket};
+
+use super::connection::{ConnectionError, FeedConnection};
+use crate::{HttpRequest, HttpResponse, HttpTransport, RedirectFreeTransport, RequestId};
+use crate::{ResponseError, TransportError};
+
+const MAX_WORKERS: usize = 2;
+static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+type Registry = Arc<Mutex<[Option<WorkerSlot>; MAX_WORKERS]>>;
+#[cfg(not(test))]
+static OWNERS: LazyLock<Registry> = LazyLock::new(registry);
+
+struct WorkerSlot {
+    id: u64,
+    join: Option<JoinHandle<()>>,
+    deferred: bool,
+}
+
+fn registry() -> Registry {
+    Arc::new(Mutex::new([const { None }; MAX_WORKERS]))
+}
+
+fn owner_registry() -> Registry {
+    #[cfg(test)]
+    return registry();
+    #[cfg(not(test))]
+    Arc::clone(&OWNERS)
+}
+
+fn owners(registry: &Registry) -> MutexGuard<'_, [Option<WorkerSlot>; MAX_WORKERS]> {
+    registry.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn next_id() -> Option<u64> {
+    NEXT_ID
+        .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(2))
+        .ok()
+}
+
+/// Admission failures leave the previously accepted request unchanged.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ReadError {
+    Capacity,
+    IdExhausted,
+    SpawnFailed,
+    Closed,
+    Busy,
+    WorkerStopped,
+}
+
+/// A terminal result belongs to exactly one submitted request.
+pub enum ReadOutcome {
+    Connected(Result<FeedConnection, ConnectionError>),
+    Feed {
+        ticket: FeedTicket,
+        result: Result<Vec<ArticleObservation>, FeedProblem>,
+    },
+    Panicked,
+}
+
+pub struct ReadEvent {
+    pub request_id: RequestId,
+    pub outcome: ReadOutcome,
+}
+
+enum Command {
+    Connect {
+        id: RequestId,
+        endpoint: String,
+        account: String,
+        profile: String,
+    },
+    Fetch {
+        id: RequestId,
+        connection: Box<FeedConnection>,
+        ticket: FeedTicket,
+    },
+}
+
+impl Command {
+    fn id(&self) -> RequestId {
+        match self {
+            Self::Connect { id, .. } | Self::Fetch { id, .. } => *id,
+        }
+    }
+}
+
+struct Mailbox {
+    commands: Option<SyncSender<Command>>,
+    active: Option<RequestId>,
+    result: Option<ReadEvent>,
+}
+
+fn lock(mailbox: &Mutex<Mailbox>) -> MutexGuard<'_, Mailbox> {
+    mailbox.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Window handles share one lane. Closing this lane leaves other owners alone.
+#[derive(Clone)]
+pub struct ReadClient {
+    mailbox: Arc<Mutex<Mailbox>>,
+}
+
+impl ReadClient {
+    /// Starts explicit node and catalog discovery. No Feed request is implicit.
+    pub fn connect(
+        &self,
+        endpoint: String,
+        account: String,
+        profile: String,
+    ) -> Result<RequestId, ReadError> {
+        self.submit(|id| Command::Connect {
+            id,
+            endpoint,
+            account,
+            profile,
+        })
+    }
+
+    pub fn fetch(
+        &self,
+        connection: FeedConnection,
+        ticket: FeedTicket,
+    ) -> Result<RequestId, ReadError> {
+        self.submit(|id| Command::Fetch {
+            id,
+            connection: Box::new(connection),
+            ticket,
+        })
+    }
+
+    fn submit(&self, make: impl FnOnce(RequestId) -> Command) -> Result<RequestId, ReadError> {
+        let mut state = lock(&self.mailbox);
+        let sender = state.commands.as_ref().ok_or(ReadError::Closed)?;
+        let id = RequestId::new(next_id().ok_or(ReadError::IdExhausted)?);
+        match sender.try_send(make(id)) {
+            Ok(()) => {
+                state.active = Some(id);
+                state.result = None;
+                Ok(id)
+            }
+            Err(TrySendError::Full(_)) => Err(ReadError::Busy),
+            Err(TrySendError::Disconnected(_)) => Err(ReadError::WorkerStopped),
+        }
+    }
+
+    /// Invalidates an in-flight or already published result without waiting
+    /// for a blocking transport to return.
+    pub fn cancel(&self) {
+        let mut state = lock(&self.mailbox);
+        state.active = None;
+        state.result = None;
+    }
+
+    /// Takes each accepted result at most once.
+    pub fn poll(&self) -> Option<ReadEvent> {
+        let mut state = lock(&self.mailbox);
+        let event = state.result.take()?;
+        if state.active == Some(event.request_id) {
+            state.active = None;
+            Some(event)
+        } else {
+            None
+        }
+    }
+
+    /// Stops admission and invalidates all window results.
+    pub fn close(&self) {
+        let mut state = lock(&self.mailbox);
+        state.active = None;
+        state.result = None;
+        state.commands = None;
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ReadReap {
+    Reaped,
+    Panicked,
+    TimedOut,
+}
+
+/// Application owner. Move cleanup to a non-UI coordinator after closing
+/// the client. A timeout leaves the handle owned by this object.
+pub struct ReadOwner {
+    client: ReadClient,
+    registry: Registry,
+    slot: Option<(usize, u64)>,
+    deadline: Option<Instant>,
+    reaped: Option<ReadReap>,
+}
+
+impl ReadOwner {
+    pub fn spawn<T: RedirectFreeTransport + Send + 'static>(
+        transport: T,
+        wake: Arc<dyn Fn() + Send + Sync>,
+    ) -> Result<Self, ReadError> {
+        Self::spawn_in(transport, wake, owner_registry())
+    }
+
+    fn spawn_in<T: RedirectFreeTransport + Send + 'static>(
+        transport: T,
+        wake: Arc<dyn Fn() + Send + Sync>,
+        registry: Registry,
+    ) -> Result<Self, ReadError> {
+        let id = next_id().ok_or(ReadError::IdExhausted)?;
+        let mut slots = owners(&registry);
+        let slot = slots
+            .iter()
+            .position(Option::is_none)
+            .ok_or(ReadError::Capacity)?;
+        let (commands, receiver) = mpsc::sync_channel(1);
+        let mailbox = Arc::new(Mutex::new(Mailbox {
+            commands: Some(commands),
+            active: None,
+            result: None,
+        }));
+        let worker_mailbox = Arc::clone(&mailbox);
+        let join = thread::Builder::new()
+            .name(format!("siftivra-vnext-read-{id}"))
+            .spawn(move || run(transport, receiver, worker_mailbox, wake))
+            .map_err(|_| ReadError::SpawnFailed)?;
+        slots[slot] = Some(WorkerSlot {
+            id,
+            join: Some(join),
+            deferred: false,
+        });
+        drop(slots);
+        Ok(Self {
+            client: ReadClient { mailbox },
+            registry,
+            slot: Some((slot, id)),
+            deadline: None,
+            reaped: None,
+        })
+    }
+
+    pub fn client(&self) -> ReadClient {
+        self.client.clone()
+    }
+
+    /// Close first, then call from a non-UI thread with a fixed deadline.
+    pub fn reap_until(&mut self, deadline: Instant) -> ReadReap {
+        self.client.close();
+        let deadline = self.deadline.map_or(deadline, |first| first.min(deadline));
+        self.deadline = Some(deadline);
+        let Some((slot, id)) = self.slot else {
+            return self.reaped.expect("worker has a terminal join result");
+        };
+        loop {
+            let join = take_finished(&self.registry, slot, id, false);
+            if let Some(join) = join {
+                let result = join.join();
+                release(&self.registry, slot, id);
+                self.slot = None;
+                let reaped = if result.is_ok() {
+                    ReadReap::Reaped
+                } else {
+                    ReadReap::Panicked
+                };
+                self.reaped = Some(reaped);
+                return reaped;
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return ReadReap::TimedOut;
+            }
+            thread::sleep(remaining.min(Duration::from_millis(2)));
+        }
+    }
+}
+
+fn take_finished(
+    registry: &Registry,
+    slot: usize,
+    id: u64,
+    deferred: bool,
+) -> Option<JoinHandle<()>> {
+    let mut slots = owners(registry);
+    let entry = slots[slot]
+        .as_mut()
+        .filter(|entry| entry.id == id && entry.deferred == deferred)?;
+    if entry.join.as_ref().is_some_and(JoinHandle::is_finished) {
+        entry.join.take()
+    } else {
+        None
+    }
+}
+
+fn release(registry: &Registry, slot: usize, id: u64) {
+    let mut slots = owners(registry);
+    if slots[slot].as_ref().is_some_and(|entry| entry.id == id) {
+        slots[slot] = None;
+    }
+}
+
+impl Drop for ReadOwner {
+    fn drop(&mut self) {
+        self.client.close();
+        let Some((slot, id)) = self.slot.take() else {
+            return;
+        };
+        // Keep the handle in the bounded registry even if starting the
+        // coordinator fails. A later off-UI cleanup can reap it.
+        {
+            let mut slots = owners(&self.registry);
+            if let Some(entry) = slots[slot].as_mut().filter(|entry| entry.id == id) {
+                entry.deferred = true;
+            }
+        }
+        let registry = Arc::clone(&self.registry);
+        let started = thread::Builder::new()
+            .name(format!("siftivra-vnext-reap-{id}"))
+            .spawn(move || {
+                let join = {
+                    let mut slots = owners(&registry);
+                    slots[slot]
+                        .as_mut()
+                        .filter(|entry| entry.id == id)
+                        .and_then(|entry| entry.join.take())
+                };
+                if let Some(join) = join {
+                    let succeeded = join.join().is_ok();
+                    eprintln!("VNext read worker joined task_id={id} succeeded={succeeded}");
+                    release(&registry, slot, id);
+                }
+            });
+        if started.is_err() {
+            eprintln!("VNext read worker remains owned task_id={id} reason=cleanup-start-failed");
+            // A failed coordinator must keep its registry alive.
+            retain_failed_registry(&self.registry);
+        }
+    }
+}
+
+/// Reaps finished workers whose cleanup coordinator could not start.
+/// Call from a non-UI cleanup path. Unfinished handles remain registered.
+fn reap_registry(registry: &Registry) -> usize {
+    let candidates: Vec<_> = owners(registry)
+        .iter()
+        .enumerate()
+        .filter_map(|(slot, entry)| {
+            entry
+                .as_ref()
+                .filter(|entry| entry.deferred)
+                .map(|entry| (slot, entry.id))
+        })
+        .collect();
+    let mut reaped = 0;
+    for (slot, id) in candidates {
+        if let Some(join) = take_finished(registry, slot, id, true) {
+            let succeeded = join.join().is_ok();
+            eprintln!("VNext read worker joined task_id={id} succeeded={succeeded}");
+            release(registry, slot, id);
+            reaped += 1;
+        }
+    }
+    reaped
+}
+
+// Retain ownership if the OS cannot start a cleanup coordinator. The bounded
+// registry can be retried from an off-UI application cleanup path.
+fn failed_registries() -> &'static Mutex<[Option<Registry>; MAX_WORKERS]> {
+    static FAILED: LazyLock<Mutex<[Option<Registry>; MAX_WORKERS]>> =
+        LazyLock::new(|| Mutex::new([const { None }; MAX_WORKERS]));
+    &FAILED
+}
+
+fn retain_failed_registry(registry: &Registry) {
+    let mut failed = failed_registries()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    if !failed
+        .iter()
+        .flatten()
+        .any(|entry| Arc::ptr_eq(entry, registry))
+        && let Some(slot) = failed.iter_mut().find(|slot| slot.is_none())
+    {
+        *slot = Some(Arc::clone(registry));
+    }
+}
+
+/// Retries finished workers retained after a cleanup coordinator failed to start.
+/// Call from a non-UI cleanup path.
+pub fn reap_deferred() -> usize {
+    let mut failed = failed_registries()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    let mut count = 0;
+    for slot in failed.iter_mut() {
+        if let Some(registry) = slot {
+            count += reap_registry(registry);
+            if owners(registry).iter().all(Option::is_none) {
+                *slot = None;
+            }
+        }
+    }
+    count
+}
+
+fn current(mailbox: &Mutex<Mailbox>, id: RequestId) -> bool {
+    lock(mailbox).active == Some(id)
+}
+
+/// Checks cancellation between the two discovery requests as well as before
+/// the Feed request. An already blocked send remains owned by the worker.
+struct Cancellable<'a, T> {
+    transport: &'a mut T,
+    mailbox: &'a Mutex<Mailbox>,
+    id: RequestId,
+}
+
+impl<T: RedirectFreeTransport> HttpTransport for Cancellable<'_, T> {
+    fn send(&mut self, request: HttpRequest) -> Result<HttpResponse, TransportError> {
+        self.send_without_redirects(request)
+    }
+}
+
+impl<T: RedirectFreeTransport> RedirectFreeTransport for Cancellable<'_, T> {
+    fn send_without_redirects(
+        &mut self,
+        request: HttpRequest,
+    ) -> Result<HttpResponse, TransportError> {
+        if !current(self.mailbox, self.id) {
+            return Err(ResponseError::Cancelled {
+                request_id: request.request_id,
+            }
+            .into());
+        }
+        self.transport.send_without_redirects(request)
+    }
+}
+
+fn run<T: RedirectFreeTransport>(
+    mut transport: T,
+    commands: Receiver<Command>,
+    mailbox: Arc<Mutex<Mailbox>>,
+    wake: Arc<dyn Fn() + Send + Sync>,
+) {
+    while let Ok(command) = commands.recv() {
+        let id = command.id();
+        if !current(&mailbox, id) {
+            continue;
+        }
+        let mut transport = Cancellable {
+            transport: &mut transport,
+            mailbox: &mailbox,
+            id,
+        };
+        let outcome = catch_unwind(AssertUnwindSafe(|| match command {
+            Command::Connect {
+                endpoint,
+                account,
+                profile,
+                ..
+            } => {
+                let catalog_id = RequestId::new(id.get() + 1);
+                ReadOutcome::Connected(FeedConnection::connect(
+                    &mut transport,
+                    &endpoint,
+                    &account,
+                    &profile,
+                    id,
+                    catalog_id,
+                ))
+            }
+            Command::Fetch {
+                connection, ticket, ..
+            } => {
+                let result = connection.fetch(&mut transport, &ticket, id);
+                ReadOutcome::Feed { ticket, result }
+            }
+        }));
+        let (outcome, panic) = match outcome {
+            Ok(outcome) => (outcome, None),
+            Err(payload) => (ReadOutcome::Panicked, Some(payload)),
+        };
+        let published = {
+            let mut state = lock(&mailbox);
+            if state.active == Some(id) {
+                state.result = Some(ReadEvent {
+                    request_id: id,
+                    outcome,
+                });
+                true
+            } else {
+                false
+            }
+        };
+        if published {
+            // Close may race this wake. Poll still checks the active ID under
+            // the same lock, so a wake cannot publish a closed result.
+            let _ = catch_unwind(AssertUnwindSafe(|| wake()));
+        }
+        if let Some(payload) = panic {
+            std::panic::resume_unwind(payload);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
