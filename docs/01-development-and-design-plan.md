@@ -6,6 +6,10 @@
 
 用户已选定先前版桌面界面作为后续开发的视觉基线。基线提交为 `c78931632f6d710d731b67bce1cc636b288240c1`，目录树为 `848cd048a620488817200a9ad7d007498fc4af84`。该版本的 Rune 为 `32ca207562f0f043d00773373f914f389ac7dc34`，桌面 `Cargo.lock` 的 SHA-256 为 `9cc7633abf1eef62f9db97c2a9471d18a4ab578e568032c5b2662e26addd834e`。后续采集与展示沿用该界面的布局、语义颜色和操作位置。本轮领域处理、读取任务和测试继续推进。正式接入仍须满足依赖配对、构建和窗口验收条件。
 
+当前 Siftivra 桌面固定 Rune `32ca207562f0f043d00773373f914f389ac7dc34`。RoamSend 的 Rune 研究程序固定 `080b6271e3f0d3e15b2d7c0a718265217a6a8084`，并引用 Rune Components 候选 `bc7a5291bcbfc8a2a7564adae6aaf68c41b417f2`。两端固定版本尚未统一。Rune Components 的 `compatibility-policy.json` 仍标为未发布。当前工作将领域逻辑接入用户选定的现有桌面界面。V1 新渲染与 Feed 原型替换、共享组件正式接入仍须先满足双产品固定版本和发布条件，再分别验证构建与窗口生命周期。
+
+用户已确认 `709e370` 的桌面样式为当前界面基准。深浅主题设置区、可拖动分隔线和底部卡片宽度按该版本保持一致。阅读库与快照恢复代码提交为 `96bb68a`。该批准不改变共享组件接入条件。
+
 ## 1. 使用范围与术语
 
 本文是产品设计、架构边界和阶段顺序的唯一主线入口。专项协议、ADR、UI 规范、验收标准和历史记录保留各自的详细证据。修改阶段顺序或产品边界时，先更新本文，再更新受影响的专项文档。
@@ -86,13 +90,15 @@ flowchart TD
 | --- | --- | --- |
 | S0 | 独立仓库、纯状态机、固定依赖、离线探针和基础验收 | 已通过，见 [S0 记录](s0-acceptance-record.md) |
 | S1 | macOS 显式只读 Feed、来源选择、刷新和原生交互 | 已通过，见 [S1 记录](s1-acceptance-record.md) |
-| S2 | 历史分页、来源范围、数据一致性、阅读持久化与故障恢复 | 进行中，整体未通过。先完成 LP-T01–04 和现有 S2 软件条件 |
+| S2 | 历史分页、来源范围、数据一致性、阅读持久化与故障恢复 | 当前模拟数据与本地软件范围通过，LP-T01–04 通过。正式发布、共享 Rune 依赖配对及平台条件仍待完成，见[当前验收记录](06-vnext-v0-acceptance-and-identity-adr.md#v2-桌面阅读接入记录) |
 | S3 | 同设备性能对照，macOS 优先，Windows/Linux 分别验证原生窗口、输入、辅助技术和安装恢复 | 待完整验收 |
 | S4 | iOS/Android 分别探索与验证触摸、生命周期、网络和恢复 | 待平台验证 |
 | S5 | Web/WASM 适配、浏览器存储、输入、辅助技术与 CORS/CSP | 待浏览器验证。服务不允许直连时暂停，不修改上游 |
 | S6 | 先完成核心产品继承、洞察、来源健康、设置和导出，再评估可选采集与排序，最后审查发行 | 待前置条件和专项批准 |
 
-S2-P0 阅读恢复默认值已批准。P1 存储适配、P2 阅读 Worker 和 P3 macOS 本地跨进程软件切片已有各自候选证据，见 [P1](s2-p1-storage-adapter-acceptance-record.md)、[P2](s2-p2-reading-worker-acceptance-record.md)、[P3](s2-p3-subprocess-acceptance-record.md)。P2 的指定 macOS 保存、退出和重开有原生证据。完整平台矩阵和实际 Force Quit 仍待验证。局部通过不能代替 S2 整体通过。
+S2-P0 阅读恢复默认值已批准。旧配对实现的 P1 存储适配、P2 阅读 Worker 和 P3 macOS 本地跨进程软件切片见 [P1](s2-p1-storage-adapter-acceptance-record.md)、[P2](s2-p2-reading-worker-acceptance-record.md)、[P3](s2-p3-subprocess-acceptance-record.md)。P2 的指定 macOS 保存、退出和重开有原生证据。当前新 URL 库使用单事务与回执。完整平台矩阵和实际 Force Quit 仍待验证。
+
+本节以下的历史切片保留当时的验收状态。当前 S2 软件结论以阶段表和[当前验收记录](06-vnext-v0-acceptance-and-identity-adr.md#v2-桌面阅读接入记录)为准。
 
 History 的来源、时间和数量条件已通过[查询条件切片验收](s2-history-filters-acceptance-record.md)。该切片通过不代表 LP-T03 或 S2 整体验收通过。
 
@@ -135,11 +141,11 @@ Feed 新文章提示已通过[新增提示验收](s2-feed-new-items-acceptance-r
 
 决策前保持现有行为。两个方案均须使用本地模拟数据验证 Feed 与 History 状态一致、同 ID 不同 URL 不串用，以及 SQLite 重启和 Outbox 按原操作恢复。不得依据当前同 ID 的文章推断旧记录的 URL，不修改旧应用数据。本项尚未修复或验收。
 
-Siftivra 的独立阅读库已通过[软件验收](06-vnext-v0-acceptance-and-identity-adr.md#v2-独立阅读库软件验收)。新库按规范 URL 和来源范围保存阅读状态与操作回执。桌面尚未接入新库，窗口检查和完整 S2 验收仍待完成。旧数据保持原状。
+Siftivra 的独立阅读库已通过[软件验收](06-vnext-v0-acceptance-and-identity-adr.md#v2-独立阅读库软件验收)。新库按规范 URL 和来源范围保存阅读状态与操作回执。初次独立验收时桌面尚未接入新库。旧数据保持原状。
 
 独立阅读写入任务和 SQLite 页容量耗尽恢复的验收记录见[阅读写入任务软件验收](06-vnext-v0-acceptance-and-identity-adr.md#v2-阅读写入任务软件验收)。
 
-Feed、History 和已登记事件的阅读身份使用同一规范 URL。跨视图读写与重启恢复的验证范围见[跨视图阅读身份验收](06-vnext-v0-acceptance-and-identity-adr.md#v2-跨视图阅读身份软件验收)。桌面接入仍需先核对 Siftivra 和 RoamSend 的 Rune 与 Rune Components 固定版本，并完成构建和窗口验收。
+Feed、History 和已登记事件的阅读身份使用同一规范 URL。跨视图读写与重启恢复的验证范围见[跨视图阅读身份验收](06-vnext-v0-acceptance-and-identity-adr.md#v2-跨视图阅读身份软件验收)。桌面阅读接入、显式启用、事件续读及 LP-T01 至 LP-T04 的当前软件结论见[桌面阅读接入记录](06-vnext-v0-acceptance-and-identity-adr.md#v2-桌面阅读接入记录)。
 
 当前来源联调使用用户选定的 mock 数据。已有合成 crawler 到 Rune 的联调不代表真实来源获批。真实请求须逐端点完成权利审核并由用户显式启用，只允许获准用途的低频只读请求。默认不启动真实采集，不使用维护令牌或生产压力测试。
 

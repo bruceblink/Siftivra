@@ -125,3 +125,62 @@ cargo test --workspace --locked --offline
 桌面正式接入及原生窗口验收仍待完成。测试未使用真实磁盘耗尽、系统崩溃或真实用户数据。
 
 桌面接入前需统一 Siftivra 和 RoamSend 的 Rune 与已发布 Rune Components 固定版本，并验证两端构建。当前 Siftivra 桌面固定 Rune `32ca207562f0f043d00773373f914f389ac7dc34`，RoamSend 的 Rune 研究程序固定 `080b6271e3f0d3e15b2d7c0a718265217a6a8084`。当前 Rune Components 尚无发布版本。完整 S2 和原生验收仍待完成。
+
+## V2 桌面阅读接入记录
+
+基线为 `0d1ac14`。本轮将 URL 阅读状态接入桌面 Feed、History 和已登记事件详情，保留已批准的桌面布局。已读、收藏和隐藏分别设置和清除。阅读列表与隐藏列表按当前范围读取，用户可继续加载下一页。列表使用 URL 身份区分重复的服务文章 ID。
+
+- 默认使用会话状态。桌面在后台检查独立阅读目录。已有可用目录时打开该库，目录不存在时由用户选择 Enable local reading 创建。启用后将本次会话的阅读操作按范围写入，写入失败或结果未知时提供重试。启动失败可在修复目录问题后重试打开。
+- 写入在后台执行。退出时等待已接纳的操作完成，并按交互期限处理未确认状态。范围切换不改变已接纳操作的目标。新库保留规范 URL，重开后缺少文章描述时以 URL 显示。远端范围需要重新连接对应节点后才能查看。
+- 已登记事件的有效空页和无有效行的页可继续读取。每次操作最多自动读取 5 个连续空页，共用原请求截止时间。达到上限后用户可继续。失败或取消时保留已接受的页面和游标。
+- 旧阅读库、配对 Outbox 和旧文章 ID 记录保持原状。新库不推断旧记录的 URL，也不自动迁移真实用户数据。
+
+阅读库代码提交为 `96bb68a`，桌面代码提交为 `709e370`。当前候选的根工作区测试通过 671 项，另有 1 项子进程测试输出。固定来源选择对照另行执行 1/1。桌面测试 523/523、视觉测试 53/53、语义令牌检查、两个工作区的格式、严格 Clippy 和构建均通过。文档提交后的 Clean HEAD 截图矩阵须另行执行。
+
+最终 macOS 27.2.1 ARM64 原生二进制 SHA-256 为 `17777059b0e7bf7ac1d2343c702d5fadaf897576db0d7f94634835a0b2b0c54c`。在隔离 profile 中，关闭并重开 Reading 后显示 Saved 1、Read 1。深浅主题底部卡片边缘一致。浅色拖动后，指针停留时未出现黑带。两条分隔线拖动和方向键在前一原生候选中通过，最终候选的对应运行时测试 6/6 通过。用户已批准 `709e370` 的双主题设置区、分隔线和底部卡片布局作为当前界面基准。未测试其他平台的原生窗口。
+
+复跑软件检查的入口如下。
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+cargo test --workspace --locked --offline -- --test-threads=1
+cargo fmt --manifest-path apps/desktop/Cargo.toml --all -- --check
+cargo clippy --manifest-path apps/desktop/Cargo.toml --all-targets --locked --offline -- -D warnings
+cargo test --manifest-path apps/desktop/Cargo.toml --locked --offline -- --test-threads=1
+python3 -m unittest discover -s apps/desktop/tests/visual -q
+python3 apps/desktop/tests/visual/test_ui_token_audit.py
+git diff --check
+```
+
+当前候选的关键文件摘要如下。
+
+| 文件 | SHA-256 |
+| --- | --- |
+| `apps/desktop/src/state/reader_identity.rs` | `910f0221440d55d5a1f889b747f7b0adb26e02da2b804404f97f5f7228d712d0` |
+| `apps/desktop/src/history_event_state.rs` | `abd1c87728701b53133b75940951485d22de1a5fcce203ea5f47732f42b6d657` |
+| `crates/siftivra-user-store/src/list.rs` | `e4c66c57280d677211c6f1bce436c34baa6bdfdf6b82f0762a903a7444742dd9` |
+| `crates/siftivra-user-store/src/snapshot.rs` | `f5dfeb974ecb1c628516380310ec086140ce1bf3525e294466d651793b019a75` |
+| `apps/desktop/src/state/quit_guard.rs` | `118e4e26bda9a1181ce3fe5e810c916d1c2d55e0a356a868312da7555c6238d7` |
+| `apps/desktop/src/ui_quit_guard.rs` | `33dd91f4a1f8451007af71fa9421da2a61808d382c5377a29d88538891bc5c43` |
+| `apps/desktop/Cargo.lock` | `a1434246eb072beff47c26b49bba860e3e7b489242e5602cf2bf798e37ea5923` |
+| `Cargo.lock` | `2cec76327023efd6fd2c80e3eb2a0769ffd700ec65f7cabc0b0d6aa0984e6975` |
+
+### S2 逐项核查范围
+
+| 用例 | 软件范围状态 | 证据与边界 |
+| --- | --- | --- |
+| LP-T01 | PASS，软件范围 | 来源分区、回显、遗漏、部分失败和空结果已有回环测试。固定来源选择对照通过。固定上游 20 个响应向量中 19 个与客户端一致。未知错误码由客户端保留为不透明字符串，上游拒绝。此差异已在 [S2 批准决策](s2-acceptance-record.md#当前已批准决策) 和 [接口约定](latestnews-contract.md) 中明确批准。真实服务全面兼容仍需单独验证 |
+| LP-T02 | PASS，软件范围 | URL 归一化、同 ID 不同 URL、跨范围和迟到结果已有测试。桌面阅读操作按 URL 区分。刷新、选择和滚动位置的测试见 `state/remote_feed/identity_tests.rs`、`new_items_tests.rs` 及[滚动锚点验收](s2-filtered-feed-scroll-acceptance-record.md) |
+| LP-T03 | PASS，软件范围 | `history_tests/search_filters.rs`、`search_mode.rs`、`event_tests.rs`、`event_projection.rs` 和 `event_cancel.rs` 覆盖搜索条件、搜索模式、事件身份、空页续读、失败重试和取消。动态分页不保证固定快照 |
+| LP-T04 | PASS，软件范围 | 新 URL 库的事务、原操作回执重放、SQLite 锁与页容量故障、显式启用、退出处理、流式备份恢复、时钟回拨和缓存隔离通过测试。正常退出等待、未知结果重试、取消和超时后明确退出均有回归。新库采用 ADR 批准的单次事务与回执。旧配对 Outbox 的接纳、ACK、备份恢复和进程退出证据见 [P1](s2-p1-storage-adapter-acceptance-record.md)、[P2](s2-p2-reading-worker-acceptance-record.md) 和 [P3](s2-p3-subprocess-acceptance-record.md)，仅适用于旧实现 |
+
+新库目前无限期保留回执，没有自动清理。实际写入增长受磁盘容量限制。流式备份仅包含新 URL 库的明文数据，不包含旧库、Outbox 或缓存。每条记录最多 64 KiB，备份总量不设 16 MiB 或 100000 条操作上限。导入只创建新目录，在事务提交前校验结束记录、条数和 SHA-256。导入失败可能留下空目录。提交结果未知时须重开核查。导出失败可能留下不完整输出，宿主只可发布成功完成的备份。SHA-256 用于检查完整性，不提供身份认证。新库的页容量测试通过 SQLite 限制触发写入失败。真实系统崩溃和断电按已有平台证据记录，未执行项保持未执行。
+
+### S2 本地回执与退出规则
+
+- 新 URL 库永久保留每次已提交操作的回执，不自动裁剪。相同 UUID、范围、URL、操作内容和期望版本的重试返回原回执。不同内容或版本冲突须拒绝。写入容量不足时显示错误，不将操作标为已保存。实际增长受磁盘容量限制。
+- 回执查询由本地宿主发起。宿主使用原操作及其完整范围核对结果，范围切换后不得将旧结果写入新范围。范围标签用于隔离数据，不提供账户身份认证。生产账户鉴权和用户明确销毁数据按正式产品边界另行处理。
+- 流式备份和新目录恢复不限制总字节数或操作条数。单条记录最多 64 KiB。测试覆盖超过 16 MiB、超过 100000 条回执、导出期间并发提交、导入失败回滚和重开后原命令重放。备份包含明文 URL 和范围信息，须由宿主控制访问。旧库和配对 Outbox 继续使用各自的配对恢复与清理规则。
+- 用户正常退出时，桌面等待在途写入结果，交互等待期限为 2 秒。结果未知时提示用户处理。超时后允许取消退出或明确接受未确认操作可能丢失。系统会话结束时立即返回退出，不等待写入完成。只有已提交的事务可在重开后核查。系统会话结束前未提交的操作可能丢失。
+- 正常退出的窗口操作、在途写入退出测试和系统会话结束模拟分别记录。系统会话结束模拟仅证明应用处理该退出原因的行为。实际系统注销、强制结束和断电仍需独立平台证据。
