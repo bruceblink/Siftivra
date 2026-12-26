@@ -119,6 +119,48 @@ class NativeSamplesTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "contiguous"):
             loopback_events({}, events)
 
+    def test_paired_loopback_ranges_must_match_the_attempt_client(self):
+        pairs = self.pairs((1, 0, 0))
+        events = [{"sequence": index, "method": "GET", "route": "/api/v1/node", "status": 200,
+                   "response_bytes": 50, "body_complete": True, "client": client}
+                  for index, client in enumerate(APPS, 1)]
+        log = self.artifact("loopback", "\n".join(map(json.dumps, events)).encode())
+        for index, app in enumerate(APPS, 1):
+            pairs[0]["attempts"][app]["raw"][3] = {**log, "first_sequence": index, "last_sequence": index}
+        self.assertTrue(build_report(self.session, pairs, self.base)["scenarios"]["cold"]["metrics"])
+
+        swapped = copy.deepcopy(pairs)
+        for index, app in enumerate(reversed(APPS), 1):
+            swapped[0]["attempts"][app]["raw"][3].update(first_sequence=index, last_sequence=index)
+        with self.assertRaisesRegex(ValueError, "client"):
+            build_report(self.session, swapped, self.base)
+
+        for invalid in ("unknown", None, "missing"):
+            changed = copy.deepcopy(events)
+            if invalid == "missing":
+                del changed[1]["client"]
+            else:
+                changed[1]["client"] = invalid
+            raw = "\n".join(map(json.dumps, changed)).encode()
+            with self.subTest(client=invalid), self.assertRaisesRegex(ValueError, "client"):
+                loopback_events({"first_sequence": 1, "last_sequence": 2}, raw)
+        raw = "\n".join(map(json.dumps, events)).encode()
+        with self.assertRaisesRegex(ValueError, "client"):
+            loopback_events({"first_sequence": 1, "last_sequence": 2}, raw)
+
+    def test_attempt_cannot_mix_tagged_and_legacy_loopback_metrics(self):
+        pairs = self.pairs((1, 0, 0))
+        attempt = pairs[0]["attempts"]["latestnews"]
+        event = {"sequence": 999, "method": "GET", "route": "/api/v1/node", "status": 200,
+                 "response_bytes": 50, "body_complete": True, "client": "latestnews"}
+        attempt["raw"][3] = self.artifact("loopback", json.dumps(event).encode())
+        del event["client"]
+        event["sequence"] = 1000
+        attempt["raw"].append(self.artifact("loopback", json.dumps(event).encode()))
+        attempt["metrics"]["loopback_response_bytes"]["raw"] = [4]
+        with self.assertRaisesRegex(ValueError, "client"):
+            build_report(self.session, pairs, self.base)
+
     def test_http_failure_is_visible_even_if_attempt_was_marked_ok(self):
         pairs = self.pairs((1, 0, 0))
         attempt = pairs[0]["attempts"]["latestnews"]

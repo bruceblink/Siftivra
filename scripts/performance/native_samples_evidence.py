@@ -111,6 +111,12 @@ def loopback_events(entry, data):
         require(type(first) is int and type(last) is int and 0 < first <= last, "invalid sequence bounds")
         events = [event for event in events if first <= event["sequence"] <= last]
         require(len(events) == last - first + 1, "loopback sequence range has gaps")
+    # Old logs have no client field. A selected range must be wholly legacy
+    # or belong to exactly one known client, even when the log contains both.
+    clients = [event["client"] for event in events if "client" in event]
+    require(not clients or (len(clients) == len(events) and
+            all(client in ("latestnews", "siftivra") for client in clients) and len(set(clients)) == 1),
+            "invalid or mixed loopback client tags")
     return events
 
 

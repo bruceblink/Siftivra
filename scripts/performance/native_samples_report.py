@@ -94,21 +94,25 @@ def validate_attempt(attempt, app, session, scenario, base):
     return artifacts
 
 
-def check_loopback_overlap(artifacts, metrics, used):
+def check_loopback_overlap(app, artifacts, metrics, used):
     # A log range may serve both byte and count metrics in the same attempt.
     from native_samples_evidence import loopback_events
 
     indexes = {i for name, metric in metrics.items() if METRICS[name] == "loopback" for i in metric["raw"]}
     current = set()
+    tag_presence = set()
     errors = incomplete = 0
     for index in indexes:
         entry, data = artifacts[index]
         for event in loopback_events(entry, data):
+            tag_presence.add("client" in event)
+            require(event.get("client", app) == app, f"loopback client differs from {app} attempt")
             key = (entry["sha256"], event["sequence"])
             require(key not in current, "duplicate loopback event in attempt")
             current.add(key)
             errors += not 200 <= event["status"] < 300
             incomplete += not event["body_complete"]
+    require(len(tag_presence) <= 1, "mixed tagged and untagged loopback client evidence")
     require(current.isdisjoint(used), "loopback events reused across attempts")
     used.update(current)
     return errors, incomplete
@@ -174,7 +178,7 @@ def build_report(session, pairs, base):
         for app in order:
             attempt = pair["attempts"][app]
             artifacts = validate_attempt(attempt, app, session, scenario, base)
-            errors, incomplete = check_loopback_overlap(artifacts, attempt["metrics"], used_events)
+            errors, incomplete = check_loopback_overlap(app, artifacts, attempt["metrics"], used_events)
             http_errors[pair["scenario"]][app] += errors
             incomplete_bodies[pair["scenario"]][app] += incomplete
         groups[pair["scenario"]].append(pair)

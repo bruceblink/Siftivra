@@ -22,6 +22,7 @@ NODE = "/api/v1/node"
 SOURCES = "/api/v1/sources"
 BATCH = "/api/v1/sources/batch"
 MAX_BODY = 64 * 1024
+LATESTNEWS_PREFIX = "ext.siftivra-s3."
 
 
 def milliseconds(value):
@@ -115,17 +116,26 @@ class Snapshot:
 
 
 class FeedServer(HTTPServer):
-    def __init__(self, port, snapshot, log):
+    def __init__(self, port, snapshot, log, paired=False):
         self.snapshot, self.log, self.sequence = snapshot, log, 0
+        self.paired = paired
+        self.latestnews_ids = {}
+        if paired:
+            expected = {f"source-{index:02d}" for index in range(1, 31)}
+            if set(snapshot.sources) != expected:
+                raise ValueError("paired mode requires source-01 through source-30")
+            self.latestnews_ids = {LATESTNEWS_PREFIX + source_id: source_id for source_id in snapshot.sources}
         super().__init__(("127.0.0.1", port), FeedHandler)
         self.timeout = 0.25
 
-    def record(self, method, route, status, size, result, body_complete):
+    def record(self, method, route, status, size, result, body_complete, client=None):
         self.sequence += 1
         data = result.get("data") if isinstance(result, dict) else None
         event = {"sequence": self.sequence, "method": method, "route": route,
                  "status": status, "response_bytes": size if body_complete else None,
                  "body_complete": body_complete}
+        if self.paired:
+            event["client"] = client
         if isinstance(data, list):
             event.update(sources=len(data), items=sum(len(s["items"]) for s in data))
         elif isinstance(data, dict) and "sources" in data:
@@ -161,7 +171,19 @@ class FeedHandler(BaseHTTPRequestHandler):
             body_complete = self.wfile.write(body) == len(body)
         except (BrokenPipeError, ConnectionResetError, TimeoutError):
             pass
-        self.server.record(self.command, route, status, len(body), result, body_complete)
+        self.server.record(self.command, route, status, len(body), result, body_complete, self.client_name())
+
+    def client_name(self):
+        # In paired mode the two loopback hostnames select the wire identity.
+        # Unknown hosts are never copied into the evidence log.
+        if not self.server.paired:
+            return None
+        host = self.headers.get("Host", "")
+        if host == f"127.0.0.1:{self.server.server_port}":
+            return "siftivra"
+        if host == f"localhost:{self.server.server_port}":
+            return "latestnews"
+        return "unknown"
 
     @staticmethod
     def allowed_origin(origin):
@@ -191,7 +213,15 @@ class FeedHandler(BaseHTTPRequestHandler):
         if path.path == NODE and not path.query:
             return self.send_result(200, NODE, self.server.snapshot.node())
         if path.path == SOURCES and not path.query:
-            return self.send_result(200, SOURCES, self.server.snapshot.catalog())
+            catalog = self.server.snapshot.catalog()
+            if self.client_name() == "latestnews":
+                for source in catalog["data"]["sources"]:
+                    source.update(id=LATESTNEWS_PREFIX + source["id"], color="primary", interval=120000)
+            return self.send_result(200, SOURCES, catalog)
+        # Paired mode only supports the shared node, catalog and batch routes
+        # for the reference client. Do not return native IDs on its other routes.
+        if self.client_name() == "latestnews":
+            return self.send_result(404, "unknown", {"error": "unknown route"})
         parts = path.path.split("/")
         if len(parts) == 6 and parts[:4] == ["", "api", "v1", "sources"] and parts[5] == "items":
             source_id = unquote(parts[4])
@@ -229,7 +259,27 @@ class FeedHandler(BaseHTTPRequestHandler):
             raw = self.rfile.read(length)
             if len(raw) != length:
                 raise ValueError("incomplete body")
-            result = self.server.snapshot.batch(json.loads(raw))
+            request = json.loads(raw)
+            if self.server.paired:
+                if not isinstance(request, dict):
+                    raise ValueError("invalid batch request")
+                if any(request.get(key) is None for key in ("limit", "since", "latest") if key in request):
+                    raise ValueError("invalid selector value")
+                if "since" in request and milliseconds(request["since"]) <= 0:
+                    raise ValueError("invalid since")
+            if self.client_name() == "latestnews":
+                if not isinstance(request.get("sources"), list):
+                    raise ValueError("invalid source selection")
+                aliases = request["sources"]
+                if any(not isinstance(alias, str) or alias not in self.server.latestnews_ids for alias in aliases):
+                    raise ValueError("invalid source alias")
+                source_ids = [self.server.latestnews_ids[alias] for alias in aliases]
+                result = self.server.snapshot.batch({**request, "sources": source_ids})
+                for source in result["data"]:
+                    source["id"] = LATESTNEWS_PREFIX + source["id"]
+                result["meta"]["filters"]["sourceIds"] = aliases
+            else:
+                result = self.server.snapshot.batch(request)
             self.send_result(200, BATCH, result)
         except (KeyError, ValueError, TypeError, OverflowError, TimeoutError):
             self.send_result(400, BATCH, {"error": "invalid batch request"})
@@ -241,6 +291,8 @@ def main():
     parser.add_argument("--ready-file", required=True, type=Path)
     parser.add_argument("--log-file", required=True, type=Path)
     parser.add_argument("--port", type=int, default=0)
+    parser.add_argument("--paired", action="store_true",
+                        help="serve LatestNews and Siftivra wire identities on separate loopback hostnames")
     args = parser.parse_args()
     if not 0 <= args.port <= 65535:
         parser.error("port must be between 0 and 65535")
@@ -248,10 +300,12 @@ def main():
     stop = threading.Event()
     signal.signal(signal.SIGINT, lambda *_: stop.set())
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
-    with args.log_file.open("x", encoding="utf-8") as log, FeedServer(args.port, snapshot, log) as server:
+    with args.log_file.open("x", encoding="utf-8") as log, FeedServer(args.port, snapshot, log, args.paired) as server:
         ready = {"base_url": f"http://127.0.0.1:{server.server_port}", "pid": os.getpid(),
                  "fixture_sha256": snapshot.sha256, "sources": 30, "items": 120,
                  "generated_at_ms": snapshot.generated_at}
+        if args.paired:
+            ready.update(siftivra_url=ready["base_url"], latestnews_url=f"http://localhost:{server.server_port}")
         with args.ready_file.open("x", encoding="utf-8") as output:
             json.dump(ready, output, sort_keys=True)
             output.write("\n")
