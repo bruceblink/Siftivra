@@ -7,9 +7,8 @@ use crate::design_system::ThemeTokens;
 use crate::state::{FEED_ROW_HEIGHT, State};
 use crate::ui_kit::{ControlSemantics, button, focus_ring};
 
-const ROW_METADATA_STYLE: TextStyle = TextStyle::new(12.0, 400.0);
-const ROW_TITLE_STYLE: TextStyle = TextStyle::new(16.0, 600.0);
-const ROW_SUBTITLE_STYLE: TextStyle = TextStyle::new(11.5, 400.0);
+const ROW_METADATA_STYLE: TextStyle = TextStyle::new(12.5, 400.0);
+const ROW_TITLE_STYLE: TextStyle = TextStyle::new(18.0, 600.0);
 
 #[derive(Clone, Copy)]
 struct ReadingActionContext {
@@ -32,30 +31,6 @@ fn source_names(item: &FeedItem) -> String {
         .map(String::as_str)
         .collect::<Vec<_>>()
         .join(", ")
-}
-
-fn row_subtitle(item: &FeedItem) -> &'static str {
-    if item
-        .source_ids
-        .iter()
-        .any(|source| source.contains("hackernews"))
-    {
-        "Distributed systems"
-    } else if item
-        .source_ids
-        .iter()
-        .any(|source| source.contains("rust-blog"))
-    {
-        "Language and tooling"
-    } else if item
-        .source_ids
-        .iter()
-        .any(|source| source.contains("github"))
-    {
-        "Release and source updates"
-    } else {
-        "Engineering and reliability"
-    }
 }
 
 /// Keep the row's accessible name tied to the same stable metadata rendered in
@@ -135,6 +110,7 @@ pub(crate) fn feed_item_row(
         .h(FEED_ROW_HEIGHT as f32)
         .gap(0.0)
         .radius(0.0)
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.separator)
         .fill(if selected { theme.selected } else { theme.bg })
         // Selecting a row is local. Opening an external URL remains explicit in
         // the detail rail or keyboard Enter path, so reading actions cannot
@@ -177,10 +153,9 @@ pub(crate) fn feed_item_row(
         ));
     }
     let content = content
-        .gap(2.0)
-        .px(10.0)
-        .py(6.0)
-        .child(metadata_row)
+        .gap(3.0)
+        .px(16.0)
+        .py(8.0)
         .child(
             text(item.title.clone())
                 .font(ROW_TITLE_STYLE)
@@ -188,24 +163,16 @@ pub(crate) fn feed_item_row(
                 .wrap_anywhere()
                 .max_lines(2),
         )
+        .child(metadata_row);
+    // Reserve the selection rail in every row so the text never shifts when selected.
+    let item_row = item_row
         .child(
-            text(row_subtitle(item))
-                .font(ROW_SUBTITLE_STYLE)
-                .color(theme.text_secondary)
-                .wrap_anywhere(),
-        );
-    let item_row = if selected {
-        item_row
-            .child(el().w(3.0).h_full().fill(theme.focus))
-            .child(content)
-    } else {
-        item_row.child(content)
-    };
-    col()
-        .w_full()
-        .h(FEED_ROW_HEIGHT as f32)
-        .child(item_row)
-        .child(el().w_full().h(1.0).fill(theme.separator))
+            el().w(3.0)
+                .h_full()
+                .fill(if selected { theme.focus } else { theme.bg }),
+        )
+        .child(content);
+    col().w_full().h(FEED_ROW_HEIGHT as f32).child(item_row)
 }
 
 #[cfg(test)]

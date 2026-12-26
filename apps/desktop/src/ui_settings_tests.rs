@@ -10,6 +10,81 @@ fn has_key(runtime: &Runtime<State>, key: &str) -> bool {
         .any(|element| element.key.as_deref() == Some(key))
 }
 
+fn has_text(runtime: &Runtime<State>, text: &str) -> bool {
+    runtime
+        .elements()
+        .iter()
+        .any(|element| element.text.as_deref() == Some(text))
+}
+
+fn bounds(runtime: &Runtime<State>, key: &str) -> [f32; 4] {
+    runtime
+        .elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some(key))
+        .unwrap_or_else(|| panic!("missing {key}"))
+        .rect
+}
+
+#[test]
+fn utility_headings_and_sections_share_a_padded_content_edge() {
+    for size in [(960.0, 640.0), (1280.0, 800.0), (1920.0, 1080.0)] {
+        let mut runtime = Runtime::new(State::default(), view, size, Env::new(true, 1.0));
+        runtime.frame(0.0);
+        for (entry, section, back) in [
+            ("settings-open", "appearance-section", "settings-back"),
+            ("account-open", "account-profile-section", "account-back"),
+        ] {
+            runtime.click(entry);
+            runtime.frame(0.0);
+            let header = bounds(&runtime, "utility-panel-header");
+            let title = bounds(&runtime, "utility-panel-title");
+            let grid = bounds(&runtime, "utility-content-grid");
+            let section = bounds(&runtime, section);
+            let back = bounds(&runtime, back);
+            assert!(title[0] >= header[0] + 19.0, "{size:?}");
+            assert!((title[0] - grid[0]).abs() < 1.0, "{size:?}");
+            assert!((title[0] - section[0]).abs() < 1.0, "{size:?}");
+            assert!(
+                (back[0] + back[2] - grid[0] - grid[2]).abs() < 1.0,
+                "{size:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn utility_panels_show_separate_headings_and_status_text() {
+    let mut runtime = Runtime::new(State::default(), view, (1280.0, 800.0), Env::new(true, 1.0));
+    runtime.frame(0.0);
+    runtime.click("settings-open");
+    runtime.frame(0.0);
+    for title in [
+        "Settings",
+        "Appearance",
+        "Workspace theme",
+        "Service",
+        "LatestNews",
+    ] {
+        assert!(has_text(&runtime, title), "missing {title}");
+    }
+
+    runtime.click("account-open");
+    runtime.frame(0.0);
+    for text in [
+        "Account",
+        "Local profile",
+        "Signed out",
+        "Account service is not configured.",
+        "Account services",
+        "Sync",
+        "Billing",
+        "Unavailable",
+    ] {
+        assert!(has_text(&runtime, text), "missing {text}");
+    }
+}
+
 #[test]
 fn utility_panels_preserve_workspace_and_expose_only_their_controls() {
     let mut state = State::default();

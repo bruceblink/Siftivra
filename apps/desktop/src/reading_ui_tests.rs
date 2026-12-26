@@ -1,5 +1,8 @@
-use super::{article_row_label, reading_status_label, row_subtitle, source_names};
+use super::{article_row_label, feed_item_row, reading_status_label, source_names};
+use crate::design_system::{Appearance, ThemeTokens};
 use crate::feed::safe_external_url;
+use crate::state::{FEED_ROW_HEIGHT, State};
+use rune::{Cx, Env, Runtime};
 use siftivra_core::feed::FeedItem;
 use siftivra_core::reading::ReadingStatus;
 
@@ -86,13 +89,114 @@ fn long_title_source_and_url_remain_complete_at_the_ui_boundary() {
 }
 
 #[test]
-fn row_subtitle_follows_source_family_for_reference_hierarchy() {
-    let mut item = article("article-subtitle");
-    assert_eq!(row_subtitle(&item), "Engineering and reliability");
-    item.source_ids.clear();
-    item.source_ids.insert("hackernews".to_owned());
-    assert_eq!(row_subtitle(&item), "Distributed systems");
-    item.source_ids.clear();
-    item.source_ids.insert("rust-blog".to_owned());
-    assert_eq!(row_subtitle(&item), "Language and tooling");
+fn rendered_row_distinguishes_title_from_real_metadata_in_both_themes() {
+    fn view(state: &State, _: &mut Cx<State>) -> rune::El {
+        feed_item_row(
+            &state.feed_items[0],
+            state.selected_item.as_deref(),
+            state,
+            ThemeTokens::for_mode(state.appearance),
+        )
+    }
+
+    for appearance in [Appearance::Light, Appearance::Dark] {
+        for selected in [false, true] {
+            let item = article("article-hierarchy");
+            let state = State {
+                appearance,
+                selected_item: selected.then(|| item.id.clone()),
+                feed_items: vec![item],
+                ..State::default()
+            };
+            let mut runtime = Runtime::new(state, view, (420.0, 180.0), Env::new(true, 1.0));
+            runtime.frame(0.0);
+            let elements = runtime.elements();
+            let title = elements
+                .iter()
+                .find(|element| element.text.as_deref() == Some("Designing resilient systems"))
+                .expect("article title is rendered");
+            let metadata = elements
+                .iter()
+                .find(|element| {
+                    element.text.as_deref() == Some("engineering · 2026-12-23T10:00:00Z · Unread")
+                })
+                .expect("source, time and status are rendered");
+            let theme = ThemeTokens::for_mode(appearance);
+            assert!(title.rect[1] < metadata.rect[1]);
+            assert!(
+                title.text_style.as_ref().unwrap().size
+                    > metadata.text_style.as_ref().unwrap().size
+            );
+            assert!(
+                title.text_style.as_ref().unwrap().weight
+                    > metadata.text_style.as_ref().unwrap().weight
+            );
+            assert_eq!(title.text_color, Some(theme.text));
+            assert_eq!(metadata.text_color, Some(theme.text_secondary));
+            let row = elements
+                .iter()
+                .find(|element| element.key.as_deref() == Some("item-article-hierarchy"))
+                .expect("article row is rendered");
+            assert!((row.rect[3] - FEED_ROW_HEIGHT as f32).abs() < 1.0);
+            assert_eq!(row.border_color, Some(theme.separator));
+            assert!((title.rect[0] - row.rect[0] - 19.0).abs() < 1.0);
+            assert!(
+                !elements.iter().any(|element| {
+                    element.text.as_deref() == Some("Engineering and reliability")
+                })
+            );
+            assert_eq!(
+                elements.iter().any(|element| element.key.as_deref() == Some("reading-save-article-hierarchy")),
+                selected
+            );
+        }
+    }
+}
+
+#[test]
+fn long_titles_do_not_cover_metadata_or_save_at_narrow_widths() {
+    fn view(state: &State, _: &mut Cx<State>) -> rune::El {
+        feed_item_row(
+            &state.feed_items[0],
+            state.selected_item.as_deref(),
+            state,
+            ThemeTokens::for_mode(state.appearance),
+        )
+    }
+
+    for width in [180.0, 260.0, 420.0] {
+        let mut item = article("long-title");
+        item.title = "A long multilingual title 系统设计 🚀 ".repeat(12);
+        let title = item.title.clone();
+        let state = State {
+            selected_item: Some(item.id.clone()),
+            feed_items: vec![item],
+            ..State::default()
+        };
+        let mut runtime = Runtime::new(state, view, (width, 180.0), Env::new(true, 1.0));
+        runtime.frame(0.0);
+        let elements = runtime.elements();
+        let title = elements
+            .iter()
+            .find(|element| element.text.as_deref() == Some(title.as_str()))
+            .expect("title is present");
+        let metadata = elements
+            .iter()
+            .find(|element| {
+                element.text.as_deref() == Some("engineering · 2026-12-23T10:00:00Z · Unread")
+            })
+            .expect("metadata is present");
+        let save = elements
+            .iter()
+            .find(|element| element.key.as_deref() == Some("reading-save-long-title"))
+            .expect("save control is present");
+        let row = elements
+            .iter()
+            .find(|element| element.key.as_deref() == Some("item-long-title"))
+            .expect("row is present");
+        assert!(title.truncate);
+        assert!(title.rect[1] + title.rect[3] <= metadata.rect[1] + 1.0);
+        assert!(metadata.rect[0] + metadata.rect[2] <= save.rect[0] + 1.0);
+        assert!(save.rect[1] + save.rect[3] <= row.rect[1] + row.rect[3] + 1.0);
+    }
 }
