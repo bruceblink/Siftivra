@@ -39,6 +39,52 @@ PYTHONDONTWRITEBYTECODE=1 python3 apps/desktop/tests/visual/test_ui_token_audit.
 
 脚本在 1920×1080 和 960×640 检查 Discover 离屏渲染。两种尺寸均找到 Feed、Hacker News 来源行、目录和返回入口，渲染警告列表为空。命令行渲染进程退出时记录过 `worker owner dropped before join`，960×640 运行随后记录任务已回收。离屏结果仅证明渲染，完整任务回收仍待验证。
 
+## VNext 本地视图与依赖验证
+
+提交 `70977e13e514d93e11b8dc33df2187a5c435a94a` 的树为 `908a5e34e5e72c25bfa6a7dfd54ea9da97cd7fbe`。本地搜索检查文章的全部来源观测。刷新后保留仍存在的选择，文章消失时清除选择。原滚动锚点消失时，选择原列表中最近的保留行。切换节点时清除旧位置。有效空结果清空列表，失败保留同范围快照。取消同范围请求时保留已有诊断。格式、严格 Clippy、构建、根工作区测试 498 项和桌面全目标编译检查通过。窗口与完整生命周期仍需原生验收。
+
+在临时导出的 Siftivra `fdbd48a` 中，使用 Rune 和 Rune Kit Core `080b6271e3f0d3e15b2d7c0a718265217a6a8084`、Rune Components 和契约 `bc7a5291bcbfc8a2a7564adae6aaf68c41b417f2`。Rust 1.100.1、macOS ARM64 下，桌面编译检查、构建和默认并行测试通过，498/498。现有桌面尚未使用 Rune Components，编译报告该依赖未使用。临时锁文件 SHA-256 为 `5f240616c906c2fed800abbc30940d7027420c4145d400ba2d18d6ea07d52095`。
+
+RoamSend `7113595` 的 R0 实验使用相同依赖。Rust 1.99.1、macOS ARM64 下，全目标编译检查、构建和 6 项测试通过。R0 锁文件 SHA-256 为 `90b0d16297062e4c9cd5b7f2eed410d13f7ce7cb793d3a43b7365045c9900bd8`。复跑使用以下命令，Siftivra 在临时导出目录使用重新生成的锁文件。
+
+```sh
+cargo check --manifest-path apps/desktop/Cargo.toml --locked --offline
+cargo build --manifest-path apps/desktop/Cargo.toml --locked --offline
+cargo test --manifest-path apps/desktop/Cargo.toml --locked --offline
+# 在 RoamSend experiments/rune-r0 目录执行
+cargo check --locked --offline --all-targets
+cargo build --locked --offline
+cargo test --locked --offline
+```
+
+Rune Components 远端 `ad737fc9be82bda3a14175081ef9da32b34e2dd4` 的策略仍将 0.1.0 标为未发布，`production_integration=false`。以上验证说明候选依赖可以共同编译。正式接入须核验发布策略和两个产品的实际锁文件，并验证组件使用及原生窗口。
+
+## 来源批量响应对照
+
+提交 `11f4834dc48bc8dc5080e91a886e29b431ee42e1` 的树为 `08c61ad67c7bb83ac4bb3fbc0a50b8a2da0501e5`。格式、严格 Clippy、构建和根工作区 500 项测试通过。Rust contract 与 API 分别通过 20/20 个合成向量。样本 SHA-256 为 `ea4a532fdc7ca8661e27cb31b7bf8c17ebb944fbc104ad3969097bd86acbe85f`。
+
+使用 Node 24.22.2 对照 LatestNews `de296df70c427be159539793e03f533a9208a96a` 的响应验证函数。脚本核对 `tsx` 4.23.15 和 `zod` 4.6.7 与该版本锁文件一致。20 个向量中 19 个结果相同。遇到未知错误码时，Rust 保留该码供后续读取，LatestNews 的 TypeScript 验证拒绝该响应。此差异已在样本中记录。
+
+```sh
+node scripts/check_source_batch_parity.mjs /Users/bruceblink/Project/LatestNews
+```
+
+本次对照覆盖验证函数中的选择条件回显。服务端选择条件展开和完整 LP-T01 仍待验证。
+
+## 来源失败诊断
+
+提交 `6367a8ee1f786b38715cf08fece5e08e9e7f6276` 的树为 `0bca2a8a65e9bb6f6c96d5203f080b7246b75c1d`。在 macOS 27.2.1 ARM64、Rust 1.100.1 下，格式、严格 Clippy、构建、根工作区 504/504 项测试和桌面全目标编译检查通过。VNext API 测试 13/13 通过。
+
+通过验证的同范围失败响应提供安全的请求来源 ID、类型化原因和遗漏标记。HTTP 错误仅保留状态码。未知错误码使用通用来源原因，诊断不保留响应中的任意文本或不安全的来源 ID。迟到的响应不能修改诊断。无效的响应只产生通用失败状态，不能提供来源诊断。陈旧和部分响应保留同范围已接受的数据，取消同范围请求时保留上次诊断。诊断目前可供软件层读取，Rune 界面接入仍待验证。
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+cargo build --workspace --locked --offline
+cargo test --workspace --locked --offline
+cargo check --manifest-path apps/desktop/Cargo.toml --all-targets --locked --offline
+```
+
 ## 后续验收
 
 V1 整体仍待验收。VNext Rune Feed 与详情、关闭窗口取消、无阻塞界面输入输出、完整 LP-T01/02 矩阵及低频显式只读联调尚未完成。Siftivra 的 Rune 固定版本为 `32ca207`。RoamSend 实验使用 Rune `080b627` 和 Rune Components `bc7a529`。Rune Components 的 `0.1.0` 尚未发布。进入 VNext Rune 接入前需统一两个产品的依赖版本，并验证各自构建。其他平台原生验收仍待完成。
