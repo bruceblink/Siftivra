@@ -33,9 +33,52 @@ pub struct VisibleAnchor {
 pub struct FeedView<'a> {
     app: &'a FeedApplication,
     catalog: Option<&'a FeedCatalog>,
+    filters: FeedFilters,
+}
+
+/// The same normalized display criteria are used for rows and new-item notices.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(super) struct FeedFilters {
     search: String,
     column: Option<FeedColumn>,
     source_type: Option<FeedSourceType>,
+}
+
+impl FeedFilters {
+    pub(super) fn new(
+        search: &str,
+        column: Option<&FeedColumn>,
+        source_type: Option<FeedSourceType>,
+    ) -> Self {
+        Self {
+            search: search.trim().to_lowercase(),
+            column: column.cloned(),
+            source_type,
+        }
+    }
+
+    pub(super) fn matches(&self, article: &FeedArticle, catalog: Option<&FeedCatalog>) -> bool {
+        let search_matches = self.search.is_empty()
+            || article.observations.iter().any(|observation| {
+                observation.title.to_lowercase().contains(&self.search)
+                    || observation.source_id.to_lowercase().contains(&self.search)
+            });
+        if !search_matches {
+            return false;
+        }
+        if self.column.is_none() && self.source_type.is_none() {
+            return true;
+        }
+        let classification = article
+            .observations
+            .first()
+            .and_then(|representative| catalog?.sources.get(&representative.source_id));
+        let column = classification.map_or(&FeedColumn::Unknown, |source| &source.column);
+        let source_type =
+            classification.map_or(FeedSourceType::Unknown, |source| source.source_type);
+        self.column.as_ref().is_none_or(|filter| filter == column)
+            && self.source_type.is_none_or(|filter| filter == source_type)
+    }
 }
 
 impl FeedApplication {
@@ -55,9 +98,7 @@ impl FeedApplication {
         FeedView {
             app: self,
             catalog: self.displayed_catalog(),
-            search: search.trim().to_lowercase(),
-            column: column.cloned(),
-            source_type,
+            filters: FeedFilters::new(search, column, source_type),
         }
     }
 
@@ -107,6 +148,11 @@ impl FeedApplication {
 }
 
 impl FeedView<'_> {
+    /// Pending articles for this view's registered display filters.
+    pub fn new_items(&self) -> super::FeedNewItems {
+        self.app.new_items.for_view(&self.filters)
+    }
+
     /// Updates for the accepted query snapshot, including sources with no
     /// articles. Local display filters do not change this map.
     pub fn source_updates(&self) -> Option<&BTreeMap<String, FeedSourceUpdate>> {
@@ -158,26 +204,7 @@ impl FeedView<'_> {
     }
 
     fn matches(&self, article: &FeedArticle) -> bool {
-        let search_matches = self.search.is_empty()
-            || article.observations.iter().any(|observation| {
-                observation.title.to_lowercase().contains(&self.search)
-                    || observation.source_id.to_lowercase().contains(&self.search)
-            });
-        if !search_matches {
-            return false;
-        }
-        if self.column.is_none() && self.source_type.is_none() {
-            return true;
-        }
-        let classification = article
-            .observations
-            .first()
-            .and_then(|representative| self.catalog?.sources.get(&representative.source_id));
-        let column = classification.map_or(&FeedColumn::Unknown, |source| &source.column);
-        let source_type =
-            classification.map_or(FeedSourceType::Unknown, |source| source.source_type);
-        self.column.as_ref().is_none_or(|filter| filter == column)
-            && self.source_type.is_none_or(|filter| filter == source_type)
+        self.filters.matches(article, self.catalog)
     }
 
     /// A selection outside the current search or filters cannot open a detail view.

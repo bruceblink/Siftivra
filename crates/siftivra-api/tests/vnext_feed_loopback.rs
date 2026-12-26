@@ -31,6 +31,8 @@ const BATCH: &str = "/api/v1/sources/batch";
 mod filters;
 #[path = "vnext_feed_loopback/freshness.rs"]
 mod freshness;
+#[path = "vnext_feed_loopback/new_items.rs"]
+mod new_items;
 #[path = "vnext_feed_loopback/retry.rs"]
 mod retry;
 #[path = "vnext_feed_loopback/session.rs"]
@@ -120,6 +122,9 @@ impl Server {
                     ),
                     CATALOG => (200, catalog_response(node)),
                     BATCH if worker_mode.load(Ordering::Acquire) == 3 => batch_response(3),
+                    BATCH if matches!(worker_mode.load(Ordering::Acquire), 17 | 18 | 21 | 22) => {
+                        new_items::batch_response(worker_mode.load(Ordering::Acquire))
+                    }
                     BATCH if retry_payload.is_some() => (
                         200,
                         retry::batch_response(retry_payload.as_ref().unwrap(), retry_mode == 12),

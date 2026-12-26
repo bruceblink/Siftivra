@@ -8,10 +8,12 @@ use std::sync::Arc;
 use super::{ArticleIdentity, CanonicalArticleUrl};
 
 mod catalog;
+mod new_items;
 mod read;
 mod scope;
 mod view;
 pub use catalog::{FeedCatalog, FeedColumn, FeedSourceClassification, FeedSourceType};
+pub use new_items::FeedNewItems;
 pub use read::{FeedRead, FeedSourceStatus, FeedSourceUpdate};
 pub use scope::FeedScope;
 pub use view::{FeedView, FeedViewStatus, VisibleAnchor};
@@ -173,6 +175,7 @@ pub struct FeedApplication {
     current: Option<FeedQuery>,
     snapshots: BTreeMap<FeedQuery, FeedSnapshot>,
     anchor_origin: Option<Vec<ArticleIdentity>>,
+    new_items: new_items::NewItemsTracker,
     pub selection: Option<ArticleIdentity>,
     pub anchor: Option<FeedAnchor>,
     diagnostic: Option<FeedProblem>,
@@ -214,6 +217,10 @@ impl FeedApplication {
         };
         let admitted = admit(ticket.clone())?;
         self.generation = generation;
+        let query_changed = self.current.as_ref() != Some(&query);
+        if query_changed {
+            self.new_items.clear();
+        }
         if self
             .current
             .as_ref()
@@ -222,7 +229,7 @@ impl FeedApplication {
             self.selection = None;
             self.anchor = None;
             self.anchor_origin = None;
-        } else if self.current.as_ref() != Some(&query) {
+        } else if query_changed {
             self.remember_anchor_origin();
             // A cached query becomes visible immediately, before its refresh
             // completes. Resolve the position against that displayed list now.
@@ -239,7 +246,7 @@ impl FeedApplication {
         if let Some(snapshot) = self.snapshots.get_mut(&query) {
             snapshot.last_viewed_generation = self.generation;
         }
-        if self.current.as_ref() != Some(&query) {
+        if query_changed {
             self.diagnostic = None;
         }
         self.current = Some(query);
@@ -261,6 +268,7 @@ impl FeedApplication {
         self.anchor = None;
         self.anchor_origin = None;
         self.diagnostic = None;
+        self.new_items.clear();
     }
 
     /// The latest admitted query, even if it has no successful snapshot yet.
@@ -364,6 +372,7 @@ impl FeedApplication {
                     view::restore_anchor(self.anchor, self.anchor_origin.as_deref(), &articles);
                 self.anchor_origin = None;
                 self.diagnostic = None;
+                self.new_items.record(&articles, &catalog);
                 if !self.snapshots.contains_key(&ticket.query)
                     && self.snapshots.len() >= MAX_SNAPSHOTS
                     && let Some(old) = self
@@ -387,6 +396,9 @@ impl FeedApplication {
             }
             Err(problem) => {
                 let failure = problem.failure;
+                if failure == FeedFailure::Stale {
+                    self.new_items.clear();
+                }
                 self.diagnostic = Some(problem);
                 FeedApply::Retained(failure)
             }

@@ -441,6 +441,45 @@ cargo check --manifest-path apps/desktop/Cargo.toml --all-targets --locked --off
 git diff --check
 ```
 
+## 新文章提示与定位
+
+基于 Siftivra `3bf30a1870d970881cb8fb816f820cba405b94df`。验证环境为 macOS 27.2.1 ARM64、Rust 1.100.1。本轮实现位于 Feed 领域状态和会话接口。正式窗口仍使用已批准的桌面基线，提示按钮和滚动操作接入后须另做原生验收。
+
+同一查询和本地筛选范围内，首次完整加载只记录已见文章。后续完整刷新按规范 URL 身份识别新增文章。多来源的同一文章和已见文章重新出现时不重复计数。搜索、栏目和来源类型共同决定提示数量。刷新保留当前选择和滚动锚点，用户明确确认提示后才定位到第一条可见文章，保留原选择。
+
+范围或本地筛选改变时清理提示。失败和过期结果不会生成新提示。陈旧结果和合法空结果重置比较基线。每个范围最多跟踪 10,000 个身份，超过上限后停止增加已见记录，提示显示已知数量下界或跟踪暂停。
+
+`FeedSession::set_notice_filters` 更新本地筛选范围，`FeedSession::acknowledge_new_items` 返回定位锚点。两项操作均不会启动网络请求。核心 93 项测试通过，包含 6 项新增测试。核心严格 Clippy、API 库严格 Clippy 和格式检查通过。本地 HTTP 回环 15 项、分批回环 1 项通过，含 2 项新增测试。
+
+测试覆盖规范 URL 去重、刷新时保留选择和锚点、确认后只定位锚点、文章重新出现、503 和部分失败、陈旧与空结果、本地筛选与来源范围变化，以及 10,000 个身份的跟踪上限。回环还核对服务范围隔离和读取任务回收。
+
+| 文件 | SHA-256 |
+| --- | --- |
+| `crates/siftivra-core/src/vnext/feed.rs` | `1de1a4cb56658c59737e300d9984678e8300fed1855d6b4a280e7bc2f505aa2d` |
+| `crates/siftivra-core/src/vnext/feed/new_items.rs` | `4cf968bc87c6b5e7a8733405db24bb77ffe7478ec2972e4045789704e49e35f8` |
+| `crates/siftivra-core/src/vnext/feed/view/tests/new_items.rs` | `c458ff5a40069e2e280961e936f8d2ddec7157707d2bc34ed2db370d01552693` |
+| `crates/siftivra-api/src/vnext_feed/session.rs` | `c278b7548ad7ae0c63f6193dad9147d57254ac19c554e69f572d61f5e24fdbac` |
+| `crates/siftivra-api/tests/vnext_feed_loopback.rs` | `915f3f51221576927cd86a8c461ff5845eb7643ccd239efc3e14d381974688f9` |
+| `crates/siftivra-api/tests/vnext_feed_loopback/new_items.rs` | `e23c138c259628a245ee47bd6f4b63456859112cd230b66fc8af6b00e97e33e6` |
+
+```sh
+cargo test --locked --offline -p siftivra-core
+cargo clippy --locked --offline -p siftivra-core --all-targets -- -D warnings
+cargo clippy --locked --offline -p siftivra-api --lib -- -D warnings
+cargo test --locked --offline -p siftivra-api --test vnext_feed_loopback --test vnext_feed_batched_loopback
+```
+
+工作区 570 项测试、格式、严格 Clippy、构建和桌面全目标编译检查通过。固定 LatestNews 对照在禁止网络的沙箱中运行，20/20 个向量符合上游预期。Siftivra 19/20 个结果一致，另一个按已记录的约定保留未知错误码。19 个来源选择场景中 11 个有效、8 个无效，单独运行 Rust 对照测试通过。桌面目录与 `c789316` 一致。新接口的正式窗口接入和原生交互尚待验收。
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+cargo build --workspace --locked --offline
+cargo test --workspace --locked --offline --quiet
+cargo check --manifest-path apps/desktop/Cargo.toml --all-targets --locked --offline
+git diff --check
+```
+
 ## 后续验收
 
 V1 整体仍待验收。临时探针已验证合成 Feed、详情、显式操作和受控关闭。正式产品的 Rune Feed 接入、窗口生命周期和无阻塞输入输出仍须验收。完整 LP-T01/02 矩阵及低频显式只读联调尚未完成。Siftivra 的正式 Rune 固定版本为 `32ca207`。RoamSend 实验使用 Rune `080b627` 和 Rune Components `bc7a529`。Rune Components 的 `0.1.0` 尚未发布。正式接入仍需统一产品依赖并验证各自构建。其他平台原生验收仍待完成。

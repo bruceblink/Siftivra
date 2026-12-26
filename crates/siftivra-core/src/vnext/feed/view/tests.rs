@@ -3,6 +3,7 @@ use crate::vnext::CanonicalArticleUrl;
 use crate::vnext::feed::{ArticleObservation, FeedApply, FeedQuery, FeedScope};
 
 mod filters;
+mod new_items;
 mod source_updates;
 
 fn query(namespace: &str, source: &str, since_ms: Option<u64>) -> FeedQuery {

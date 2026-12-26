@@ -237,6 +237,23 @@ impl FeedSession {
             .retain_visible_selection(search, column, source_type)
     }
 
+    /// Reset the new-article notice when the displayed filters change.
+    /// This only updates local state and never starts a request.
+    pub fn set_notice_filters(
+        &mut self,
+        search: &str,
+        column: Option<&FeedColumn>,
+        source_type: Option<FeedSourceType>,
+    ) -> bool {
+        self.feed.set_notice_filters(search, column, source_type)
+    }
+
+    /// Clear a pending notice and return the first visible row as the scroll
+    /// anchor. Selection remains unchanged.
+    pub fn acknowledge_new_items(&mut self) -> Option<FeedAnchor> {
+        self.feed.acknowledge_new_items()
+    }
+
     /// A host may only anchor a row in the currently displayed snapshot.
     pub fn set_anchor(&mut self, anchor: Option<FeedAnchor>) -> bool {
         if anchor.is_some_and(|anchor| {
