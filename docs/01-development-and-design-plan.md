@@ -133,7 +133,36 @@ S3 原生单侧记录基于 `f215614a879ee56ce2a0894bf3f4b178630210b4`，桌面�
 
 本轮 Rust workspace 测试、严格 Clippy 和格式检查通过。桌面测试 539 项通过，1 项既有测试默认跳过。视觉脚本 59 项、性能脚本 17 项通过。上述退出检查覆盖交互退出的远端读取回收与超时，阅读持久化恢复、系统会话结束、完整 S3 性能对照和其他平台仍待验证。
 
-固定 LatestNews `de296df70c427be159539793e03f533a9208a96a` 在隔离副本中完成离线 ARM64 生产优化构建，使用 Node 24.24.0 和 Electron 44.9.0。本机 pnpm 12.18.0 与固定版本 12.21.0 不同，依赖锁文件比较一致。对照输入 SHA-256 为 `7c108fa715f727ee02ad180caf988b4e7d2b93af30f0053c199e0e99370bac0f`，旧客户端仅在模拟数据中使用 `ext.siftivra-s3.*` 来源别名，保留标题、日期、URL 和数量。仅允许回环网络的沙箱内启动时，Chromium 的 SingletonSocket 绑定报 `EPERM`，渲染沙箱初始化失败，进程在窗口显示前退出。模拟服务收到 0 次请求，尚无配对计时数据。
+固定 LatestNews `de296df70c427be159539793e03f533a9208a96a` 在隔离副本中完成离线 ARM64 生产优化构建，使用 Node 24.24.0、pnpm 12.21.0 和 Electron 44.9.0。固定 pnpm 版本已通过压缩包 SHA-512 核对，使用预先比较过的本机依赖缓存。对照输入 SHA-256 为 `7c108fa715f727ee02ad180caf988b4e7d2b93af30f0053c199e0e99370bac0f`，旧客户端仅在模拟数据中使用 `ext.siftivra-s3.*` 来源别名，保留标题、日期、URL 和数量。最初的回环沙箱启动在 Chromium 的 SingletonSocket 绑定及渲染沙箱初始化时失败。将系统沙箱限制到指定端口后，Chromium 内部沙箱仍无法初始化，模拟服务收到 0 次请求。
+
+### S3 配对服务与内存采集
+
+`loopback_feed.py --paired` 为两个客户端提供同一份 30 来源、每来源 4 篇的模拟数据。`ready.json` 的 `siftivra_url` 使用 `127.0.0.1`，`latestnews_url` 使用 `localhost`。两者均连接同一回环端口。服务按主机名选择来源标识，LatestNews 使用 `ext.siftivra-s3.*`，目录还按其接口格式设置颜色与间隔。文章标题、日期、URL、顺序和数量保持一致。请求日志记录客户端和连续序号。记录只反映服务处理和写出情况，客户端是否消费需另行核对。配对报告按客户端和序号范围检查日志归属，保留失败请求。
+
+在 macOS ARM64 上，使用已确认的应用根进程 PID 采集一次进程组物理内存。采集程序读取 `ps` 的 PID 和 PPID，逐进程调用 `footprint`，并检查采集期间进程组是否变化。输出包含归一化进程头、数值、文件 SHA-256 和单调时钟起止时间。失败时保留已取得的证据和失败原因。内存是各进程 `phys_footprint` 之和，可能重复计算共享映射。运行前须核对根 PID 属于本次测试应用。
+
+```sh
+service_dir=$(mktemp -d)
+python3 scripts/performance/loopback_feed.py --paired --fixture "$sample_dir/feed-3000.json" \
+  --ready-file "$service_dir/ready.json" --log-file "$service_dir/requests.jsonl"
+```
+
+在另一终端将 `app_pid` 设为本次测试应用的根进程 PID，使用同一 `service_dir` 运行以下命令。
+
+```sh
+python3 scripts/performance/capture_native_footprint.py \
+  --pid "$app_pid" --out "$service_dir/footprint-01"
+```
+
+`capture.json` 中的原始文件路径相对于采集目录。写入配对报告时，在每个 `raw` 路径前加采集目录名，并将 `metric.raw` 改为该次尝试的 `raw` 数组索引。采集区间表示读取内存数据所用时间。首条可见、输入到呈现和帧间隔需要独立的原生证据。
+
+配对服务和报告的客户端归属检查见提交 `06d4b9d8a1f2d52eb8c552625c1f8e3e92174d6e`。进程内存采集工具见提交 `24eb23aa219bb1be2226941676cd0e2ffa13434f`。本轮性能脚本 23 项测试通过。
+
+在独立目录启用仅允许指定回环地址的 HTTP 代理，并显式配置 LatestNews 测试端点后，macOS 原生窗口显示 LatestNews 阅读洞察。仓库内的配对服务收到带 `latestnews` 标记的来源目录请求，返回 HTTP 200，共 30 个来源。其他未提供的数据接口返回预期的 HTTP 404。代理拒绝 CONNECT，Cmd+Q 后确认窗口关闭。该代理未提供系统级网络隔离证据，本次结果仅覆盖启动和目录读取。尚未加载旧客户端 Feed，尚无双端配对计时数据。
+
+本轮 macOS 27.2.1 ARM64 原生窗口检查使用源码 `7092558` 的 release 程序，SHA-256 为 `ee836bb6f03722bcab88f222078d57bc5eb5ba82541de6d7a07723074d53ee3f`。使用新的隔离阅读目录并显式启用本地阅读。选择 `source-03` 后显示 4 篇，收藏并标记 `Synthetic article 000003` 为已读。Cmd+W 关闭最后一个窗口，确认进程结束。使用同一目录重开并显式连接同一本地服务，Reading 显示同一文章及 Saved 1、Read 1。两次正常连接共记录 6 次 HTTP 200。返回 Feed 后显示 120 篇。一次单端内存采集为 `148440096` 字节，采集区间为 `70.839459` 毫秒。该数值仅对应此窗口和采集时刻，尚无双端配对计时。
+
+使用仓库内的 `--paired` 服务重新连接 Siftivra 后，原生窗口显示 120 篇。服务记录 node、目录和批次共 3 次 HTTP 200，响应写出 24914 字节，来源数为 30。日志的客户端标记为 `siftivra`。该新端点的 Reading 显示 Saved 0、Read 0，先前端点的已保存文章仍属原范围。此次单端内存为 `147620920` 字节，采集区间为 `69.654875` 毫秒。
 
 本地测试服务可使用上述样本启动。`--port` 固定端口，便于退出后重新连接。服务通过 Ctrl+C 停止。使用新的临时目录保存 ready 文件与日志，避免覆盖既有记录。
 
