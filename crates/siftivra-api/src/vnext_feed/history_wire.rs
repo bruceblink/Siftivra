@@ -24,6 +24,15 @@ pub struct HistoryArticle {
     pub item: ArticleSearchItem,
 }
 
+impl HistoryArticle {
+    /// Returns the current URL only when it still matches the local identity.
+    /// Both public fields can be changed by callers after decoding.
+    pub fn canonical_url(&self) -> Option<CanonicalArticleUrl> {
+        let url = CanonicalArticleUrl::parse(&self.item.canonical_url).ok()?;
+        (url.identity() == self.identity).then_some(url)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct HistorySearchPage {
     pub articles: Vec<HistoryArticle>,
@@ -146,9 +155,8 @@ fn decode_failure(error: DecodeError) -> HistoryFailure {
 }
 
 fn article(item: ArticleSearchItem) -> Option<HistoryArticle> {
-    let identity = CanonicalArticleUrl::parse(&item.canonical_url)
-        .ok()?
-        .identity();
+    let canonical_url = CanonicalArticleUrl::parse(&item.canonical_url).ok()?;
+    let identity = canonical_url.identity();
     Some(HistoryArticle { identity, item })
 }
 
@@ -216,4 +224,47 @@ fn event_page(
         articles,
         dropped_item_count: dropped,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn item(url: &str) -> ArticleSearchItem {
+        serde_json::from_value(json!({
+            "articleKey": "synthetic",
+            "canonicalUrl": url,
+            "title": "Synthetic",
+            "sourceIds": ["rss"],
+            "item": {"id": "raw", "title": "Synthetic", "url": url}
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn canonical_url_checks_public_fields_after_mutation() {
+        let article = article(item("https://EXAMPLE.test:443/shared")).unwrap();
+        let mut public_literal = HistoryArticle {
+            identity: article.identity,
+            item: article.item,
+        };
+        assert_eq!(
+            public_literal.canonical_url().unwrap().as_str(),
+            "https://example.test/shared"
+        );
+        public_literal.item.canonical_url = "https://example.test/other".into();
+        assert!(public_literal.canonical_url().is_none());
+        public_literal.identity = CanonicalArticleUrl::parse("https://example.test/other")
+            .unwrap()
+            .identity();
+        assert!(public_literal.canonical_url().is_some());
+        public_literal.item.canonical_url = "invalid URL".into();
+        assert!(public_literal.canonical_url().is_none());
+    }
+
+    #[test]
+    fn invalid_urls_do_not_create_history_articles() {
+        assert!(article(item("invalid URL")).is_none());
+    }
 }

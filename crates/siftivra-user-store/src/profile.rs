@@ -7,7 +7,9 @@ use std::time::Duration;
 
 use rusqlite::{Connection, ErrorCode, OpenFlags, TransactionBehavior};
 
-use crate::schema::{APPLICATION_ID, SCHEMA, SCHEMA_VERSION};
+use crate::schema::{
+    APPLICATION_ID, ARTICLE_SCHEMA, PREVIOUS_VERSION, READING_SCHEMA, SCHEMA_VERSION,
+};
 use crate::{READING_DB_FILE, ReadingStore, ReadingStoreError};
 
 impl ReadingStore {
@@ -43,7 +45,8 @@ impl ReadingStore {
         let mut connection = connect(&path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
         configure(&connection)?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        transaction.execute_batch(SCHEMA)?;
+        transaction.execute_batch(ARTICLE_SCHEMA)?;
+        transaction.execute_batch(READING_SCHEMA)?;
         transaction.pragma_update(None, "application_id", APPLICATION_ID)?;
         transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         transaction
@@ -71,6 +74,43 @@ impl ReadingStore {
         configure(&connection)?;
         Ok(Self { connection })
     }
+
+    /// Explicitly upgrades a verified independent reading profile in one
+    /// transaction. Opening a profile never upgrades it.
+    pub fn upgrade(profile_dir: impl AsRef<Path>) -> Result<(), ReadingStoreError> {
+        let mut store = Self::open(profile_dir)?;
+        let tx = store
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        match verify_markers(&tx)? {
+            SCHEMA_VERSION => return Ok(()),
+            PREVIOUS_VERSION => {}
+            _ => return Err(ReadingStoreError::WrongStore),
+        }
+        // Rename both tables so SQLite maintains their foreign-key references.
+        // Copy into the new tables before removing the originals.
+        tx.execute_batch(
+            "ALTER TABLE receipts RENAME TO previous_receipts;
+             ALTER TABLE decisions RENAME TO previous_decisions;",
+        )?;
+        tx.execute_batch(READING_SCHEMA)?;
+        tx.execute_batch(
+            "INSERT INTO decisions SELECT * FROM previous_decisions;
+             INSERT INTO receipts SELECT * FROM previous_receipts;
+             DROP TABLE previous_receipts;
+             DROP TABLE previous_decisions;",
+        )?;
+        let invalid: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_foreign_key_check)",
+            [],
+            |row| row.get(0),
+        )?;
+        if invalid {
+            return Err(ReadingStoreError::Database);
+        }
+        tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        tx.commit().map_err(|_| ReadingStoreError::CommitUnknown)
+    }
 }
 
 fn connect(path: &Path, mode: OpenFlags) -> Result<Connection, ReadingStoreError> {
@@ -87,17 +127,17 @@ fn map_open_error(error: rusqlite::Error) -> ReadingStoreError {
     }
 }
 
-fn verify_markers(connection: &Connection) -> Result<(), ReadingStoreError> {
+fn verify_markers(connection: &Connection) -> Result<i32, ReadingStoreError> {
     let application_id: i32 = connection
         .pragma_query_value(None, "application_id", |row| row.get(0))
         .map_err(map_open_error)?;
     let version: i32 = connection
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .map_err(map_open_error)?;
-    if application_id != APPLICATION_ID || version != SCHEMA_VERSION {
+    if application_id != APPLICATION_ID || !matches!(version, PREVIOUS_VERSION | SCHEMA_VERSION) {
         return Err(ReadingStoreError::WrongStore);
     }
-    Ok(())
+    Ok(version)
 }
 
 fn configure(connection: &Connection) -> Result<(), ReadingStoreError> {
@@ -127,3 +167,6 @@ fn validate_private_path(path: &Path, directory: bool) -> Result<(), ReadingStor
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

@@ -30,6 +30,16 @@ impl FeedScope {
             .all(|field| valid_field(field));
         valid.then_some(scope)
     }
+
+    /// Returns the host-provided account scope label.
+    pub fn account_scope(&self) -> &str {
+        &self.account_scope
+    }
+
+    /// Returns the host-provided profile scope label.
+    pub fn profile(&self) -> &str {
+        &self.profile
+    }
 }
 
 impl fmt::Debug for FeedScope {

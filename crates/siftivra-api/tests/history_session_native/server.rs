@@ -155,8 +155,23 @@ fn read_path(stream: &mut TcpStream) -> String {
     }
     let header = String::from_utf8(header).unwrap();
     let mut request_line = header.lines().next().unwrap().split_whitespace();
-    assert_eq!(request_line.next(), Some("GET"));
-    request_line.next().unwrap().to_owned()
+    let method = request_line.next().unwrap();
+    let path = request_line.next().unwrap().to_owned();
+    if path == "/api/v1/sources/batch" {
+        assert_eq!(method, "POST");
+    } else {
+        assert_eq!(method, "GET");
+    }
+    // Consume the bounded POST body before replying to a batch read.
+    let length = header
+        .lines()
+        .filter_map(|line| line.split_once(':'))
+        .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+        .map_or(0, |(_, value)| value.trim().parse::<usize>().unwrap());
+    assert!(length <= 16_384);
+    let mut body = vec![0; length];
+    stream.read_exact(&mut body).expect("read request body");
+    path
 }
 
 fn node_body(node: &str) -> Value {

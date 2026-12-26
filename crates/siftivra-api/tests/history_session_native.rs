@@ -18,6 +18,8 @@ use siftivra_contract::ArticleSearchMode;
 mod empty_pages;
 #[path = "history_session_native/server.rs"]
 mod server;
+#[path = "history_session_native/shared_reading.rs"]
+mod shared_reading;
 use server::{Reply, Server};
 
 const WAIT: Duration = Duration::from_secs(5);

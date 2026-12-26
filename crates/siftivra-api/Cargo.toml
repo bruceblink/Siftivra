@@ -14,3 +14,7 @@ siftivra-core = { path = "../siftivra-core" }
 ureq = { version = "3.6.0", default-features = false, features = ["rustls", "gzip"] }
 url = "2.5.7"
 
+[dev-dependencies]
+siftivra-user-store = { path = "../siftivra-user-store" }
+uuid = { version = "=1.23.3", features = ["serde"] }
+

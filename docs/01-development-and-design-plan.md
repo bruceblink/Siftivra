@@ -139,6 +139,8 @@ Siftivra 的独立阅读库已通过[软件验收](06-vnext-v0-acceptance-and-id
 
 独立阅读写入任务和 SQLite 页容量耗尽恢复的验收记录见[阅读写入任务软件验收](06-vnext-v0-acceptance-and-identity-adr.md#v2-阅读写入任务软件验收)。
 
+Feed、History 和已登记事件的阅读身份使用同一规范 URL。跨视图读写与重启恢复的验证范围见[跨视图阅读身份验收](06-vnext-v0-acceptance-and-identity-adr.md#v2-跨视图阅读身份软件验收)。桌面接入仍需先核对 Siftivra 和 RoamSend 的 Rune 与 Rune Components 固定版本，并完成构建和窗口验收。
+
 当前来源联调使用用户选定的 mock 数据。已有合成 crawler 到 Rune 的联调不代表真实来源获批。真实请求须逐端点完成权利审核并由用户显式启用，只允许获准用途的低频只读请求。默认不启动真实采集，不使用维护令牌或生产压力测试。
 
 合成 Hacker News 动态发现及其跨刷新状态已通过[模拟动态采集验收](s2-mock-crawler-discovery-acceptance-record.md)。专用测试场景从 `topstories` 选择已单独批准的文章端点，核验响应 ID 后更新 Feed。同一次场景安装中，Worker 保留已接受的 ID 列表、端点快照和已启动请求的间隔。真实来源和跨进程持久化仍待验收，完整 S2 尚未通过。

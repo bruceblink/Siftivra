@@ -785,8 +785,10 @@ dependencies = [
  "sha2",
  "siftivra-contract",
  "siftivra-core",
+ "siftivra-user-store",
  "ureq",
  "url",
+ "uuid",
 ]
 
 [[package]]

@@ -10,6 +10,7 @@ use crate::ReadingStoreError;
 
 const MAX_ENDPOINT_BYTES: usize = 2_048;
 const MAX_SCOPE_BYTES: usize = 256;
+const MAX_NODE_UTF16_UNITS: usize = 160;
 
 /// Five independently compared host supplied scope components.
 #[derive(Clone, Eq, PartialEq)]
@@ -46,18 +47,28 @@ impl ReadingScope {
             profile: profile.into(),
             namespace: namespace.into(),
         };
-        if [
-            &scope.node,
-            &scope.account,
-            &scope.profile,
-            &scope.namespace,
-        ]
-        .into_iter()
-        .any(|value| !valid_scope_field(value))
+        // Preserve previously accepted node labels as well as node IDs
+        // accepted by discovery, whose limit is measured in UTF-16 units.
+        let valid_node = valid_scope_field(&scope.node)
+            || (!scope.node.is_empty()
+                && scope.node.encode_utf16().count() <= MAX_NODE_UTF16_UNITS
+                && !scope
+                    .node
+                    .chars()
+                    .any(|ch| ch.is_control() || ch.is_whitespace()));
+        if !valid_node
+            || [&scope.account, &scope.profile, &scope.namespace]
+                .into_iter()
+                .any(|value| !valid_scope_field(value))
         {
             return Err(ReadingStoreError::InvalidScope);
         }
         Ok(scope)
+    }
+
+    /// Version 1 accepted at most 256 UTF-8 bytes for the node field.
+    pub(crate) fn requires_v2(&self) -> bool {
+        self.node.len() > MAX_SCOPE_BYTES
     }
 
     /// Length prefixes keep distinct component combinations distinct.

@@ -88,3 +88,40 @@ cargo test --locked --offline -p siftivra-user-store --lib transaction::full_tes
 桌面目录树 `600cda3e21190b87bfe23f3e42514e1e25ec909f` 与批准的基线 `c78931632f6d710d731b67bce1cc636b288240c1` 一致。桌面严格 Clippy、构建及 498 项测试通过。53 项视觉测试和语义令牌检查通过。
 
 本轮未接入桌面窗口。旧库和配对 Outbox 继续按原方式运行。回执保留和清理策略、窗口接入、完整原生验收和 S2 整体验收仍待完成。页容量测试未填满设备，未模拟系统崩溃或断电。
+
+## V2 跨视图阅读身份软件验收
+
+本轮基线为 `50ca6b3ebd108253eb4d9f8aec72b6497f147c25`。环境为 macOS 27.2.1 ARM64、Rust 1.100.1。使用本地 HTTP 测试服务、合成文章和独立临时 SQLite 目录。
+
+- Feed 已提供验证后的规范 URL。`HistoryArticle::canonical_url()` 从公开的文章数据解析 URL，并核对其身份。历史搜索和已登记事件均可调用。数据与身份不一致时返回空值。服务文章 ID 和事件游标继续用于服务请求与分页。
+- `FeedConnection::node_identity()`、`FeedConnection::scope()`、`FeedScope::account_scope()` 和 `FeedScope::profile()` 提供创建阅读范围所需的连接信息。宿主负责账户与来源范围的授权。节点自报身份不证明服务可信。
+- 独立阅读库的版本 2 扩大节点名称的存储范围，支持节点发现允许的 Unicode 名称。版本 1 的已有范围继续可用。写入超出版本 1 范围的节点前，调用方须显式调用 `ReadingStore::upgrade()`。打开库时不执行升级。
+- 本地 HTTP 测试服务的历史测试 12/12、阅读库测试 28/28 通过。历史测试包含 Feed、历史搜索和已登记事件之间的同 URL 读写、同一服务 ID 对应不同 URL、来源范围隔离、重开和原 UUID 重试。两个 Unicode 节点案例也通过。
+- 独立库版本 1 升级测试 4/4 通过。测试使用版本 1 的数据库结构，核对升级后的状态和回执、最大范围写入、升级失败回滚及拒绝其他库。版本 2 的范围编码上限为 3316 字节。
+
+测试依赖仅用于 API 的测试目标。根工作区 658 项测试通过，格式、严格 Clippy 和构建检查通过。固定来源选择测试 1/1 通过。桌面目录与批准的 `c78931632f6d710d731b67bce1cc636b288240c1` 基线一致，桌面构建、严格 Clippy 和 498 项测试通过。53 项视觉测试及语义令牌检查通过。
+
+复跑命令如下。
+
+```sh
+cargo test --locked --offline -p siftivra-api --test history_session_native
+cargo test --locked --offline -p siftivra-user-store
+cargo test --locked --offline -p siftivra-user-store --lib profile::tests
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+cargo build --workspace --locked --offline
+cargo test --workspace --locked --offline
+```
+
+源码和测试的 SHA-256 分别为
+
+| 文件 | SHA-256 |
+| --- | --- |
+| `crates/siftivra-api/tests/history_session_native/shared_reading.rs` | `246bafb28c7f64404d2c78a4ae492f1e5510989e5cdfd25a8354d6d1a8585a69` |
+| `crates/siftivra-api/src/vnext_feed/history_wire.rs` | `d2f7b2fd72944f4a089f0a3bea76c0b4f7f679849134280833c15979fe1291e8` |
+| `crates/siftivra-user-store/src/profile.rs` | `7db97754a87cb75e0fda7bc98045635e7aa380c451d9a3247d3fb893080a003f` |
+| `crates/siftivra-user-store/src/profile/tests.rs` | `e1e13d72b5a8d80adc220027c0d06468f08a579ee445f912a0bcb30db77a9031` |
+
+桌面正式接入及原生窗口验收仍待完成。测试未使用真实磁盘耗尽、系统崩溃或真实用户数据。
+
+桌面接入前需统一 Siftivra 和 RoamSend 的 Rune 与已发布 Rune Components 固定版本，并验证两端构建。当前 Siftivra 桌面固定 Rune `32ca207562f0f043d00773373f914f389ac7dc34`，RoamSend 的 Rune 研究程序固定 `080b6271e3f0d3e15b2d7c0a718265217a6a8084`。当前 Rune Components 尚无发布版本。完整 S2 和原生验收仍待完成。

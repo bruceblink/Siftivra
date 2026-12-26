@@ -68,6 +68,13 @@ impl ReadingStore {
             return Ok(ReadingOutcome::Replayed(receipt));
         }
 
+        if command.scope.requires_v2() {
+            let version: i32 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
+            if version == crate::schema::PREVIOUS_VERSION {
+                return Err(ReadingStoreError::InvalidScope);
+            }
+        }
+
         let exists = article_exists(&tx, &command.article)?;
         let mut state = read_state(&tx, &scope, &command.article, exists)?;
         if state.revision != command.expected_revision {

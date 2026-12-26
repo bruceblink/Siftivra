@@ -1,18 +1,23 @@
-//! Schema for the independent URL identity store. Existing files are never migrated.
+//! Schema for the independent URL identity store.
 
 pub(super) const APPLICATION_ID: i32 = 0x5352_5531; // SRU1
-pub(super) const SCHEMA_VERSION: i32 = 1;
+pub(super) const SCHEMA_VERSION: i32 = 2;
+pub(super) const PREVIOUS_VERSION: i32 = 1;
 
-pub(super) const SCHEMA: &str = r#"
+pub(super) const ARTICLE_SCHEMA: &str = r#"
 CREATE TABLE articles (
     identity_version INTEGER NOT NULL CHECK(identity_version = 1),
     digest BLOB NOT NULL CHECK(length(digest) = 32),
     canonical_url TEXT NOT NULL CHECK(length(CAST(canonical_url AS BLOB)) BETWEEN 1 AND 4096),
     PRIMARY KEY (identity_version, digest)
 ) STRICT, WITHOUT ROWID;
+"#;
 
+// The encoded scope contains five length prefixes, a 2048-byte endpoint,
+// a node of up to 480 UTF-8 bytes and three 256-byte labels.
+pub(super) const READING_SCHEMA: &str = r#"
 CREATE TABLE decisions (
-    scope BLOB NOT NULL CHECK(length(scope) BETWEEN 25 AND 3092),
+    scope BLOB NOT NULL CHECK(length(scope) BETWEEN 25 AND 3316),
     identity_version INTEGER NOT NULL,
     digest BLOB NOT NULL,
     revision INTEGER NOT NULL CHECK(revision > 0),

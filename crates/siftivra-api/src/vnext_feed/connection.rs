@@ -88,6 +88,17 @@ impl fmt::Debug for FeedConnection {
 }
 
 impl FeedConnection {
+    /// Returns the discovered endpoint and reported node ID. The host must
+    /// establish trust independently of these values.
+    pub fn node_identity(&self) -> &RemoteNodeIdentity {
+        &self.node
+    }
+
+    /// Returns the local scope shared by Feed and History for this connection.
+    pub fn scope(&self) -> &FeedScope {
+        &self.scope
+    }
+
     pub(super) fn endpoint(&self) -> &str {
         self.node.endpoint()
     }
