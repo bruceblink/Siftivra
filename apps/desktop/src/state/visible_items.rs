@@ -33,6 +33,27 @@ pub(crate) fn filtered_items<'a>(
 /// The same visible rows drive rendering, keyboard navigation and selection
 /// retention after a snapshot is replaced.
 pub(crate) fn filtered_items_for_state(state: &State) -> Vec<&FeedItem> {
+    if matches!(state.workspace, Workspace::ReadingList | Workspace::Hidden) {
+        return state
+            .reader_list_items()
+            .into_iter()
+            .filter(|item| {
+                let action = if state.workspace == Workspace::ReadingList {
+                    ReadingStatus::Saved
+                } else {
+                    ReadingStatus::Hidden
+                };
+                state.article_action_active(item, action)
+                    && filtered_items(
+                        std::slice::from_ref(*item),
+                        ALL_SOURCES,
+                        &state.filter_text.text,
+                    )
+                    .len()
+                        == 1
+            })
+            .collect();
+    }
     let source = if state.workspace == Workspace::Feed && state.retained_feed_source_fallback {
         ALL_SOURCES
     } else {
@@ -57,13 +78,12 @@ pub(crate) fn filtered_items_for_state(state: &State) -> Vec<&FeedItem> {
                 .is_none_or(|types| types.item_type(item) == state.feed_type_filter)
         })
         .filter(|item| {
-            let status = state.reading_status(&item.id);
+            let hidden = state.article_action_active(item, ReadingStatus::Hidden);
+            let saved = state.article_action_active(item, ReadingStatus::Saved);
             match state.workspace {
-                Workspace::Feed | Workspace::Discover | Workspace::History => {
-                    status != ReadingStatus::Hidden
-                }
-                Workspace::ReadingList => status == ReadingStatus::Saved,
-                Workspace::Hidden => status == ReadingStatus::Hidden,
+                Workspace::Feed | Workspace::Discover | Workspace::History => !hidden,
+                Workspace::ReadingList => saved,
+                Workspace::Hidden => hidden,
             }
         })
         .collect()

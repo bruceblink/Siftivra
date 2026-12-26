@@ -8,6 +8,7 @@ impl Default for State {
             gallery_action_count: 0,
             gallery_last_action: "No gallery action".to_owned(),
             appearance: Appearance::Dark,
+            panel_widths: Default::default(),
             refresh: RefreshGate::default(),
             crawler_refresh: RefreshGate::default(),
             crawler_worker: None,
@@ -70,6 +71,7 @@ impl Default for State {
             reading_scope_hydration: None,
             next_reading_scope_hydration_id: 1,
             reading_store: ReadingStore::default(),
+            reader_identity: Default::default(),
             reading_persistence: None,
             reading_persistence_error: None,
             reading_persistence_activity: None,
@@ -104,6 +106,8 @@ impl Default for State {
             history_event_dropped_rows: 0,
             history_event_reload_required: false,
             history_event_view_start: 0,
+            history_event_empty_pages: 0,
+            history_event_deadline: None,
         }
     }
 }

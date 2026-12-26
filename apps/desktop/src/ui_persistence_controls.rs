@@ -4,8 +4,27 @@ use crate::design_system::ThemeTokens;
 use crate::state::{PersistenceState, State};
 
 pub(super) fn retry_persistence_button(state: &State, theme: ThemeTokens) -> Option<El> {
-    let (key, label, action): (&str, &str, fn(&mut State) -> bool) = if state.persistence_state
-        == PersistenceState::Unavailable
+    let (key, label, action): (&str, &str, fn(&mut State) -> bool) = if state
+        .reader_list_next_available()
+    {
+        (
+            "reading-list-next",
+            "Load next page",
+            State::reader_list_next,
+        )
+    } else if state.reader_enable_available() {
+        (
+            "enable-local-reading",
+            "Enable local reading",
+            State::enable_reader_identity,
+        )
+    } else if state.reader_retry_available() {
+        (
+            "retry-url-reading",
+            "Retry local reading",
+            State::retry_reader_identity,
+        )
+    } else if state.persistence_state == PersistenceState::Unavailable
         && state.persistence_path.is_some()
     {
         (

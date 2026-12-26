@@ -7,7 +7,8 @@ use crate::ui_kit::icons;
 use super::{SIDEBAR_SMALL_STYLE, remote_action_button};
 
 fn message(state: &State) -> Option<String> {
-    let count = state.reading_pending_updates.len();
+    let count =
+        state.reading_pending_updates.len() + usize::from(state.reader_has_unconfirmed_write());
     let noun = if count == 1 { "change" } else { "changes" };
     let not_saved = if count == 1 {
         "is not saved"
@@ -18,7 +19,7 @@ fn message(state: &State) -> Option<String> {
         PendingQuitState::Idle => None,
         PendingQuitState::CancelDeferredQuit => Some("Canceling the pending quit request.".into()),
         PendingQuitState::AdmissionTimedOut { .. } => Some(
-            "Reading writes were not confirmed before the quit deadline. Cancel quit or close with unconfirmed writes.".into()
+            "Reading writes were not confirmed before the quit deadline. They may already be saved or may be lost. Cancel quit or close with unconfirmed writes.".into()
         ),
         PendingQuitState::Saving {
             quit_reissue_sent: false,
@@ -28,14 +29,15 @@ fn message(state: &State) -> Option<String> {
             quit_reissue_sent: true,
             ..
         }
-        | PendingQuitState::ReissueAfterDiscard { .. } => {
+        | PendingQuitState::ReissueAfterDiscard { .. }
+        | PendingQuitState::QuitAuthorized { .. } => {
             Some("Closing after the quit decision.".into())
         }
         PendingQuitState::DecisionRequired { .. }
-            if !state.reading_unknown_operation_ids.is_empty() =>
+            if !state.reading_unknown_operation_ids.is_empty() || state.reader_has_uncertain_write() =>
         {
             Some(format!(
-                "A reading write has an unknown result. Retry the original operation or quit with its recovery state preserved. {count} reading {noun} remain."
+                "A reading write has an unknown result and may already be saved. Retry the original operation, cancel quit, or quit without confirmation. {count} reading {noun} remain."
             ))
         }
         PendingQuitState::DecisionRequired { .. } => Some(format!(
@@ -85,7 +87,8 @@ pub(super) fn pending_quit_notice(state: &State, theme: ThemeTokens) -> Option<E
         ))),
         PendingQuitState::DecisionRequired { .. } => {
             let mut actions = col().w_full().gap(3.0);
-            if !state.reading_unknown_operation_ids.is_empty() {
+            if !state.reading_unknown_operation_ids.is_empty() || state.reader_has_uncertain_write()
+            {
                 actions = actions
                     .child(remote_action_button(
                         "quit-retry-unknown-reading",
@@ -95,7 +98,11 @@ pub(super) fn pending_quit_notice(state: &State, theme: ThemeTokens) -> Option<E
                         true,
                         theme,
                         |state| {
-                            state.retry_unknown_reading_writes();
+                            if state.reader_has_uncertain_write() {
+                                state.retry_uncertain_url_write_before_quit();
+                            } else {
+                                state.retry_unknown_reading_writes();
+                            }
                         },
                     ))
                     .child(remote_action_button(
@@ -112,7 +119,7 @@ pub(super) fn pending_quit_notice(state: &State, theme: ThemeTokens) -> Option<E
                     .child(remote_action_button(
                         "quit-unresolved-reading",
                         "Quit with unresolved reading write",
-                        "Stop worker and preserve any durable Outbox recovery state",
+                        "The operation may already be saved or may be lost",
                         &icons::REFRESH_CW,
                         false,
                         theme,
@@ -162,6 +169,7 @@ pub(super) fn pending_quit_notice(state: &State, theme: ThemeTokens) -> Option<E
         }
         PendingQuitState::QuitAfterUnknown { .. } => Some(notice),
         PendingQuitState::ReissueAfterDiscard { .. } => Some(notice),
+        PendingQuitState::QuitAuthorized { .. } => Some(notice),
     }
 }
 
@@ -183,7 +191,7 @@ fn admission_timeout_actions(theme: ThemeTokens) -> El {
         .child(remote_action_button(
             "quit-unconfirmed-reading",
             "Quit with unconfirmed writes",
-            "Unconfirmed writes may not survive",
+            "Writes may already be saved or may be lost",
             &icons::REFRESH_CW,
             false,
             theme,

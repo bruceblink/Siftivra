@@ -195,3 +195,65 @@ fn reading_controls_are_disabled_while_pending_quit_waits_for_storage() {
         })
     );
 }
+
+#[test]
+fn restored_article_metadata_hides_internal_ids_and_shows_unknown_time() {
+    fn view(state: &State, _: &mut Cx<State>) -> rune::El {
+        detail_panel(
+            state.feed_items.first(),
+            state,
+            ThemeTokens::for_mode(state.appearance),
+        )
+    }
+
+    let internal_id = "a".repeat(64);
+    let mut state = State::default();
+    state.workspace = crate::state::Workspace::ReadingList;
+    state.feed_items.push(FeedItem::new(
+        &internal_id,
+        "https://example.test/restored",
+        "https://example.test/restored",
+        "",
+        "Reading",
+    ));
+    let mut runtime = Runtime::new(state, view, (640.0, 480.0), Env::new(true, 1.0));
+    runtime.frame(0.0);
+    let elements = runtime.elements();
+    assert!(
+        elements
+            .iter()
+            .any(|element| element.text.as_deref() == Some("unknown"))
+    );
+    assert!(!elements.iter().any(|element| {
+        element
+            .text
+            .as_deref()
+            .is_some_and(|text| text.contains(&internal_id))
+    }));
+
+    let mut state = State::default();
+    let item = FeedItem::new(
+        "service-article-42",
+        "Service article",
+        "https://example.test/article",
+        "2026-12-24T00:00:00Z",
+        "fixture-source",
+    );
+    state.set_article_reading_status(&item, ReadingStatus::Saved);
+    state.workspace = crate::state::Workspace::ReadingList;
+    let list = state.reader_list_items();
+    assert_eq!(
+        state.article_display_id(list[0]),
+        Some("service-article-42")
+    );
+    state.workspace = crate::state::Workspace::Feed;
+    state.feed_items.push(item);
+    let mut runtime = Runtime::new(state, view, (640.0, 480.0), Env::new(true, 1.0));
+    runtime.frame(0.0);
+    assert!(
+        runtime
+            .elements()
+            .iter()
+            .any(|element| element.text.as_deref() == Some("Article ID · service-article-42"))
+    );
+}

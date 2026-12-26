@@ -90,7 +90,13 @@ fn hiding_a_pending_article_updates_the_notice_without_refreshing() {
     apply(&mut state, "node-a", vec![article(1)], false);
     apply(&mut state, "node-a", vec![article(2), article(1)], false);
     assert_eq!(state.feed_new_items_count(), 1);
-    assert!(state.set_reading_status("id-2", ReadingStatus::Hidden));
+    let pending = state
+        .feed_items
+        .iter()
+        .find(|item| item.id == "id-2")
+        .unwrap()
+        .clone();
+    assert!(state.set_article_reading_status(&pending, ReadingStatus::Hidden));
     assert_eq!(state.feed_new_items_count(), 0);
 }
 

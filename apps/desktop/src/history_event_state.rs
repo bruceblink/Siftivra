@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
+use std::time::Instant;
 
-use siftivra_api::UreqTransport;
+use siftivra_api::{DEFAULT_REQUEST_TIMEOUT, UreqTransport};
 #[cfg(test)]
 use siftivra_contract::ArticleEventResponse;
 use siftivra_contract::{ArticleEventPage, ArticleEventRequest};
@@ -14,6 +15,7 @@ use crate::state::{
 };
 
 const HISTORY_EVENT_VISIBLE_ROWS: usize = 4;
+const MAX_EMPTY_EVENT_PAGES: usize = 5;
 
 impl State {
     fn history_event_endpoint(&self) -> Result<String, String> {
@@ -64,6 +66,18 @@ impl State {
     pub(crate) fn load_next_history_event(&mut self) {
         if self.workspace != Workspace::History
             || self.history_event_reload_required
+            || self.history_event_busy()
+        {
+            return;
+        }
+        self.history_event_empty_pages = 0;
+        self.history_event_deadline = Instant::now().checked_add(DEFAULT_REQUEST_TIMEOUT);
+        self.start_next_history_event();
+    }
+
+    fn start_next_history_event(&mut self) {
+        if self.workspace != Workspace::History
+            || self.history_event_reload_required
             || matches!(self.status, FeedStatus::HistoryEventLoading)
         {
             return;
@@ -82,7 +96,15 @@ impl State {
         else {
             return;
         };
-        let mut transport = UreqTransport::new().without_redirects();
+        let remaining = self
+            .history_event_deadline
+            .map(|deadline| deadline.saturating_duration_since(Instant::now()))
+            .unwrap_or_default();
+        if remaining.is_zero() {
+            self.fail_history_event_request(&request, "history event deadline elapsed".into());
+            return;
+        }
+        let mut transport = UreqTransport::with_timeout(remaining).without_redirects();
         let node = self.history_results_node.clone();
         let control =
             RemoteTransportControl::new(transport.clone(), REMOTE_HISTORY_EVENT_REQUEST_ID);
@@ -164,6 +186,8 @@ impl State {
             return None;
         };
         self.history_event_session = Some(session);
+        self.history_event_empty_pages = 0;
+        self.history_event_deadline = Instant::now().checked_add(DEFAULT_REQUEST_TIMEOUT);
         self.history_event_id = Some(event_id);
         self.history_event_article_id = Some(article_id.to_owned());
         self.history_event_error = None;
@@ -387,6 +411,14 @@ impl State {
             return;
         }
 
+        if self
+            .history_event_deadline
+            .is_some_and(|deadline| Instant::now() >= deadline)
+        {
+            self.fail_history_event_request(&request, "history event deadline elapsed".into());
+            return;
+        }
+
         let Some(session) = self.history_event_session.as_mut() else {
             return;
         };
@@ -399,6 +431,7 @@ impl State {
         };
         match result {
             Ok((items, dropped_rows)) => {
+                let added_no_items = items.is_empty();
                 let was_at_tail = !self.history_event_has_next();
                 let previous_item_count = self.history_event_items.len();
                 let replacing_old_identity = self.history_event_reload_required;
@@ -422,6 +455,14 @@ impl State {
                 }
                 self.history_event_error = None;
                 self.status = FeedStatus::HistoryEventRefreshed;
+                if added_no_items && !self.history_event_complete() {
+                    self.history_event_empty_pages += 1;
+                    if self.history_event_empty_pages < MAX_EMPTY_EVENT_PAGES {
+                        self.start_next_history_event();
+                    }
+                } else {
+                    self.history_event_empty_pages = 0;
+                }
             }
             Err(error) => self.apply_history_event_error(error),
         }

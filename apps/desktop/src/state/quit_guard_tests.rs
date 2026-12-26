@@ -111,9 +111,8 @@ fn unknown_write_offers_retry_or_quit_without_waiting_forever() {
     );
     assert_eq!(
         state.pending_quit,
-        PendingQuitState::Saving {
+        PendingQuitState::QuitAuthorized {
             reason: QuitReason::User,
-            quit_reissue_sent: true,
         }
     );
 }

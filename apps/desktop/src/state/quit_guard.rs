@@ -30,6 +30,9 @@ pub(crate) enum PendingQuitState {
     ReissueAfterDiscard {
         reason: QuitReason,
     },
+    QuitAuthorized {
+        reason: QuitReason,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -52,11 +55,17 @@ pub(crate) fn on_quit_request_with_reason(
 ) -> QuitResponse {
     let response = if reason == QuitReason::SessionEnd {
         let pending_count = state.undurable_reading_updates_count();
-        if pending_count > 0 {
+        let url_write_unconfirmed = state.reader_has_unconfirmed_write();
+        let url_write_uncertain = state.reader_has_uncertain_write();
+        if pending_count > 0 || url_write_unconfirmed || url_write_uncertain {
             eprintln!(
-                "application session ending with unpersisted reading updates count={pending_count}"
+                "application session ending with reading updates legacy_pending={pending_count} url_write_unconfirmed={url_write_unconfirmed} url_write_uncertain={url_write_uncertain}"
             );
         }
+        state.pending_quit = PendingQuitState::Idle;
+        QuitResponse::Quit
+    } else if matches!(state.pending_quit, PendingQuitState::QuitAuthorized { reason: approved } if approved == reason)
+    {
         state.pending_quit = PendingQuitState::Idle;
         QuitResponse::Quit
     } else if matches!(
@@ -64,10 +73,13 @@ pub(crate) fn on_quit_request_with_reason(
         PendingQuitState::AdmissionTimedOut { .. } | PendingQuitState::DecisionRequired { .. }
     ) {
         QuitResponse::Defer
-    } else if !state.reading_unknown_operation_ids.is_empty() {
+    } else if state.url_uncertainty_needs_decision()
+        || !state.reading_unknown_operation_ids.is_empty()
+    {
         state.pending_quit = PendingQuitState::DecisionRequired { reason };
         QuitResponse::Defer
-    } else if state.undurable_reading_updates_count() == 0 {
+    } else if state.undurable_reading_updates_count() == 0 && !state.reader_has_unconfirmed_write()
+    {
         state.pending_quit = PendingQuitState::Idle;
         QuitResponse::Quit
     } else {
@@ -111,6 +123,11 @@ pub(crate) fn on_quit_request_with_reason(
 }
 
 impl State {
+    /// A submitted retry retains its unknown command until the worker replies.
+    fn url_uncertainty_needs_decision(&self) -> bool {
+        self.reader_has_uncertain_write() && self.reader_retry_available()
+    }
+
     pub(crate) fn reset_quit_admission_deadline(&mut self) {
         self.pending_quit_deadline = Some(Instant::now() + ADMISSION_BUDGET);
     }
@@ -143,12 +160,10 @@ impl State {
         match self.pending_quit {
             PendingQuitState::Idle
             | PendingQuitState::DecisionRequired { .. }
-            | PendingQuitState::AdmissionTimedOut { .. } => None,
+            | PendingQuitState::AdmissionTimedOut { .. }
+            | PendingQuitState::QuitAuthorized { .. } => None,
             PendingQuitState::QuitAfterUnknown { reason } => {
-                self.pending_quit = PendingQuitState::Saving {
-                    reason,
-                    quit_reissue_sent: true,
-                };
+                self.pending_quit = PendingQuitState::QuitAuthorized { reason };
                 Some(PendingQuitAction::Reissue(reason))
             }
             PendingQuitState::CancelDeferredQuit => {
@@ -157,10 +172,7 @@ impl State {
                 Some(PendingQuitAction::Cancel)
             }
             PendingQuitState::ReissueAfterDiscard { reason } => {
-                self.pending_quit = PendingQuitState::Saving {
-                    reason,
-                    quit_reissue_sent: true,
-                };
+                self.pending_quit = PendingQuitState::QuitAuthorized { reason };
                 Some(PendingQuitAction::Reissue(reason))
             }
             PendingQuitState::Saving {
@@ -171,11 +183,15 @@ impl State {
                 reason,
                 quit_reissue_sent: false,
             } => {
-                if !self.reading_unknown_operation_ids.is_empty() {
+                if self.url_uncertainty_needs_decision()
+                    || !self.reading_unknown_operation_ids.is_empty()
+                {
                     self.pending_quit = PendingQuitState::DecisionRequired { reason };
                     return None;
                 }
-                if self.undurable_reading_updates_count() == 0 {
+                if self.undurable_reading_updates_count() == 0
+                    && !self.reader_has_unconfirmed_write()
+                {
                     self.pending_quit = PendingQuitState::Saving {
                         reason,
                         quit_reissue_sent: true,
@@ -187,6 +203,9 @@ impl State {
                     .is_some_and(|deadline| Instant::now() >= deadline)
                 {
                     self.pending_quit = PendingQuitState::AdmissionTimedOut { reason };
+                    return None;
+                }
+                if self.reader_has_unconfirmed_write() {
                     return None;
                 }
                 match self.persistence_state {
@@ -238,15 +257,39 @@ impl State {
         let PendingQuitState::DecisionRequired { reason } = self.pending_quit else {
             return false;
         };
-        if self.reading_unknown_operation_ids.is_empty() {
+        if self.reading_unknown_operation_ids.is_empty() && !self.reader_has_uncertain_write() {
             return false;
         }
-        self.reading_pending_updates
-            .retain(|_, update| update.durably_queued);
-        self.reading_unknown_operation_ids.clear();
-        self.rollover_persistence_session();
+        if !self.reading_unknown_operation_ids.is_empty() {
+            self.reading_pending_updates
+                .retain(|_, update| update.durably_queued);
+            self.reading_unknown_operation_ids.clear();
+            self.rollover_persistence_session();
+        }
         self.pending_quit = PendingQuitState::QuitAfterUnknown { reason };
         true
+    }
+
+    /// Retry the original URL command while retaining the deferred quit.
+    pub(crate) fn retry_uncertain_url_write_before_quit(&mut self) -> bool {
+        let PendingQuitState::DecisionRequired { reason } = self.pending_quit else {
+            return false;
+        };
+        if !self.reader_has_uncertain_write() {
+            return false;
+        }
+        self.pending_quit = PendingQuitState::Idle;
+        let submitted = self.retry_reader_identity();
+        self.pending_quit = if submitted {
+            self.reset_quit_admission_deadline();
+            PendingQuitState::Saving {
+                reason,
+                quit_reissue_sent: false,
+            }
+        } else {
+            PendingQuitState::DecisionRequired { reason }
+        };
+        submitted
     }
 
     /// The user explicitly accepts that unconfirmed writes may not survive.

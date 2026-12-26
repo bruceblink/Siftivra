@@ -2,7 +2,9 @@ use siftivra_api::RemoteNodeIdentity;
 use siftivra_core::reading::{ArticleKey, ReadingScope, ReadingStatus};
 
 use crate::reading_persistence_worker;
-use crate::state::{MAX_PENDING_READING_UPDATES, PendingQuitState, PendingReadingUpdate, State};
+use crate::state::State;
+#[cfg(test)]
+use crate::state::{MAX_PENDING_READING_UPDATES, PendingQuitState, PendingReadingUpdate};
 
 const LOCAL_NODE_SCOPE: &str = "desktop";
 const REMOTE_NODE_SCOPE_PREFIX: &str = "desktop-endpoint-v1:";
@@ -39,6 +41,7 @@ pub(crate) fn endpoint_reading_scope(base_url: &str) -> ReadingScope {
 }
 
 impl State {
+    #[cfg(test)]
     pub(crate) fn reading_status(&self, article_id: &str) -> ReadingStatus {
         let Some(article) = ArticleKey::new(article_id.to_owned()) else {
             return ReadingStatus::Unread;
@@ -169,6 +172,7 @@ impl State {
         true
     }
 
+    #[cfg(test)]
     pub(crate) fn set_reading_status(&mut self, article_id: &str, status: ReadingStatus) -> bool {
         let Some(article) = ArticleKey::new(article_id.to_owned()) else {
             return false;
@@ -258,9 +262,5 @@ impl State {
         }
         self.reading_store.set(reading_scope, article, status);
         true
-    }
-
-    pub(crate) fn saved_count(&self) -> usize {
-        self.reading_store.saved_count(&self.reading_scope)
     }
 }

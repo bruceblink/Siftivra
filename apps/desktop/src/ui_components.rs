@@ -327,12 +327,24 @@ fn bounded_status_label(state: &State) -> String {
     }
 }
 
+// Summaries share the dark inspector's padding and shape in both appearances.
+fn summary_card(key: &'static str, theme: ThemeTokens) -> El {
+    let card = inspector_card(key, theme)
+        .px(theme.spacing.lg)
+        .radius(theme.radius.surface);
+    if theme.dark {
+        card
+    } else {
+        card.border_sides([1.0, 1.0, 1.0, 1.0], theme.separator)
+    }
+}
+
 pub(super) fn summary_panel(items: &[FeedItem], theme: ThemeTokens) -> El {
     let summaries = source_summary(items)
         .into_iter()
         .take(6)
         .collect::<Vec<_>>();
-    let mut panel = inspector_card("source-summary", theme)
+    let mut panel = summary_card("source-summary", theme)
         .grow(1.0)
         .min_h(68.0)
         .child(
@@ -371,11 +383,17 @@ pub(super) fn summary_panel(items: &[FeedItem], theme: ThemeTokens) -> El {
 pub(super) fn reading_summary(items: &[FeedItem], state: &State, theme: ThemeTokens) -> El {
     let mut counts = [("Saved", 0_usize), ("Read", 0_usize), ("Hidden", 0_usize)];
     for item in items {
-        match state.reading_status(&item.id) {
-            ReadingStatus::Saved => counts[0].1 += 1,
-            ReadingStatus::Read => counts[1].1 += 1,
-            ReadingStatus::Hidden => counts[2].1 += 1,
-            ReadingStatus::Unread => {}
+        for (index, action) in [
+            ReadingStatus::Saved,
+            ReadingStatus::Read,
+            ReadingStatus::Hidden,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if state.article_action_active(item, action) {
+                counts[index].1 += 1;
+            }
         }
     }
     let metrics = counts.into_iter().map(|(label, count)| {
@@ -384,7 +402,7 @@ pub(super) fn reading_summary(items: &[FeedItem], state: &State, theme: ThemeTok
             .color(theme.text_secondary)
             .wrap_anywhere()
     });
-    inspector_card("reading-summary", theme)
+    summary_card("reading-summary", theme)
         .grow(1.0)
         .min_h(68.0)
         .child(text("Reading").font(type_::LABEL).color(theme.text))

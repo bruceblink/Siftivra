@@ -25,8 +25,9 @@ mod ui_feed_time;
 mod ui_feed_type;
 #[path = "ui_filter_status.rs"]
 mod ui_filter_status;
-#[path = "ui_geometry.rs"]
-mod ui_geometry;
+use crate::ui_geometry;
+#[path = "ui_layout/splitter.rs"]
+mod splitter;
 #[path = "ui_history_event_panel.rs"]
 mod ui_history_event_panel;
 #[path = "ui_history_filters.rs"]
@@ -37,17 +38,20 @@ mod ui_persistence_controls;
 mod ui_sidebar;
 #[path = "ui_source_diagnostics.rs"]
 mod ui_source_diagnostics;
+#[path = "ui_layout/view.rs"]
+mod window_view;
 use ui_components::{hero_panel, reading_summary, summary_panel};
 use ui_detail_components::{detail_content, detail_header, detail_panel};
 use ui_feed_scroll::{feed_hero, feed_rows};
 use ui_filter_status::filter_status;
 use ui_geometry::{
     DETAIL_CONTENT_INSET, MAIN_PADDING, ResponsiveGeometry, WORKSPACE_DIVIDER_WIDTH, WORKSPACE_GAP,
-    responsive_geometry, toolbar_stacks,
+    toolbar_stacks,
 };
 use ui_history_event_panel::history_event_panel;
 use ui_persistence_controls::retry_persistence_button;
 use ui_sidebar::sidebar;
+pub(crate) use window_view::view;
 const INITIAL_FEED_EMPTY_STATE: &str =
     "No articles yet. Refresh to load sample articles or connect to a service.";
 fn visible_items_for_view(state: &State) -> Arc<Vec<FeedItem>> {
@@ -126,14 +130,14 @@ fn empty_state_label(state: &State) -> Option<&'static str> {
             return Some(if search_active || source_active {
                 "No saved articles match the current source and search."
             } else {
-                "No saved items yet. Use Save on a Feed row to build this list."
+                "No saved items in this scope. Connect the corresponding service to view its saved articles."
             });
         }
         Workspace::Hidden => {
             return Some(if search_active || source_active {
                 "No hidden articles match the current source and search."
             } else {
-                "No hidden items. Hidden rows can be restored from this workspace."
+                "No hidden items in this scope. Connect the corresponding service to view its hidden articles."
             });
         }
         _ => {}
@@ -400,10 +404,12 @@ fn right_rail(
     geometry: ResponsiveGeometry,
 ) -> El {
     let compact_width = geometry.layout.compact_width;
-    let selected_item = state
-        .selected_item
-        .as_deref()
-        .and_then(|id| visible_items.iter().find(|item| item.id == id));
+    let selected_item = state.selected_event_article().or_else(|| {
+        state
+            .selected_item
+            .as_deref()
+            .and_then(|id| visible_items.iter().find(|item| item.id == id))
+    });
     if state.workspace == Workspace::History {
         return history_rail(state, selected_item, visible_items, theme, geometry);
     }
@@ -431,8 +437,8 @@ fn history_rail(
     theme: ThemeTokens,
     geometry: ResponsiveGeometry,
 ) -> El {
-    let selected = selected_item.map(|item| (item, state.reading_status(&item.id)));
-    let header = detail_header(selected, state.reading_actions_enabled(), theme)
+    let selected = selected_item.map(|item| (item, state.article_reading_status(item)));
+    let header = detail_header(selected, state, theme)
         .sticky_top(0.0)
         .fill(theme.bg);
     let article = detail_content(selected_item, state, theme, selected_item.is_none());
@@ -499,7 +505,7 @@ fn inspector_summaries(state: &State, items: &[FeedItem], theme: ThemeTokens) ->
             reading_summary(items, state, theme),
             summary_panel(items, theme),
         ]);
-    if state.workspace == Workspace::History || !theme.dark {
+    if state.workspace == Workspace::History {
         inspector_content_inset("inspector-summaries-inset", summaries)
     } else {
         summaries
@@ -511,6 +517,7 @@ fn workspace_layout(
     visible_items: &Arc<Vec<FeedItem>>,
     theme: ThemeTokens,
     geometry: ResponsiveGeometry,
+    window_width: f32,
 ) -> El {
     let compact_width = geometry.layout.compact_width;
     let column_gap = (WORKSPACE_GAP - WORKSPACE_DIVIDER_WIDTH) / 2.0;
@@ -543,58 +550,18 @@ fn workspace_layout(
             .key("workspace-content")
             .w_full()
             .grow(1.0)
-            .gap(column_gap)
             .child(feed)
-            .child(
-                col()
-                    .key("workspace-divider")
-                    .w(WORKSPACE_DIVIDER_WIDTH)
-                    .h_full()
-                    .fill(theme.separator),
-            )
+            .child(splitter::handle(
+                crate::ui_geometry::SplitPanel::Feed,
+                state,
+                theme,
+                geometry,
+                window_width,
+            ))
             .child(rail)
     }
 }
 
-fn window_chrome(theme: ThemeTokens) -> El {
-    row()
-        .key("window-chrome")
-        .w_full()
-        .h(36.0)
-        .window_drag()
-        .fill(theme.chrome)
-}
-
-pub(crate) fn view(state: &State, cx: &mut Cx<State>) -> El {
-    let theme = ThemeTokens::for_mode(state.appearance);
-    let geometry = responsive_geometry(cx.window_width(), cx.window_height());
-    let visible_items = visible_items_for_view(state);
-    let main = col()
-        .grow(1.0)
-        .h_full()
-        .min_w(0.0)
-        .px(MAIN_PADDING)
-        .fill(theme.bg)
-        .child(workspace_layout(state, &visible_items, theme, geometry));
-    let body = row()
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        // Compact heights scroll the sidebar; compact widths stack the rail.
-        .child(sidebar(
-            state,
-            theme,
-            geometry.layout.compact_height,
-            geometry.sidebar_width,
-        ))
-        .child(main);
-    col()
-        .w_full()
-        .h_full()
-        .min_h(0.0)
-        .child(window_chrome(theme))
-        .child(body)
-}
 #[cfg(test)]
 #[path = "ui_layout_tests.rs"]
 mod tests;

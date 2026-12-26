@@ -1690,6 +1690,8 @@ dependencies = [
  "siftivra-crawler",
  "siftivra-crawler-transport",
  "siftivra-storage",
+ "siftivra-user-store",
+ "uuid",
 ]
 
 [[package]]
@@ -1705,6 +1707,19 @@ dependencies = [
  "sha2",
  "uuid",
  "zeroize",
+]
+
+[[package]]
+name = "siftivra-user-store"
+version = "0.1.0"
+dependencies = [
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "siftivra-core",
+ "url",
+ "uuid",
 ]
 
 [[package]]
@@ -1945,6 +1960,7 @@ version = "1.23.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "144d6b123cef80b301b8f72a9e2ca4370ddec21950d0a103dd22c437006d2db7"
 dependencies = [
+ "getrandom 0.4.4",
  "js-sys",
  "serde_core",
  "wasm-bindgen",

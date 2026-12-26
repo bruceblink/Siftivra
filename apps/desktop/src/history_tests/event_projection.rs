@@ -7,6 +7,147 @@ use crate::state::{State, Workspace};
 
 use super::wait_for_poll;
 
+#[test]
+fn empty_event_page_automatically_requests_the_next_cursor() {
+    exercise_empty_event_pages(1);
+}
+
+#[test]
+fn five_empty_event_pages_wait_for_explicit_continuation() {
+    exercise_empty_event_pages(5);
+}
+
+#[test]
+fn expired_event_deadline_does_not_advance_the_cursor() {
+    let endpoint = "https://fixture.test";
+    let mut state = State {
+        remote_base_url: TextEdit::new(endpoint),
+        history_results_base_url: Some(endpoint.into()),
+        history_results_node: Some(super::test_node(endpoint)),
+        workspace: Workspace::History,
+        ..State::default()
+    };
+    state
+        .history_event_ids
+        .insert("article".into(), "event-browse".into());
+    state.begin_history_event_refresh_with_load_error("article", |request| {
+        Ok(project_article_event_page(
+            event_body(
+                vec![event_row("row-03", "invalid URL", None, None)],
+                Some("row-03"),
+            ),
+            request,
+        )
+        .unwrap())
+    });
+    state.history_event_deadline = Some(std::time::Instant::now());
+    wait_for_poll(&mut state);
+    assert!(matches!(state.status, FeedStatus::HistoryEventError(_)));
+    assert!(state.history_event_items().is_empty());
+    state.history_event_deadline =
+        std::time::Instant::now().checked_add(std::time::Duration::from_secs(5));
+    state.load_next_history_event_with_load_error(|request| {
+        assert_eq!(request.after, None);
+        Ok(project_article_event_page(
+            event_body(
+                vec![event_row(
+                    "row-04",
+                    "https://example.test/row-04",
+                    Some("https://example.test/row-04"),
+                    Some("Visible"),
+                )],
+                None,
+            ),
+            request,
+        )
+        .unwrap())
+    });
+    wait_for_poll(&mut state);
+    assert_eq!(state.status, FeedStatus::HistoryEventRefreshed);
+    assert_eq!(state.history_event_items()[0].id, "row-04");
+}
+
+fn exercise_empty_event_pages(empty_pages: usize) {
+    use std::net::TcpListener;
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let server = thread::spawn(move || {
+        listener.set_nonblocking(true).unwrap();
+        for page in 0..empty_pages {
+            let (mut stream, _) = crate::remote_transport_tests::accept_business(&listener);
+            let request = super::read_http_request(&mut stream);
+            let request = String::from_utf8(request).unwrap();
+            assert!(request.starts_with("GET /api/v1/events/event-browse?"));
+            let after = format!("after=row-{:02}", page + 3);
+            assert!(request.contains(&after));
+            let key = format!("row-{:02}", page + 4);
+            let response = if page + 1 == empty_pages {
+                event_body(
+                    vec![event_row(
+                        &key,
+                        &format!("https://example.test/{key}"),
+                        Some(&format!("https://example.test/{key}")),
+                        Some("Visible"),
+                    )],
+                    None,
+                )
+            } else {
+                event_body(vec![event_row(&key, "invalid URL", None, None)], Some(&key))
+            };
+            let body = serde_json::to_vec(&response).unwrap();
+            use std::io::Write;
+            write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).unwrap();
+            stream.write_all(&body).unwrap();
+        }
+    });
+    let mut state = State {
+        remote_base_url: TextEdit::new(&endpoint),
+        history_results_base_url: Some(endpoint.clone()),
+        history_results_node: Some(super::test_node(&endpoint)),
+        workspace: Workspace::History,
+        ..State::default()
+    };
+    state
+        .history_event_ids
+        .insert("article".into(), "event-browse".into());
+    state.begin_history_event_refresh_with_load_error("article", |request| {
+        Ok(project_article_event_page(
+            event_body(
+                vec![event_row("row-03", "invalid URL", None, None)],
+                Some("row-03"),
+            ),
+            request,
+        )
+        .unwrap())
+    });
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        state.poll_remote();
+        if empty_pages == 5 && state.history_event_empty_pages == 5 {
+            assert!(!state.has_remote_work());
+            assert!(state.history_event_can_load_next());
+            state.load_next_history_event();
+        }
+        if !state.history_event_items().is_empty() {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "empty page did not continue automatically"
+        );
+        thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(
+        state.history_event_items()[0].id,
+        format!("row-{:02}", empty_pages + 3)
+    );
+    assert!(state.history_event_complete());
+    server.join().unwrap();
+}
+
 fn event_row(
     key: &str,
     canonical_url: &str,
@@ -162,6 +303,8 @@ fn history_event_projects_valid_siblings_and_advances_over_an_empty_projected_pa
         &middle_request,
     )
     .expect("an all-invalid projection still carries its validated cursor");
+    // The next empty page reaches the automatic continuation limit.
+    state.history_event_empty_pages = 4;
     state.load_next_history_event_with_load_error(move |request| {
         assert_eq!(request.after.as_deref(), Some("row-03"));
         Ok(middle)

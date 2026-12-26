@@ -105,6 +105,8 @@ pub(crate) struct ThemeTokens {
     pub(crate) separator: Color,
     /// Strong outline for controls whose boundary carries input or icon-action meaning.
     pub(crate) control_border: Color,
+    /// Required boundary for settings inputs and action buttons.
+    pub(crate) necessary_control_border: Color,
     pub(crate) control_track: Color,
     pub(crate) control_off: Color,
     pub(crate) indicator: Color,
@@ -169,6 +171,11 @@ impl ThemeTokens {
         } else {
             oklcha(0.627, 0.018, 259.190_92, 1.0)
         };
+        let necessary_control_border = if dark {
+            oklcha(0.55, 0.01, 268.242, 1.0)
+        } else {
+            control_border
+        };
         let accent = if dark {
             oklcha(0.692303, 0.068296, 260.677, 1.0)
         } else {
@@ -211,6 +218,7 @@ impl ThemeTokens {
             text_secondary,
             separator,
             control_border,
+            necessary_control_border,
             control_track: base.control_track,
             control_off: base.control_off,
             indicator: base.indicator,

@@ -46,9 +46,12 @@ mod feed_time_tests;
 mod feed_type;
 #[cfg(test)]
 mod feed_type_tests;
+mod lifecycle;
 pub(crate) mod node_remote;
 mod quit_guard;
+mod reader_identity;
 mod reading_scope;
+pub(crate) use reader_identity::reap_reader_identity;
 mod remote_feed;
 mod remote_worker;
 mod source_selection;
@@ -70,6 +73,7 @@ pub(crate) use feed_column::FeedColumnIndex;
 pub(crate) use feed_time::FeedTimeRange;
 use feed_time::current_time_ms;
 pub(crate) use feed_type::{FeedTypeFilter, FeedTypeIndex};
+pub(crate) use lifecycle::{poll, setup};
 pub(crate) use quit_guard::on_window_close;
 pub(crate) use quit_guard::{PendingQuitAction, PendingQuitState, on_quit_request_with_reason};
 pub(crate) use reading_scope::node_reading_scope;
@@ -211,6 +215,8 @@ pub(crate) struct State {
     /// UI-only appearance state. It is not persisted and does not affect data
     /// scope, reading state, workers, or remote request authorization.
     pub(crate) appearance: Appearance,
+    /// Session-only column preferences, retained while the window changes size.
+    pub(crate) panel_widths: crate::ui_geometry::PanelWidths,
     pub(crate) refresh: RefreshGate,
     pub(crate) crawler_refresh: RefreshGate,
     pub(crate) crawler_worker: Option<CrawlerWorker>,
@@ -286,6 +292,7 @@ pub(crate) struct State {
     pub(crate) reading_scope_hydration: Option<reading_scope::ScopeHydrationRequest>,
     pub(crate) next_reading_scope_hydration_id: u64,
     pub(crate) reading_store: ReadingStore,
+    pub(crate) reader_identity: reader_identity::ReaderIdentity,
     pub(crate) reading_persistence: Option<reading_persistence_worker::Handle>,
     pub(crate) reading_persistence_error: Option<String>,
     pub(crate) reading_persistence_activity: Option<String>,
@@ -320,6 +327,8 @@ pub(crate) struct State {
     pub(crate) history_event_dropped_rows: usize,
     pub(crate) history_event_reload_required: bool,
     pub(crate) history_event_view_start: usize,
+    pub(crate) history_event_empty_pages: usize,
+    pub(crate) history_event_deadline: Option<std::time::Instant>,
 }
 
 mod defaults;
@@ -341,18 +350,16 @@ impl State {
 
     pub(crate) fn reading_list_scene(state: &mut Self) {
         state.refresh_fixture();
-        if let Some(item) = state.feed_items.first() {
-            let article_id = item.id.clone();
-            state.set_reading_status(&article_id, ReadingStatus::Saved);
+        if let Some(item) = state.feed_items.first().cloned() {
+            state.set_article_reading_status(&item, ReadingStatus::Saved);
         }
         state.set_workspace(Workspace::ReadingList);
     }
 
     pub(crate) fn hidden_scene(state: &mut Self) {
         state.refresh_fixture();
-        if let Some(item) = state.feed_items.first() {
-            let article_id = item.id.clone();
-            state.set_reading_status(&article_id, ReadingStatus::Hidden);
+        if let Some(item) = state.feed_items.first().cloned() {
+            state.set_article_reading_status(&item, ReadingStatus::Hidden);
         }
         state.set_workspace(Workspace::Hidden);
     }
@@ -542,51 +549,6 @@ impl State {
             .take()
             .filter(|id| self.feed_items.iter().any(|item| item.id == *id));
     }
-}
-pub(crate) fn setup(state: &mut State, waker: Waker) {
-    state.set_waker(waker.clone());
-    let Ok(path) = std::env::var(STORAGE_PATH_ENV) else {
-        return;
-    };
-    if path.trim().is_empty() {
-        return;
-    }
-    if !state.persistence_workers_quiesced() {
-        return;
-    }
-    let notify = Arc::new(move || waker()) as reading_persistence_worker::Notify;
-    let path: std::path::PathBuf = path.into();
-    state.persistence_path = Some(path.clone());
-    state.persistence_notify = Some(Arc::clone(&notify));
-    let _ = state.start_persistence_workers(path, notify);
-}
-
-pub(crate) fn poll(state: &mut State, _: f64, tx: &mut Tx) -> bool {
-    const CRAWLER_WAKE: rune::WakeKey = rune::WakeKey::new(0x5349_4654_4352_4157);
-    let remote_changed = state.poll_remote();
-    let crawler_changed = state.poll_crawler_worker();
-    // An idle native window may coalesce an app wake before the result is polled.
-    // Keep one timer armed only while this request is loading.
-    if state.status == FeedStatus::CrawlerLoading {
-        tx.wake_after_key(CRAWLER_WAKE, std::time::Duration::from_millis(100));
-    } else {
-        tx.cancel_wake(CRAWLER_WAKE);
-    }
-    let persistence_changed = state.poll_reading_persistence();
-    let history_persistence_changed = state.poll_history_persistence();
-    let quit_reissued = state.poll_pending_quit();
-    state.schedule_quit_deadline(tx);
-    if let Some(action) = quit_reissued {
-        match action {
-            PendingQuitAction::Cancel => tx.cancel_quit(),
-            PendingQuitAction::Reissue(reason) => tx.request_quit_with_reason(reason),
-        }
-    }
-    remote_changed
-        || crawler_changed
-        || persistence_changed
-        || history_persistence_changed
-        || quit_reissued.is_some()
 }
 
 pub(crate) use crate::history_state::history_scene;

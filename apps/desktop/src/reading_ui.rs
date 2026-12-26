@@ -77,13 +77,15 @@ fn article_row_label(item: &FeedItem, status: ReadingStatus, selected: bool) -> 
 }
 
 fn reading_action_button(
-    item_id: &str,
+    item: &FeedItem,
+    scope: siftivra_core::reading::ReadingScope,
     action: &str,
     label: &str,
-    status: ReadingStatus,
+    action_status: ReadingStatus,
     context: ReadingActionContext,
 ) -> El {
-    let item_id = item_id.to_owned();
+    let item_id = item.id.clone();
+    let item = item.clone();
     let ReadingActionContext {
         current_status,
         theme,
@@ -110,7 +112,7 @@ fn reading_action_button(
     .size(88.0, 32.0);
     let button = focus_ring(button, theme, active);
     button.on_press(move |state: &mut State| {
-        state.set_reading_status(&item_id, status);
+        state.toggle_article_reading_in_scope(&item, &scope, action_status);
     })
 }
 
@@ -121,7 +123,7 @@ pub(crate) fn feed_item_row(
     theme: ThemeTokens,
 ) -> El {
     let selected = selected_id == Some(item.id.as_str());
-    let reading_status = state.reading_status(&item.id);
+    let reading_status = state.article_reading_status(item);
     let item_id = item.id.clone();
     let item_row = row()
         .key(format!("item-{}", item.id))
@@ -137,16 +139,14 @@ pub(crate) fn feed_item_row(
         // Selecting a row is local. Opening an external URL remains explicit in
         // the detail rail or keyboard Enter path, so reading actions cannot
         // accidentally navigate away from the workspace.
-        .on_press(move |state: &mut State| state.selected_item = Some(item_id.clone()));
-    let save_label = if reading_status == ReadingStatus::Saved {
+        .on_press(move |state: &mut State| {
+            state.clear_event_article_selection();
+            state.selected_item = Some(item_id.clone());
+        });
+    let save_label = if state.article_action_active(item, ReadingStatus::Saved) {
         "Unsave"
     } else {
         "Save"
-    };
-    let save_status = if reading_status == ReadingStatus::Saved {
-        ReadingStatus::Unread
-    } else {
-        ReadingStatus::Saved
     };
     let status_label = reading_status_label(reading_status);
     let content = col().w_full().grow(1.0).shrink().min_w(0.0);
@@ -165,10 +165,11 @@ pub(crate) fn feed_item_row(
     );
     if selected {
         metadata_row = metadata_row.child(reading_action_button(
-            &item.id,
+            item,
+            state.reading_scope.clone(),
             "save",
             save_label,
-            save_status,
+            ReadingStatus::Saved,
             ReadingActionContext {
                 current_status: reading_status,
                 theme,

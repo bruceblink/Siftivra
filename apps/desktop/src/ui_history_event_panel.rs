@@ -83,7 +83,12 @@ pub(super) fn history_event_panel(state: &State, theme: ThemeTokens) -> El {
     }
     let visible = state.history_event_visible_items();
     for (index, item) in visible.iter().enumerate() {
-        panel = panel.child(history_event_row(item, index + 1 < visible.len(), theme));
+        panel = panel.child(history_event_row(
+            item,
+            index + 1 < visible.len(),
+            state,
+            theme,
+        ));
     }
     if let Some(actions) = history_event_actions(state, theme) {
         panel = panel.child(actions);
@@ -91,9 +96,19 @@ pub(super) fn history_event_panel(state: &State, theme: ThemeTokens) -> El {
     panel
 }
 
-fn history_event_row(item: &FeedItem, has_following: bool, theme: ThemeTokens) -> El {
+fn history_event_row(
+    item: &FeedItem,
+    has_following: bool,
+    state: &State,
+    theme: ThemeTokens,
+) -> El {
+    let id = item.id.clone();
+    let scope = state.reading_scope.clone();
     let row = col()
         .key(format!("history-event-row-{}", item.id))
+        .role("article")
+        .focusable(true)
+        .on_press(move |state: &mut State| state.select_event_article(id.clone(), &scope))
         .w_full()
         .min_w(0.0)
         .gap(2.0)
@@ -105,10 +120,15 @@ fn history_event_row(item: &FeedItem, has_following: bool, theme: ThemeTokens) -
                 .wrap_anywhere(),
         )
         .child(
-            text(format!("{} · {}", item.published_at, item.id))
-                .font(EVENT_META)
-                .color(theme.text_secondary)
-                .wrap_anywhere(),
+            text(format!(
+                "{} · {} · {:?}",
+                item.published_at,
+                item.id,
+                state.article_reading_status(item)
+            ))
+            .font(EVENT_META)
+            .color(theme.text_secondary)
+            .wrap_anywhere(),
         );
     if has_following {
         row.border_sides([0.0, 0.0, 1.0, 0.0], theme.separator)

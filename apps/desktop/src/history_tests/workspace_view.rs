@@ -67,13 +67,16 @@ fn history_search_does_not_replace_the_saved_feed_view_or_reading_scope() {
     };
     state.use_endpoint_reading_scope("https://feed.example");
     let feed_scope = state.reading_scope.clone();
-    assert!(state.set_reading_status("shared-id", ReadingStatus::Saved));
-    assert!(state.set_reading_status("feed-hidden", ReadingStatus::Hidden));
+    assert!(state.set_article_reading_status(&shared_feed_item, ReadingStatus::Saved));
+    assert!(state.set_article_reading_status(&hidden_feed_item, ReadingStatus::Hidden));
 
     state.set_workspace(Workspace::History);
     assert!(state.feed_items.is_empty());
     assert_eq!(state.status, FeedStatus::Idle);
-    assert_eq!(state.reading_status("shared-id"), ReadingStatus::Unread);
+    assert_eq!(
+        state.article_reading_status(&shared_feed_item),
+        ReadingStatus::Unread
+    );
 
     state.begin_history_refresh_with_snapshot("rust", |base_url, query| {
         assert_eq!(base_url, "https://history.example");
@@ -93,8 +96,13 @@ fn history_search_does_not_replace_the_saved_feed_view_or_reading_scope() {
         state.history_event_id_for_article("shared-id"),
         Some("history-event")
     );
-    assert_eq!(state.reading_status("shared-id"), ReadingStatus::Unread);
-    assert!(state.set_reading_status("shared-id", ReadingStatus::Read));
+    let history = state.feed_items[0].clone();
+    assert_eq!(
+        state.article_reading_status(&history),
+        ReadingStatus::Unread
+    );
+    assert!(state.set_article_reading_status(&history, ReadingStatus::Read));
+    assert!(state.article_action_active(&history, ReadingStatus::Read));
 
     state.set_workspace(Workspace::ReadingList);
 
@@ -107,26 +115,32 @@ fn history_search_does_not_replace_the_saved_feed_view_or_reading_scope() {
     assert_eq!(state.status, FeedStatus::RemoteRefreshed);
     assert!(state.refreshed);
     assert_eq!(state.reading_scope, feed_scope);
-    assert_eq!(state.reading_status("shared-id"), ReadingStatus::Saved);
+    assert_eq!(
+        state.article_reading_status(&shared_feed_item),
+        ReadingStatus::Saved
+    );
     assert!(
         crate::ui::filtered_items_for_state(&state)
             .iter()
-            .any(|item| item.id == "shared-id")
+            .any(|item| item.url == shared_feed_item.url)
     );
     assert!(state.selected_item.is_none());
     assert!(state.history_event_ids.is_empty());
     assert!(state.remote_result.is_none());
 
     state.set_workspace(Workspace::Hidden);
-    assert_eq!(state.feed_items, [shared_feed_item, hidden_feed_item]);
+    assert_eq!(
+        state.feed_items,
+        [shared_feed_item.clone(), hidden_feed_item.clone()]
+    );
     assert_eq!(state.status, FeedStatus::RemoteRefreshed);
     assert_eq!(state.selected_source, "feed-source");
     assert_eq!(
         crate::ui::filtered_items_for_state(&state)
             .into_iter()
-            .map(|item| item.id.as_str())
+            .map(|item| item.url.as_str())
             .collect::<Vec<_>>(),
-        ["feed-hidden"]
+        [hidden_feed_item.url.as_str()]
     );
 }
 

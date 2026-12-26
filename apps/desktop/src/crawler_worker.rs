@@ -138,6 +138,7 @@ pub(crate) struct CrawlerJoin {
 
 struct CleanupWork {
     crawler: Option<CrawlerJoin>,
+    reader: bool,
     persistence: Vec<JoinWatch>,
     deadline: Instant,
     cleanup: QuitCleanup,

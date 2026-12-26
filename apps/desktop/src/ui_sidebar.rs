@@ -173,7 +173,7 @@ fn remote_action_button(
         .gap(if show_glyph { 7.0 } else { 0.0 })
         .center_y()
         .radius(theme.radius.control)
-        .border(if theme.dark { 1.0 } else { 0.0 }, theme.separator)
+        .border(1.0, theme.necessary_control_border)
         .fill(theme.surface)
         .hover_fill(theme.hover)
         .hover_border(theme.focus)
@@ -196,6 +196,7 @@ fn remote_action_button(
     )
 }
 
+// These controls need a visible boundary against the card and input surface.
 fn remote_opt_in_controls(state: &State, theme: ThemeTokens, sidebar_width: f32) -> El {
     let remote_base_style = if sidebar_width < 215.0 {
         SIDEBAR_SMALL_STYLE
@@ -215,7 +216,7 @@ fn remote_opt_in_controls(state: &State, theme: ThemeTokens, sidebar_width: f32)
     .px(8.0)
     .py(5.0)
     .radius(theme.radius.control)
-    .border(1.0, theme.control_border)
+    .border(1.0, theme.necessary_control_border)
     .fill(theme.bg)
     .focus_visible_within_ring(1.0, 0.0, theme.focus)
     .color(theme.text)
@@ -255,11 +256,11 @@ fn remote_section(state: &State, theme: ThemeTokens, sidebar_width: f32) -> El {
     col()
         .key("remote-section")
         .w_full()
-        .padding(if theme.dark { 10.0 } else { 0.0 })
+        .padding(10.0)
         .gap(8.0)
         .radius(theme.radius.surface)
-        .border(1.0, theme.card_border)
-        .fill(theme.surface)
+        .border(1.0, theme.separator)
+        .fill(theme.card)
         .child(remote_context(state, theme))
         .child(remote_opt_in_controls(state, theme, sidebar_width))
 }
@@ -446,6 +447,10 @@ pub(super) fn sidebar(
             sidebar_width,
         ))
 }
+
+#[cfg(test)]
+#[path = "ui_sidebar_remote_tests.rs"]
+mod remote_tests;
 
 #[cfg(test)]
 mod tests {

@@ -32,6 +32,7 @@ mod remote_feed_result;
 mod state;
 mod ui;
 mod ui_gallery;
+mod ui_geometry;
 mod ui_kit;
 
 #[cfg(test)]
@@ -42,6 +43,8 @@ mod history_scope_tests;
 mod history_tests;
 #[cfg(test)]
 mod persistence_lifecycle_tests;
+#[cfg(test)]
+mod reading_identity_integration_tests;
 #[cfg(test)]
 mod reading_persistence_outbox_worker_tests;
 #[cfg(test)]

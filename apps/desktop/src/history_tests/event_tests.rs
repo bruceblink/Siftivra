@@ -238,6 +238,8 @@ fn history_event_empty_page_advances_cursor_without_fabricating_items() {
             Some("after-empty"),
         ))
     });
+    // Exercise the explicit continuation path after the automatic limit.
+    state.history_event_empty_pages = 4;
     wait_for_poll(&mut state);
 
     assert_eq!(state.status, FeedStatus::HistoryEventRefreshed);
@@ -298,7 +300,17 @@ fn legal_empty_event_page_keeps_the_current_slice_and_allows_retrying_the_cursor
             Some("event-08"),
         ))
     });
+    state.history_event_empty_pages = 4;
     wait_for_poll(&mut state);
+    assert_eq!(visible_event_ids(&state), ["event-05", "event-06"]);
+    assert!(state.history_event_can_load_next());
+
+    state.load_next_history_event_with(|request| {
+        assert_eq!(request.after.as_deref(), Some("event-08"));
+        Err("temporary event failure".to_owned())
+    });
+    wait_for_poll(&mut state);
+    assert!(matches!(state.status, FeedStatus::HistoryEventError(_)));
     assert_eq!(visible_event_ids(&state), ["event-05", "event-06"]);
     assert!(state.history_event_can_load_next());
 

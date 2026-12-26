@@ -60,6 +60,9 @@ pub(crate) fn on_key(state: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     {
         return false;
     }
+    if matches!(&event.key, Key::Down | Key::Up | Key::Escape) {
+        state.clear_event_article_selection();
+    }
     let visible_items = filtered_items_for_state(state);
     match &event.key {
         Key::Down | Key::Up => {

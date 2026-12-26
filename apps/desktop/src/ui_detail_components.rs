@@ -25,6 +25,14 @@ struct ReadingActionState {
     selected: bool,
 }
 
+fn action_current(state: &State, item: &FeedItem, action: ReadingStatus) -> ReadingStatus {
+    if state.article_action_active(item, action) {
+        action
+    } else {
+        ReadingStatus::Unread
+    }
+}
+
 fn detail_reading_action_state(action: &str, current: ReadingStatus) -> ReadingActionState {
     match action {
         "save" if current == ReadingStatus::Saved => ReadingActionState {
@@ -80,7 +88,8 @@ fn detail_reading_action_state(action: &str, current: ReadingStatus) -> ReadingA
 }
 
 fn detail_reading_action(
-    item_id: &str,
+    item: &FeedItem,
+    scope: siftivra_core::reading::ReadingScope,
     action: &str,
     current: ReadingStatus,
     reading_actions_enabled: bool,
@@ -93,7 +102,13 @@ fn detail_reading_action(
         glyph,
         selected,
     } = detail_reading_action_state(action, current);
-    let item_id = item_id.to_owned();
+    let item = item.clone();
+    let action_status = match action {
+        "save" => ReadingStatus::Saved,
+        "read" => ReadingStatus::Read,
+        "hide" => ReadingStatus::Hidden,
+        _ => next_status,
+    };
     inspector_action(
         format!("detail-reading-{action}"),
         label,
@@ -105,7 +120,7 @@ fn detail_reading_action(
     )
     .disabled(!reading_actions_enabled)
     .on_press(move |state: &mut State| {
-        state.set_reading_status(&item_id, next_status);
+        state.toggle_article_reading_in_scope(&item, &scope, action_status);
     })
 }
 
@@ -141,7 +156,8 @@ fn header_icon_action(
 }
 
 fn detail_bookmark_action(
-    item_id: &str,
+    item: &FeedItem,
+    scope: siftivra_core::reading::ReadingScope,
     current: ReadingStatus,
     reading_actions_enabled: bool,
     theme: ThemeTokens,
@@ -153,11 +169,12 @@ fn detail_bookmark_action(
         selected,
         ..
     } = detail_reading_action_state("save", current);
-    let item_id = item_id.to_owned();
+    let item = item.clone();
     header_icon_action("detail-bookmark", label, glyph, selected, theme)
         .disabled(!reading_actions_enabled)
         .on_press(move |state: &mut State| {
-            state.set_reading_status(&item_id, next_status);
+            let _ = next_status;
+            state.toggle_article_reading_in_scope(&item, &scope, ReadingStatus::Saved);
         })
 }
 
@@ -167,15 +184,16 @@ fn detail_open_url(item: &FeedItem) -> Option<&str> {
 
 pub(super) fn detail_header(
     selected: Option<(&FeedItem, ReadingStatus)>,
-    reading_actions_enabled: bool,
+    state: &State,
     theme: ThemeTokens,
 ) -> El {
     let mut actions = row().gap(6.0);
-    if let Some((item, status)) = selected {
+    if let Some((item, _)) = selected {
         actions = actions.child(detail_bookmark_action(
-            &item.id,
-            status,
-            reading_actions_enabled,
+            item,
+            state.reading_scope.clone(),
+            action_current(state, item, ReadingStatus::Saved),
+            state.reading_actions_enabled(),
             theme,
         ));
         if let Some(url) = detail_open_url(item) {
@@ -249,8 +267,18 @@ fn article_status(status: ReadingStatus, theme: ThemeTokens) -> El {
         .child(text(label).font(ARTICLE_META).color(theme.text))
 }
 
-fn article_metadata(item: &FeedItem, status: ReadingStatus, theme: ThemeTokens) -> El {
-    inspector_card("article-preview", theme)
+fn article_metadata(
+    item: &FeedItem,
+    status: ReadingStatus,
+    state: &State,
+    theme: ThemeTokens,
+) -> El {
+    let published = if item.published_at.trim().is_empty() {
+        "unknown"
+    } else {
+        &item.published_at
+    };
+    let mut card = inspector_card("article-preview", theme)
         .child(article_status(status, theme))
         .child(
             col()
@@ -263,18 +291,21 @@ fn article_metadata(item: &FeedItem, status: ReadingStatus, theme: ThemeTokens) 
                         .color(theme.text_secondary),
                 )
                 .child(
-                    text(&item.published_at)
+                    text(published)
                         .font(ARTICLE_META)
                         .color(theme.text)
                         .wrap_anywhere(),
                 ),
-        )
-        .child(
-            text(format!("Article ID · {}", item.id))
+        );
+    if let Some(id) = state.article_display_id(item) {
+        card = card.child(
+            text(format!("Article ID · {id}"))
                 .font(TextStyle::new(12.0, 400.0))
                 .color(theme.text_secondary)
                 .wrap_anywhere(),
-        )
+        );
+    }
+    card
 }
 
 fn history_event_action(item: &FeedItem, state: &State, theme: ThemeTokens) -> Option<El> {
@@ -367,16 +398,32 @@ fn detail_open_action(item: &FeedItem, theme: ThemeTokens) -> Option<El> {
     )
 }
 
-fn reading_actions(
-    item_id: &str,
-    status: ReadingStatus,
-    reading_actions_enabled: bool,
-    theme: ThemeTokens,
-) -> El {
+pub(super) fn reading_actions(item: &FeedItem, state: &State, theme: ThemeTokens) -> El {
     let controls = [
-        detail_reading_action(item_id, "save", status, reading_actions_enabled, theme),
-        detail_reading_action(item_id, "read", status, reading_actions_enabled, theme),
-        detail_reading_action(item_id, "hide", status, reading_actions_enabled, theme),
+        detail_reading_action(
+            item,
+            state.reading_scope.clone(),
+            "save",
+            action_current(state, item, ReadingStatus::Saved),
+            state.reading_actions_enabled(),
+            theme,
+        ),
+        detail_reading_action(
+            item,
+            state.reading_scope.clone(),
+            "read",
+            action_current(state, item, ReadingStatus::Read),
+            state.reading_actions_enabled(),
+            theme,
+        ),
+        detail_reading_action(
+            item,
+            state.reading_scope.clone(),
+            "hide",
+            action_current(state, item, ReadingStatus::Hidden),
+            state.reading_actions_enabled(),
+            theme,
+        ),
     ];
     row()
         .key("article-reading-toolbar")
@@ -412,7 +459,7 @@ pub(super) fn detail_content(
     theme: ThemeTokens,
     fill_available_space: bool,
 ) -> El {
-    let selected = selected_item.map(|item| (item, state.reading_status(&item.id)));
+    let selected = selected_item.map(|item| (item, state.article_reading_status(item)));
     let mut content = col()
         .key("article-detail-content")
         .w_full()
@@ -452,16 +499,11 @@ pub(super) fn detail_content(
     if let Some(action) = detail_open_action(item, theme) {
         content = content.child(action);
     }
-    content = content.child(reading_actions(
-        &item.id,
-        status,
-        state.reading_actions_enabled(),
-        theme,
-    ));
+    content = content.child(reading_actions(item, state, theme));
     if let Some(label) = reading_persistence_label(&item.id, state) {
         content = content.child(text(label).font(ARTICLE_META).color(theme.text_secondary));
     }
-    content.child(article_metadata(item, status, theme))
+    content.child(article_metadata(item, status, state, theme))
 }
 
 pub(super) fn detail_panel(
@@ -469,18 +511,14 @@ pub(super) fn detail_panel(
     state: &State,
     theme: ThemeTokens,
 ) -> El {
-    let selected = selected_item.map(|item| (item, state.reading_status(&item.id)));
+    let selected = selected_item.map(|item| (item, state.article_reading_status(item)));
     let panel = col()
         .key("article-detail")
         .w_full()
         .grow(1.0)
         .min_w(0.0)
         .fill(theme.bg)
-        .child(detail_header(
-            selected,
-            state.reading_actions_enabled(),
-            theme,
-        ));
+        .child(detail_header(selected, state, theme));
     panel.child(detail_content(selected_item, state, theme, true))
 }
 #[cfg(test)]

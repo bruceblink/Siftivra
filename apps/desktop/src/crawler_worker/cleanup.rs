@@ -7,9 +7,10 @@ use super::*;
 /// it waits and records the actual join result.
 pub(crate) fn on_quit_cleanup(state: &mut State, cleanup: QuitCleanup, _tx: &mut Tx) {
     state.prepare_crawler_quit();
+    let reader = state.stop_reader_identity();
     let persistence = state.take_persistence_join_watches();
     let crawler = state.take_crawler_worker_join();
-    if crawler.is_none() && persistence.is_empty() {
+    if crawler.is_none() && persistence.is_empty() && !reader {
         cleanup.finish();
         return;
     }
@@ -19,6 +20,7 @@ pub(crate) fn on_quit_cleanup(state: &mut State, cleanup: QuitCleanup, _tx: &mut
     let observer = None;
     let work = Arc::new(Mutex::new(Some(CleanupWork {
         crawler,
+        reader,
         persistence,
         deadline: Instant::now() + INTERACTIVE_QUIT_BUDGET,
         cleanup,
@@ -70,6 +72,7 @@ pub(crate) fn on_quit_cleanup(state: &mut State, cleanup: QuitCleanup, _tx: &mut
 
 pub(crate) fn transfer_session_end_worker(state: &mut State) {
     state.prepare_crawler_quit();
+    state.stop_reader_identity();
     let watches = state.take_persistence_join_watches();
     let _ = wait_for_joins(&watches, Instant::now());
     if let Some(CrawlerJoin {
@@ -96,11 +99,15 @@ fn take_cleanup_work(work: &Mutex<Option<CleanupWork>>) -> Option<CleanupWork> {
 fn wait_and_join(work: CleanupWork) {
     let CleanupWork {
         crawler,
+        reader,
         persistence,
         deadline,
         cleanup,
         observer,
     } = work;
+    if reader {
+        crate::state::reap_reader_identity(deadline);
+    }
     if let Some(crawler) = crawler {
         join_crawler_at_deadline(crawler, deadline, observer);
     }
