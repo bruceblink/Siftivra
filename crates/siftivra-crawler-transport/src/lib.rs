@@ -152,10 +152,12 @@ impl CrawlerTransport {
                 continue;
             }
 
+            // Retry-After is a single-valued field. Ambiguous repeated values
+            // must not determine when another request is allowed.
             let headers = CrawlerResponseHeaders {
                 etag: bounded_header(&response, "etag"),
                 last_modified: bounded_header(&response, "last-modified"),
-                retry_after: bounded_header(&response, "retry-after"),
+                retry_after: unique_bounded_header(&response, "retry-after"),
             };
             if response
                 .body()
@@ -266,6 +268,18 @@ fn bounded_header(response: &ureq::http::Response<ureq::Body>, name: &str) -> Op
         return None;
     }
     Some(value.to_owned())
+}
+
+// Retry-After is a single-valued field. Ambiguous repeated values must not
+// determine when another request is allowed.
+fn unique_bounded_header(
+    response: &ureq::http::Response<ureq::Body>,
+    name: &str,
+) -> Option<String> {
+    if response.headers().get_all(name).iter().count() != 1 {
+        return None;
+    }
+    bounded_header(response, name)
 }
 
 fn validate_validators(validators: &ResponseValidators) -> Result<(), TransportError> {

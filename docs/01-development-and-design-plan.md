@@ -139,6 +139,8 @@ Discover 的本地模拟采集入口已通过[入口验收](s2-discover-mock-ent
 
 Discover 多来源模拟预览的跨刷新状态已通过[多来源刷新验收](s2-mock-multisource-refresh-acceptance-record.md)。同一次预览中，Worker 按端点保留请求间隔、响应验证信息和已接受的快照。任一所选端点未到期时，本批不发请求。动态 `topstories` 需要先获取 ID 列表，才能检查本次选中的文章端点。跨进程持久化仍待验收。
 
+采集端处理来源限流的后续候选见[多来源刷新验收记录](s2-mock-multisource-refresh-acceptance-record.md#后续候选的来源限流处理)。调度按端点保留 429 和 503 的有效等待时间。
+
 Discover 多来源预览现已支持动态 Hacker News。单源刷新、空结果重试和服务切换的测试及原生窗口检查见 [V1 合成 Feed 验收记录](07-vnext-feed-acceptance-record.md) 的旧运行时章节。
 
 S6 的 LP-01–09 继承范围见 [产品继承矩阵](latestnews-product-parity.md)。其中 LP-01–04 的契约和恢复缺口在 S2 收口，完整产品等价在 S6 核验。LP-05/06 优先复用现有服务。LP-07/09 的本地采集和同步需要独立决策。LP-08 按平台验收。旧客户端退出和真实数据迁移须另行批准。

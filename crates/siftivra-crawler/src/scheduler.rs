@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use crate::source_registry::{RegistryError, SourceRegistry};
 use crate::{
     CrawlerEndpoint, CrawlerHttpResponse, CrawlerOutcome, CrawlerState, ResponseValidators,
-    apply_response,
+    UnreachableReason, apply_response,
 };
 
 /// A source and endpoint identity. Release and commit endpoints remain
@@ -179,9 +179,18 @@ impl CrawlerScheduler {
         observed_at_millis: u64,
         next_cursor: Option<&str>,
     ) -> Result<CrawlerOutcome, SchedulerError> {
-        self.finish_with(registry, lease, observed_at_millis, |endpoint, state| {
-            apply_response(endpoint, response, state, observed_at_millis, next_cursor)
-        })
+        self.finish_with(
+            registry,
+            lease,
+            response,
+            observed_at_millis,
+            |endpoint, state| {
+                let outcome =
+                    apply_response(endpoint, response, state, observed_at_millis, next_cursor);
+                let limited = is_server_limited(&outcome);
+                (outcome, limited)
+            },
+        )
     }
 
     /// Completes a topstories request under the same lease and registry checks.
@@ -210,23 +219,35 @@ impl CrawlerScheduler {
         observed_at_millis: u64,
         previous: Option<&crate::HackerNewsStoryIds>,
     ) -> Result<Result<crate::HackerNewsStoryIds, Box<CrawlerOutcome>>, SchedulerError> {
-        self.finish_with(registry, lease, observed_at_millis, |endpoint, state| {
-            crate::http_adapter::discovery::apply_hackernews_story_ids_response(
-                endpoint,
-                response,
-                state,
-                observed_at_millis,
-                previous,
-            )
-        })
+        self.finish_with(
+            registry,
+            lease,
+            response,
+            observed_at_millis,
+            |endpoint, state| {
+                let result = crate::http_adapter::discovery::apply_hackernews_story_ids_response(
+                    endpoint,
+                    response,
+                    state,
+                    observed_at_millis,
+                    previous,
+                );
+                let limited = result
+                    .as_ref()
+                    .err()
+                    .is_some_and(|outcome| is_server_limited(outcome));
+                (result, limited)
+            },
+        )
     }
 
     fn finish_with<T>(
         &mut self,
         registry: &SourceRegistry,
         lease: CrawlLease,
+        response: &CrawlerHttpResponse,
         observed_at_millis: u64,
-        apply: impl FnOnce(&CrawlerEndpoint, &mut CrawlerState) -> T,
+        apply: impl FnOnce(&CrawlerEndpoint, &mut CrawlerState) -> (T, bool),
     ) -> Result<T, SchedulerError> {
         if let Err(error) = self.revalidate_lease(registry, &lease, observed_at_millis) {
             if let Some(scheduled) = self.endpoints.get_mut(&lease.key)
@@ -238,17 +259,26 @@ impl CrawlerScheduler {
             return Err(error);
         }
         let scheduled = self.current_lease_mut(&lease)?;
-        let outcome = apply(&scheduled.endpoint, &mut scheduled.state);
+        let (outcome, limited) = apply(&scheduled.endpoint, &mut scheduled.state);
         scheduled.in_flight = false;
-        let retry_after = next_allowed_at(
+        let minimum = next_allowed_at(
             observed_at_millis,
             scheduled.endpoint.request_policy.min_interval,
         );
+        let server_deadline = response
+            .headers
+            .retry_after
+            .as_deref()
+            .filter(|_| limited)
+            .and_then(|value| crate::retry_after::duration(value, observed_at_millis))
+            .map(|delay| next_allowed_at(observed_at_millis, delay))
+            .unwrap_or(minimum);
         scheduled.next_allowed_at_millis = Some(
             scheduled
                 .next_allowed_at_millis
-                .unwrap_or(retry_after)
-                .max(retry_after),
+                .unwrap_or(minimum)
+                .max(minimum)
+                .max(server_deadline),
         );
         Ok(outcome)
     }
@@ -344,6 +374,16 @@ impl CrawlerScheduler {
         }
         Ok(())
     }
+}
+
+fn is_server_limited(outcome: &CrawlerOutcome) -> bool {
+    matches!(
+        outcome,
+        CrawlerOutcome::RateLimited { .. }
+            | CrawlerOutcome::Unreachable {
+                reason: UnreachableReason::Server { status: 503 }
+            }
+    )
 }
 
 fn next_allowed_at(now_millis: u64, interval: std::time::Duration) -> u64 {

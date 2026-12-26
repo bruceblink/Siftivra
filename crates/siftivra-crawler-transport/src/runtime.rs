@@ -11,6 +11,7 @@ use siftivra_crawler::{
     HackerNewsStoryIds, SchedulerError, SourceRegistry,
 };
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use crate::{CrawlerGet, CrawlerRequestId, CrawlerTransport, TransportError};
 
@@ -165,17 +166,8 @@ impl CrawlerRuntime {
         next_cursor: Option<&str>,
     ) -> Result<CrawlerOutcome, RuntimeError> {
         let lease = self.start(source_id, endpoint_id, now_millis)?;
-        let response = match self
-            .getter
-            .get(request_id, lease.endpoint(), lease.validators())
-        {
-            Ok(response) => response,
-            Err(error) => {
-                self.cancel_lease(lease, now_millis)?;
-                return Err(RuntimeError::Transport(error));
-            }
-        };
-        self.finish(lease, &response, now_millis, next_cursor)
+        let (lease, response, observed_at) = self.get(lease, request_id, now_millis)?;
+        self.finish(lease, &response, observed_at, next_cursor)
     }
 
     /// Fetches one approved topstories endpoint and validates its ordered IDs.
@@ -206,6 +198,27 @@ impl CrawlerRuntime {
         previous: Option<&HackerNewsStoryIds>,
     ) -> Result<Result<HackerNewsStoryIds, Box<CrawlerOutcome>>, RuntimeError> {
         let lease = self.start(source_id, endpoint_id, now_millis)?;
+        let (lease, response, observed_at) = self.get(lease, request_id, now_millis)?;
+        self.scheduler
+            .finish_hackernews_story_ids_with_snapshot(
+                &self.registry,
+                lease,
+                &response,
+                observed_at,
+                previous,
+            )
+            .map_err(RuntimeError::Scheduler)
+    }
+
+    /// Keeps the lease owned until the transport returns. Throttled responses
+    /// use the receipt time so a relative Retry-After cannot expire during I/O.
+    fn get(
+        &mut self,
+        lease: CrawlLease,
+        request_id: Option<CrawlerRequestId>,
+        now_millis: u64,
+    ) -> Result<(CrawlLease, CrawlerHttpResponse, u64), RuntimeError> {
+        let started = Instant::now();
         let response = match self
             .getter
             .get(request_id, lease.endpoint(), lease.validators())
@@ -216,15 +229,14 @@ impl CrawlerRuntime {
                 return Err(RuntimeError::Transport(error));
             }
         };
-        self.scheduler
-            .finish_hackernews_story_ids_with_snapshot(
-                &self.registry,
-                lease,
-                &response,
-                now_millis,
-                previous,
-            )
-            .map_err(RuntimeError::Scheduler)
+        let observed_at = if matches!(response.status, Some(429 | 503))
+            && response.headers.retry_after.is_some()
+        {
+            receipt_time(now_millis, started.elapsed())
+        } else {
+            now_millis
+        };
+        Ok((lease, response, observed_at))
     }
 
     /// Returns the accepted crawler state for one endpoint.
@@ -250,4 +262,10 @@ impl CrawlerRuntime {
             .retain_attempt_schedule(&attempted.scheduler, source_id, endpoint_id)
             .map_err(RuntimeError::Scheduler)
     }
+}
+
+/// Converts elapsed I/O to a conservative millisecond receipt timestamp.
+pub(super) fn receipt_time(start_millis: u64, elapsed: Duration) -> u64 {
+    let elapsed_millis = elapsed.as_nanos().div_ceil(1_000_000);
+    start_millis.saturating_add(u64::try_from(elapsed_millis).unwrap_or(u64::MAX))
 }

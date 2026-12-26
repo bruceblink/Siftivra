@@ -12,6 +12,7 @@ mod hackernews;
 mod hackernews_source;
 mod http_adapter;
 mod parser;
+mod retry_after;
 mod rust_blog;
 mod scheduler;
 mod source_catalog;
