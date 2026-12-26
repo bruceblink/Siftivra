@@ -22,6 +22,7 @@ from validate import (
     status_notice_geometry,
     workspace_header_geometry,
 )
+from u3_geometry import rect, require_control, validate_wide_splitters
 
 RUNE = "32ca207562f0f043d00773373f914f389ac7dc34"
 TOOLCHAIN = "1.100.1"
@@ -145,37 +146,13 @@ def tree_elements(path, size, workspace):
             if element.get("role") == "article":
                 by_key[key] = element
     required = REQUIRED_BY_WORKSPACE[workspace]
+    if size[0] >= 1200:
+        required = required | {"sidebar-divider", "workspace-divider-line"}
     missing = sorted(required - by_key.keys())
     require(not missing, f"missing keys for {workspace}: {missing}")
     require(any(key.startswith("item-") for key in by_key),
             f"missing ArticleRow key for {workspace}")
     return tree, by_key
-
-
-def rect(element, key):
-    value = element.get("rect")
-    require(isinstance(value, list) and len(value) == 4 and
-            all(isinstance(number, (int, float)) for number in value),
-            f"invalid geometry for {key}")
-    require(value[2] > 0 and value[3] > 0, f"zero geometry for {key}")
-    return value
-
-
-def require_control(by_key, key, *, role, focusable=True, disabled=False,
-                    label_contains=None):
-    element = by_key.get(key)
-    require(element is not None, f"missing control {key}")
-    require(element.get("role") == role,
-            f"wrong role for {key}: {element.get('role')}")
-    require(element.get("focusable") is focusable,
-            f"wrong focusable state for {key}: {element.get('focusable')}")
-    actual_disabled = element.get("disabled", False)
-    require(actual_disabled is disabled,
-            f"wrong disabled state for {key}: {actual_disabled}")
-    if label_contains is not None:
-        label = element.get("label") or ""
-        require(label_contains.lower() in label.lower(),
-                f"missing label text for {key}: {element.get('label')}")
 
 
 def require_inside(bounds, key, parent, parent_key, workspace):
@@ -441,11 +418,7 @@ def validate_geometry(tree, by_key, size, workspace):
     else:
         require(feed[0] + feed[2] <= detail[0] + 0.01,
                 f"wide Feed/detail overlap for {workspace}")
-        require(abs(divider[2] - 1.0) <= 0.01
-                and feed[0] + feed[2] <= divider[0] + 0.01
-                and divider[0] + divider[2] <= detail[0] + 0.01
-                and abs(divider[1] - detail[1]) <= 0.01,
-                f"wide Feed/detail divider is misplaced for {workspace}: {divider}")
+        validate_wide_splitters(by_key, sidebar, feed, detail, divider, workspace)
     return {
         "feed": feed,
         "detail": detail,

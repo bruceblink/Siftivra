@@ -97,7 +97,14 @@ pub(super) fn handle(
             }
         });
     if panel == SplitPanel::Feed {
-        surface.child(col().w(1.0).h_full().fill(theme.separator))
+        surface.child(
+            col()
+                .key("workspace-divider-line")
+                .w(1.0)
+                .h_full()
+                .fill(theme.separator)
+                .a11y_hidden(),
+        )
     } else {
         // The sidebar already draws its right edge.
         surface

@@ -61,6 +61,32 @@ fn both_splitters_accept_edge_drags_without_accumulating_displacement() {
 }
 
 #[test]
+fn visible_rule_is_centered_in_the_accessible_hit_area() {
+    let mut runtime = runtime();
+    for _ in 0..2 {
+        let hit = rect(&runtime, "workspace-divider");
+        let line = rect(&runtime, "workspace-divider-line");
+        assert!((hit[2] - 12.0).abs() < 0.01);
+        assert!((line[2] - 1.0).abs() < 0.01);
+        assert!((line[0] + line[2] / 2.0 - hit[0] - hit[2] / 2.0).abs() < 0.01);
+        assert!((line[1] - hit[1]).abs() < 0.01);
+        assert!((line[3] - hit[3]).abs() < 0.01);
+        assert!(
+            !runtime
+                .elements()
+                .iter()
+                .find(|e| e.key.as_deref() == Some("workspace-divider-line"))
+                .unwrap()
+                .focusable
+        );
+        drag(&mut runtime, hit[0] + hit[2] / 2.0, -40.0);
+        for _ in 0..60 {
+            runtime.frame(1.0 / 60.0);
+        }
+    }
+}
+
+#[test]
 fn splitter_hit_area_preserves_the_original_content_inset() {
     for width in [1200.0, 1600.0, 2400.0] {
         let mut runtime = Runtime::new(
