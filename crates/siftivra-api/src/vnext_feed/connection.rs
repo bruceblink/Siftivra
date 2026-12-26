@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use siftivra_contract::canonical_batch_source_id;
 use siftivra_core::vnext::feed::{
-    ArticleObservation, FeedCatalog, FeedFailure, FeedProblem, FeedQuery, FeedScope, FeedTicket,
-    MAX_FEED_QUERY_SOURCES,
+    ArticleObservation, FeedCatalog, FeedFailure, FeedProblem, FeedQuery, FeedRead, FeedScope,
+    FeedTicket, MAX_FEED_QUERY_SOURCES,
 };
 use url::Url;
 
@@ -215,6 +215,17 @@ impl FeedConnection {
         ticket: &FeedTicket,
         request_id: RequestId,
     ) -> Result<Vec<ArticleObservation>, FeedProblem> {
+        self.fetch_read(transport, ticket, request_id)
+            .map(|read| read.observations)
+    }
+
+    /// Returns rows and source update metadata only after every batch succeeds.
+    pub(super) fn fetch_read<T: RedirectFreeTransport>(
+        &self,
+        transport: &mut T,
+        ticket: &FeedTicket,
+        request_id: RequestId,
+    ) -> Result<FeedRead, FeedProblem> {
         if self.check_query(ticket.query()).is_err() {
             return Err(FeedFailure::InvalidResponse.into());
         }
@@ -223,7 +234,7 @@ impl FeedConnection {
             .map_err(|_| FeedProblem::from(FeedFailure::InvalidResponse))?;
         let multiple = requests.len() > 1;
         let mut requests = requests.into_iter();
-        let mut articles = Vec::new();
+        let mut read = FeedRead::default();
         while let Some((query, request)) = requests.next() {
             let id = request.request_id;
             let result = transport
@@ -231,7 +242,10 @@ impl FeedConnection {
                 .map_err(|_| FeedProblem::from(FeedFailure::Transport))
                 .and_then(|response| decode_feed_for_request(&query, &response, id));
             match result {
-                Ok(rows) => articles.extend(rows),
+                Ok(batch) => {
+                    read.observations.extend(batch.observations);
+                    read.source_updates.extend(batch.source_updates);
+                }
                 Err(mut problem) => {
                     if multiple {
                         let unverified =
@@ -248,7 +262,7 @@ impl FeedConnection {
                 }
             }
         }
-        Ok(articles)
+        Ok(read)
     }
 
     /// Prepare all bounded requests before sending any, including ID checks.

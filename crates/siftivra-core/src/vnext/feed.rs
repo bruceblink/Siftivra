@@ -8,9 +8,11 @@ use std::sync::Arc;
 use super::{ArticleIdentity, CanonicalArticleUrl};
 
 mod catalog;
+mod read;
 mod scope;
 mod view;
 pub use catalog::{FeedCatalog, FeedColumn, FeedSourceClassification, FeedSourceType};
+pub use read::{FeedRead, FeedSourceStatus, FeedSourceUpdate};
 pub use scope::FeedScope;
 pub use view::{FeedView, FeedViewStatus, VisibleAnchor};
 
@@ -159,6 +161,7 @@ pub struct FeedAnchor {
 struct FeedSnapshot {
     articles: Vec<FeedArticle>,
     catalog: Arc<FeedCatalog>,
+    source_updates: BTreeMap<String, FeedSourceUpdate>,
     last_viewed_generation: u64,
 }
 
@@ -308,21 +311,46 @@ impl FeedApplication {
         result: Result<Vec<ArticleObservation>, FeedProblem>,
         catalog: Arc<FeedCatalog>,
     ) -> FeedApply {
+        self.apply_read(
+            ticket,
+            result.map(|observations| FeedRead {
+                observations,
+                ..FeedRead::default()
+            }),
+            catalog,
+        )
+    }
+
+    /// Store source updates and the catalog only with a complete, current
+    /// result. Failed, invalid and obsolete results cannot replace the snapshot.
+    pub fn apply_read(
+        &mut self,
+        ticket: &FeedTicket,
+        result: Result<FeedRead, FeedProblem>,
+        catalog: Arc<FeedCatalog>,
+    ) -> FeedApply {
         if self.pending.as_ref() != Some(ticket) {
             return FeedApply::Rejected;
         }
         self.pending = None;
-        let articles = result.and_then(|rows| {
-            if rows
+        let articles = result.and_then(|read| {
+            if read
+                .observations
                 .iter()
                 .any(|row| !ticket.query.sources.contains(&row.source_id))
+                || read
+                    .source_updates
+                    .keys()
+                    .any(|source| !ticket.query.sources.contains(source))
             {
                 return Err(FeedFailure::InvalidResponse.into());
             }
-            group_articles(rows).map_err(FeedProblem::from)
+            group_articles(read.observations)
+                .map(|articles| (articles, read.source_updates))
+                .map_err(FeedProblem::from)
         });
         match articles {
-            Ok(articles) => {
+            Ok((articles, source_updates)) => {
                 let contains = |id| articles.iter().any(|article| article.identity == id);
                 self.selection = self.selection.filter(|id| contains(*id));
                 self.remember_anchor_origin();
@@ -345,6 +373,7 @@ impl FeedApplication {
                     FeedSnapshot {
                         articles,
                         catalog,
+                        source_updates,
                         last_viewed_generation: self.generation,
                     },
                 );

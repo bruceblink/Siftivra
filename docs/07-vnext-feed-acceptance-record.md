@@ -359,6 +359,36 @@ git diff --check
 
 本次使用本地测试数据。真实服务联调、正式窗口接入和视觉验收仍未执行。完整 LP-T01/02 仍待验收。
 
+## 来源状态与更新时间
+
+以 `d783856fe42bcafd895a0921e54ef0108c6ae2be` 为基线。该提交的运行代码与 `c5666fc` 一致。环境为 macOS 27.2.1 ARM64、Rust 1.100.1。
+
+Siftivra 将成功读取的来源状态和服务更新时间与文章、目录一起保存到对应查询快照。来源即使没有文章，也可保留合法空状态。来源切换和端点切换使用各自范围的快照。失败、取消或过期结果不能覆盖已接受的数据。成功的空结果会清除旧文章并更新来源状态。旧调用没有提供来源信息时，状态表为空。
+
+服务的数值 `updatedTime` 按毫秒处理。可解析的日期字符串转换为毫秒。含义不明确的数字字符串和无效日期不显示为确定时间。多批请求全部成功后才提交状态表。请求、取消、任务所有者和回收的边界保持不变。
+
+核心 86 项测试通过，含 3 项新增来源状态测试。API 单元测试 41 项通过，含 5 项新增解析与解码测试。本地 HTTP 测试共 10/10 通过，其中单服务回环 9 项、分批回环 1 项。测试覆盖新读取与缓存混合、毫秒精度和日期字符串、来源及端点隔离。第二批失败时保留原有 201 个来源的状态和时间，成功空结果替换旧数据。503、陈旧或降级结果保留原文章和状态。回环测试已回收读取任务。
+
+| 文件 | SHA-256 |
+| --- | --- |
+| `crates/siftivra-core/src/vnext/feed/read.rs` | `e37f7e5d66847368edb95e4023277aacdbd00ca0a8093bb55b53ee4c3979d3c3` |
+| `crates/siftivra-core/src/vnext/feed/view/tests/source_updates.rs` | `061838937b55f826578551991d68280c58eef74ae1620902c18bc120e1edc3fc` |
+| `crates/siftivra-api/src/vnext_feed/freshness.rs` | `086bbbc4f63f5d406710d893d132ed35053928afd7e27ffc5c3e11f98570cbbb` |
+| `crates/siftivra-api/src/vnext_feed/tests/read_metadata.rs` | `56df724d63292566ed86cb6ba2ac83b8fe90c205fe3627f82171c1c35271c4dd` |
+| `crates/siftivra-api/tests/vnext_feed_loopback/freshness.rs` | `46d3c59aa2833d0bc8ea6d9c2622440c0d5ca234a35cc651c04bc0a24e4ce22d` |
+| `crates/siftivra-api/tests/vnext_feed_batched_loopback.rs` | `f1fac180283e9aab3d9fb4bc6fdb4ea70359231609a518a8d86ba0624b399bb3` |
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+cargo build --workspace --locked --offline
+cargo test --workspace --locked --offline --quiet
+cargo check --manifest-path apps/desktop/Cargo.toml --all-targets --locked --offline
+git diff --check
+```
+
+工作区 557 项测试通过，固定版本来源选择对照已单独运行通过。禁止网络的沙箱中，固定 LatestNews 的 20/20 个向量符合上游预期。Siftivra 19/20 个结果一致，另一个按既有约定保留未知错误码。19 个来源选择场景中 11 个有效、8 个无效，均通过。桌面目录与批准的 `c789316` 基线一致。本次使用本地模拟服务，正式窗口接入、原生视觉和完整 LP-T01/02 仍待验收。
+
 ## 后续验收
 
 V1 整体仍待验收。临时探针已验证合成 Feed、详情、显式操作和受控关闭。正式产品的 Rune Feed 接入、窗口生命周期和无阻塞输入输出仍须验收。完整 LP-T01/02 矩阵及低频显式只读联调尚未完成。Siftivra 的正式 Rune 固定版本为 `32ca207`。RoamSend 实验使用 Rune `080b627` 和 Rune Components `bc7a529`。Rune Components 的 `0.1.0` 尚未发布。正式接入仍需统一产品依赖并验证各自构建。其他平台原生验收仍待完成。

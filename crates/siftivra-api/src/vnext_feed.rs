@@ -9,7 +9,7 @@ use siftivra_contract::{
 };
 use siftivra_core::vnext::CanonicalArticleUrl;
 use siftivra_core::vnext::feed::{
-    ArticleObservation, FeedFailure, FeedProblem, FeedQuery, FeedScope, FeedTicket,
+    ArticleObservation, FeedFailure, FeedProblem, FeedQuery, FeedRead, FeedScope, FeedTicket,
     MAX_FEED_QUERY_SOURCES,
 };
 
@@ -17,6 +17,7 @@ use crate::{DecodeError, HttpResponse, RequestId, decode_batch_for_request};
 
 mod connection;
 mod diagnostics;
+mod freshness;
 pub mod session;
 pub mod worker;
 pub use connection::FeedSource;
@@ -78,13 +79,14 @@ pub fn decode_feed(
         response,
         RequestId::new(ticket.generation()),
     )
+    .map(|read| read.observations)
 }
 
 fn decode_feed_for_request(
     query: &FeedQuery,
     response: &HttpResponse,
     request_id: RequestId,
-) -> Result<Vec<ArticleObservation>, FeedProblem> {
+) -> Result<FeedRead, FeedProblem> {
     if !request_id.is_valid() || response.request_id != request_id {
         return Err(FeedFailure::InvalidResponse.into());
     }
@@ -104,8 +106,13 @@ fn decode_feed_for_request(
             SourceStatus::DegradedCache | SourceStatus::StaleCache
         )
     });
-    let mut observations = Vec::new();
+    let mut read = FeedRead::default();
     for source in batch.data {
+        // The validated response echo permits surrounding whitespace.
+        let source_id = source.id.trim().to_owned();
+        if let Some(update) = freshness::source_update(source.status, &source.updated_time) {
+            read.source_updates.insert(source_id.clone(), update);
+        }
         for item in source.items {
             let remote_id = match item.id {
                 serde_json::Value::String(value) => value,
@@ -127,8 +134,8 @@ fn decode_feed_for_request(
                 ),
                 None => None,
             };
-            observations.push(ArticleObservation {
-                source_id: source.id.clone(),
+            read.observations.push(ArticleObservation {
+                source_id: source_id.clone(),
                 remote_id,
                 original_url: item.url,
                 canonical_url,
@@ -147,7 +154,7 @@ fn decode_feed_for_request(
             sources,
         });
     }
-    Ok(observations)
+    Ok(read)
 }
 
 #[cfg(test)]

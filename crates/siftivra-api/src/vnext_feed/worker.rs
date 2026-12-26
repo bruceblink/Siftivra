@@ -7,7 +7,7 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use siftivra_core::vnext::feed::{ArticleObservation, FeedProblem, FeedTicket};
+use siftivra_core::vnext::feed::{FeedProblem, FeedRead, FeedTicket};
 
 use super::MAX_FEED_WIRE_REQUESTS;
 use super::connection::{ConnectionError, FeedConnection};
@@ -67,7 +67,7 @@ pub enum ReadOutcome {
     Connected(Result<FeedConnection, ConnectionError>),
     Feed {
         ticket: FeedTicket,
-        result: Result<Vec<ArticleObservation>, FeedProblem>,
+        result: Result<FeedRead, FeedProblem>,
     },
     Panicked,
 }
@@ -486,7 +486,7 @@ fn run<T: RedirectFreeTransport>(
             Command::Fetch {
                 connection, ticket, ..
             } => {
-                let result = connection.fetch(&mut transport, &ticket, id);
+                let result = connection.fetch_read(&mut transport, &ticket, id);
                 ReadOutcome::Feed { ticket, result }
             }
         }));

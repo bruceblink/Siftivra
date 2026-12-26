@@ -12,7 +12,9 @@ use serde_json::{Value, json};
 use siftivra_api::UreqTransport;
 use siftivra_api::vnext_feed::FeedConnection;
 use siftivra_api::vnext_feed::worker::{ReadClient, ReadOutcome, ReadOwner, ReadReap};
-use siftivra_core::vnext::feed::{FeedApplication, FeedApply, FeedFailure, SourceFailureReason};
+use siftivra_core::vnext::feed::{
+    FeedApplication, FeedApply, FeedFailure, FeedSourceStatus, SourceFailureReason,
+};
 
 const WAIT: Duration = Duration::from_secs(5);
 const SINCE: u64 = 1_797_000_000_000;
@@ -230,8 +232,14 @@ fn batch_response(payload: &Value, index: usize, mode: u8) -> (u16, Value) {
                 vec![json!({"id": id, "title": title, "url": url,
                     "pubDate": SINCE + 1})]
             };
-            let status = if items.is_empty() { "empty" } else { "success" };
-            json!({"id": id, "status": status, "updatedTime": SINCE, "items": items})
+            let status = if items.is_empty() {
+                "empty"
+            } else if index == 2 {
+                "cache"
+            } else {
+                "success"
+            };
+            json!({"id": id, "status": status, "updatedTime": SINCE + index as u64, "items": items})
         })
         .collect();
     let count = if mode == EMPTY { 0 } else { data.len() };
@@ -284,7 +292,24 @@ fn refresh(
         panic!("expected a Feed result");
     };
     assert_eq!(received, ticket);
-    app.apply(&ticket, result)
+    app.apply_read(&ticket, result, Arc::default())
+}
+
+fn assert_batch_updates(app: &FeedApplication, empty: bool) {
+    let view = app.view("");
+    let updates = view.source_updates().unwrap();
+    assert_eq!(updates.len(), 201);
+    for index in 0..201 {
+        let update = updates[&source_id(index)];
+        let batch = index / 100;
+        let status = match (empty, batch) {
+            (true, _) => FeedSourceStatus::Empty,
+            (false, 2) => FeedSourceStatus::Cached,
+            _ => FeedSourceStatus::Fetched,
+        };
+        assert_eq!(update.status, status);
+        assert_eq!(update.updated_at_ms, Some(SINCE + batch as u64));
+    }
 }
 
 #[test]
@@ -315,6 +340,7 @@ fn complete_refresh_is_atomic_across_source_batches() {
         FeedApply::Applied
     );
     server.assert_batches(3);
+    assert_batch_updates(&app, false);
     assert_eq!(app.articles().len(), 200);
     let shared = app
         .articles()
@@ -340,6 +366,7 @@ fn complete_refresh_is_atomic_across_source_batches() {
     );
     server.assert_batches(2);
     assert_eq!(app.articles(), previous);
+    assert_batch_updates(&app, false);
     assert_eq!(app.view("").selected().unwrap().identity, selected);
     let view = app.view("");
     let diagnostics = view.diagnostics();
@@ -358,6 +385,7 @@ fn complete_refresh_is_atomic_across_source_batches() {
     );
     server.assert_batches(2);
     assert_eq!(app.articles(), previous);
+    assert_batch_updates(&app, false);
     assert_eq!(app.view("").selected().unwrap().identity, selected);
     assert!(
         app.view("")
@@ -399,6 +427,7 @@ fn complete_refresh_is_atomic_across_source_batches() {
     );
     server.assert_batches(3);
     assert!(app.articles().is_empty());
+    assert_batch_updates(&app, true);
     assert!(app.view("").selected().is_none());
     assert_eq!(connection.sources().count(), 201);
     assert_eq!(owner.reap_until(Instant::now() + WAIT), ReadReap::Reaped);

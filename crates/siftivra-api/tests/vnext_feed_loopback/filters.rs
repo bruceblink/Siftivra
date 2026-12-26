@@ -39,7 +39,7 @@ pub(super) fn catalog_response(node: &str, changed: bool) -> Value {
     })
 }
 
-fn connect_session(session: &mut FeedSession, wakes: &Receiver<()>, server: &Server) {
+pub(super) fn connect_session(session: &mut FeedSession, wakes: &Receiver<()>, server: &Server) {
     session
         .connect(server.endpoint.clone(), "account".into(), "profile".into())
         .unwrap();
@@ -47,7 +47,7 @@ fn connect_session(session: &mut FeedSession, wakes: &Receiver<()>, server: &Ser
     assert_eq!(session.connection_status(), ConnectionStatus::Connected);
 }
 
-fn refresh_session(
+pub(super) fn refresh_session(
     session: &mut FeedSession,
     wakes: &Receiver<()>,
     server: &Server,

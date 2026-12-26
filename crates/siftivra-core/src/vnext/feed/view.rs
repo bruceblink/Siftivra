@@ -2,9 +2,9 @@
 
 use super::{
     ArticleIdentity, FeedAnchor, FeedApplication, FeedArticle, FeedCatalog, FeedColumn,
-    FeedFailure, FeedSourceType, SourceDiagnostic,
+    FeedFailure, FeedSourceType, FeedSourceUpdate, SourceDiagnostic,
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Distinguishes a successful empty result from a missing or failed snapshot.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -107,6 +107,16 @@ impl FeedApplication {
 }
 
 impl FeedView<'_> {
+    /// Updates for the accepted query snapshot, including sources with no
+    /// articles. Local display filters do not change this map.
+    pub fn source_updates(&self) -> Option<&BTreeMap<String, FeedSourceUpdate>> {
+        self.app
+            .current
+            .as_ref()
+            .and_then(|query| self.app.snapshots.get(query))
+            .map(|snapshot| &snapshot.source_updates)
+    }
+
     /// Source details for the current query's last failed response.
     pub fn diagnostics(&self) -> &[SourceDiagnostic] {
         self.app

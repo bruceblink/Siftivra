@@ -29,6 +29,8 @@ const BATCH: &str = "/api/v1/sources/batch";
 
 #[path = "vnext_feed_loopback/filters.rs"]
 mod filters;
+#[path = "vnext_feed_loopback/freshness.rs"]
+mod freshness;
 #[path = "vnext_feed_loopback/session.rs"]
 mod session;
 
@@ -108,6 +110,9 @@ impl Server {
                     ),
                     CATALOG => (200, catalog_response(node)),
                     BATCH if worker_mode.load(Ordering::Acquire) == 3 => batch_response(3),
+                    BATCH if matches!(worker_mode.load(Ordering::Acquire), 8..=11) => {
+                        freshness::batch_response(worker_mode.load(Ordering::Acquire))
+                    }
                     BATCH if node == "node-b" => (200, single_batch_response("c")),
                     BATCH if source_b_only => (200, single_batch_response("b")),
                     BATCH => batch_response(worker_mode.load(Ordering::Acquire)),
@@ -362,7 +367,7 @@ fn apply_event(app: &mut FeedApplication, expected: FeedTicket, event: ReadEvent
         panic!("expected a feed result");
     };
     assert_eq!(ticket, expected);
-    app.apply(&ticket, result)
+    app.apply_read(&ticket, result, Arc::default())
 }
 
 #[test]

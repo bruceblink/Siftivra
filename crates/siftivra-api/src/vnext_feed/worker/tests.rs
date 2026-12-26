@@ -76,7 +76,10 @@ fn connected_feed_runs_on_the_owned_lane() {
     let ReadOutcome::Feed { ticket, result } = event.outcome else {
         panic!("expected a feed result");
     };
-    assert_eq!(app.apply(&ticket, result), FeedApply::Applied);
+    assert_eq!(
+        app.apply_read(&ticket, result, Arc::default()),
+        FeedApply::Applied
+    );
     assert!(!app.articles().is_empty());
     assert!(client.poll().is_none());
     assert_eq!(owner.reap_until(Instant::now() + WAIT), ReadReap::Reaped);
@@ -281,7 +284,10 @@ fn batched_reads_use_distinct_reserved_ids() {
     let ReadOutcome::Feed { ticket, result } = client.poll().unwrap().outcome else {
         panic!("expected a feed result");
     };
-    assert_eq!(app.apply(&ticket, result), FeedApply::Applied);
+    assert_eq!(
+        app.apply_read(&ticket, result, Arc::default()),
+        FeedApply::Applied
+    );
     for offset in 0..3 {
         assert_eq!(
             requests.recv_timeout(WAIT).unwrap().get(),
