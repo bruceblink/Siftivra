@@ -207,6 +207,25 @@ CPU 工具按两个采样点的进程 CPU 时间差和单调时钟间隔计算�
 
 LatestNews 返回全部来源后，3000 篇的空闲 CPU 使用率为 `0.151758%`，内存为 `225596840` 字节。10000 篇的 CPU 使用率为 `0.154374%`，内存为 `277436032` 字节。测试构建将样本打包进程序，Siftivra 从外部文件读取。两端窗口尺寸、主题和列表展示方式不同。上述单次采样用于检查工具与数据，不支持性能排名。CPU 采集和报告脚本见提交 `01f9575be6949d428caa57ccb6e2ddea7bbde59b`，共 26 项测试通过。两端共四组 CPU 和内存原始采样已重新计算核对。该 Mac 的 `xcrun` 未找到 `xctrace`，呈现时间记录仍待可用的采集工具和实测。
 
+### S3 正常 Feed 双端原生检查
+
+在同一台 Apple M5 Pro、macOS 27.2.1（26B131）、ARM64 Mac 上，通过本地配对服务向两端提供同一组 30 来源、120 篇合成文章。输入 SHA-256 为 `7c108fa715f727ee02ad180caf988b4e7d2b93af30f0053c199e0e99370bac0f`。Siftivra 候选 `76bf7eacd286bdbc3e435dc905fb7976818077c3` 的 release 程序 SHA-256 为 `9d14586985f0d17b5ceb4879e22a9d94559980d49d55a64da008396acc2a5713`，桌面锁文件 SHA-256 为 `a1434246eb072beff47c26b49bba860e3e7b489242e5602cf2bf798e37ea5923`。深色原生窗口显示 120 篇和来源目录。选择 `source-01` 并刷新后显示 4 篇，目录保留。服务日志序号 6–7 记录单来源请求。切回全部来源并刷新后恢复 120 篇，日志序号 8–9 记录全量请求。
+
+LatestNews 固定在 `de296df70c427be159539793e03f533a9208a96a`。临时构建仅设置隔离启动路由和 30 个预设关注来源，使用原有请求、响应验证和渲染路径。浅色原生窗口显示 30 个来源、120 篇、已显示 40/120，以及首篇 `Synthetic article 000001`。适配补丁 SHA-256 为 `26d07ddb494964d816681c6994d08fb51609b071407b2778fbfe532e87beb158`，输出清单 SHA-256 为 `3909d9a015572444857a2701b99e9b8ce1dbe3d95ac38775da0cc880c946e7f2`。两端使用独立测试目录。
+
+Siftivra 首次连接的服务日志序号 1–3 共 3 次 HTTP 200，写出 24914 字节。LatestNews 序号 10–12 共写出 26161 字节，其中 2 次 HTTP 200 共 26135 字节，另有本地 `/api/v1/auth/capability` 返回预期 HTTP 404，写出 26 字节。代理拒绝一次 CONNECT。服务写出量不代表客户端完整消费量。请求日志 SHA-256 为 `ce9b3fbc3fbcf33715c428178c45f2a4775346ae8696c702c7e4280d801a9f52`，代理日志 SHA-256 为 `f9ea4bb886760333f2415e867ae8a8cf1c654f38158820cbacc5963418ab9e50`。Siftivra 窗口为 3456×2056 像素，LatestNews 为 2560×1700 像素。两端主题也不同。此项确认相同输入的功能路径，完整性能配对仍待验收。
+
+macOS ARM64 持续采样工具按固定时钟间隔采集一个应用进程组的 CPU 和物理内存。默认采集 120 槽，每槽间隔 15 秒，共 30 分钟。每槽保存原始数据与 SHA-256。失败、错过或中断的槽位保留在报告中。根进程退出或身份变化时停止，剩余槽位记为未执行。运行时使用已确认的应用根 PID 和尚不存在的输出目录。工具见提交 `6c058b9`。
+
+```sh
+python3 scripts/performance/capture_native_sustained.py --pid "$app_pid" --out "$service_dir/sustained"
+python3 -B -m unittest discover -s scripts/performance -p 'test_*.py' -q
+```
+
+本轮性能脚本 34 项测试通过。macOS ARM64 使用 LatestNews 根进程短测，2/2 槽通过。30 分钟持续运行结果须单独记录。冷热配对、交互呈现、GPU、功耗和其他平台验收仍待完成。
+
+### S3 macOS 阅读恢复与退出检查
+
 后续 macOS 原生恢复检查使用候选 `bb9a841a8a90e3511113a9e5d2e4e5c4459dbde6`，桌面锁文件 SHA-256 为 `a1434246eb072beff47c26b49bba860e3e7b489242e5602cf2bf798e37ea5923`，release 程序 SHA-256 为 `47401ff8b36d9449833d4c8682ba6d15876a5a8f659f64a5adb01b27c58747e7`。环境为 macOS 27.2.1（26B131）、ARM64、Rust 1.100.1。`cargo build --manifest-path apps/desktop/Cargo.toml --release --locked --offline` 通过。使用前述 30 来源各 4 篇的本地模拟服务，以独立应用身份和独立阅读目录启动 `Siftivra Recovery Check`。
 
 在真实窗口启用本地阅读后，收藏并标记首篇 `Synthetic article 000001` 为已读。界面显示 Saved 1、Read 1，详情操作显示 Unsave、Mark unread。在活动监视器按测试应用的确切进程身份选中并执行强制退出，确认应用和进程列表中均无该进程。重新打开同一测试应用，显式连接同一本地服务后，Reading 恢复该文章，详情仍显示收藏和已读。Feed 中从首篇按 Down，选择移至 `Synthetic article 000002`。首次连接和重连各记录 3 次 HTTP 200，每次连接共写出 24914 字节。最后使用 Cmd+Q 正常退出并确认进程结束。此检查覆盖操作完成后的强制退出，写入进行中被强制终止、系统会话结束和睡眠恢复仍待独立验证。
