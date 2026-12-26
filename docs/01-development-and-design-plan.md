@@ -219,8 +219,13 @@ macOS ARM64 持续采样工具按固定时钟间隔采集一个应用进程组�
 
 ```sh
 python3 scripts/performance/capture_native_sustained.py --pid "$app_pid" --out "$service_dir/sustained"
+python3 scripts/performance/verify_native_sustained.py "$service_dir/sustained/summary.json"
 python3 -B -m unittest discover -s scripts/performance -p 'test_*.py' -q
 ```
+
+离线核验工具检查原始文件 SHA-256，重算 CPU 使用率和进程组物理内存，并核对槽位时序及终态。输出单端 30 分钟采样状态，完整 S3 验收仍需其他证据。新增核验工具后的 Python 性能脚本 45 项测试通过。
+
+只读核验已覆盖上次中断保存的 94 槽和本次运行中的前 25 槽。完整终态仍需单独确认。
 
 本轮性能脚本 34 项测试通过。macOS ARM64 使用 LatestNews 根进程短测，2/2 槽通过。30 分钟持续运行结果须单独记录。冷热配对、交互呈现、GPU、功耗和其他平台验收仍待完成。
 
@@ -229,6 +234,10 @@ python3 -B -m unittest discover -s scripts/performance -p 'test_*.py' -q
 使用上述采样命令，对候选 `76bf7eac` 的 Siftivra 原生窗口采集 30 来源、120 篇合成 Feed。默认间隔 15 秒，计划 120 槽。进程结束前保存了 94 槽，序号 0–93 均记录为成功。`summary.json` 仍为 `running`，未写入终态，余下 26 槽未采集。最后一次摘要写入时间为 2026-12-26 16:00:00（UTC+8）。
 
 复核 376 个原始文件的 SHA-256，并核对 CPU 和内存数值。已保存样本的 CPU 使用率为 0–2.461674%，进程组物理内存为 82232328–119505928 字节。第 58 槽附近另一个应用进程短暂启动，可能影响该时段及后续样本。保留全部已记录样本。摘要 SHA-256 为 `be4c2c038ff793dd976a0b02927f512712cd4b0e54ea7029dbc6cde96b16ff5a`。完整 30 分钟采样和双端持续配对仍待复测。
+
+#### 显示与供电条件
+
+本机只读显示检查记录活动内屏为 1728×1117 点、3456×2234 像素、120 Hz，使用电池。同尺寸的系统显示模式包含 60 Hz，可用于后续实验，本次未切换。
 
 #### 原生呈现时间取证
 
