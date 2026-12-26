@@ -6,7 +6,7 @@
 
 用户已选定先前版桌面界面作为后续开发的视觉基线。基线提交为 `c78931632f6d710d731b67bce1cc636b288240c1`，目录树为 `848cd048a620488817200a9ad7d007498fc4af84`。该版本的 Rune 为 `32ca207562f0f043d00773373f914f389ac7dc34`，桌面 `Cargo.lock` 的 SHA-256 为 `9cc7633abf1eef62f9db97c2a9471d18a4ab578e568032c5b2662e26addd834e`。后续采集与展示沿用该界面的布局、语义颜色和操作位置。本轮领域处理、读取任务和测试继续推进。正式接入仍须满足依赖配对、构建和窗口验收条件。
 
-当前 Siftivra 桌面固定 Rune `32ca207562f0f043d00773373f914f389ac7dc34`。RoamSend 的 Rune 研究程序固定 `080b6271e3f0d3e15b2d7c0a718265217a6a8084`，并引用 Rune Components 候选 `bc7a5291bcbfc8a2a7564adae6aaf68c41b417f2`。两端固定版本尚未统一。Rune Components 的 `compatibility-policy.json` 仍标为未发布。当前工作将领域逻辑接入用户选定的现有桌面界面。V1 新渲染与 Feed 原型替换、共享组件正式接入仍须先满足双产品固定版本和发布条件，再分别验证构建与窗口生命周期。
+2026-12-26 依赖审计核对了各仓库源码和锁文件。Siftivra 的 `apps/desktop/Cargo.toml` 与 `Cargo.lock` 固定 Rune `32ca207562f0f043d00773373f914f389ac7dc34`。RoamSend 根 `Cargo.toml` 的正式应用使用 GPUI 和 NSH。其 `experiments/rune-r0/Cargo.toml` 与锁文件固定 Rune 和 Rune Kit Core `080b6271e3f0d3e15b2d7c0a718265217a6a8084`，并引用 Rune Components 候选 `bc7a5291bcbfc8a2a7564adae6aaf68c41b417f2`。Rune Components 远端 `main` 的 `ad737fc9be82bda3a14175081ef9da32b34e2dd4` 仍将 `compatibility-policy.json` 标为开发中、未发布。远端发布和标签数量均为 0。此次核查覆盖源码、锁文件和发布记录，生产依赖配对仍待完成。领域逻辑继续接入用户选定的现有桌面界面。V1 新渲染与 Feed 原型替换、共享组件正式接入须满足双产品固定版本和发布条件，并分别验证构建与窗口生命周期。
 
 用户已确认 `709e370` 的桌面样式为当前界面基准。深浅主题设置区、可拖动分隔线和底部卡片宽度按该版本保持一致。阅读库与快照恢复代码提交为 `96bb68a`。该批准不改变共享组件接入条件。
 
