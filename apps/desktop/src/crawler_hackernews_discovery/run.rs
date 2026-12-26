@@ -13,7 +13,7 @@ use crate::remote_feed_result::RemoteFeedResult;
 use super::{MAX_REGISTERED_ENDPOINTS, SOURCE};
 
 // One discovery request plus at most five approved item requests per batch.
-const MAX_ITEMS: usize = 5;
+pub(super) const MAX_ITEMS: usize = 5;
 
 pub(crate) fn execute_discovery(
     endpoints: &mut [CrawlerEndpointRequest],
@@ -27,10 +27,30 @@ pub(crate) fn execute_discovery(
             .to_owned()
             .into());
     }
+    run_discovery(
+        endpoints,
+        request_ids,
+        cancelled,
+        observed_at_millis,
+        accepted_ids,
+        SOURCE,
+        MAX_ITEMS,
+    )
+}
+
+pub(super) fn run_discovery(
+    endpoints: &mut [CrawlerEndpointRequest],
+    request_ids: &[CrawlerRequestId],
+    cancelled: &AtomicBool,
+    observed_at_millis: u64,
+    accepted_ids: &mut Option<HackerNewsStoryIds>,
+    source: &str,
+    max_items: usize,
+) -> Result<RemoteFeedResult, CrawlerBatchError> {
     let (discovery, items) = endpoints
         .split_first_mut()
         .ok_or_else(|| CrawlerBatchError::Failed("missing topstories endpoint".to_owned()))?;
-    if discovery.source_id != SOURCE || discovery.endpoint_id != "topstories" {
+    if discovery.source_id != source || discovery.endpoint_id != "topstories" {
         return Err("invalid synthetic topstories endpoint".to_owned().into());
     }
     check_cancelled(cancelled)?;
@@ -51,7 +71,7 @@ pub(crate) fn execute_discovery(
             CrawlerBatchError::Failed(format!("Hacker News discovery rejected: {outcome:?}"))
         })?;
     check_cancelled(cancelled)?;
-    let selected = select_items(items, &story_ids)?;
+    let selected = select_items(items, &story_ids, source, max_items)?;
     // Discovery can change the selection. Check every selected endpoint before
     // starting any item request, so a not-due endpoint cannot split the batch.
     for &index in &selected {
@@ -115,6 +135,8 @@ pub(crate) fn execute_discovery(
 fn select_items(
     endpoints: &[CrawlerEndpointRequest],
     story_ids: &HackerNewsStoryIds,
+    source: &str,
+    max_items: usize,
 ) -> Result<Vec<usize>, CrawlerBatchError> {
     let plan = HackerNewsRequestPlan::from_story_ids(story_ids, CrawlLimits::default().max_items)
         .map_err(|error| {
@@ -122,7 +144,7 @@ fn select_items(
     })?;
     plan.item_endpoints
         .into_iter()
-        .take(MAX_ITEMS)
+        .take(max_items)
         .map(|endpoint| {
             let HackerNewsEndpoint::Item { id } = endpoint else {
                 return Err(CrawlerBatchError::Failed(
@@ -132,7 +154,7 @@ fn select_items(
             endpoints
                 .iter()
                 .position(|request| {
-                    request.source_id == SOURCE && request.endpoint_id == format!("item-{id}")
+                    request.source_id == source && request.endpoint_id == format!("item-{id}")
                 })
                 .ok_or_else(|| {
                     CrawlerBatchError::Failed(
@@ -143,7 +165,7 @@ fn select_items(
         .collect()
 }
 
-fn check_due(request: &CrawlerEndpointRequest) -> Result<(), CrawlerBatchError> {
+pub(super) fn check_due(request: &CrawlerEndpointRequest) -> Result<(), CrawlerBatchError> {
     if request
         .runtime
         .next_allowed_at_millis(&request.source_id, &request.endpoint_id)

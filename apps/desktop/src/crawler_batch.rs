@@ -16,10 +16,18 @@ use crate::crawler_projection::project_items_to_feed;
 use crate::remote_feed_result::{RemoteDegradedState, RemoteErrorDetail, RemoteFeedResult};
 
 #[path = "crawler_batch/scoped.rs"]
-mod scoped;
+pub(crate) mod scoped;
 
 /// One refresh can collect only this many endpoints on the worker.
 pub(crate) const MAX_ENDPOINTS_PER_REFRESH: usize = 6;
+
+/// Discovery may register more descriptors than it requests in one batch.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum DiscoveryMode {
+    None,
+    HackerNews,
+    MixedHackerNews,
+}
 
 /// Identifies one synthetic installation and supplies its clock.
 /// A replacement installation always receives a distinct scope.
@@ -49,7 +57,7 @@ pub(crate) struct CrawlerEndpointRequest {
 
 pub(crate) struct CrawlerRequestSpec {
     pub(crate) endpoints: Vec<CrawlerEndpointRequest>,
-    pub(crate) hackernews_discovery: bool,
+    pub(crate) discovery: DiscoveryMode,
     pub(crate) observed_at_millis: u64,
     pub(crate) previous_items: Vec<FeedItem>,
     pub(crate) retain_source_items: bool,
@@ -91,7 +99,10 @@ pub(crate) fn execute_request(
     request: &mut CrawlRequest,
 ) -> Result<RemoteFeedResult, CrawlerBatchError> {
     let spec = &mut request.spec;
-    if spec.hackernews_discovery {
+    if spec.discovery == DiscoveryMode::MixedHackerNews {
+        return crate::crawler_hackernews_discovery::execute_mixed(request);
+    }
+    if spec.discovery == DiscoveryMode::HackerNews {
         return crate::crawler_hackernews_discovery::execute_discovery(
             &mut spec.endpoints,
             &request.endpoint_request_ids,

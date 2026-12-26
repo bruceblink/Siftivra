@@ -140,6 +140,49 @@ const SYNTHETIC_ENDPOINTS: [SyntheticEndpoint; 6] = [
     },
 ];
 
+// The Discover preview registers each synthetic endpoint separately. A topstories
+// response can select only these five approved item endpoints.
+const DISCOVER_ENDPOINTS: [SyntheticEndpoint; 10] = [
+    SyntheticEndpoint {
+        source_id: HACKERNEWS_SOURCE_ID,
+        label: "Synthetic Hacker News",
+        endpoint_id: "topstories",
+        url: "https://fixture.example/hackernews/topstories.json",
+        kind: CrawlerSourceKind::HackerNewsTopStories,
+        body: br#"[301,302,301]"#,
+    },
+    SYNTHETIC_ENDPOINTS[0],
+    SYNTHETIC_ENDPOINTS[1],
+    SyntheticEndpoint {
+        source_id: HACKERNEWS_SOURCE_ID,
+        label: "Synthetic Hacker News",
+        endpoint_id: "item-303",
+        url: "https://fixture.example/hackernews/303.json",
+        kind: CrawlerSourceKind::HackerNews,
+        body: br#"{"id":303,"type":"story","title":"A third synthetic story","url":"https://example.test/articles/story-303","time":1797734800}"#,
+    },
+    SyntheticEndpoint {
+        source_id: HACKERNEWS_SOURCE_ID,
+        label: "Synthetic Hacker News",
+        endpoint_id: "item-304",
+        url: "https://fixture.example/hackernews/304.json",
+        kind: CrawlerSourceKind::HackerNews,
+        body: br#"{"id":304,"type":"story","title":"A fourth synthetic story","url":"https://example.test/articles/story-304","time":1797734700}"#,
+    },
+    SyntheticEndpoint {
+        source_id: HACKERNEWS_SOURCE_ID,
+        label: "Synthetic Hacker News",
+        endpoint_id: "item-305",
+        url: "https://fixture.example/hackernews/305.json",
+        kind: CrawlerSourceKind::HackerNews,
+        body: br#"{"id":305,"type":"story","title":"A fifth synthetic story","url":"https://example.test/articles/story-305","time":1797734600}"#,
+    },
+    SYNTHETIC_ENDPOINTS[2],
+    SYNTHETIC_ENDPOINTS[3],
+    SYNTHETIC_ENDPOINTS[4],
+    SYNTHETIC_ENDPOINTS[5],
+];
+
 #[derive(Debug)]
 struct SyntheticSourcesGet;
 
@@ -150,7 +193,7 @@ impl CrawlerGet for SyntheticSourcesGet {
         endpoint: &CrawlerEndpoint,
         _validators: &ResponseValidators,
     ) -> Result<CrawlerHttpResponse, TransportError> {
-        let fixture = SYNTHETIC_ENDPOINTS
+        let fixture = DISCOVER_ENDPOINTS
             .iter()
             .find(|fixture| fixture.url == endpoint.url)
             .ok_or(TransportError::InvalidUrl)?;
@@ -162,9 +205,9 @@ impl CrawlerGet for SyntheticSourcesGet {
     fn fence(&self, _request_id: CrawlerRequestId) {}
 }
 
-fn synthetic_registry() -> Result<SourceRegistry, String> {
+fn synthetic_registry(endpoints: &[SyntheticEndpoint]) -> Result<SourceRegistry, String> {
     let mut policies = BTreeMap::new();
-    for endpoint in SYNTHETIC_ENDPOINTS {
+    for endpoint in endpoints {
         let source = policies
             .entry(endpoint.source_id)
             .or_insert_with(|| SourcePolicy::new(endpoint.source_id, endpoint.label));
@@ -187,7 +230,7 @@ fn synthetic_registry() -> Result<SourceRegistry, String> {
                 .transition_status(source_id, status)
                 .map_err(|error| format!("synthetic source transition failed: {error}"))?;
         }
-        for endpoint in SYNTHETIC_ENDPOINTS
+        for endpoint in endpoints
             .iter()
             .filter(|endpoint| endpoint.source_id == source_id)
         {
@@ -202,8 +245,15 @@ fn synthetic_registry() -> Result<SourceRegistry, String> {
 fn synthetic_endpoint_requests(
     getter: Arc<dyn CrawlerGet>,
 ) -> Result<Vec<CrawlerEndpointRequest>, String> {
-    let registry = synthetic_registry()?;
-    SYNTHETIC_ENDPOINTS
+    endpoint_requests(&SYNTHETIC_ENDPOINTS, getter)
+}
+
+fn endpoint_requests(
+    endpoints: &[SyntheticEndpoint],
+    getter: Arc<dyn CrawlerGet>,
+) -> Result<Vec<CrawlerEndpointRequest>, String> {
+    let registry = synthetic_registry(endpoints)?;
+    endpoints
         .iter()
         .map(|endpoint| {
             let runtime = CrawlerRuntime::from_registry_with_getter(
@@ -226,7 +276,13 @@ fn synthetic_endpoint_requests(
 
 /// Builds only the in-memory synthetic endpoints for the explicit Discover action.
 pub(crate) fn mock_source_requests() -> Result<Vec<CrawlerEndpointRequest>, String> {
-    synthetic_endpoint_requests(Arc::new(SyntheticSourcesGet))
+    mock_source_requests_with_getter(Arc::new(SyntheticSourcesGet))
+}
+
+fn mock_source_requests_with_getter(
+    getter: Arc<dyn CrawlerGet>,
+) -> Result<Vec<CrawlerEndpointRequest>, String> {
+    endpoint_requests(&DISCOVER_ENDPOINTS, getter)
 }
 
 /// Each Discover installation owns a fresh clock and request scope.

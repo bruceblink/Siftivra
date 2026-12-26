@@ -21,10 +21,17 @@ pub(crate) struct DiscoverMockReturn {
 impl State {
     /// Starts a local preview only after the user selects the Discover action.
     pub(crate) fn load_discover_mock(&mut self) {
+        self.load_discover_mock_with(crate::crawler_all_sources::mock_source_requests);
+    }
+
+    pub(crate) fn load_discover_mock_with(
+        &mut self,
+        requests: impl FnOnce() -> Result<Vec<crate::crawler_batch::CrawlerEndpointRequest>, String>,
+    ) {
         if self.workspace != Workspace::Discover || self.discover_mock_return.is_some() {
             return;
         }
-        let endpoints = match crate::crawler_all_sources::mock_source_requests() {
+        let endpoints = match requests() {
             Ok(endpoints) => endpoints,
             Err(error) => {
                 self.status = FeedStatus::CrawlerError(error);
@@ -54,11 +61,11 @@ impl State {
         self.refreshed = false;
         self.status = FeedStatus::Idle;
         self.displayed_feed_time_range = None;
-        self.install_crawler_fixture_scoped(
+        self.install_crawler_fixture_mode(
             endpoints,
             1_797_735_600_000,
             true,
-            false,
+            crate::crawler_batch::DiscoveryMode::MixedHackerNews,
             Some(crate::crawler_all_sources::mock_refresh_scope()),
         );
     }

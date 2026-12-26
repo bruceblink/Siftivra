@@ -16,6 +16,9 @@ use crate::state::{State, Workspace};
 #[path = "crawler_hackernews_discovery/run.rs"]
 mod run;
 pub(crate) use run::execute_discovery;
+#[path = "crawler_hackernews_discovery/mixed.rs"]
+mod mixed;
+pub(crate) use mixed::execute_mixed;
 
 const SOURCE: &str = "synthetic-hackernews";
 const NOW: u64 = 1_700_000_000_000;
@@ -23,6 +26,9 @@ const OBSERVED_AT: u64 = 1_797_735_600_000;
 const TOP_URL: &str = "https://fixture.example/hackernews/topstories.json";
 const REGISTERED_IDS: [u64; 8] = [301, 302, 303, 304, 305, 306, 307, 308];
 pub(crate) const MAX_REGISTERED_ENDPOINTS: usize = REGISTERED_IDS.len() + 1;
+/// Five item descriptors, topstories and four other source descriptors.
+pub(crate) const MAX_MIXED_REGISTERED_ENDPOINTS: usize = 10;
+pub(crate) const MAX_MIXED_HN_ITEMS: usize = crate::crawler_batch::MAX_ENDPOINTS_PER_REFRESH - 1;
 
 fn item_url(id: u64) -> String {
     format!("https://fixture.example/hackernews/{id}.json")

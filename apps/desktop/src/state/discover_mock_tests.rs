@@ -69,7 +69,8 @@ fn discover_mock_entry_restores_remote_context_on_return() {
     );
     assert_eq!(runtime.state.workspace, Workspace::Discover);
     assert_eq!(runtime.state.selected_source, ALL_SOURCES);
-    assert_eq!(runtime.state.feed_items.len(), 6);
+    // The mixed batch reserves one request for discovery and four for other sources.
+    assert_eq!(runtime.state.feed_items.len(), 5);
     assert!(!runtime.state.has_remote_work());
     runtime.state.set_workspace(Workspace::Feed);
     assert_eq!(runtime.state.feed_items, items);

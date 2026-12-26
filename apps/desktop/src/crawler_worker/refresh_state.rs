@@ -42,7 +42,17 @@ impl Reservations {
                     .retain_attempt_schedule(attempted, &endpoint.source_id, &endpoint.endpoint_id)
                     .map_err(|error| CrawlerBatchError::Failed(error.to_string()))?;
             }
-            if !request.spec.hackernews_discovery
+            let deferred_item = match request.spec.discovery {
+                crate::crawler_batch::DiscoveryMode::None => false,
+                crate::crawler_batch::DiscoveryMode::HackerNews => {
+                    endpoint.endpoint_id != "topstories"
+                }
+                crate::crawler_batch::DiscoveryMode::MixedHackerNews => {
+                    endpoint.source_id == siftivra_crawler::HACKERNEWS_SOURCE_ID
+                        && endpoint.endpoint_id != "topstories"
+                }
+            };
+            if !deferred_item
                 && endpoint
                     .runtime
                     .next_allowed_at_millis(&endpoint.source_id, &endpoint.endpoint_id)

@@ -562,8 +562,16 @@ pub(crate) fn setup(state: &mut State, waker: Waker) {
 }
 
 pub(crate) fn poll(state: &mut State, _: f64, tx: &mut Tx) -> bool {
+    const CRAWLER_WAKE: rune::WakeKey = rune::WakeKey::new(0x5349_4654_4352_4157);
     let remote_changed = state.poll_remote();
     let crawler_changed = state.poll_crawler_worker();
+    // An idle native window may coalesce an app wake before the result is polled.
+    // Keep one timer armed only while this request is loading.
+    if state.status == FeedStatus::CrawlerLoading {
+        tx.wake_after_key(CRAWLER_WAKE, std::time::Duration::from_millis(100));
+    } else {
+        tx.cancel_wake(CRAWLER_WAKE);
+    }
     let persistence_changed = state.poll_reading_persistence();
     let history_persistence_changed = state.poll_history_persistence();
     let quit_reissued = state.poll_pending_quit();

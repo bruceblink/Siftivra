@@ -18,7 +18,7 @@ fn apply(state: &mut State, source: &str, items: Vec<FeedItem>) {
 fn time_filter_preserves_full_source_cache_across_single_source_and_empty_refreshes() {
     let mut state = State {
         crawler_fixture: Some(CrawlerFixture {
-            hackernews_discovery: false,
+            discovery: crate::crawler_batch::DiscoveryMode::None,
             endpoints: Vec::new(),
             observed_at_millis: 1_797_735_600_000,
             pending_source: None,
@@ -27,6 +27,7 @@ fn time_filter_preserves_full_source_cache_across_single_source_and_empty_refres
             merged_items: Vec::new(),
             refresh_scope: None,
             discovery_ids: None,
+            discovery_limit: None,
         }),
         ..State::default()
     };
@@ -78,7 +79,7 @@ fn discover_and_history_restore_the_displayed_filtered_snapshot() {
     for via_history in [false, true] {
         let mut state = State {
             crawler_fixture: Some(CrawlerFixture {
-                hackernews_discovery: false,
+                discovery: crate::crawler_batch::DiscoveryMode::None,
                 endpoints: Vec::new(),
                 observed_at_millis: 1_797_735_600_000,
                 pending_source: None,
@@ -87,6 +88,7 @@ fn discover_and_history_restore_the_displayed_filtered_snapshot() {
                 merged_items: Vec::new(),
                 refresh_scope: None,
                 discovery_ids: None,
+                discovery_limit: None,
             }),
             ..State::default()
         };
@@ -139,7 +141,7 @@ fn discover_and_history_restore_the_displayed_filtered_snapshot() {
 fn result_uses_the_captured_request_time_even_when_it_arrives_later() {
     let mut state = State {
         crawler_fixture: Some(CrawlerFixture {
-            hackernews_discovery: false,
+            discovery: crate::crawler_batch::DiscoveryMode::None,
             endpoints: Vec::new(),
             observed_at_millis: 1_797_735_600_000,
             pending_source: Some(ALL_SOURCES.into()),
@@ -148,6 +150,7 @@ fn result_uses_the_captured_request_time_even_when_it_arrives_later() {
             merged_items: Vec::new(),
             refresh_scope: None,
             discovery_ids: None,
+            discovery_limit: None,
         }),
         ..State::default()
     };

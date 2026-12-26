@@ -313,7 +313,10 @@ fn bounded_status_label(state: &State) -> String {
         (Workspace::Feed, crate::feed::FeedStatus::Refreshed) => {
             "Sample articles loaded".to_owned()
         }
-        _ => status_message(state),
+        _ => match state.crawler_discovery_note() {
+            Some(notice) if state.status == crate::feed::FeedStatus::Refreshed => notice,
+            _ => status_message(state),
+        },
     };
     let mut chars = label.chars();
     let bounded = chars.by_ref().take(MAX_STATUS_CHARS).collect::<String>();

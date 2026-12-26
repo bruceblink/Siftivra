@@ -5,7 +5,7 @@ use siftivra_crawler_transport::CrawlerRuntime;
 
 use crate::crawler_batch::{
     CrawlerBatchError, CrawlerEndpointRequest, CrawlerRefreshScope, CrawlerRequestSpec,
-    MAX_ENDPOINTS_PER_REFRESH,
+    DiscoveryMode, MAX_ENDPOINTS_PER_REFRESH,
 };
 use crate::crawler_worker::{CrawlerJoin, CrawlerWorker, CrawlerWorkerEvent};
 use crate::feed::{ALL_SOURCES, FeedStatus, SourceOption, source_options_for_items};
@@ -22,7 +22,7 @@ const MAX_TRACKED_REQUESTS: usize = 3;
 /// The explicit synthetic scene keeps its endpoint definitions across refreshes.
 pub(crate) struct CrawlerFixture {
     endpoints: Vec<CrawlerEndpointRequest>,
-    hackernews_discovery: bool,
+    discovery: DiscoveryMode,
     observed_at_millis: u64,
     pending_source: Option<String>,
     pending_time_ms: Option<u64>,
@@ -30,6 +30,7 @@ pub(crate) struct CrawlerFixture {
     merged_items: Vec<siftivra_core::feed::FeedItem>,
     refresh_scope: Option<Arc<CrawlerRefreshScope>>,
     discovery_ids: Option<siftivra_crawler::HackerNewsStoryIds>,
+    discovery_limit: Option<usize>,
 }
 
 impl State {
@@ -72,6 +73,28 @@ impl State {
         hackernews_discovery: bool,
         refresh_scope: Option<Arc<CrawlerRefreshScope>>,
     ) {
+        self.install_crawler_fixture_mode(
+            endpoints,
+            observed_at_millis,
+            select_first,
+            if hackernews_discovery {
+                DiscoveryMode::HackerNews
+            } else {
+                DiscoveryMode::None
+            },
+            refresh_scope,
+        );
+    }
+
+    /// Installs the synthetic scene with an explicit bounded discovery mode.
+    pub(crate) fn install_crawler_fixture_mode(
+        &mut self,
+        endpoints: Vec<CrawlerEndpointRequest>,
+        observed_at_millis: u64,
+        select_first: bool,
+        discovery: DiscoveryMode,
+        refresh_scope: Option<Arc<CrawlerRefreshScope>>,
+    ) {
         self.clear_feed_new_items();
         self.select_feed_column(crate::state::FeedColumnFilter::All);
         self.select_feed_type(crate::state::FeedTypeFilter::All);
@@ -96,7 +119,7 @@ impl State {
             .collect();
         self.crawler_fixture = Some(CrawlerFixture {
             endpoints: endpoints.clone(),
-            hackernews_discovery,
+            discovery,
             observed_at_millis,
             pending_source: None,
             pending_time_ms: None,
@@ -104,6 +127,7 @@ impl State {
             merged_items: Vec::new(),
             refresh_scope,
             discovery_ids: None,
+            discovery_limit: None,
         });
         self.begin_crawler_batch_refresh(endpoints, observed_at_millis, select_first);
         if matches!(self.status, FeedStatus::CrawlerLoading) {
@@ -189,14 +213,18 @@ impl State {
             self.status = FeedStatus::CrawlerError("refresh sequence exhausted".to_owned());
             return;
         };
-        let hackernews_discovery = self
+        let discovery = self
             .crawler_fixture
             .as_ref()
-            .is_some_and(|fixture| fixture.hackernews_discovery);
-        let max_endpoints = if hackernews_discovery {
-            crate::crawler_hackernews_discovery::MAX_REGISTERED_ENDPOINTS
-        } else {
-            MAX_ENDPOINTS_PER_REFRESH
+            .map_or(DiscoveryMode::None, |fixture| fixture.discovery);
+        let max_endpoints = match discovery {
+            DiscoveryMode::HackerNews => {
+                crate::crawler_hackernews_discovery::MAX_REGISTERED_ENDPOINTS
+            }
+            DiscoveryMode::MixedHackerNews => {
+                crate::crawler_hackernews_discovery::MAX_MIXED_REGISTERED_ENDPOINTS
+            }
+            DiscoveryMode::None => MAX_ENDPOINTS_PER_REFRESH,
         };
         if endpoints.is_empty() || endpoints.len() > max_endpoints {
             self.crawler_refresh.settle(ticket);
@@ -228,9 +256,18 @@ impl State {
             .crawler_worker
             .as_ref()
             .expect("crawler worker was started");
+        let request_discovery = if discovery == DiscoveryMode::MixedHackerNews
+            && !endpoints
+                .iter()
+                .any(|endpoint| endpoint.source_id == siftivra_crawler::HACKERNEWS_SOURCE_ID)
+        {
+            DiscoveryMode::None
+        } else {
+            discovery
+        };
         let spec = CrawlerRequestSpec {
             endpoints,
-            hackernews_discovery,
+            discovery: request_discovery,
             observed_at_millis,
             previous_items: self.crawler_fixture.as_ref().map_or_else(
                 || self.feed_items.clone(),
@@ -323,7 +360,25 @@ impl State {
                 .as_ref()
                 .is_some_and(|current| Arc::ptr_eq(current, &accepted.scope))
         {
-            fixture.discovery_ids = accepted.discovery_ids;
+            if fixture.discovery == DiscoveryMode::MixedHackerNews
+                && accepted
+                    .endpoints
+                    .iter()
+                    .any(|endpoint| endpoint.source_id == siftivra_crawler::HACKERNEWS_SOURCE_ID)
+            {
+                fixture.discovery_limit = Some(
+                    if accepted.endpoints.iter().all(|endpoint| {
+                        endpoint.source_id == siftivra_crawler::HACKERNEWS_SOURCE_ID
+                    }) {
+                        crate::crawler_hackernews_discovery::MAX_MIXED_HN_ITEMS
+                    } else {
+                        1
+                    },
+                );
+            }
+            if let Some(ids) = accepted.discovery_ids {
+                fixture.discovery_ids = Some(ids);
+            }
             for accepted in accepted.endpoints {
                 if let Some(endpoint) = fixture.endpoints.iter_mut().find(|endpoint| {
                     endpoint.source_id == accepted.source_id
@@ -334,6 +389,28 @@ impl State {
             }
         }
         true
+    }
+
+    /// Describes a successful preview when the batch budget limited HN items.
+    pub(crate) fn crawler_discovery_note(&self) -> Option<String> {
+        if self.selected_source != ALL_SOURCES
+            && self.selected_source != siftivra_crawler::HACKERNEWS_SOURCE_ID
+        {
+            return None;
+        }
+        let fixture = self.crawler_fixture.as_ref()?;
+        let limit = fixture.discovery_limit?;
+        let count = fixture.discovery_ids.as_ref()?.ids.len();
+        if self.selected_source == siftivra_crawler::HACKERNEWS_SOURCE_ID {
+            return (count > 0).then(|| format!("HN: first {} of {count}", limit.min(count)));
+        }
+        (count > limit).then(|| {
+            if limit == 1 {
+                format!("HN: first {limit} of {count} · select HN")
+            } else {
+                format!("HN: first {limit} of {count}")
+            }
+        })
     }
 
     pub(crate) fn cancel_crawler_refresh(&mut self) {
