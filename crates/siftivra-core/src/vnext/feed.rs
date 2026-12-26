@@ -145,13 +145,19 @@ pub struct FeedAnchor {
     pub offset_px: u32,
 }
 
+#[derive(Debug)]
+struct FeedSnapshot {
+    articles: Vec<FeedArticle>,
+    last_viewed_generation: u64,
+}
+
 #[derive(Debug, Default)]
 pub struct FeedApplication {
     owner: Arc<()>,
     generation: u64,
     pending: Option<FeedTicket>,
     current: Option<FeedQuery>,
-    snapshots: BTreeMap<FeedQuery, Vec<FeedArticle>>,
+    snapshots: BTreeMap<FeedQuery, FeedSnapshot>,
     anchor_origin: Option<Vec<ArticleIdentity>>,
     pub selection: Option<ArticleIdentity>,
     pub anchor: Option<FeedAnchor>,
@@ -184,10 +190,18 @@ impl FeedApplication {
             self.remember_anchor_origin();
             // A cached query becomes visible immediately, before its refresh
             // completes. Resolve the position against that displayed list now.
-            if let Some(articles) = self.snapshots.get(&query) {
-                self.anchor =
-                    view::restore_anchor(self.anchor, self.anchor_origin.as_deref(), articles);
+            if let Some(snapshot) = self.snapshots.get(&query) {
+                self.anchor = view::restore_anchor(
+                    self.anchor,
+                    self.anchor_origin.as_deref(),
+                    &snapshot.articles,
+                );
             }
+        }
+        // A cached result is visible as soon as the query starts, even if its
+        // refresh subsequently fails or is cancelled.
+        if let Some(snapshot) = self.snapshots.get_mut(&query) {
+            snapshot.last_viewed_generation = self.generation;
         }
         if self.current.as_ref() != Some(&query) {
             self.diagnostic = None;
@@ -210,7 +224,7 @@ impl FeedApplication {
         self.current
             .as_ref()
             .and_then(|query| self.snapshots.get(query))
-            .map_or(&[], Vec::as_slice)
+            .map_or(&[], |snapshot| snapshot.articles.as_slice())
     }
 
     /// Keep the last displayed order when an uncached query is loading.
@@ -259,11 +273,21 @@ impl FeedApplication {
                 self.diagnostic = None;
                 if !self.snapshots.contains_key(&ticket.query)
                     && self.snapshots.len() >= MAX_SNAPSHOTS
-                    && let Some(old) = self.snapshots.keys().next().cloned()
+                    && let Some(old) = self
+                        .snapshots
+                        .iter()
+                        .min_by_key(|(_, snapshot)| snapshot.last_viewed_generation)
+                        .map(|(query, _)| query.clone())
                 {
                     self.snapshots.remove(&old);
                 }
-                self.snapshots.insert(ticket.query.clone(), articles);
+                self.snapshots.insert(
+                    ticket.query.clone(),
+                    FeedSnapshot {
+                        articles,
+                        last_viewed_generation: self.generation,
+                    },
+                );
                 FeedApply::Applied
             }
             Err(problem) => {

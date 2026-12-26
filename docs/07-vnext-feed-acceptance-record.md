@@ -221,6 +221,25 @@ cargo check --manifest-path apps/desktop/Cargo.toml --all-targets --locked --off
 
 此结果覆盖核心软件行为。完整 LP-T02 和正式窗口滚动验收仍待完成。
 
+## VNext 缓存列表最近使用顺序
+
+基于 Siftivra `158d66354fcdae9ad4467d9722780576d68ebb02`。VNext 在内存中最多保留 16 个完整查询快照。每个快照仍按端点、节点、账户、配置、来源、时间和数量范围区分。已批准的桌面基线 `c789316` 保持原样。
+
+`revisiting_a_snapshot_protects_it_from_eviction_on_later_refresh` 先填满 16 个快照，再查看第一个并取消刷新。原实现按查询键顺序删除快照，加入第 17 个时丢失刚查看的列表。候选记录最近查看的请求代际，加入新快照时删除最久未查看的一个。测试还检查重新查看的列表在 HTTP 503 后保留，以及被删除的列表不再命中。
+
+`cached_empty_results_remain_distinct_from_other_scopes` 使用合法空结果检查范围隔离。切换节点后不显示原空快照。返回原节点时，失败重试仍将该空结果识别为已保留的快照。
+
+核心文件 `crates/siftivra-core/src/vnext/feed.rs` 的 SHA-256 为 `931fdadac7e116beb0ad3689a6e6b0fe4b9e720e9f03867fa76e72ec1982edfc`。公开接口测试文件 `crates/siftivra-core/tests/vnext_feed_cache.rs` 的 SHA-256 为 `87a4550b8d2a2c8f3d837f35fac5bef4219c99d45c261c572c546ea340b92051`。缓存测试 2/2、核心严格 Clippy 和格式检查通过。
+
+在 macOS 27.2.1 ARM64、Rust 1.100.1 下，精确候选通过根工作区格式、严格全目标 Clippy、构建、默认并行测试和桌面全目标编译检查。根工作区 527 项通过，另有 1 项对照测试默认忽略。使用单独生成的测试数据执行该测试后，19 个来源选择和响应场景均一致。复跑命令与上一节相同。
+
+本次变更仅涉及核心内存快照。回退该项变更会恢复原来的快照淘汰顺序。桌面布局、旧客户端和持久数据不在本次变更范围。完整 LP-T02 和正式窗口验收仍待完成。
+
+```sh
+cargo test --locked --offline -p siftivra-core --test vnext_feed_cache
+cargo clippy --locked --offline -p siftivra-core --all-targets -- -D warnings
+```
+
 ## 后续验收
 
 V1 整体仍待验收。临时探针已验证合成 Feed、详情、显式操作和受控关闭。正式产品的 Rune Feed 接入、窗口生命周期和无阻塞输入输出仍须验收。完整 LP-T01/02 矩阵及低频显式只读联调尚未完成。Siftivra 的正式 Rune 固定版本为 `32ca207`。RoamSend 实验使用 Rune `080b627` 和 Rune Components `bc7a529`。Rune Components 的 `0.1.0` 尚未发布。正式接入仍需统一产品依赖并验证各自构建。其他平台原生验收仍待完成。
