@@ -169,6 +169,8 @@ def main():
     parser.add_argument("--interval", type=float, default=15.0, help="slot spacing in seconds")
     parser.add_argument("--cpu-seconds", type=float, default=1.0, help="CPU sampling interval")
     args = parser.parse_args()
+    # Route termination through the same cleanup and summary path as Ctrl+C.
+    previous_handler = signal.signal(signal.SIGTERM, signal.default_int_handler)
     try:
         require(platform.system() == "Darwin" and platform.machine() == "arm64",
                 "sustained capture requires native macOS ARM64")
@@ -176,6 +178,8 @@ def main():
     except (ValueError, OSError, KeyboardInterrupt) as error:
         print(f"Sustained capture failed: {str(error) or type(error).__name__}", file=sys.stderr)
         return 1
+    finally:
+        signal.signal(signal.SIGTERM, previous_handler)
     print(json.dumps({"status": summary["status"], "counts": summary["counts"]}))
     return 0 if summary["status"] == "ok" else 1
 

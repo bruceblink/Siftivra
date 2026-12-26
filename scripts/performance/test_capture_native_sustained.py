@@ -1,7 +1,10 @@
 """Exercise sustained capture scheduling and failure handling without a product app."""
 
 import json
+import os
 from pathlib import Path
+import signal
+import subprocess
 import sys
 import tempfile
 import time
@@ -43,6 +46,57 @@ def fake_sampler(arguments, deadline, clock):
 
 
 class SustainedCaptureTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "posix" and hasattr(signal, "SIGTERM"), "requires POSIX SIGTERM")
+    def test_cli_sigterm_records_interrupted_summary(self):
+        # Use the real CLI and scheduler with a synthetic slot so this also runs
+        # on POSIX CI hosts without macOS process sampling APIs.
+        program = """
+import sys
+import capture_native_sustained as capture
+class Usage:
+    def sample(self, pid, ppid):
+        return {"start_ticks": 10}
+collect = capture.collect
+def synthetic_collect(pid, directory, slots, interval, cpu_seconds):
+    return collect(pid, directory, slots, interval, cpu_seconds, usage=Usage(),
+                   slot_capture=lambda pid, identity, usage, directory, index, *args:
+                   {"index": index, "status": "ok"})
+capture.collect = synthetic_collect
+capture.platform.system = lambda: "Darwin"
+capture.platform.machine = lambda: "arm64"
+sys.exit(capture.main())
+"""
+        with tempfile.TemporaryDirectory() as temporary:
+            out = Path(temporary) / "run"
+            environment = os.environ.copy()
+            environment["PYTHONPATH"] = str(Path(__file__).resolve().parent)
+            process = subprocess.Popen(
+                [sys.executable, "-B", "-c", program, "--pid", "42", "--out", str(out), "--slots", "3"],
+                env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            )
+            try:
+                deadline = time.monotonic() + 5
+                while time.monotonic() < deadline and process.poll() is None:
+                    try:
+                        summary = json.loads((out / "summary.json").read_text())
+                        if summary["slots"]:
+                            break
+                    except (FileNotFoundError, json.JSONDecodeError):
+                        pass
+                    time.sleep(0.02)
+                else:
+                    self.fail("CLI did not record its first slot")
+                process.terminate()
+                process.communicate(timeout=5)
+                self.assertNotEqual(process.returncode, 0)
+                summary = json.loads((out / "summary.json").read_text())
+                self.assertEqual(summary["status"], "interrupted")
+                self.assertEqual(summary["counts"], {"ok": 1, "failed": 0, "missed": 0, "not_run": 2})
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                process.communicate()
+
     def test_slot_retains_hashes_and_uses_existing_sampler_outputs(self):
         clock = FakeClock()
         with tempfile.TemporaryDirectory() as temporary:
