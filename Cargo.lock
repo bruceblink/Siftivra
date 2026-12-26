@@ -841,6 +841,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "siftivra-user-store"
+version = "0.1.0"
+dependencies = [
+ "rusqlite",
+ "siftivra-core",
+ "url",
+ "uuid",
+]
+
+[[package]]
 name = "simd-adler32"
 version = "0.3.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"

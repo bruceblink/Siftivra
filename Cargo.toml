@@ -6,6 +6,7 @@ members = [
     "crates/siftivra-crawler",
     "crates/siftivra-crawler-transport",
     "crates/siftivra-storage",
+    "crates/siftivra-user-store",
 ]
 exclude = ["apps/desktop"]
 resolver = "3"
