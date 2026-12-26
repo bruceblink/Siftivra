@@ -105,6 +105,8 @@ fn main() {
             ("account", State::account_scene),
             ("discover-fixture", State::discover_fixture_scene),
             ("remote", refresh_remote_scene),
+            #[cfg(feature = "native-perf")]
+            ("remote-light", state::remote_light_scene),
             ("discover", discover_remote_sources_scene),
             ("history", history_scene),
             ("history-fixture", history_fixture_scene),

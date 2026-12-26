@@ -79,6 +79,8 @@ pub(crate) use quit_guard::{PendingQuitAction, PendingQuitState, on_quit_request
 pub(crate) use reading_scope::node_reading_scope;
 #[cfg(test)]
 pub(crate) use remote_feed::discover_remote_sources_with_base_url;
+#[cfg(feature = "native-perf")]
+pub(crate) use remote_feed::remote_light_scene;
 pub(crate) use remote_feed::{discover_remote_sources_scene, refresh_remote_scene};
 #[cfg(test)]
 pub(crate) use remote_worker::MAX_ACTIVE_REMOTE_REQUESTS;

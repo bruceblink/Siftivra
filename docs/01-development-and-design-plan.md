@@ -235,9 +235,29 @@ python3 -B -m unittest discover -s scripts/performance -p 'test_*.py' -q
 
 复核 376 个原始文件的 SHA-256，并核对 CPU 和内存数值。已保存样本的 CPU 使用率为 0–2.461674%，进程组物理内存为 82232328–119505928 字节。第 58 槽附近另一个应用进程短暂启动，可能影响该时段及后续样本。保留全部已记录样本。摘要 SHA-256 为 `be4c2c038ff793dd976a0b02927f512712cd4b0e54ea7029dbc6cde96b16ff5a`。完整 30 分钟采样和双端持续配对仍待复测。
 
+#### 单端 30 分钟持续采样复测
+
+候选 `9c3f10a2b24cac366849b067cf3ef523b1f584df` 的 tooling 构建完成 30 来源、120 篇本地 Feed 的单端采样。程序 SHA-256 为 `13fb2d425d474f5200494cd9760179419df806389ce81f83cc3ee57b189a248f`。窗口为 1280×850 点，追踪关闭。请求主题为浅色，起始 tree 的主题按钮显示当前为深色。设备为 Apple M5 Pro、macOS 27.2.1 ARM64，内屏 120 Hz，开始和结束时均使用电池。
+
+采样持续 1800.005 秒，120 槽均成功，间隔 15 秒。480 个原始文件通过摘要和数值核验。CPU 使用率 p50 为 0.002623%，p95 为 0.0049425%，最大值为 0.239818%。进程组物理内存 p50 为 79168544 字节，p95 为 84395859.2 字节，最大值为 84542496 字节。退出得到确认，隔离应用进程已回收。`summary.json` SHA-256 为 `08be3786c6ce53024ea5a5ceae31661332160a5edadabe8746a24b92a021a480`，核验摘要 SHA-256 为 `67987dc8d241e4b18e659bf15d2179b5b9758fb71b5e0d5a67994a70fdabbc22`。单端采样终态通过，双端持续配对、固定 60 Hz 和实际呈现目标仍待验收。
+
 #### 显示与供电条件
 
 本机只读显示检查记录活动内屏为 1728×1117 点、3456×2234 像素、120 Hz，使用电池。同尺寸的系统显示模式包含 60 Hz，可用于后续实验，本次未切换。
+
+#### 冷暖启动配对采集入口
+
+使用 `node scripts/performance/collect_native_startup_pairs.mjs /absolute/config.json`。配置中的 `siftivra_binary`、`latestnews_build`、`ready_file`、`request_log`、`out` 使用绝对路径，并填写两端提交和锁文件摘要、Siftivra 程序摘要、窗口尺寸、主题及回环代理地址。使用固定 LatestNews 的本地构建和 Playwright、配对回环 HTTP 服务，以及仅允许该服务的代理。可提供绝对路径的 `display_evidence`。
+
+工具生成 `manifest.json`。冷、暖各运行 10 对为默认值，交替两端顺序。冷启动每次使用新的隔离 profile。暖启动先分别预热两端，再复用各自 profile 重启。记录实际窗口尺寸、主题、内容就绪时间、CPU、内存、请求和退出结果。首条物理呈现与输入到呈现延迟需要独立取证。
+
+Siftivra 的 `remote-light` 场景仅在 `native-perf` 功能下可用，只接受明确的回环地址，并从启动时设置产品浅色主题。构建使用 `--features native-perf,rune/tooling`。此前 `--theme light` 改变系统主题，已保存的持续运行起始 tree 中产品主题按钮仍显示深色。新增采集脚本的 9 项 Node 单元测试通过。完整双端原生采集仍待执行。
+
+本机执行 `cargo test --manifest-path apps/desktop/Cargo.toml --locked --offline --features native-perf,rune/tooling -- --test-threads=1`，548 项通过，1 项已有大型外部数据测试默认跳过。同一功能组合的严格 Clippy、release 构建和 Cargo fmt 检查通过。Siftivra release 程序 SHA-256 为 `e66c09dfc7950a21f0887a0a6aca2819557067acbf5e252f86f1f5e33ce9f42a`。
+
+Siftivra 原生窗口预检在临时 60 Hz 模式下显示 120 篇，内容区为 1280×818 点、缩放 2 倍、浅色主题。首篇为 `Synthetic article 000001`，视口行边界为 `[233.6, 378.1, 432.8, 104]`，正常退出码为 0。此前 LatestNews 的独立预检使用 120 Hz。双端配对和首条物理呈现仍待实测。
+
+2026-12-26 的固定 LatestNews 原生窗口预检显示 120 篇，首篇为 `Synthetic article 000001`。内容区为 1280×818 点、缩放 2 倍、浅色主题，正常退出码为 0。独立显示模式短测临时切换至同尺寸 60 Hz，读回后退出并观察到恢复 120 Hz。该短测未启动应用。60 Hz 双端采集仍待执行。
 
 #### 原生呈现时间取证
 

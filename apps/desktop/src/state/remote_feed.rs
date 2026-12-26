@@ -15,6 +15,11 @@ use super::{RemotePayload, RemoteTransportControl, State, Workspace};
 
 mod node;
 
+#[cfg(feature = "native-perf")]
+mod native_light;
+#[cfg(feature = "native-perf")]
+pub(crate) use native_light::remote_light_scene;
+
 #[cfg(any(test, feature = "native-perf"))]
 mod s3_fixture;
 
