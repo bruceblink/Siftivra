@@ -1,14 +1,14 @@
-# VNext V1 合成 Feed 软件验收记录
+# Siftivra V1 合成 Feed 软件验收记录
 
 ## 候选与范围
 
-候选 `8d3f61ba645b7687fe6d40c10fdd5b9c92ab3ef3`。在 macOS 27.2.1 ARM64 使用 Rust 1.100.1 验证精确暂存内容。覆盖合成响应通过 LatestNews 接口约定检查、适配和领域处理后形成展示数据的路径。宿主负责将响应送回所属请求。此切片未接入 VNext Rune 窗口、用户库或真实服务。
+候选 `8d3f61ba645b7687fe6d40c10fdd5b9c92ab3ef3`。在 macOS 27.2.1 ARM64 使用 Rust 1.100.1 验证精确暂存内容。覆盖合成响应通过 LatestNews 接口约定检查、适配和领域处理后形成展示数据的路径。宿主负责将响应送回所属请求。此切片未接入本轮 Rune 窗口、用户库或真实服务。
 
 测试覆盖来源分区、同 URL 不同 ID 合并并保留来源观测、同 ID 不同 URL 分离、同时间排序、时间与数量条件、合法空结果、503、部分和无效响应。失败保留对应范围的旧快照。切换来源、节点或请求代际时拒绝过期结果。测试还覆盖选择与滚动锚点、来源别名、毫秒时间边界及 `extra.date`。
 
 ## 软件验证
 
-候选的格式、根工作区严格 Clippy、构建、工作区测试和桌面全目标编译检查通过。工作区测试共 494 项，包含 8 项 VNext 测试。独立 Python 身份实验 4 项、Rust 回执实验 16 项通过。实验结果仅覆盖实验实现。
+候选的格式、根工作区严格 Clippy、构建、工作区测试和桌面全目标编译检查通过。工作区测试共 494 项，包含 8 项本轮实现的测试。独立 Python 身份实验 4 项、Rust 回执实验 16 项通过。实验结果仅覆盖实验实现。
 
 ```sh
 cargo fmt --all -- --check
@@ -39,7 +39,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 apps/desktop/tests/visual/test_ui_token_audit.
 
 脚本在 1920×1080 和 960×640 检查 Discover 离屏渲染。两种尺寸均找到 Feed、Hacker News 来源行、目录和返回入口，渲染警告列表为空。命令行渲染进程退出时记录过 `worker owner dropped before join`，960×640 运行随后记录任务已回收。离屏结果仅证明渲染，完整任务回收仍待验证。
 
-## VNext 本地视图与依赖验证
+## 本地视图与依赖验证
 
 提交 `70977e13e514d93e11b8dc33df2187a5c435a94a` 的树为 `908a5e34e5e72c25bfa6a7dfd54ea9da97cd7fbe`。本地搜索检查文章的全部来源观测。刷新后保留仍存在的选择，文章消失时清除选择。原滚动锚点消失时，选择原列表中最近的保留行。切换节点时清除旧位置。有效空结果清空列表，失败保留同范围快照。取消同范围请求时保留已有诊断。格式、严格 Clippy、构建、根工作区测试 498 项和桌面全目标编译检查通过。窗口与完整生命周期仍需原生验收。
 
@@ -73,7 +73,7 @@ node scripts/check_source_batch_parity.mjs /Users/bruceblink/Project/LatestNews
 
 ## 来源失败诊断
 
-提交 `6367a8ee1f786b38715cf08fece5e08e9e7f6276` 的树为 `0bca2a8a65e9bb6f6c96d5203f080b7246b75c1d`。在 macOS 27.2.1 ARM64、Rust 1.100.1 下，格式、严格 Clippy、构建、根工作区 504/504 项测试和桌面全目标编译检查通过。VNext API 测试 13/13 通过。
+提交 `6367a8ee1f786b38715cf08fece5e08e9e7f6276` 的树为 `0bca2a8a65e9bb6f6c96d5203f080b7246b75c1d`。在 macOS 27.2.1 ARM64、Rust 1.100.1 下，格式、严格 Clippy、构建、根工作区 504/504 项测试和桌面全目标编译检查通过。本轮 API 测试 13/13 通过。
 
 通过验证的同范围失败响应提供安全的请求来源 ID、类型化原因和遗漏标记。HTTP 错误仅保留状态码。未知错误码使用通用来源原因，诊断不保留响应中的任意文本或不安全的来源 ID。迟到的响应不能修改诊断。无效的响应只产生通用失败状态，不能提供来源诊断。陈旧和部分响应保留同范围已接受的数据，取消同范围请求时保留上次诊断。诊断目前可供软件层读取，Rune 界面接入仍待验证。
 
@@ -85,9 +85,9 @@ cargo test --workspace --locked --offline
 cargo check --manifest-path apps/desktop/Cargo.toml --all-targets --locked --offline
 ```
 
-## VNext 显式连接与来源查询
+## 显式连接与来源查询
 
-提交 `b774876a2cdc120cb81e5168e812e0ac76bb2400` 的树为 `efca3c66c950d3bb6752b7af513397e29c1c77d9`。在 macOS 27.2.1 ARM64、Rust 1.100.1 下，根工作区格式、严格 Clippy、构建和默认测试 513/513 通过。VNext API 测试 20/20、桌面全目标编译检查通过。两个 Cargo.lock 未变。
+提交 `b774876a2cdc120cb81e5168e812e0ac76bb2400` 的树为 `efca3c66c950d3bb6752b7af513397e29c1c77d9`。在 macOS 27.2.1 ARM64、Rust 1.100.1 下，根工作区格式、严格 Clippy、构建和默认测试 513/513 通过。本轮 API 测试 20/20、桌面全目标编译检查通过。两个 Cargo.lock 未变。
 
 本地测试响应先返回节点，再返回来源目录。调用方显式选择来源后，连接才请求固定批量读取接口。请求 ID 和响应 ID 必须一致。端点与节点身份、账户范围、用户配置范围共同限定请求和快照。测试覆盖来源重定向、禁用和未知 ID，空目录不发起文章请求。传输失败保留同范围数据，有效空结果清空列表。
 
@@ -102,7 +102,7 @@ cargo check --manifest-path apps/desktop/Cargo.toml --all-targets --locked --off
 
 节点声明和本地账户范围不证明用户已认证。实际认证、Rune 窗口交互和真实服务联调仍待验证。
 
-## VNext 读取任务生命周期
+## 读取任务生命周期
 
 提交 `842b00e5a8abe74b02f5c9b67414950734772bc3` 的树为 `9fe38126dc3420aca601a4f71a37f3ce1775d97c`。在 macOS 27.2.1 ARM64、Rust 1.100.1 下，根与桌面工作区的格式、严格全目标 Clippy、锁定依赖的离线构建和默认并行测试均通过。根工作区 521/521，新增 Worker 测试 8/8，桌面 498/498。
 
@@ -177,7 +177,7 @@ cargo check --manifest-path apps/desktop/Cargo.toml --all-targets --locked --off
 
 对照覆盖显式来源与别名、`source` 和 `sources` 合并、未知和禁用来源、栏目与类型展开、混合及无效选择条件、时区和数量回显、合法空结果、部分失败和后台等待。Rust 适配器与上游生成的 19 个场景结果一致，其中 11 个有效、8 个无效。生成的 JSON 文件 SHA-256 为 `64981b3920f8d5bd4c9a21966fd3643abf850a024b6842f0bdebc96b96d27579`。Node 24.22.2、`tsx` 4.23.15、`zod` 4.6.7 和 `h3` 2.0.8 用于本次验证，依赖版本与上游锁文件一致。原有 20 个响应向量仍有 19 个结果一致。未知错误码的差异见前述记录。
 
-后台等待时，上游可在 `omittedSourceIds` 中列出来源并返回空 `errors`。本地 HTTP 回环测试使用真实 `UreqTransport` 复查该情况，确认 VNext 保留 3 篇旧文章和当前选择，并为来源生成 `Omitted` 诊断及 `omitted=true`。更新后的测试文件 SHA-256 为 `7c14052d99cb7bdfc370968629618090dc765e37ed9a544af3ceccf4bc780cec`，回环测试 2/2 通过。
+后台等待时，上游可在 `omittedSourceIds` 中列出来源并返回空 `errors`。本地 HTTP 回环测试使用真实 `UreqTransport` 复查该情况，确认客户端保留 3 篇旧文章和当前选择，并为来源生成 `Omitted` 诊断及 `omitted=true`。更新后的测试文件 SHA-256 为 `7c14052d99cb7bdfc370968629618090dc765e37ed9a544af3ceccf4bc780cec`，回环测试 2/2 通过。
 
 ```sh
 : "${LATESTNEWS_CHECKOUT:?Set LATESTNEWS_CHECKOUT to the local LatestNews checkout}"
@@ -195,7 +195,7 @@ rm "$oracle_path"
 
 此对照保留已批准的桌面基线 `c789316`。验证范围限于固定版本的合成场景。完整 LP-T01/02、正式窗口接入、真实服务联调及发行仍须分别验收。
 
-## VNext 缓存列表滚动位置恢复
+## 缓存列表滚动位置恢复
 
 基于 Siftivra `134c83acaa2a1e1844aba78f598b4be2c72bbedc`。本次修复纯核心中的缓存列表切换和刷新位置。已批准的桌面基线 `c789316` 保持原样。验证使用合成文章和请求结果。
 
@@ -221,9 +221,9 @@ cargo check --manifest-path apps/desktop/Cargo.toml --all-targets --locked --off
 
 此结果覆盖核心软件行为。完整 LP-T02 和正式窗口滚动验收仍待完成。
 
-## VNext 缓存列表最近使用顺序
+## 缓存列表最近使用顺序
 
-基于 Siftivra `158d66354fcdae9ad4467d9722780576d68ebb02`。VNext 在内存中最多保留 16 个完整查询快照。每个快照仍按端点、节点、账户、配置、来源、时间和数量范围区分。已批准的桌面基线 `c789316` 保持原样。
+基于 Siftivra `158d66354fcdae9ad4467d9722780576d68ebb02`。本轮实现的内存中最多保留 16 个完整查询快照。每个快照仍按端点、节点、账户、配置、来源、时间和数量范围区分。已批准的桌面基线 `c789316` 保持原样。
 
 `revisiting_a_snapshot_protects_it_from_eviction_on_later_refresh` 先填满 16 个快照，再查看第一个并取消刷新。原实现按查询键顺序删除快照，加入第 17 个时丢失刚查看的列表。候选记录最近查看的请求代际，加入新快照时删除最久未查看的一个。测试还检查重新查看的列表在 HTTP 503 后保留，以及被删除的列表不再命中。
 
@@ -240,9 +240,9 @@ cargo test --locked --offline -p siftivra-core --test vnext_feed_cache
 cargo clippy --locked --offline -p siftivra-core --all-targets -- -D warnings
 ```
 
-## VNext 多来源分批读取
+## 多来源分批读取
 
-基于 Siftivra `005cf47232738773d3244a1a7d87d192c8919d07`。本次在 VNext 核心和读取任务中实现最多 512 个来源的刷新。每个 HTTP 请求最多包含 100 个来源，最多顺序发送 6 批。各批共享可选的 UTC 起始时间和每来源数量限制，并核验各自的请求身份、来源与筛选回显。旧运行时的分批规则见[来源请求分批验收](s2-source-request-batching-acceptance-record.md)。
+基于 Siftivra `005cf47232738773d3244a1a7d87d192c8919d07`。本次在核心和读取任务中实现最多 512 个来源的刷新。每个 HTTP 请求最多包含 100 个来源，最多顺序发送 6 批。各批共享可选的 UTC 起始时间和每来源数量限制，并核验各自的请求身份、来源与筛选回显。旧运行时的分批规则见[来源请求分批验收](s2-source-request-batching-acceptance-record.md)。
 
 读取任务保留单通道所有权，为每批分配独立请求 ID。全部批次成功后才发布完整结果。任一批次失败、部分返回或陈旧时停止后续请求，保留同一查询范围的旧列表。已请求但无法核验的来源标为 `Unverified`，尚未请求的来源标为 `NotRequested`。经过验证的来源诊断保留原有含义。每次发送前检查取消状态。已经阻塞的调用仍由读取任务持有，直到返回或传输超时后回收。界面线程不执行网络读取或等待回收。
 
@@ -260,7 +260,7 @@ cargo test --locked --offline -p siftivra-api --lib vnext_feed::worker::tests::
 cargo test --locked --offline -p siftivra-api --test vnext_feed_batched_loopback
 ```
 
-适配测试覆盖 512 个来源的 `100×5+12` 分批、513 个来源拒绝、请求 ID 溢出时不发送，以及第二批请求 ID 不匹配时停止后续发送。适配测试 9/9、VNext 单元测试 31/31 通过。连接文件 `crates/siftivra-api/src/vnext_feed/connection.rs` 的 SHA-256 为 `0fd2934428371769361521eac55e7c760ed84400cb0d3694263ad814e6fce53c`，对应测试文件的 SHA-256 为 `d767c57d04de72cffc1ae9bfd53660d72e364b5ee68fba22e422dcd4164758c3`。
+适配测试覆盖 512 个来源的 `100×5+12` 分批、513 个来源拒绝、请求 ID 溢出时不发送，以及第二批请求 ID 不匹配时停止后续发送。适配测试 9/9、本轮单元测试 31/31 通过。连接文件 `crates/siftivra-api/src/vnext_feed/connection.rs` 的 SHA-256 为 `0fd2934428371769361521eac55e7c760ed84400cb0d3694263ad814e6fce53c`，对应测试文件的 SHA-256 为 `d767c57d04de72cffc1ae9bfd53660d72e364b5ee68fba22e422dcd4164758c3`。
 
 根工作区格式、严格 Clippy、构建、默认测试和桌面全目标编译检查通过。根工作区 532 项通过，另有 1 项对照测试默认忽略。单独生成固定版本的对照数据后，该测试通过，19 个来源选择和响应场景一致。复跑命令如下。
 
@@ -274,7 +274,7 @@ cargo check --manifest-path apps/desktop/Cargo.toml --all-targets --locked --off
 
 此切片使用合成数据。回退会恢复每次查询最多 100 个来源的行为。已批准的桌面基线 `c789316` 保持原样。正式窗口接入、真实服务联调和完整 LP-T01/02 仍待验收。
 
-## VNext 连接会话与请求接纳
+## 连接会话与请求接纳
 
 基于 Siftivra `e997778f909a7251c2a3845e8571aec5d66565b5`。本次连接会话由宿主持有 `ReadOwner`，负责关闭读取任务并等待句柄回收。会话使用 `ReadClient` 提交请求和读取结果。新节点和来源目录验证成功前，保留原连接、文章和选择。连接失败时仍可查看原列表。刷新需要与已验证连接匹配的服务地址。
 
@@ -313,7 +313,7 @@ cargo test --locked --offline -p siftivra-api --test vnext_feed_loopback
 
 本次未连接真实服务。桌面目录与已批准的 `c789316` 基线一致。正式窗口接入、视觉验收和完整 LP-T01/02 仍待完成。
 
-## VNext 已加载文章的栏目与来源类型筛选
+## 已加载文章的栏目与来源类型筛选
 
 基于 Siftivra `b32cd984c5566367fa2e5974fbcebd06038ff33d`，在 macOS ARM64 27.2.1、Rust 1.100.1 下验证。筛选作用于当前已加载列表，不发起 HTTP 请求，也不修改查询范围。栏目和来源类型按排序后第一条来源观测分类。搜索仍匹配全部观测，详情保留全部来源。缺失分类显示 Unknown。来源别名的栏目或类型冲突时，对应字段显示 Unknown。
 

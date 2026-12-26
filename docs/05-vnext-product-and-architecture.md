@@ -1,4 +1,4 @@
-# Siftivra VNext 产品定位、参考架构和开发路线
+# Siftivra 产品定位、参考架构和开发路线
 
 状态：2026-12-25 V0 设计与独立契约已验收。其余阶段未验收。维护者同意从最佳实践重新设计 Siftivra，并批准使用版本化 URL 阅读身份、不自动迁移历史记录。设计与原型验收分开。现有 main、用户数据、LatestNews 服务与所有旧客户端不删除、不停机、不实施自动迁移。本设计本身不等于阶段通过；V0 依据独立验收记录收口。其余阶段须分别验收。
 
@@ -56,7 +56,7 @@
 
 ## 阶段路线与可验收退出
 
-旧 S0–S2 作为参考基线，不宣称 VNext 已通过。每次独立 PR 应有固定候选、测试证据和明确非目标；失败门禁不可绕过。
+旧 S0–S2 作为参考基线。本轮各阶段独立验收。每次独立 PR 应有固定候选、测试证据和明确非目标；失败门禁不可绕过。
 
 - V0 设计与契约：冻结产品范围、URL 身份规范、独立用户状态语义、授权与数据边界；记录 ADR 和固定向量。验收：同 URL 异 ID、同 ID 异 URL、保守 URL 归一化、作用域隔离、拒绝坏 URL；旧记录不可进入新身份域。通过后才接入新运行时。
 - V1 核心垂直切片：本地 fixture → typed DTO/adapter → application/domain → Rune Feed 与详情；来源/时间/搜索、去重、滚动锚点、显式连接。验收：LP-T01/02 相关向量、关闭窗口取消、无 IO 阻塞；真实服务联调只读低频。保留旧客户端。
@@ -65,4 +65,4 @@
 - V4 跨平台与信息增强：Windows/Linux；iOS/Android 宿主逐一验证；Web 仅在 Rune 和服务边界成立时做。可选 Source Registry、独立采集、全文提取、事件线索和解释性排序，在真实需求与授权已确认后逐项做。
 - V5 发行：针对被承诺的平台完成签名、安装、更新、故障恢复、许可/隐私与可访问性；定义数据迁移或保持并行，不自行弃用旧系统。
 
-V0 设计与独立契约验收已通过，详见 [VNext V0 验收与领域身份 ADR](06-vnext-v0-acceptance-and-identity-adr.md)。V1 合成 Feed 到领域展示数据的切片已通过软件验证，见 [V1 合成 Feed 验收记录](07-vnext-feed-acceptance-record.md)。接入 Rune Feed 与详情前，先统一 Siftivra 和 RoamSend 的 Rune 与 Rune Components 固定版本，并验证两个产品的构建。随后验证窗口生命周期。新数据库与真实后端连接仍按后续阶段验收。
+V0 设计与独立契约验收已通过，详见 [V0 验收与领域身份 ADR](06-vnext-v0-acceptance-and-identity-adr.md)。V1 合成 Feed 到领域展示数据的切片已通过软件验证，见 [V1 合成 Feed 验收记录](07-vnext-feed-acceptance-record.md)。接入 Rune Feed 与详情前，先统一 Siftivra 和 RoamSend 的 Rune 与 Rune Components 固定版本，并验证两个产品的构建。随后验证窗口生命周期。新数据库与真实后端连接仍按后续阶段验收。

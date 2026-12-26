@@ -1,8 +1,8 @@
-# VNext V0 验收与领域身份 ADR
+# V0 验收与领域身份 ADR
 
 日期：2026-12-25。状态：V0 设计与独立契约验收通过；允许启动 V1 合成数据垂直切片。不代表正式运行时、存储迁移、生产服务、UI 或跨平台验收通过。
 
-设计基线：[VNext 产品定位、参考架构和开发路线](05-vnext-product-and-architecture.md)。本 ADR 仅适用于 VNext；现有 [阅读状态 Outbox ADR](04-reading-state-durable-outbox-adr.md) 继续约束旧实现，不自动替代或修改其数据。
+设计基线见 [Siftivra 产品定位、参考架构和开发路线](05-vnext-product-and-architecture.md)。本 ADR 适用于本轮实现。现有 [阅读状态 Outbox ADR](04-reading-state-durable-outbox-adr.md) 继续约束旧实现，不自动替代或修改其数据。
 
 ## 裁决
 
