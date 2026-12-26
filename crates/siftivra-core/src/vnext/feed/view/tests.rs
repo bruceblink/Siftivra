@@ -39,7 +39,7 @@ fn status_distinguishes_empty_retained_failure_and_new_scope() {
         app.view("").status(),
         FeedViewStatus::Loading { retained: true }
     );
-    app.apply(&retry, Err(FeedFailure::Http(503)));
+    app.apply(&retry, Err(FeedFailure::Http(503).into()));
     assert_eq!(
         app.view("").status(),
         FeedViewStatus::Failed {
@@ -59,7 +59,7 @@ fn status_distinguishes_empty_retained_failure_and_new_scope() {
     assert_eq!(app.apply(&cancelled, Ok(vec![])), FeedApply::Rejected);
     let changed = app.start(query("node-a", "b", Some(1000))).unwrap();
     assert_eq!(app.apply(&retry, Ok(vec![])), FeedApply::Rejected);
-    app.apply(&changed, Err(FeedFailure::Partial));
+    app.apply(&changed, Err(FeedFailure::Partial.into()));
     assert_eq!(
         app.view("").status(),
         FeedViewStatus::Failed {

@@ -68,6 +68,39 @@ pub enum FeedFailure {
     IdentityCollision,
 }
 
+/// A bounded, typed explanation for a validated source response.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum SourceFailureReason {
+    Omitted,
+    Unavailable,
+    SourceError,
+    StaleCache,
+    DegradedCache,
+}
+
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct SourceDiagnostic {
+    pub source_id: String,
+    pub reason: SourceFailureReason,
+    pub omitted: bool,
+}
+
+/// Failure details contain source identifiers and typed reasons only.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FeedProblem {
+    pub failure: FeedFailure,
+    pub sources: Vec<SourceDiagnostic>,
+}
+
+impl From<FeedFailure> for FeedProblem {
+    fn from(failure: FeedFailure) -> Self {
+        Self {
+            failure,
+            sources: Vec::new(),
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct FeedTicket {
     owner: Arc<()>,
@@ -119,7 +152,7 @@ pub struct FeedApplication {
     anchor_origin: Option<Vec<ArticleIdentity>>,
     pub selection: Option<ArticleIdentity>,
     pub anchor: Option<FeedAnchor>,
-    pub diagnostic: Option<FeedFailure>,
+    diagnostic: Option<FeedProblem>,
 }
 
 impl FeedApplication {
@@ -184,7 +217,7 @@ impl FeedApplication {
     pub fn apply(
         &mut self,
         ticket: &FeedTicket,
-        result: Result<Vec<ArticleObservation>, FeedFailure>,
+        result: Result<Vec<ArticleObservation>, FeedProblem>,
     ) -> FeedApply {
         if self.pending.as_ref() != Some(ticket) {
             return FeedApply::Rejected;
@@ -195,9 +228,9 @@ impl FeedApplication {
                 .iter()
                 .any(|row| !ticket.query.sources.contains(&row.source_id))
             {
-                return Err(FeedFailure::InvalidResponse);
+                return Err(FeedFailure::InvalidResponse.into());
             }
-            group_articles(rows)
+            group_articles(rows).map_err(FeedProblem::from)
         });
         match articles {
             Ok(articles) => {
@@ -216,8 +249,9 @@ impl FeedApplication {
                 self.snapshots.insert(ticket.query.clone(), articles);
                 FeedApply::Applied
             }
-            Err(failure) => {
-                self.diagnostic = Some(failure);
+            Err(problem) => {
+                let failure = problem.failure;
+                self.diagnostic = Some(problem);
                 FeedApply::Retained(failure)
             }
         }

@@ -8,9 +8,13 @@ use siftivra_contract::{
     history_since_wire_value_from_millis, normalize_history_since,
 };
 use siftivra_core::vnext::CanonicalArticleUrl;
-use siftivra_core::vnext::feed::{ArticleObservation, FeedFailure, FeedQuery, FeedTicket};
+use siftivra_core::vnext::feed::{
+    ArticleObservation, FeedFailure, FeedProblem, FeedQuery, FeedTicket,
+};
 
 use crate::{DecodeError, HttpResponse, RequestId, decode_batch_for_request};
+
+mod diagnostics;
 
 /// Normalizes explicit source aliases before the query becomes a cache key.
 pub fn feed_query(
@@ -52,33 +56,33 @@ pub fn batch_request(ticket: &FeedTicket) -> SourceBatchRequest {
 pub fn decode_feed(
     ticket: &FeedTicket,
     response: &HttpResponse,
-) -> Result<Vec<ArticleObservation>, FeedFailure> {
+) -> Result<Vec<ArticleObservation>, FeedProblem> {
     if response.request_id != RequestId::new(ticket.generation()) {
-        return Err(FeedFailure::InvalidResponse);
+        return Err(FeedFailure::InvalidResponse.into());
     }
-    let batch =
-        decode_batch_for_request(response, &batch_request(ticket)).map_err(
-            |error| match error {
-                DecodeError::UnexpectedStatus { status, .. } => FeedFailure::Http(status),
-                _ => FeedFailure::InvalidResponse,
-            },
-        )?;
-    if batch.meta.partial || !batch.errors.is_empty() {
-        return Err(FeedFailure::Partial);
-    }
-    let mut observations = Vec::new();
-    for source in batch.data {
-        if matches!(
+    let batch = decode_batch_for_request(response, &batch_request(ticket))
+        .map_err(|error| match error {
+            DecodeError::UnexpectedStatus { status, .. } => FeedFailure::Http(status),
+            _ => FeedFailure::InvalidResponse,
+        })
+        .map_err(FeedProblem::from)?;
+    // Validate every row before exposing source diagnostics, including rows
+    // in partial or stale responses.
+    let sources = diagnostics::source_diagnostics(ticket, &batch);
+    let partial = batch.meta.partial || !batch.errors.is_empty();
+    let stale = batch.data.iter().any(|source| {
+        matches!(
             source.status,
             SourceStatus::DegradedCache | SourceStatus::StaleCache
-        ) {
-            return Err(FeedFailure::Stale);
-        }
+        )
+    });
+    let mut observations = Vec::new();
+    for source in batch.data {
         for item in source.items {
             let remote_id = match item.id {
                 serde_json::Value::String(value) => value,
                 serde_json::Value::Number(value) => value.to_string(),
-                _ => return Err(FeedFailure::InvalidResponse),
+                _ => return Err(FeedFailure::InvalidResponse.into()),
             };
             let canonical_url =
                 CanonicalArticleUrl::parse(&item.url).map_err(|_| FeedFailure::InvalidResponse)?;
@@ -104,6 +108,16 @@ pub fn decode_feed(
                 published_at_ms,
             });
         }
+    }
+    if partial || stale {
+        return Err(FeedProblem {
+            failure: if partial {
+                FeedFailure::Partial
+            } else {
+                FeedFailure::Stale
+            },
+            sources,
+        });
     }
     Ok(observations)
 }

@@ -125,6 +125,170 @@ fn fixture_observations_drive_search_and_selection_in_the_view() {
 }
 
 #[test]
+fn validated_source_diagnostics_survive_retry_and_never_cross_scope() {
+    use siftivra_core::vnext::feed::{SourceDiagnostic, SourceFailureReason};
+
+    let mut app = FeedApplication::default();
+    let scope = query("node-a", &["a", "b", "c"]);
+    let first = app.start(scope.clone()).unwrap();
+    let wire = body(
+        &first,
+        vec![vec![row("1", "https://example.test/a")], vec![], vec![]],
+    );
+    assert_eq!(
+        app.apply(&first, decode_feed(&first, &response(&first, wire, 200))),
+        FeedApply::Applied
+    );
+
+    let partial = app.start(scope.clone()).unwrap();
+    let mut wire = body(
+        &partial,
+        vec![vec![row("1", "https://example.test/a")], vec![], vec![]],
+    );
+    wire["data"].as_array_mut().unwrap().pop();
+    wire["meta"]["resolvedSourceCount"] = json!(2);
+    wire["meta"]["partial"] = json!(true);
+    wire["meta"]["omittedSourceIds"] = json!(["c"]);
+    wire["data"][1]["status"] = json!("stale-cache");
+    wire["errors"] = json!([
+        {"sourceId":"c", "code":"SECRET https://secret.test", "message":"private token"},
+        {"sourceId":"c", "code":"SOURCE_NOT_FOUND", "message":"private token"},
+        {"sourceId":"c", "code":"FUTURE_ERROR", "message":"private token"},
+        {"code":"GLOBAL", "message":"private token"}
+    ]);
+    let result = decode_feed(&partial, &response(&partial, wire.clone(), 200));
+    assert_eq!(
+        app.apply(&partial, result),
+        FeedApply::Retained(FeedFailure::Partial)
+    );
+    let expected = vec![
+        SourceDiagnostic {
+            source_id: "b".into(),
+            reason: SourceFailureReason::StaleCache,
+            omitted: false,
+        },
+        SourceDiagnostic {
+            source_id: "c".into(),
+            reason: SourceFailureReason::Unavailable,
+            omitted: true,
+        },
+    ];
+    assert_eq!(app.view("").diagnostics(), expected);
+    assert_eq!(app.articles().len(), 1);
+    let debug = format!("{:?}", app.view("").diagnostics());
+    assert!(
+        !debug.contains("private token")
+            && !debug.contains("SECRET")
+            && !debug.contains("https://")
+    );
+
+    let retry = app.start(scope).unwrap();
+    app.cancel();
+    assert_eq!(app.view("").diagnostics(), expected);
+    assert_eq!(
+        app.apply(&retry, decode_feed(&retry, &response(&retry, wire, 200))),
+        FeedApply::Rejected
+    );
+    let changed = app.start(query("node-b", &["a"])).unwrap();
+    assert!(app.view("").diagnostics().is_empty());
+    assert_eq!(
+        app.apply(&changed, Err(FeedFailure::Http(503).into())),
+        FeedApply::Retained(FeedFailure::Http(503))
+    );
+    assert!(app.view("").diagnostics().is_empty());
+    assert!(app.articles().is_empty());
+}
+
+#[test]
+fn invalid_payload_cannot_supply_source_diagnostics() {
+    let mut app = FeedApplication::default();
+    let ticket = app.start(query("node", &["a"])).unwrap();
+    let mut wire = body(&ticket, vec![vec![row("1", "https://example.test/a")]]);
+    wire["data"][0]["status"] = json!("degraded-cache");
+    wire["meta"]["filters"]["limit"] = json!(19);
+    assert_eq!(
+        app.apply(&ticket, decode_feed(&ticket, &response(&ticket, wire, 200))),
+        FeedApply::Retained(FeedFailure::InvalidResponse)
+    );
+    assert!(app.view("").diagnostics().is_empty());
+}
+
+#[test]
+fn stale_and_degraded_sources_are_typed_and_do_not_replace_a_complete_feed() {
+    use siftivra_core::vnext::feed::{SourceDiagnostic, SourceFailureReason};
+
+    let mut app = FeedApplication::default();
+    let scope = query("node", &["a", "b"]);
+    let first = app.start(scope.clone()).unwrap();
+    let wire = body(
+        &first,
+        vec![vec![row("1", "https://example.test/a")], vec![]],
+    );
+    assert_eq!(
+        app.apply(&first, decode_feed(&first, &response(&first, wire, 200))),
+        FeedApply::Applied
+    );
+
+    let retry = app.start(scope).unwrap();
+    let mut wire = body(&retry, vec![vec![], vec![]]);
+    wire["data"][0]["status"] = json!("degraded-cache");
+    wire["data"][1]["status"] = json!("stale-cache");
+    assert_eq!(
+        app.apply(&retry, decode_feed(&retry, &response(&retry, wire, 200))),
+        FeedApply::Retained(FeedFailure::Stale)
+    );
+    assert_eq!(
+        app.view("").diagnostics(),
+        [
+            SourceDiagnostic {
+                source_id: "a".into(),
+                reason: SourceFailureReason::DegradedCache,
+                omitted: false
+            },
+            SourceDiagnostic {
+                source_id: "b".into(),
+                reason: SourceFailureReason::StaleCache,
+                omitted: false
+            },
+        ]
+    );
+    assert_eq!(app.articles().len(), 1);
+}
+
+#[test]
+fn unknown_source_codes_remain_generic_and_http_has_no_source() {
+    use siftivra_core::vnext::feed::{SourceDiagnostic, SourceFailureReason};
+
+    let mut app = FeedApplication::default();
+    let scope = query("node", &["a"]);
+    let ticket = app.start(scope.clone()).unwrap();
+    let mut wire = body(&ticket, vec![vec![]]);
+    wire["meta"]["partial"] = json!(true);
+    wire["errors"] = json!([{"sourceId":"a", "code":"FUTURE_SECRET", "message":"private"}]);
+    assert_eq!(
+        app.apply(&ticket, decode_feed(&ticket, &response(&ticket, wire, 200))),
+        FeedApply::Retained(FeedFailure::Partial)
+    );
+    assert_eq!(
+        app.view("").diagnostics(),
+        [SourceDiagnostic {
+            source_id: "a".into(),
+            reason: SourceFailureReason::SourceError,
+            omitted: false,
+        }]
+    );
+    let retry = app.start(scope).unwrap();
+    assert_eq!(
+        app.apply(
+            &retry,
+            decode_feed(&retry, &response(&retry, json!({}), 503))
+        ),
+        FeedApply::Retained(FeedFailure::Http(503))
+    );
+    assert!(app.view("").diagnostics().is_empty());
+}
+
+#[test]
 fn failures_retain_exact_scope_and_empty_clears() {
     let mut app = FeedApplication::default();
     let q = query("node-a", &["a", "b"]);
@@ -219,7 +383,7 @@ fn generation_namespace_and_source_changes_fence_responses() {
     wrong_id.request_id = RequestId::new(old.generation());
     assert_eq!(
         decode_feed(&other, &wrong_id),
-        Err(FeedFailure::InvalidResponse)
+        Err(FeedFailure::InvalidResponse.into())
     );
 }
 
@@ -270,7 +434,7 @@ fn source_and_time_echo_are_required_and_failures_do_not_cross_queries() {
     }
     let other = app.start(query("node", &["b"])).unwrap();
     assert_eq!(
-        app.apply(&other, Err(FeedFailure::Http(503))),
+        app.apply(&other, Err(FeedFailure::Http(503).into())),
         FeedApply::Retained(FeedFailure::Http(503))
     );
     assert!(app.articles().is_empty());

@@ -1,6 +1,8 @@
 //! Read-only presentation of the current query's accepted articles.
 
-use super::{ArticleIdentity, FeedAnchor, FeedApplication, FeedArticle, FeedFailure};
+use super::{
+    ArticleIdentity, FeedAnchor, FeedApplication, FeedArticle, FeedFailure, SourceDiagnostic,
+};
 use std::collections::BTreeSet;
 
 /// Distinguishes a successful empty result from a missing or failed snapshot.
@@ -56,6 +58,14 @@ impl FeedApplication {
 }
 
 impl FeedView<'_> {
+    /// Source details for the current query's last failed response.
+    pub fn diagnostics(&self) -> &[SourceDiagnostic] {
+        self.app
+            .diagnostic
+            .as_ref()
+            .map_or(&[], |problem| &problem.sources)
+    }
+
     /// Status describes the request and its exact query snapshot. An accepted
     /// empty snapshot still counts as retained during a later request.
     pub fn status(&self) -> FeedViewStatus {
@@ -66,8 +76,11 @@ impl FeedView<'_> {
             .is_some_and(|query| self.app.snapshots.contains_key(query));
         if self.app.pending.is_some() {
             FeedViewStatus::Loading { retained }
-        } else if let Some(failure) = self.app.diagnostic {
-            FeedViewStatus::Failed { failure, retained }
+        } else if let Some(problem) = &self.app.diagnostic {
+            FeedViewStatus::Failed {
+                failure: problem.failure,
+                retained,
+            }
         } else if retained {
             FeedViewStatus::Ready {
                 empty: self.app.articles().is_empty(),
