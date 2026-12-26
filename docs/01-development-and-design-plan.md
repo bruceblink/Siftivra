@@ -1,6 +1,6 @@
 # Siftivra 主线开发计划与产品设计
 
-> 2026-12-25 VNext 重设计：维护者允许重新设计 Siftivra，而非为旧实现强制兼容。新产品定位、架构与阶段路线见 [VNext 产品定位、参考架构和开发路线](05-vnext-product-and-architecture.md)。VNext V0 设计与独立契约已经验收，见 [V0 验收与领域身份 ADR](06-vnext-v0-acceptance-and-identity-adr.md)。下一步为 V1 合成 Feed 切片；本文件原有 S0–S6 仍记录旧运行时历史及现行边界，不是 VNext 验收凭证。不得据此删除旧目录、迁移真实数据或改变 LatestNews 服务。
+> 2026-12-25 VNext 重设计：维护者允许重新设计 Siftivra，而非为旧实现强制兼容。新产品定位、架构与阶段路线见 [VNext 产品定位、参考架构和开发路线](05-vnext-product-and-architecture.md)。VNext V0 设计与独立契约已经验收，见 [V0 验收与领域身份 ADR](06-vnext-v0-acceptance-and-identity-adr.md)。V1 合成 Feed 到领域展示数据的切片已通过软件验证，见 [V1 合成 Feed 验收记录](07-vnext-feed-acceptance-record.md)。接入 Rune Feed 与详情前，先统一 Siftivra 和 RoamSend 的 Rune 与 Rune Components 固定版本，并验证两个产品的构建。随后验证窗口生命周期。本文件原有 S0–S6 仍记录旧运行时历史及现行边界。不得据此删除旧目录、迁移真实数据或改变 LatestNews 服务。
 
 ## 1. 使用范围与术语
 
@@ -116,9 +116,9 @@ Feed 来源类型筛选已通过[类型筛选验收](s2-feed-source-type-accepta
 
 Feed 新文章提示已通过[新增提示验收](s2-feed-new-items-acceptance-record.md)。同一已显示范围内的完整成功刷新会提示新加载的可见文章。用户点击提示后才跳到列表顶部。紧凑布局已通过 Rune 运行时检查，窄窗口原生检查仍待完成。
 
-阅读状态的文章身份仍待决策。本地模拟服务已复现：同一规范 URL 在 Feed 与 History 中使用不同 ID 时，阅读状态不一致；同一节点复用原始 ID 指向不同 URL 时，另一篇文章可能继承旧状态。当前内存检查不能覆盖旧列表清空或应用重启后的情况。已有持久记录和 Outbox 操作只有文章 ID，没有 URL，无法可靠地自动关联到文章。
+旧运行时的阅读状态文章身份问题仍未修复。VNext 已批准独立 URL 身份，见 [V0 验收与领域身份 ADR](06-vnext-v0-acceptance-and-identity-adr.md)。旧运行时的决策记录如下。本地模拟服务已复现：同一规范 URL 在 Feed 与 History 中使用不同 ID 时，阅读状态不一致；同一节点复用原始 ID 指向不同 URL 时，另一篇文章可能继承旧状态。当前内存检查不能覆盖旧列表清空或应用重启后的情况。已有持久记录和 Outbox 操作只有文章 ID，没有 URL，无法可靠地自动关联到文章。
 
-待用户选择以下方案后，再确定实现与验收范围：
+以下为旧运行时当时待选择的方案。旧运行时尚未批准迁移范围：
 
 1. 使用独立版本的 URL 阅读 key。Feed、History 和事件详情使用已验证的规范 URL 生成同一阅读 key，保留服务 ID 用于事件关联。旧记录和待处理操作原样保留并按原 key 恢复；旧收藏不会自动显示为新 key 的状态，用户可重新保存。
 2. 使用 URL 阅读 key，并另行设计旧记录关联方案。先确认可验证的 ID 与 URL 对应证据、冲突处理及待处理操作顺序，再由用户单独批准迁移范围。无法确定 URL 的记录保留原样，不自动关联。
@@ -134,6 +134,8 @@ Feed 新文章提示已通过[新增提示验收](s2-feed-new-items-acceptance-r
 Discover 的本地模拟采集入口已通过[入口验收](s2-discover-mock-entry-acceptance-record.md)。用户可在普通启动后加载模拟来源，选择来源并刷新。退出预览时恢复原数据范围。真实来源和其他平台仍待验收，完整 S2 尚未通过。
 
 Discover 多来源模拟预览的跨刷新状态已通过[多来源刷新验收](s2-mock-multisource-refresh-acceptance-record.md)。同一次预览中，Worker 按端点保留请求间隔、响应验证信息和已接受的快照。任一所选端点未到期时，本批不发请求。动态 `topstories` 需要先获取 ID 列表，才能检查本次选中的文章端点。跨进程持久化仍待验收。
+
+Discover 多来源预览现已支持动态 Hacker News。单源刷新、空结果重试和服务切换的测试及原生窗口检查见 [V1 合成 Feed 验收记录](07-vnext-feed-acceptance-record.md) 的旧运行时章节。
 
 S6 的 LP-01–09 继承范围见 [产品继承矩阵](latestnews-product-parity.md)。其中 LP-01–04 的契约和恢复缺口在 S2 收口，完整产品等价在 S6 核验。LP-05/06 优先复用现有服务。LP-07/09 的本地采集和同步需要独立决策。LP-08 按平台验收。旧客户端退出和真实数据迁移须另行批准。
 
