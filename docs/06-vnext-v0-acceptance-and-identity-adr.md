@@ -40,4 +40,6 @@
 - 无真实 HTTP、持久写入或账号；与现有运行时隔离。实现测试先通过后再接入 Rune。进入 Rune 阶段前另行固定 Siftivra/RoamSend 的 Rune 与 rune-components 一致版本及实际构建证据；现有依赖 pin 不假定已经统一。
 - 整体 V1 尚未验收：原生 Feed/详情、关闭窗口取消及无阻塞 IO、LP-T01/02 完整矩阵、低频显式只读联调须分别完成。
 
+V1 第一项独立合成切片的实现、输入向量及候选验收边界见 [VNext Feed 切片说明](../crates/siftivra-vnext-feed/README.md)。本链接不代表 V1 整体验收。
+
 V2 顺序与原设计保持不变。事务实验是 V2 设计输入，不能用其替代真实新用户库、生命周期、加密、恢复和 UI 验收。

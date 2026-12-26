@@ -1,0 +1,41 @@
+{
+  "data": [
+    {
+      "id": "alpha",
+      "status": "success",
+      "updatedTime": 1700000003000,
+      "items": [
+        {"id": "reused-id", "title": "Release from alpha", "url": "https://EXAMPLE.test:443/release", "pubDate": 1700000002000},
+        {"id": "7", "title": "Paper from alpha", "url": "https://example.test/paper", "pubDate": "2023-11-14T22:13:22Z"}
+      ]
+    },
+    {
+      "id": "beta",
+      "status": "success",
+      "updatedTime": 1700000003000,
+      "items": [
+        {"id": "different-id", "title": "Release from beta", "url": "https://example.test/release", "pubDate": 1700000002},
+        {"id": "reused-id", "title": "Analysis from beta", "url": "https://example.test/analysis", "pubDate": 1700000002000},
+        {"id": 7, "title": "Paper from beta", "url": "https://example.test/paper", "extra": {"date": 1700000002000}},
+        {"id": "older", "title": "Older note", "url": "https://example.test/older", "pubDate": 1700000001000}
+      ]
+    }
+  ],
+  "meta": {
+    "generatedAt": 1700000004000,
+    "requestedSourceCount": 2,
+    "resolvedSourceCount": 2,
+    "partial": false,
+    "omittedSourceIds": [],
+    "itemCount": 6,
+    "unfilteredItemCount": 6,
+    "filters": {
+      "sourceIds": ["alpha", "beta"],
+      "columns": [],
+      "types": [],
+      "since": 1700000000000,
+      "limit": 20
+    }
+  },
+  "errors": []
+}
