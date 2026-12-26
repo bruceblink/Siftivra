@@ -341,3 +341,122 @@ fn panicking_worker_releases_its_slot_before_waking_the_state() {
     assert!(state.remote_result.is_none());
     assert!(matches!(state.status, FeedStatus::RemoteError(_)));
 }
+
+#[test]
+fn cancelled_read_remains_owned_until_its_thread_is_joined() {
+    let mut state = State::default();
+    let (started, started_rx) = mpsc::channel();
+    let (release, release_rx) = mpsc::channel();
+    let (done, done_rx) = mpsc::channel();
+    state.begin_remote_refresh_with(blocked_loader(
+        "cancelled",
+        started,
+        release_rx,
+        done,
+        Arc::new(AtomicUsize::new(0)),
+        Arc::new(AtomicUsize::new(0)),
+    ));
+    started_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+    state.cancel_remote_refresh();
+    assert!(!state.has_remote_work());
+
+    let watches = state.stop_remote_workers();
+    assert_eq!(watches.len(), 1);
+    assert!(!crate::persistence_lifecycle::wait_for_joins(
+        &watches,
+        Instant::now()
+    ));
+    release.send(()).unwrap();
+    done_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+    assert!(crate::persistence_lifecycle::wait_for_joins(
+        &watches,
+        Instant::now() + Duration::from_secs(2)
+    ));
+}
+
+#[test]
+fn accepted_quit_stops_read_admission_and_keeps_blocked_joins_unreaped() {
+    let mut state = State::default();
+    let (started, started_rx) = mpsc::channel();
+    let (release, release_rx) = mpsc::channel();
+    let (done, done_rx) = mpsc::channel();
+    state.begin_remote_refresh_with(blocked_loader(
+        "blocked",
+        started,
+        release_rx,
+        done,
+        Arc::new(AtomicUsize::new(0)),
+        Arc::new(AtomicUsize::new(0)),
+    ));
+    started_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+    let watches = state.stop_remote_workers();
+    assert_eq!(watches.len(), 1);
+    assert!(!crate::persistence_lifecycle::wait_for_joins(
+        &watches,
+        Instant::now() + Duration::from_millis(10)
+    ));
+    let (unexpected, unexpected_rx) = mpsc::channel();
+    state.begin_remote_refresh_with(move |_| {
+        unexpected.send(()).unwrap();
+        Ok(vec![item("must-not-start")])
+    });
+    assert!(!state.has_remote_work());
+    assert!(unexpected_rx.try_recv().is_err());
+    release.send(()).unwrap();
+    done_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+    assert!(crate::persistence_lifecycle::wait_for_joins(
+        &watches,
+        Instant::now() + Duration::from_secs(2)
+    ));
+    assert!(state.stop_remote_workers().is_empty());
+}
+
+#[test]
+fn rune_quit_waits_for_remote_join_and_reports_timeout_without_losing_ownership() {
+    use rune::{AppSpec, Env, QuitCleanupStatus, QuitReason, QuitResponse};
+
+    for release_before_deadline in [true, false] {
+        let mut state = State::default();
+        let (started, started_rx) = mpsc::channel();
+        let (release, release_rx) = mpsc::channel();
+        let (done, done_rx) = mpsc::channel();
+        state.begin_remote_refresh_with(blocked_loader(
+            "shutdown",
+            started,
+            release_rx,
+            done,
+            Arc::new(AtomicUsize::new(0)),
+            Arc::new(AtomicUsize::new(0)),
+        ));
+        started_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+        let active = Arc::clone(&state.active_remote_workers);
+        let mut runtime = AppSpec::new("Remote shutdown", (120.0, 80.0), State::default, |_, _| {
+            rune::el()
+        })
+        .with_state(state)
+        .on_close(crate::state::on_window_close)
+        .on_quit_request_with_reason(crate::state::on_quit_request_with_reason)
+        .on_quit_cleanup(Duration::from_secs(2), crate::state::on_quit_cleanup)
+        .headless_runtime((120.0, 80.0), Env::default());
+        assert_eq!(runtime.request_quit(QuitReason::User), QuitResponse::Quit);
+        if release_before_deadline {
+            release.send(()).unwrap();
+            done_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+        }
+        wait_until(
+            || {
+                runtime.frame(0.0);
+                runtime.quit_cleanup_status() == QuitCleanupStatus::Completed
+            },
+            "Rune cleanup completion",
+        );
+        if release_before_deadline {
+            wait_until(|| active.load(Ordering::Acquire) == 0, "joined read");
+        } else {
+            assert_eq!(active.load(Ordering::Acquire), 1);
+            release.send(()).unwrap();
+            done_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+            wait_until(|| active.load(Ordering::Acquire) == 0, "late joined read");
+        }
+    }
+}

@@ -11,6 +11,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 const MAX_WORKERS: usize = 8;
+pub(crate) const MAX_REMOTE_WORKERS: usize = 2;
 const RUNNING: u8 = 0;
 const JOINING: u8 = 1;
 const REAPED: u8 = 2;
@@ -40,12 +41,23 @@ pub(crate) struct WorkerJoin {
     id: u64,
     state: Arc<AtomicU8>,
     notify: Arc<dyn Fn() + Send + Sync>,
+    kind: &'static str,
 }
 
 #[derive(Clone)]
 pub(crate) struct JoinWatch {
     id: u64,
     state: Arc<AtomicU8>,
+    kind: &'static str,
+}
+
+/// Remote reads reserve their own slots so they cannot exhaust persistence capacity.
+pub(crate) struct RemoteWorkerSlots(Arc<Slots>);
+
+impl Default for RemoteWorkerSlots {
+    fn default() -> Self {
+        Self(Arc::new(Mutex::new([const { None }; MAX_WORKERS])))
+    }
 }
 
 fn slot_owner() -> Arc<Slots> {
@@ -65,15 +77,41 @@ impl WorkerJoin {
         notify: Arc<dyn Fn() + Send + Sync>,
         run: impl FnOnce() + Send + 'static,
     ) -> Result<Self, String> {
+        Self::spawn_in(slot_owner(), MAX_WORKERS, "persistence", name, notify, run)
+    }
+
+    pub(crate) fn spawn_remote(
+        slots: &RemoteWorkerSlots,
+        notify: Arc<dyn Fn() + Send + Sync>,
+        run: impl FnOnce() + Send + 'static,
+    ) -> Result<Self, String> {
+        Self::spawn_in(
+            Arc::clone(&slots.0),
+            MAX_REMOTE_WORKERS,
+            "remote read",
+            "remote-read",
+            notify,
+            run,
+        )
+    }
+
+    fn spawn_in(
+        owner: Arc<Slots>,
+        capacity: usize,
+        kind: &'static str,
+        name: &str,
+        notify: Arc<dyn Fn() + Send + Sync>,
+        run: impl FnOnce() + Send + 'static,
+    ) -> Result<Self, String> {
         let id = NEXT_TASK
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
-            .map_err(|_| "persistence task ID exhausted".to_owned())?;
-        let owner = slot_owner();
+            .map_err(|_| format!("{kind} task ID exhausted"))?;
         let mut slots = lock_slots(&owner);
         let slot = slots
             .iter()
+            .take(capacity)
             .position(Option::is_none)
-            .ok_or_else(|| "persistence supervisor capacity is full".to_owned())?;
+            .ok_or_else(|| format!("{kind} supervisor capacity is full"))?;
         let join = thread::Builder::new()
             .name(format!("siftivra-{name}-{id}"))
             .spawn(run)
@@ -89,16 +127,19 @@ impl WorkerJoin {
             id,
             state: Arc::new(AtomicU8::new(RUNNING)),
             notify,
+            kind,
         })
     }
 
     /// Starts a non-UI join when the worker has exited or shutdown requests it.
-    fn start_join(&self) {
+    fn start_join(&self) -> bool {
         let mut slots = lock_slots(&self.slots);
         let Some(slot) = slots[self.slot].as_mut().filter(|slot| slot.id == self.id) else {
-            return;
+            return true;
         };
-        let Some(join) = slot.join.take() else { return };
+        let Some(join) = slot.join.take() else {
+            return true;
+        };
         self.state.store(JOINING, Ordering::Release);
         let work = Arc::new(Mutex::new(Some(join)));
         let worker_work = Arc::clone(&work);
@@ -106,6 +147,7 @@ impl WorkerJoin {
         let notify = Arc::clone(&self.notify);
         let index = self.slot;
         let id = self.id;
+        let kind = self.kind;
         let owner = Arc::clone(&self.slots);
         let started = thread::Builder::new()
             .name(format!("siftivra-reap-{id}"))
@@ -114,13 +156,13 @@ impl WorkerJoin {
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .take()
-                    .expect("persistence join owner");
+                    .expect("worker join owner");
                 let result = if join.join().is_ok() {
                     REAPED
                 } else {
                     PANICKED
                 };
-                eprintln!("persistence worker joined task_id={id} result={result}");
+                eprintln!("{kind} worker joined task_id={id} result={result}");
                 let mut slots = lock_slots(&owner);
                 if slots[index].as_ref().is_some_and(|slot| slot.id == id) {
                     slots[index] = None;
@@ -132,8 +174,15 @@ impl WorkerJoin {
         if started.is_err() {
             slot.join = work.lock().unwrap_or_else(PoisonError::into_inner).take();
             self.state.store(RUNNING, Ordering::Release);
-            eprintln!("persistence worker join coordinator could not start task_id={id}");
+            eprintln!("{kind} worker join coordinator could not start task_id={id}");
+            return false;
         }
+        true
+    }
+
+    /// Transfers the handle to a non-UI join coordinator without waiting.
+    pub(crate) fn begin_join(&self) -> bool {
+        self.start_join()
     }
 
     pub(crate) fn reap_after_terminal(&self) -> bool {
@@ -145,6 +194,7 @@ impl WorkerJoin {
         JoinWatch {
             id: self.id,
             state: Arc::clone(&self.state),
+            kind: self.kind,
         }
     }
 }
@@ -173,8 +223,8 @@ pub(crate) fn wait_for_joins(watches: &[JoinWatch], deadline: Instant) -> bool {
                 .filter(|watch| watch.state.load(Ordering::Acquire) < REAPED)
             {
                 eprintln!(
-                    "persistence worker unreaped task_id={} reason=quit deadline",
-                    watch.id
+                    "{} worker unreaped task_id={} reason=quit deadline",
+                    watch.kind, watch.id
                 );
             }
             return false;

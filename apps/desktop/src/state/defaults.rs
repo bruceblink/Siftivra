@@ -46,6 +46,7 @@ impl Default for State {
             remote_control: None,
             remote_request_kind: None,
             pending_remote_request: None,
+            remote_workers: Default::default(),
             active_remote_workers: Arc::new(AtomicUsize::new(0)),
             source_options: fixture_sources(),
             remote_source_directory: None,

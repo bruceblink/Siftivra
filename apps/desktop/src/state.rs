@@ -256,6 +256,7 @@ pub(crate) struct State {
     pub(crate) remote_control: Option<RemoteTransportControl>,
     pub(crate) remote_request_kind: Option<RemoteRequestKind>,
     pub(crate) pending_remote_request: Option<remote_worker::PendingRemoteRequest>,
+    pub(crate) remote_workers: remote_worker::RemoteWorkers,
     pub(crate) active_remote_workers: Arc<AtomicUsize>,
     pub(crate) source_options: Vec<crate::feed::SourceOption>,
     /// The most recently discovered directory and the normalized endpoint that supplied it.

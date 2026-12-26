@@ -140,6 +140,7 @@ struct CleanupWork {
     crawler: Option<CrawlerJoin>,
     reader: bool,
     persistence: Vec<JoinWatch>,
+    remote: Vec<JoinWatch>,
     deadline: Instant,
     cleanup: QuitCleanup,
     observer: Option<SyncSender<CleanupReport>>,

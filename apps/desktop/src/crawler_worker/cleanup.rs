@@ -7,10 +7,11 @@ use super::*;
 /// it waits and records the actual join result.
 pub(crate) fn on_quit_cleanup(state: &mut State, cleanup: QuitCleanup, _tx: &mut Tx) {
     state.prepare_crawler_quit();
+    let remote = state.stop_remote_workers();
     let reader = state.stop_reader_identity();
     let persistence = state.take_persistence_join_watches();
     let crawler = state.take_crawler_worker_join();
-    if crawler.is_none() && persistence.is_empty() && !reader {
+    if crawler.is_none() && persistence.is_empty() && remote.is_empty() && !reader {
         cleanup.finish();
         return;
     }
@@ -22,6 +23,7 @@ pub(crate) fn on_quit_cleanup(state: &mut State, cleanup: QuitCleanup, _tx: &mut
         crawler,
         reader,
         persistence,
+        remote,
         deadline: Instant::now() + INTERACTIVE_QUIT_BUDGET,
         cleanup,
         observer,
@@ -55,6 +57,7 @@ pub(crate) fn on_quit_cleanup(state: &mut State, cleanup: QuitCleanup, _tx: &mut
             );
         }
         let _ = wait_for_joins(&work.persistence, Instant::now());
+        let _ = wait_for_joins(&work.remote, Instant::now());
         work.cleanup.finish();
         if let Some(task_id) = task_id {
             notify_cleanup_observer(
@@ -72,9 +75,11 @@ pub(crate) fn on_quit_cleanup(state: &mut State, cleanup: QuitCleanup, _tx: &mut
 
 pub(crate) fn transfer_session_end_worker(state: &mut State) {
     state.prepare_crawler_quit();
+    let remote = state.stop_remote_workers();
     state.stop_reader_identity();
     let watches = state.take_persistence_join_watches();
     let _ = wait_for_joins(&watches, Instant::now());
+    let _ = wait_for_joins(&remote, Instant::now());
     if let Some(CrawlerJoin {
         task_id,
         slot: supervisor_slot,
@@ -101,6 +106,7 @@ fn wait_and_join(work: CleanupWork) {
         crawler,
         reader,
         persistence,
+        remote,
         deadline,
         cleanup,
         observer,
@@ -113,6 +119,9 @@ fn wait_and_join(work: CleanupWork) {
     }
     if !wait_for_joins(&persistence, deadline) {
         eprintln!("application persistence cleanup incomplete; inspect worker join results");
+    }
+    if !wait_for_joins(&remote, deadline) {
+        eprintln!("application remote read cleanup incomplete; inspect worker join results");
     }
     cleanup.finish();
 }

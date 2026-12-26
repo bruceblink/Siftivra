@@ -2,14 +2,15 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::TryRecvError;
 use std::sync::{Arc, PoisonError};
-use std::thread;
 
 use siftivra_core::archive::Request as ArchiveRequest;
 
 use super::{RemotePayload, RemoteTransportControl, SharedWaker, State, Ticket};
 use crate::feed::FeedStatus;
+use crate::persistence_lifecycle::{JoinWatch, RemoteWorkerSlots, WorkerJoin};
 
-pub(crate) const MAX_ACTIVE_REMOTE_REQUESTS: usize = 2;
+pub(crate) const MAX_ACTIVE_REMOTE_REQUESTS: usize =
+    crate::persistence_lifecycle::MAX_REMOTE_WORKERS;
 
 pub(crate) enum RemoteRequestKind {
     Feed,
@@ -27,22 +28,24 @@ pub(crate) struct PendingRemoteRequest {
     control: Option<RemoteTransportControl>,
 }
 
-struct WorkerCompletion {
-    active: Arc<std::sync::atomic::AtomicUsize>,
-    waker: SharedWaker,
+/// Owns read handles even after their result receivers are cancelled.
+#[derive(Default)]
+pub(crate) struct RemoteWorkers {
+    slots: RemoteWorkerSlots,
+    workers: Vec<WorkerJoin>,
+    stopping: bool,
 }
 
-impl Drop for WorkerCompletion {
-    fn drop(&mut self) {
-        self.active.fetch_sub(1, Ordering::AcqRel);
-        let waker = self
-            .waker
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
-        if let Some(waker) = waker {
-            let _ = catch_unwind(AssertUnwindSafe(|| waker()));
-        }
+impl RemoteWorkers {
+    fn reap(&mut self) {
+        self.workers.retain(|worker| !worker.reap_after_terminal());
+    }
+}
+
+fn wake_remote(waker: &SharedWaker) {
+    let wake = waker.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    if let Some(wake) = wake {
+        let _ = catch_unwind(AssertUnwindSafe(|| wake()));
     }
 }
 
@@ -75,6 +78,9 @@ impl State {
         operation: RemoteWorkerOperation,
         control: Option<RemoteTransportControl>,
     ) {
+        if self.remote_workers.stopping {
+            return;
+        }
         self.pending_remote_request = Some(PendingRemoteRequest {
             ticket,
             kind,
@@ -123,6 +129,26 @@ impl State {
         self.remote_ticket = None;
     }
 
+    /// Stop admission and transfer all read handles to their join coordinators.
+    /// Cancellation fences results without interrupting a blocking HTTP call.
+    pub(crate) fn stop_remote_workers(&mut self) -> Vec<JoinWatch> {
+        self.remote_workers.stopping = true;
+        let active = self.active_remote_worker_count();
+        if active > 0 {
+            eprintln!("remote read shutdown active={active}");
+        }
+        self.cancel_remote_refresh();
+        self.remote_workers
+            .workers
+            .drain(..)
+            .map(|worker| {
+                let watch = worker.watch();
+                drop(worker);
+                watch
+            })
+            .collect()
+    }
+
     pub(crate) fn poll_remote(&mut self) -> bool {
         let mut changed = self.start_pending_remote_worker();
         let received = self
@@ -156,7 +182,9 @@ impl State {
     }
 
     fn start_pending_remote_worker(&mut self) -> bool {
+        self.remote_workers.reap();
         if self.remote_result.is_some()
+            || self.remote_workers.stopping
             || self.active_remote_worker_count() >= MAX_ACTIVE_REMOTE_REQUESTS
         {
             return false;
@@ -176,17 +204,23 @@ impl State {
         let operation = pending.operation;
         let active = Arc::clone(&self.active_remote_workers);
         let waker = Arc::clone(&self.remote_waker);
-        let spawned = thread::Builder::new()
-            .name("siftivra-remote-read".to_owned())
-            .spawn(move || {
-                let worker_completion = WorkerCompletion { active, waker };
-                if let Ok(payload) = catch_unwind(AssertUnwindSafe(operation)) {
-                    let _ = sender.send((ticket, payload));
-                }
-                drop(sender);
-                drop(worker_completion);
-            });
-        if spawned.is_err() {
+        let notify: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+            active.fetch_sub(1, Ordering::AcqRel);
+            wake_remote(&waker);
+        });
+        let spawned = WorkerJoin::spawn_remote(&self.remote_workers.slots, notify, move || {
+            if let Ok(payload) = catch_unwind(AssertUnwindSafe(operation)) {
+                let _ = sender.send((ticket, payload));
+            }
+        });
+        if let Ok(worker) = spawned {
+            // Joining happens on a coordinator thread. A failed coordinator
+            // start leaves the handle in its slot for a later poll or shutdown.
+            if !worker.begin_join() {
+                wake_remote(&self.remote_waker);
+            }
+            self.remote_workers.workers.push(worker);
+        } else {
             self.active_remote_workers.fetch_sub(1, Ordering::AcqRel);
             let ticket = self.remote_ticket.take();
             let kind = self.remote_request_kind.take();
