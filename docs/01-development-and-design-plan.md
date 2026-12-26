@@ -251,13 +251,28 @@ python3 -B -m unittest discover -s scripts/performance -p 'test_*.py' -q
 
 工具生成 `manifest.json`。冷、暖各运行 10 对为默认值，交替两端顺序。冷启动每次使用新的隔离 profile。暖启动先分别预热两端，再复用各自 profile 重启。记录实际窗口尺寸、主题、内容就绪时间、CPU、内存、请求和退出结果。首条物理呈现与输入到呈现延迟需要独立取证。
 
-Siftivra 的 `remote-light` 场景仅在 `native-perf` 功能下可用，只接受明确的回环地址，并从启动时设置产品浅色主题。构建使用 `--features native-perf,rune/tooling`。此前 `--theme light` 改变系统主题，已保存的持续运行起始 tree 中产品主题按钮仍显示深色。新增采集脚本的 9 项 Node 单元测试通过。完整双端原生采集仍待执行。
+Siftivra 的 `remote-light` 场景仅在 `native-perf` 功能下可用，只接受明确的回环地址，并从启动时设置产品浅色主题。构建使用 `--features native-perf,rune/tooling`。此前 `--theme light` 改变系统主题，已保存的持续运行起始 tree 中产品主题按钮仍显示深色。新增采集脚本的 9 项 Node 单元测试通过。
 
 本机执行 `cargo test --manifest-path apps/desktop/Cargo.toml --locked --offline --features native-perf,rune/tooling -- --test-threads=1`，548 项通过，1 项已有大型外部数据测试默认跳过。同一功能组合的严格 Clippy、release 构建和 Cargo fmt 检查通过。Siftivra release 程序 SHA-256 为 `e66c09dfc7950a21f0887a0a6aca2819557067acbf5e252f86f1f5e33ce9f42a`。
 
-Siftivra 原生窗口预检在临时 60 Hz 模式下显示 120 篇，内容区为 1280×818 点、缩放 2 倍、浅色主题。首篇为 `Synthetic article 000001`，视口行边界为 `[233.6, 378.1, 432.8, 104]`，正常退出码为 0。此前 LatestNews 的独立预检使用 120 Hz。双端配对和首条物理呈现仍待实测。
+Siftivra 原生窗口预检在临时 60 Hz 模式下显示 120 篇，内容区为 1280×818 点、缩放 2 倍、浅色主题。首篇为 `Synthetic article 000001`，视口行边界为 `[233.6, 378.1, 432.8, 104]`，正常退出码为 0。此前 LatestNews 的独立预检使用 120 Hz。
 
-2026-12-26 的固定 LatestNews 原生窗口预检显示 120 篇，首篇为 `Synthetic article 000001`。内容区为 1280×818 点、缩放 2 倍、浅色主题，正常退出码为 0。独立显示模式短测临时切换至同尺寸 60 Hz，读回后退出并观察到恢复 120 Hz。该短测未启动应用。60 Hz 双端采集仍待执行。
+2026-12-26 的固定 LatestNews 原生窗口预检显示 120 篇，首篇为 `Synthetic article 000001`。内容区为 1280×818 点、缩放 2 倍、浅色主题，正常退出码为 0。独立显示模式短测临时切换至同尺寸 60 Hz，读回后退出并观察到恢复 120 Hz。该短测未启动应用。
+
+#### 冷暖启动配对结果
+
+候选 Siftivra `ff170aedf9e5e2083947d176c855d0abbc01db1e` 与 LatestNews `de296df70c427be159539793e03f533a9208a96a` 完成冷、暖各 10 对采集。交替两端顺序，共 40 次测量和 2 次预热。两端均为 1280×818 点、缩放 2 倍、浅色、60 Hz、使用电池，加载同一批 30 来源、120 篇。结束后恢复 120 Hz。Siftivra 程序 SHA-256 为 `e66c09dfc7950a21f0887a0a6aca2819557067acbf5e252f86f1f5e33ce9f42a`，桌面锁文件 SHA-256 为 `a1434246eb072beff47c26b49bba860e3e7b489242e5602cf2bf798e37ea5923`。LatestNews 主程序 SHA-256 为 `5709cfca4ea27b4074bcd79461ab2b977a2792cf3e6a05ac90c02c9b66de1a9a`，锁文件 SHA-256 为 `80cb322e21e99803102d438d474a91736ac379217ee0806d7b3c64ab5f36f8cc`。
+
+内容就绪时间从启动调用计时，单位为 ms。分位数按排序后的 `(n−1)q` 线性插值。CPU 和物理内存列为各组 p50。
+
+| 场景 | 客户端 | 就绪 p50 | p95 | p99 | max | CPU % | 物理内存字节 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 冷 | Siftivra | 231.483 | 250.634 | 250.843 | 250.896 | 0.537673 | 83354656 |
+| 冷 | LatestNews | 471.953 | 748.877 | 887.538 | 922.203 | 3.134159 | 371750288 |
+| 暖 | Siftivra | 231.075 | 249.387 | 256.120 | 257.804 | 0.4500485 | 82109472 |
+| 暖 | LatestNews | 452.015 | 517.619 | 556.309 | 565.982 | 3.220806 | 382432680 |
+
+冷、暖清单分别核对 130、132 个原始文件。每次测量均收到一次完整 Feed 响应。Siftivra 每次记录 3 次 HTTP 200，共写出 24914 字节。LatestNews 每次记录 2 次 HTTP 200 和 1 次 HTTP 404，共写出 26161 字节，其中成功响应为 26135 字节。暖启动复用各端 profile 后仍发起 Feed 请求。清单 SHA-256 分别为 `b3eb58c7e5bef546fb8b902545e748091d954bd500924b9b0b36cdbe47d73ac4` 和 `0e2ab4aa7676fa761873eceed0160c8b6c9195adf3c1a03a534fe884413737e5`。完整物理首屏和交互呈现、GPU、功耗、双端长时采样及其他平台仍待实测。
 
 #### 原生呈现时间取证
 
