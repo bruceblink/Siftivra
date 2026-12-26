@@ -230,6 +230,18 @@ python3 -B -m unittest discover -s scripts/performance -p 'test_*.py' -q
 
 复核 376 个原始文件的 SHA-256，并核对 CPU 和内存数值。已保存样本的 CPU 使用率为 0–2.461674%，进程组物理内存为 82232328–119505928 字节。第 58 槽附近另一个应用进程短暂启动，可能影响该时段及后续样本。保留全部已记录样本。摘要 SHA-256 为 `be4c2c038ff793dd976a0b02927f512712cd4b0e54ea7029dbc6cde96b16ff5a`。完整 30 分钟采样和双端持续配对仍待复测。
 
+#### 原生呈现时间取证
+
+Siftivra `eb7bedbb7ca182bb679715fd614608c7668f5564` 的 debug 程序通过 `--scene remote --native --trace <文件> --frames 180` 采集。测试使用本地 HTTP 的 30 来源、120 篇 Feed，窗口为 1728×1028 点，缩放 2 倍，刷新率 120 Hz。强制连续绘制产生 180 帧记录，其中 179 帧确认呈现，1 帧的呈现时间为空。178 个呈现间隔的 p50 为 16.667 ms，p95 为 25.000 ms，p99 为 28.834 ms，最大值为 66.667 ms。首篇 `item-source-01-item-000001` 的行在第 0 帧有视口内布局记录。第 1 帧未出现该行的更新或移除记录，首个非空 `present_ms` 为跟踪开始后 192.795 ms。此判断使用 Rune 增量记录的行状态。
+
+LatestNews `de296df70c427be159539793e03f533a9208a96a` 使用隔离配置及 Electron 44.9.0，通过 Chromium 启动追踪采集 20 秒。原始 trace 有 34467 个事件，其中 84 个 `Display::FrameDisplayed`。83 个 renderer surface ID 与 GPU 聚合记录匹配。显示事件缺少 `display_trace_id`，采集也缺少文章 DOM 标记和同一原生输入时钟，因此文章呈现和输入到呈现延迟仍待验证。两端采样条件不同。正式配对与人工窗口交互延迟仍待实测。
+
+Siftivra debug 程序 SHA-256 为 `5b49238f68f62ccb55e677099bc0ad5ac40c10af5c41e53d8badf7d0c23f5fac`，桌面锁文件 SHA-256 为 `a1434246eb072beff47c26b49bba860e3e7b489242e5602cf2bf798e37ea5923`。两份原始 trace 的 SHA-256 分别为 `2862f765129aff76772e68db7e429178434eafb1d9083cd941d32a6b30d48e85` 和 `7da0102d6d7801186aa8f0b6ae892b1a190ba598046cd36cefb9ba6ff1349102`。完整 30 分钟采样、冷热与交互配对、GPU、功耗及其他平台检查仍待完成。
+
+优化构建使用 `9c3f10a`，其 Rust 实现与 `eb7bedb` 一致。Rust 1.100.1 下执行 `cargo build --manifest-path apps/desktop/Cargo.toml --release --locked --offline --features rune/tooling` 通过。程序 SHA-256 为 `13fb2d425d474f5200494cd9760179419df806389ce81f83cc3ee57b189a248f`。复跑使用 `--scene remote --native --trace <文件> --frames 180 --size 1280x850 --theme light`。本地 HTTP 日志序号 7–9 均为完整 HTTP 200，共 30 来源、120 篇。追踪头记录 1280×850 点、缩放 2 倍、120 Hz。180 帧中 179 帧确认呈现，1 帧时间为空。178 个间隔的 p50 为 8.333 ms，p95 为 8.334 ms，p99 和最大值均为 16.667 ms。首个确认的 `present_ms` 为 110.935 ms。原始 trace SHA-256 为 `bdef4fd5ac2cfc1b05cefb3f8ea65210558c5b1335e24887f332c88712cc0c41`。
+
+两次 Siftivra 采样均强制连续绘制，每种构建仅测一次，窗口尺寸和构建模式不同。固定 60 Hz 目标仍待实测。持续采样工具的 SIGTERM 终止处理修复见 `db0294d`，该候选的性能脚本 38 项测试通过。前次采样的具体终止信号未知。
+
 ### S3 macOS 阅读恢复与退出检查
 
 后续 macOS 原生恢复检查使用候选 `bb9a841a8a90e3511113a9e5d2e4e5c4459dbde6`，桌面锁文件 SHA-256 为 `a1434246eb072beff47c26b49bba860e3e7b489242e5602cf2bf798e37ea5923`，release 程序 SHA-256 为 `47401ff8b36d9449833d4c8682ba6d15876a5a8f659f64a5adb01b27c58747e7`。环境为 macOS 27.2.1（26B131）、ARM64、Rust 1.100.1。`cargo build --manifest-path apps/desktop/Cargo.toml --release --locked --offline` 通过。使用前述 30 来源各 4 篇的本地模拟服务，以独立应用身份和独立阅读目录启动 `Siftivra Recovery Check`。
