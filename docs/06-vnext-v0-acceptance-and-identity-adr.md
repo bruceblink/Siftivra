@@ -64,3 +64,27 @@ cargo fmt --all -- --check
 根工作区 641 项、桌面工作区 498 项测试通过。两个工作区的格式、严格 Clippy 和构建检查通过。桌面基线的 53 项视觉测试通过，桌面目录与提交 `c78931632f6d710d731b67bce1cc636b288240c1` 一致。固定来源选择测试 1/1 通过。
 
 桌面尚未接入新库。阅读写入任务、回执保留和清理策略、原生窗口与替换验收仍待完成。旧库及配对 Outbox 继续按原方式运行，未自动读取或迁移真实数据。测试未覆盖磁盘写满、系统崩溃和断电。LP-T04 的完整恢复与退出条件及 S2 整体验收仍未通过。
+
+## V2 阅读写入任务软件验收
+
+阅读写入任务与 SQLite 页容量恢复的软件验收通过。本轮基于 `365a3d058fd8b092d0bbd2fa098691b283f6f3c4`。测试使用临时目录和合成阅读操作，环境为 macOS 27.2.1 ARM64、Rust 1.100.1。
+
+- `ReadingWriter` 由应用持有。调用方明确选择创建或打开的独立目录。工作线程负责打开 SQLite，并报告就绪或启动失败。任务和每次接纳的操作各有独立 ID。
+- 同时最多接纳一项操作。结果尚未取走时，后续操作也会被拒绝。调用方保留原操作 UUID 和内容，待通道空闲或重新打开后可按原操作重试。
+- 关闭时停止接纳新操作。已接纳的操作继续执行到事务边界，并保留结果。非 UI 线程等待工作线程退出。等待超时会保留线程句柄，后续可继续回收。只有实际完成线程 join 才报告已回收，线程 panic 单独报告。
+- SQLite 页容量测试通过设置 `max_page_count` 触发真实的 `SQLITE_FULL`。测试核对失败操作没有留下部分记录，先前的状态和回执仍在。恢复容量并重开后，原操作只提交一次，重复提交返回原回执。专项测试 1/1 通过，额外重复 10 次均通过。
+
+写入任务生命周期测试 8/8 通过，覆盖启动失败、队列满、未取走的结果、关闭后已接纳操作完成、超时保留句柄、后续回收和线程异常。默认并行测试另重复 20 次，160 次测试执行均通过。合成线程异常用于验证异常回收结果。写入任务 `crates/siftivra-user-store/src/writer.rs` 的 SHA-256 为 `9bd81bd1f1a0d19e10aca3274e1efcd9e8002678e222627e3585863946a9433c`，`src/writer/tests.rs` 为 `2c9f1c9ea0b0be81d7a35d87870fceb04b1d3543cb4cda187c489e5b67a8bb5d`。
+
+页容量测试文件 `crates/siftivra-user-store/src/transaction/full_tests.rs` 的 SHA-256 为 `51665b41d5d30bd6e9a6cc060dd225f73d87c5295cf59ccc92cf99a821244834`。复跑命令如下。
+
+```sh
+cargo test --locked --offline -p siftivra-user-store --lib writer::tests -- --nocapture
+cargo test --locked --offline -p siftivra-user-store --lib transaction::full_tests::sqlite_full_rolls_back_and_same_operation_recovers_after_reopen -- --exact --nocapture
+```
+
+根工作区 650 项测试通过。`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --locked --offline -- -D warnings` 和 `cargo build --workspace --locked --offline` 均通过。固定来源选择测试 1/1 通过。LatestNews 固定源码的 20 个向量通过基线核验，Siftivra 结果中 19/20 与上游一致。未知错误码的差异已记录。
+
+桌面目录树 `600cda3e21190b87bfe23f3e42514e1e25ec909f` 与批准的基线 `c78931632f6d710d731b67bce1cc636b288240c1` 一致。桌面严格 Clippy、构建及 498 项测试通过。53 项视觉测试和语义令牌检查通过。
+
+本轮未接入桌面窗口。旧库和配对 Outbox 继续按原方式运行。回执保留和清理策略、窗口接入、完整原生验收和 S2 整体验收仍待完成。页容量测试未填满设备，未模拟系统崩溃或断电。

@@ -9,8 +9,13 @@ mod model;
 mod profile;
 mod schema;
 mod transaction;
+mod writer;
 
 pub use model::{ReadingCommand, ReadingOutcome, ReadingReceipt, ReadingScope, ReadingState};
+pub use writer::{
+    ReadingProfile, ReadingTaskId, ReadingWriter, ReadingWriterDeferred, ReadingWriterError,
+    ReadingWriterEvent, ReadingWriterReap, ReadingWriterResult, reap_deferred_reading_writer,
+};
 
 use rusqlite::{Connection, ErrorCode};
 

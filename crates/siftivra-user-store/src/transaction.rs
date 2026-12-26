@@ -8,6 +8,9 @@ use crate::{
     ReadingStoreError,
 };
 
+#[cfg(test)]
+mod full_tests;
+
 type Result<T> = std::result::Result<T, ReadingStoreError>;
 
 /// The operation payload stored alongside its committed revision.
