@@ -247,6 +247,49 @@ fn startup_failure_can_retry_on_the_same_owned_worker() {
 }
 
 #[test]
+fn later_list_is_recovered_by_the_bounded_writer() {
+    use crate::ReadingListKind;
+
+    let directory = TestDirectory::new();
+    let registry = registry();
+    let (mut writer, wakes) = spawn(
+        ReadingProfile::Create(directory.profile()),
+        registry.clone(),
+        None,
+    );
+    ready(&writer, &wakes);
+    let operation = command(11, "a", 0, ReadingDecision::Later(Some(10)));
+    let apply = writer.try_apply(&operation).unwrap();
+    assert!(matches!(
+        finished(&writer, &wakes, apply),
+        ReadingWriterResult::Applied(Ok(ReadingOutcome::Committed(_)))
+    ));
+    writer.close();
+    assert_eq!(
+        writer.reap_until(Instant::now() + WAIT),
+        ReadingWriterReap::Reaped
+    );
+    drop(writer);
+
+    let (mut reopened, wakes) = spawn(ReadingProfile::Open(directory.profile()), registry, None);
+    ready(&reopened, &wakes);
+    let list = reopened
+        .try_list(scope("a"), ReadingListKind::Later, None, 10)
+        .unwrap();
+    let ReadingWriterResult::Listed(Ok(page)) = finished(&reopened, &wakes, list) else {
+        panic!("expected the accepted list operation");
+    };
+    assert_eq!(page.entries.len(), 1);
+    assert_eq!(page.entries[0].state.decisions.later_at_ms, Some(10));
+    assert_eq!(page.entries[0].state.decisions.saved_at_ms, None);
+    reopened.close();
+    assert_eq!(
+        reopened.reap_until(Instant::now() + WAIT),
+        ReadingWriterReap::Reaped
+    );
+}
+
+#[test]
 fn missing_profile_requires_explicit_creation_and_lists_after_reopen() {
     use crate::ReadingListKind;
 
