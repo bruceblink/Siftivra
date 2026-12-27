@@ -22,6 +22,15 @@ fn seed_profile(path: &std::path::Path) {
         .unwrap();
         store.apply(&command).unwrap();
     }
+    let hidden = ReadingCommand::new(
+        Uuid::from_u128(102),
+        scope,
+        CanonicalArticleUrl::parse("https://articles.example/hidden").unwrap(),
+        0,
+        ReadingDecision::Hidden(Some(102)),
+    )
+    .unwrap();
+    store.apply(&hidden).unwrap();
 }
 
 fn exercise_pagination(profile: &std::path::Path) {
@@ -40,6 +49,30 @@ fn exercise_pagination(profile: &std::path::Path) {
         state.poll_reader_identity();
     }
     assert_eq!(crate::ui::filtered_items_for_state(&state).len(), 100);
+    // Switching to another list before the worker accepts a queued page must
+    // not consume the saved-list request.
+    assert!(state.reader_list_next());
+    state.set_workspace(Workspace::Hidden);
+    // The independently seeded hidden entry proves the other page completed.
+    poll_until(&mut state, |state| {
+        crate::ui::filtered_items_for_state(state).len() == 1
+    });
+    state.set_workspace(Workspace::ReadingList);
+    poll_until(&mut state, |state| {
+        crate::ui::filtered_items_for_state(state).len() == 101
+    });
+    // Reopen the persistent profile to also exercise the original explicit
+    // UI continuation path.
+    stop_writer(&mut state);
+    let mut state = State::default();
+    state.reader_identity.start(Arc::new(|| {}));
+    let node = siftivra_api::RemoteNodeIdentity::new(ENDPOINT, "synthetic-node").unwrap();
+    state.use_reading_scope(crate::state::node_reading_scope(&node));
+    state.remote_feed_node = Some(node);
+    state.set_workspace(Workspace::ReadingList);
+    poll_until(&mut state, |state| {
+        crate::ui::filtered_items_for_state(state).len() == 100
+    });
     let mut runtime = Runtime::new(
         state,
         crate::ui::view,

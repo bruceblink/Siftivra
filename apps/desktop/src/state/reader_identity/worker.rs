@@ -146,21 +146,17 @@ impl State {
             }
             return changed;
         }
-        if let Some(kind) = match self.workspace {
-            crate::state::Workspace::ReadingList => Some(ReadingListKind::Saved),
-            crate::state::Workspace::Hidden => Some(ReadingListKind::Hidden),
-            _ => None,
-        } {
-            let list_key = (self.reading_scope.clone(), kind == ReadingListKind::Hidden);
+        if let Some(list_key) = self.reader_list_key() {
+            let kind = list_key.1;
             let cursor = self.reader_identity.lists.get(&list_key);
-            if cursor.is_none() || self.reader_identity.list_more.as_ref() == Some(&list_key) {
+            if cursor.is_none() || self.reader_identity.list_more.contains(&list_key) {
                 if !self.reader_identity.list_failed.contains(&list_key)
                     && let Some(scope) = self.store_reading_scope(&self.reading_scope)
                     && let Some(writer) = self.reader_identity.writer.as_ref()
                     && let Ok(id) = writer.try_list(scope, kind, cursor.cloned().flatten(), 100)
                 {
-                    self.reader_identity.listing = Some((id, self.reading_scope.clone(), kind));
-                    self.reader_identity.list_more = None;
+                    self.reader_identity.listing = Some((id, list_key.0.clone(), kind));
+                    self.reader_identity.list_more.remove(&list_key);
                 }
                 return changed;
             }

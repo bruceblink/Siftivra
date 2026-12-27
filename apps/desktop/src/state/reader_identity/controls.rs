@@ -64,16 +64,14 @@ impl State {
     }
 
     pub(crate) fn reader_list_next_available(&self) -> bool {
-        let hidden = match self.workspace {
-            crate::state::Workspace::ReadingList => false,
-            crate::state::Workspace::Hidden => true,
-            _ => return false,
+        let Some(list_key) = self.reader_list_key() else {
+            return false;
         };
         self.reader_identity.listing.is_none()
             && self
                 .reader_identity
                 .lists
-                .get(&(self.reading_scope.clone(), hidden))
+                .get(&list_key)
                 .is_some_and(Option::is_some)
     }
 
@@ -81,10 +79,10 @@ impl State {
         if !self.reader_list_next_available() {
             return false;
         }
-        self.reader_identity.list_more = Some((
-            self.reading_scope.clone(),
-            self.workspace == crate::state::Workspace::Hidden,
-        ));
+        let Some(list_key) = self.reader_list_key() else {
+            return false;
+        };
+        self.reader_identity.list_more.insert(list_key);
         true
     }
 

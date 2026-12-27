@@ -18,9 +18,12 @@ use uuid::Uuid;
 use super::State;
 
 mod controls;
+#[cfg(test)]
+mod list_tests;
 mod worker;
 
 type Key = (LegacyScope, String);
+type ListKey = (LegacyScope, ReadingListKind);
 
 #[cfg(not(test))]
 fn default_profile_path() -> Option<PathBuf> {
@@ -42,9 +45,9 @@ pub(crate) struct ReaderIdentity {
     states: BTreeMap<Key, ReadingState>,
     articles: BTreeMap<Key, FeedItem>,
     article_ids: BTreeMap<Key, String>,
-    lists: BTreeMap<(LegacyScope, bool), Option<ReadingListCursor>>,
-    list_failed: BTreeSet<(LegacyScope, bool)>,
-    list_more: Option<(LegacyScope, bool)>,
+    lists: BTreeMap<ListKey, Option<ReadingListCursor>>,
+    list_failed: BTreeSet<ListKey>,
+    list_more: BTreeSet<ListKey>,
     listing: Option<(ReadingTaskId, LegacyScope, ReadingListKind)>,
     opening: Option<ReadingTaskId>,
     session_changes: BTreeMap<Key, Vec<ReadingDecision>>,
@@ -212,15 +215,17 @@ impl ReaderIdentity {
                     task_id,
                     result: ReadingWriterResult::Listed(result),
                 } => {
-                    let Some((id, scope, kind)) = self.listing.take() else {
+                    let Some((id, scope, kind)) = self.listing.as_ref() else {
                         self.error = Some("Unexpected reading list result".into());
                         continue;
                     };
-                    if id != task_id {
+                    if *id != task_id {
                         self.error = Some("Unexpected reading list task".into());
                         continue;
                     }
-                    let list_key = (scope.clone(), kind == ReadingListKind::Hidden);
+                    let (scope, kind) = (scope.clone(), *kind);
+                    self.listing = None;
+                    let list_key = (scope.clone(), kind);
                     match result {
                         Ok(page) => {
                             for entry in page.entries {
@@ -240,6 +245,10 @@ impl ReaderIdentity {
                             self.lists.insert(list_key, page.next);
                         }
                         Err(error) => {
+                            // Preserve a failed continuation for an explicit retry.
+                            if self.lists.get(&list_key).is_some_and(Option::is_some) {
+                                self.list_more.insert(list_key.clone());
+                            }
                             self.list_failed.insert(list_key);
                             self.error = Some(format!("Reading list needs attention · {error}"));
                         }
@@ -267,7 +276,8 @@ impl ReaderIdentity {
                                 self.states.remove(&key);
                                 self.failed.remove(&key);
                                 self.lists.retain(|(scope, _), _| scope != &key.0);
-                                self.list_more = None;
+                                self.list_more.retain(|(scope, _)| scope != &key.0);
+                                self.list_failed.retain(|(scope, _)| scope != &key.0);
                                 self.uncertain = None;
                                 self.replay_blocked = false;
                                 self.error = None;
@@ -306,6 +316,15 @@ impl ReaderIdentity {
 }
 
 impl State {
+    fn reader_list_key(&self) -> Option<ListKey> {
+        let kind = match self.workspace {
+            super::Workspace::ReadingList => ReadingListKind::Saved,
+            super::Workspace::Hidden => ReadingListKind::Hidden,
+            _ => return None,
+        };
+        Some((self.reading_scope.clone(), kind))
+    }
+
     fn remember_reading_article(&mut self, key: Key, item: &FeedItem, service_id: bool) {
         if service_id {
             self.reader_identity

@@ -269,7 +269,7 @@ impl ReadingWriter {
         self.submit(|| Command::Receipt(command.clone()))
     }
 
-    /// Lists one bounded page of saved or hidden URLs in the supplied scope.
+    /// Lists one bounded page of saved, later, or hidden URLs in the supplied scope.
     pub fn try_list(
         &self,
         scope: ReadingScope,
