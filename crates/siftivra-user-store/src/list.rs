@@ -7,7 +7,7 @@ use crate::{ReadingScope, ReadingState, ReadingStore, ReadingStoreError};
 
 pub const MAX_READING_LIST_PAGE: usize = 100;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum ReadingListKind {
     Saved,
     Hidden,
