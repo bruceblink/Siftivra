@@ -88,6 +88,72 @@ fn complete_partitions_group_by_url_and_keep_each_observation() {
 }
 
 #[test]
+fn source_echo_and_row_permutations_preserve_equal_time_observations() {
+    let mut app = FeedApplication::default();
+    let query = query("node-a", &["a", "b"]);
+    let ticket = app.start(query.clone()).unwrap();
+    let mut alternate = row("b-shared", "https://EXAMPLE.test:443/shared");
+    alternate["title"] = json!("Alternate source headline");
+    let wire = body(
+        &ticket,
+        vec![
+            vec![
+                row("a-shared", "https://example.test/shared"),
+                row("z", "https://example.test/z"),
+            ],
+            vec![alternate, row("a", "https://example.test/a")],
+        ],
+    );
+    let result = decode_feed(&ticket, &response(&ticket, wire.clone(), 200));
+    assert_eq!(app.apply(&ticket, result), FeedApply::Applied);
+    let expected = app.articles().to_vec();
+    let updates = app.view("").source_updates().unwrap().clone();
+    assert_eq!(expected.len(), 3);
+    assert_eq!(expected[0].canonical_url.as_str(), "https://example.test/a");
+    assert_eq!(
+        expected[1].canonical_url.as_str(),
+        "https://example.test/shared"
+    );
+    assert_eq!(expected[2].canonical_url.as_str(), "https://example.test/z");
+    let shared = &expected[1].observations;
+    assert_eq!(shared.len(), 2);
+    assert_eq!(shared[0].source_id, "a");
+    assert_eq!(shared[1].source_id, "b");
+    assert_eq!(shared[1].title, "Alternate source headline");
+
+    // Exercise every non-identity combination of source order, echoed source
+    // order and row order within each source. The whole article snapshot and
+    // source updates must remain equal, including the displayed observation.
+    for mask in 1..16 {
+        let next = app.start(query.clone()).unwrap();
+        let mut permuted = wire.clone();
+        let partitions = permuted["data"].as_array_mut().unwrap();
+        for (index, source) in partitions.iter_mut().enumerate() {
+            if mask & (1 << index) != 0 {
+                source["items"].as_array_mut().unwrap().reverse();
+            }
+        }
+        if mask & 4 != 0 {
+            partitions.reverse();
+        }
+        if mask & 8 != 0 {
+            permuted["meta"]["filters"]["sourceIds"]
+                .as_array_mut()
+                .unwrap()
+                .reverse();
+        }
+        let result = decode_feed(&next, &response(&next, permuted, 200));
+        assert_eq!(app.apply(&next, result), FeedApply::Applied, "mask: {mask}");
+        assert_eq!(app.articles(), expected, "mask: {mask}");
+        assert_eq!(
+            app.view("").source_updates(),
+            Some(&updates),
+            "mask: {mask}"
+        );
+    }
+}
+
+#[test]
 fn fixture_observations_drive_search_and_selection_in_the_view() {
     use siftivra_core::vnext::feed::FeedViewStatus;
 
