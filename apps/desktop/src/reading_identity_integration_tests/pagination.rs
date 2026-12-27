@@ -194,12 +194,19 @@ fn exercise_later_pagination(profile: &std::path::Path) {
     });
     assert!(!state.reader_list_next_available());
     let item = crate::ui::filtered_items_for_state(&state)[0].clone();
+    assert!(state.article_action_active(&item, ReadingStatus::Saved));
     let scope = state.reading_scope.clone();
     assert!(state.toggle_article_later_in_scope(&item, &scope));
     poll_until(&mut state, |state| !state.reader_has_unconfirmed_write());
     assert_eq!(crate::ui::filtered_items_for_state(&state).len(), 100);
     state.set_workspace(Workspace::ReadingList);
+    // A write receipt invalidates this article's cached state and scope lists.
+    // Wait for the actual SQLite refresh before checking the independent flag.
+    poll_until(&mut state, |state| {
+        crate::ui::filtered_items_for_state(state).len() == 2
+    });
     assert!(state.article_action_active(&item, ReadingStatus::Saved));
+    assert!(state.article_later_at(&item).is_none());
     assert_eq!(crate::ui::filtered_items_for_state(&state).len(), 2);
     stop_writer(&mut state);
 
