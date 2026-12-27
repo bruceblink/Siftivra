@@ -189,11 +189,13 @@ fn reading_controls_are_disabled_while_pending_quit_waits_for_storage() {
                 .any(|element| element.key.as_deref() == Some(key) && element.disabled)
         );
     }
-    assert!(
-        elements.iter().any(|element| {
-            element.key.as_deref() == Some("detail-bookmark") && element.disabled
-        })
-    );
+    for key in ["detail-bookmark", "detail-later"] {
+        assert!(
+            elements
+                .iter()
+                .any(|element| { element.key.as_deref() == Some(key) && element.disabled })
+        );
+    }
 }
 
 #[test]
@@ -255,5 +257,45 @@ fn restored_article_metadata_hides_internal_ids_and_shows_unknown_time() {
             .elements()
             .iter()
             .any(|element| element.text.as_deref() == Some("Article ID · service-article-42"))
+    );
+}
+
+#[test]
+fn detail_later_action_toggles_only_the_later_decision() {
+    fn view(state: &State, _: &mut Cx<State>) -> rune::El {
+        detail_panel(
+            state.feed_items.first(),
+            state,
+            ThemeTokens::for_mode(state.appearance),
+        )
+    }
+    let mut state = State::default();
+    let item = FeedItem::new(
+        "later-article",
+        "Later",
+        "https://example.test/later",
+        "",
+        "fixture",
+    );
+    state.feed_items.push(item.clone());
+    assert!(state.set_article_reading_status(&item, ReadingStatus::Saved));
+    let mut runtime = Runtime::new(state, view, (640.0, 480.0), Env::new(true, 1.0));
+    runtime.frame(0.0);
+    assert!(runtime.find("detail-later").is_some());
+    runtime.click("detail-later");
+    runtime.frame(0.0);
+    assert!(runtime.state.article_later_at(&item).is_some());
+    assert!(
+        runtime
+            .state
+            .article_action_active(&item, ReadingStatus::Saved)
+    );
+    runtime.click("detail-later");
+    runtime.frame(0.0);
+    assert!(runtime.state.article_later_at(&item).is_none());
+    assert!(
+        runtime
+            .state
+            .article_action_active(&item, ReadingStatus::Saved)
     );
 }

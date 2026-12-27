@@ -18,6 +18,7 @@ use uuid::Uuid;
 use super::State;
 
 mod controls;
+mod later;
 #[cfg(test)]
 mod list_tests;
 mod worker;
@@ -319,6 +320,7 @@ impl State {
     fn reader_list_key(&self) -> Option<ListKey> {
         let kind = match self.workspace {
             super::Workspace::ReadingList => ReadingListKind::Saved,
+            super::Workspace::Later => ReadingListKind::Later,
             super::Workspace::Hidden => ReadingListKind::Hidden,
             _ => return None,
         };
@@ -339,7 +341,7 @@ impl State {
     pub(crate) fn article_display_id<'a>(&'a self, item: &'a FeedItem) -> Option<&'a str> {
         if matches!(
             self.workspace,
-            super::Workspace::ReadingList | super::Workspace::Hidden
+            super::Workspace::ReadingList | super::Workspace::Later | super::Workspace::Hidden
         ) {
             let key = key(&self.reading_scope, item)?;
             self.reader_identity
@@ -489,7 +491,7 @@ impl State {
             item,
             !matches!(
                 self.workspace,
-                super::Workspace::ReadingList | super::Workspace::Hidden
+                super::Workspace::ReadingList | super::Workspace::Later | super::Workspace::Hidden
             ),
         );
         if !self.reading_actions_enabled() {
@@ -532,7 +534,7 @@ impl State {
             item,
             !matches!(
                 self.workspace,
-                super::Workspace::ReadingList | super::Workspace::Hidden
+                super::Workspace::ReadingList | super::Workspace::Later | super::Workspace::Hidden
             ),
         );
         if self.article_action_active(item, action) {

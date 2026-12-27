@@ -170,6 +170,7 @@ pub(crate) enum Workspace {
     Discover,
     History,
     ReadingList,
+    Later,
     Hidden,
 }
 

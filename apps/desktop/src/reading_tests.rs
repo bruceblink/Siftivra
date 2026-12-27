@@ -146,3 +146,38 @@ fn reading_scope_change_does_not_leak_status_or_counts() {
     assert_eq!(state.article_saved_count(), 1);
     assert_eq!(filtered_items_for_state(&state).len(), 1);
 }
+
+#[test]
+fn later_workspace_keeps_saved_and_hidden_decisions_independent() {
+    let mut state = State::default();
+    state.refresh_fixture();
+    let article = fixture_article(&state, "1");
+    let scope = state.reading_scope.clone();
+    let other = ReadingScope::new("desktop", "local", "secondary").unwrap();
+
+    assert!(state.set_article_reading_status(&article, ReadingStatus::Saved));
+    assert!(!state.toggle_article_later_in_scope(&article, &other));
+    assert!(state.toggle_article_later_in_scope(&article, &scope));
+    assert!(state.article_later_at(&article).is_some());
+    state.set_workspace(Workspace::Later);
+    let items = filtered_items_for_state(&state);
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].url, article.url);
+    let listed = items[0].clone();
+    assert!(state.article_display_id(&listed).is_some());
+    assert!(state.toggle_article_later_in_scope(&listed, &scope));
+    assert!(filtered_items_for_state(&state).is_empty());
+    assert!(state.article_action_active(&article, ReadingStatus::Saved));
+    state.set_workspace(Workspace::ReadingList);
+    assert_eq!(filtered_items_for_state(&state).len(), 1);
+    assert!(state.toggle_article_later_in_scope(&listed, &scope));
+    state.use_reading_scope(other);
+    state.set_workspace(Workspace::Later);
+    assert!(filtered_items_for_state(&state).is_empty());
+    assert!(!state.toggle_article_later_in_scope(&listed, &scope));
+    state.use_reading_scope(scope);
+    assert_eq!(filtered_items_for_state(&state).len(), 1);
+    assert!(state.set_article_reading_status(&listed, ReadingStatus::Hidden));
+    assert!(state.article_action_active(&listed, ReadingStatus::Hidden));
+    assert!(state.article_later_at(&listed).is_some());
+}

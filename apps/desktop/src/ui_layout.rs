@@ -135,6 +135,13 @@ fn empty_state_label(state: &State) -> Option<&'static str> {
                 "No saved items in this scope. Connect the corresponding service to view its saved articles."
             });
         }
+        Workspace::Later => {
+            return Some(if search_active {
+                "No articles marked for later match the search."
+            } else {
+                "No read-later items in this scope. Mark an article to read it later."
+            });
+        }
         Workspace::Hidden => {
             return Some(if search_active || source_active {
                 "No hidden articles match the current source and search."
