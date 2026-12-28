@@ -106,6 +106,7 @@ fn representative_sizes_keep_a_nonzero_feed_column_for_each_workspace_and_theme(
         Workspace::Discover,
         Workspace::History,
         Workspace::ReadingList,
+        Workspace::Later,
         Workspace::Hidden,
     ];
 
@@ -148,6 +149,7 @@ fn compact_workspace_scroll_contract_has_positive_viewports() {
         Workspace::Discover,
         Workspace::History,
         Workspace::ReadingList,
+        Workspace::Later,
         Workspace::Hidden,
     ] {
         let rail_height = match workspace {
@@ -165,6 +167,7 @@ fn keyboard_selection_and_detail_clear_are_stable_in_each_workspace() {
         Workspace::Discover,
         Workspace::History,
         Workspace::ReadingList,
+        Workspace::Later,
         Workspace::Hidden,
     ] {
         let mut state = State::default();
@@ -176,6 +179,12 @@ fn keyboard_selection_and_detail_clear_are_stable_in_each_workspace() {
                 history_fixture_scene(&mut state);
             }
             Workspace::ReadingList => State::reading_list_scene(&mut state),
+            Workspace::Later => {
+                let scope = state.reading_scope.clone();
+                let item = state.feed_items.first().unwrap().clone();
+                assert!(state.toggle_article_later_in_scope(&item, &scope));
+                state.set_workspace(Workspace::Later);
+            }
             Workspace::Hidden => State::hidden_scene(&mut state),
             _ => state.set_workspace(workspace),
         }

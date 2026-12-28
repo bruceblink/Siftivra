@@ -33,17 +33,23 @@ pub(crate) fn filtered_items<'a>(
 /// The same visible rows drive rendering, keyboard navigation and selection
 /// retention after a snapshot is replaced.
 pub(crate) fn filtered_items_for_state(state: &State) -> Vec<&FeedItem> {
-    if matches!(state.workspace, Workspace::ReadingList | Workspace::Hidden) {
-        return state
+    if matches!(
+        state.workspace,
+        Workspace::ReadingList | Workspace::Later | Workspace::Hidden
+    ) {
+        let mut items: Vec<_> = state
             .reader_list_items()
             .into_iter()
             .filter(|item| {
-                let action = if state.workspace == Workspace::ReadingList {
-                    ReadingStatus::Saved
-                } else {
-                    ReadingStatus::Hidden
+                let active = match state.workspace {
+                    Workspace::ReadingList => {
+                        state.article_action_active(item, ReadingStatus::Saved)
+                    }
+                    Workspace::Later => state.article_later_at(item).is_some(),
+                    Workspace::Hidden => state.article_action_active(item, ReadingStatus::Hidden),
+                    _ => unreachable!("reading workspace"),
                 };
-                state.article_action_active(item, action)
+                active
                     && filtered_items(
                         std::slice::from_ref(*item),
                         ALL_SOURCES,
@@ -53,6 +59,16 @@ pub(crate) fn filtered_items_for_state(state: &State) -> Vec<&FeedItem> {
                         == 1
             })
             .collect();
+        if state.workspace == Workspace::Later {
+            // The SQLite list is ordered by decision time and canonical identity.
+            items.sort_by(|left, right| {
+                state
+                    .article_later_at(right)
+                    .cmp(&state.article_later_at(left))
+                    .then_with(|| left.id.cmp(&right.id))
+            });
+        }
+        return items;
     }
     let source = if state.workspace == Workspace::Feed && state.retained_feed_source_fallback {
         ALL_SOURCES
@@ -83,6 +99,7 @@ pub(crate) fn filtered_items_for_state(state: &State) -> Vec<&FeedItem> {
             match state.workspace {
                 Workspace::Feed | Workspace::Discover | Workspace::History => !hidden,
                 Workspace::ReadingList => saved,
+                Workspace::Later => state.article_later_at(item).is_some(),
                 Workspace::Hidden => hidden,
             }
         })

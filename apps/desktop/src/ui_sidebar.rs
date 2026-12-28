@@ -265,6 +265,16 @@ fn workspace_section(state: &State, theme: ThemeTokens) -> El {
         state.close_utility_panel();
         state.set_workspace(Workspace::ReadingList);
     });
+    let later_nav = workspace_nav_button(
+        &icons::LATER,
+        "Read later",
+        state.utility_panel.is_none() && state.workspace == Workspace::Later,
+        theme,
+    )
+    .on_press(|state: &mut State| {
+        state.close_utility_panel();
+        state.set_workspace(Workspace::Later);
+    });
     let hidden_nav = workspace_nav_button(
         &icons::EYE_OFF,
         "Hidden",
@@ -285,9 +295,16 @@ fn workspace_section(state: &State, theme: ThemeTokens) -> El {
                 .color(theme.text_secondary),
         )
         .children(
-            [feed_nav, discover_nav, history_nav, reading_nav, hidden_nav]
-                .into_iter()
-                .map(|navigation| navigation_focus(navigation, theme)),
+            [
+                feed_nav,
+                discover_nav,
+                history_nav,
+                reading_nav,
+                later_nav,
+                hidden_nav,
+            ]
+            .into_iter()
+            .map(|navigation| navigation_focus(navigation, theme)),
         )
 }
 

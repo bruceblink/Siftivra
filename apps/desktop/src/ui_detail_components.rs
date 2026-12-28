@@ -196,6 +196,21 @@ pub(super) fn detail_header(
             state.reading_actions_enabled(),
             theme,
         ));
+        let later = state.article_later_at(item).is_some();
+        let label = if later {
+            "Remove article from Read later"
+        } else {
+            "Read article later"
+        };
+        let scope = state.reading_scope.clone();
+        let later_item = item.clone();
+        actions = actions.child(
+            header_icon_action("detail-later", label, &icons::LATER, later, theme)
+                .disabled(!state.reading_actions_enabled())
+                .on_press(move |state: &mut State| {
+                    state.toggle_article_later_in_scope(&later_item, &scope);
+                }),
+        );
         if let Some(url) = detail_open_url(item) {
             actions = actions.child(
                 header_icon_action(

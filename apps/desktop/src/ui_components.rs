@@ -135,6 +135,7 @@ fn workspace_nav_key(label: &str) -> &'static str {
         "Discover" => "workspace-discover",
         "History archive" => "workspace-history",
         "Reading list" => "workspace-reading-list",
+        "Read later" => "workspace-later",
         "Hidden" => "workspace-hidden",
         _ => "workspace-unknown",
     }
@@ -157,6 +158,7 @@ pub(super) fn workspace_copy(workspace: Workspace) -> (&'static str, &'static st
             "Search registered articles with an explicit remote query.",
         ),
         Workspace::ReadingList => ("Reading list", "Saved items stay in this Siftivra profile."),
+        Workspace::Later => ("Read later", "Articles you marked to read later."),
         Workspace::Hidden => (
             "Hidden items",
             "Restore hidden rows when you are ready to read them.",
@@ -425,6 +427,7 @@ mod tests {
         assert!(refresh_control_semantics(Workspace::Feed).accepts_activation());
         assert!(refresh_control_semantics(Workspace::Discover).accepts_activation());
         assert!(!refresh_control_semantics(Workspace::ReadingList).accepts_activation());
+        assert!(!refresh_control_semantics(Workspace::Later).accepts_activation());
         assert!(!refresh_control_semantics(Workspace::Hidden).accepts_activation());
     }
 
@@ -443,6 +446,7 @@ mod tests {
             ("Discover", "workspace-discover"),
             ("History archive", "workspace-history"),
             ("Reading list", "workspace-reading-list"),
+            ("Read later", "workspace-later"),
             ("Hidden", "workspace-hidden"),
         ];
         for (label, key) in entries {
