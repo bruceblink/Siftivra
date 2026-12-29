@@ -101,6 +101,8 @@ fn observation_order(a: &ArticleObservation, b: &ArticleObservation) -> Ordering
         .then_with(|| a.remote_id.cmp(&b.remote_id))
         .then_with(|| a.title.cmp(&b.title))
         .then_with(|| a.original_url.cmp(&b.original_url))
+        .then_with(|| a.remote_id_kind.cmp(&b.remote_id_kind))
+        .then_with(|| a.observed_at_ms.cmp(&b.observed_at_ms))
 }
 
 #[cfg(test)]

@@ -1,6 +1,6 @@
 use super::*;
 use crate::vnext::CanonicalArticleUrl;
-use crate::vnext::feed::{ArticleObservation, FeedApply, FeedQuery, FeedScope};
+use crate::vnext::feed::{ArticleObservation, FeedApply, FeedQuery, FeedScope, RemoteIdKind};
 
 mod filters;
 mod new_items;
@@ -20,10 +20,12 @@ fn article(source: &str, name: &str, time: u64) -> ArticleObservation {
     ArticleObservation {
         source_id: source.into(),
         remote_id: name.into(),
+        remote_id_kind: RemoteIdKind::Text,
         canonical_url: CanonicalArticleUrl::parse(&url).unwrap(),
         original_url: url,
         title: format!("Article {name}"),
         published_at_ms: Some(time),
+        observed_at_ms: None,
     }
 }
 

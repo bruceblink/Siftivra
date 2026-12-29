@@ -620,3 +620,26 @@ rm "$parity_fixture"
 ## 后续验收
 
 V1 整体仍待验收。临时探针已验证合成 Feed、详情、显式操作和受控关闭。正式产品的 Rune Feed 接入、窗口生命周期和无阻塞输入输出仍须验收。完整 LP-T01/02 矩阵及低频显式只读联调尚未完成。Siftivra 的正式 Rune 固定版本为 `32ca207`。RoamSend 实验使用 Rune `080b627` 和 Rune Components `bc7a529`。Rune Components 的 `0.1.0` 尚未发布。正式接入仍需统一产品依赖并验证各自构建。其他平台原生验收仍待完成。
+
+## 旧分支改动取舍与 Feed 观测元数据
+
+旧 PR #10 的 `a44246b` 增加独立阅读 Outbox。旧配对 Outbox 的恢复行为由现有存储测试覆盖。新 URL 阅读库在同一事务内写入阅读决定和操作回执，支持原操作重试。本次不引入旧队列，也不迁移旧数据。
+
+旧 PR #17 的 `33f1720` 包含独立 Feed crate。本次只提取 JSON 数字与文本 ID 的类型区分，以及批次 `meta.generatedAt`。现有 Feed 模块继续负责处理，不引入独立 crate。
+
+`ArticleObservation.remote_id` 仍为 `String`。新增 `remote_id_kind: RemoteIdKind` 和 `observed_at_ms: Option<u64>`，旧结构体字面量须补充两个字段。观测时间来自服务端批次生成时间，只接受不超过 `MAX_ARTICLE_MILLISECONDS` 的正整数毫秒。无法表示时使用 `None`。该值不表示本机采集时间、文章发布时间或来源更新时间。URL 身份和现有排序优先级保持不变。
+
+复跑范围包括数字与文本同名 ID、时间边界、同 URL 合并与排序、旧配对 Outbox 的恢复、新 URL 阅读库的单事务回执及桌面子进程恢复。以下命令用于验证，实际结果由对应 PR 记录。
+
+```sh
+cargo test --locked --offline -p siftivra-storage outbox_integrity_tests
+cargo test --locked --offline -p siftivra-storage s2p1_review_tests
+cargo test --locked --offline -p siftivra-user-store
+cargo test --manifest-path apps/desktop/Cargo.toml --locked --offline s2p3_subprocess_tests
+cargo test --locked --offline -p siftivra-core
+cargo test --locked --offline -p siftivra-api --lib vnext_feed
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+cargo test --workspace --locked --offline --quiet
+git diff --check
+```

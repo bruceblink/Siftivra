@@ -5,7 +5,7 @@ use super::*;
 use crate::vnext::CanonicalArticleUrl;
 use crate::vnext::feed::{
     ArticleObservation, FeedApplication, FeedApply, FeedRead, FeedScope, FeedSourceStatus,
-    FeedSourceUpdate,
+    FeedSourceUpdate, RemoteIdKind,
 };
 
 fn query() -> FeedQuery {
@@ -21,10 +21,12 @@ fn row(source: &str, url: &str, time: u64) -> ArticleObservation {
     ArticleObservation {
         source_id: source.into(),
         remote_id: source.into(),
+        remote_id_kind: RemoteIdKind::Text,
         original_url: url.into(),
         canonical_url: CanonicalArticleUrl::parse(url).unwrap(),
         title: source.into(),
         published_at_ms: Some(time),
+        observed_at_ms: None,
     }
 }
 

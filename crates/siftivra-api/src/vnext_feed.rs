@@ -10,7 +10,7 @@ use siftivra_contract::{
 use siftivra_core::vnext::CanonicalArticleUrl;
 use siftivra_core::vnext::feed::{
     ArticleObservation, FeedFailure, FeedProblem, FeedQuery, FeedRead, FeedScope, FeedTicket,
-    MAX_FEED_QUERY_SOURCES,
+    MAX_FEED_QUERY_SOURCES, RemoteIdKind,
 };
 
 use crate::{DecodeError, HttpResponse, RequestId, decode_batch_for_request};
@@ -108,6 +108,7 @@ fn decode_feed_for_request(
             SourceStatus::DegradedCache | SourceStatus::StaleCache
         )
     });
+    let observed_at_ms = freshness::numeric_milliseconds(batch.meta.generated_at);
     let mut read = FeedRead::default();
     for source in batch.data {
         // The validated response echo permits surrounding whitespace.
@@ -116,9 +117,9 @@ fn decode_feed_for_request(
             read.source_updates.insert(source_id.clone(), update);
         }
         for item in source.items {
-            let remote_id = match item.id {
-                serde_json::Value::String(value) => value,
-                serde_json::Value::Number(value) => value.to_string(),
+            let (remote_id, remote_id_kind) = match item.id {
+                serde_json::Value::String(value) => (value, RemoteIdKind::Text),
+                serde_json::Value::Number(value) => (value.to_string(), RemoteIdKind::Number),
                 _ => return Err(FeedFailure::InvalidResponse.into()),
             };
             let canonical_url =
@@ -139,10 +140,12 @@ fn decode_feed_for_request(
             read.observations.push(ArticleObservation {
                 source_id: source_id.clone(),
                 remote_id,
+                remote_id_kind,
                 original_url: item.url,
                 canonical_url,
                 title: item.title,
                 published_at_ms,
+                observed_at_ms,
             });
         }
     }

@@ -272,7 +272,7 @@ fn batch_response(payload: &Value, index: usize, mode: u8) -> (u16, Value) {
         200,
         json!({
             "data": data,
-            "meta": {"generatedAt": SINCE, "requestedSourceCount": ids.len(),
+            "meta": {"generatedAt": SINCE + 1000 + index as u64, "requestedSourceCount": ids.len(),
                 "resolvedSourceCount": data.len(), "partial": !omitted.is_empty(),
                 "omittedSourceIds": omitted, "itemCount": count, "unfilteredItemCount": count,
                 "filters": {"sourceIds": ids, "columns": [], "types": [], "since": SINCE, "limit": 20}},
@@ -331,6 +331,30 @@ fn assert_batch_updates(app: &FeedApplication, empty: bool) {
         assert_eq!(update.status, status);
         assert_eq!(update.updated_at_ms, Some(SINCE + batch as u64));
     }
+    if !empty {
+        assert_batch_observation_times(app);
+    }
+}
+
+fn assert_batch_observation_times(app: &FeedApplication) {
+    let mut count = 0;
+    for article in app.articles() {
+        for observation in &article.observations {
+            let index: usize = observation
+                .source_id
+                .strip_prefix("source-")
+                .unwrap()
+                .parse()
+                .unwrap();
+            assert_eq!(
+                observation.observed_at_ms,
+                Some(SINCE + 1000 + (index / 100) as u64)
+            );
+            assert_eq!(observation.published_at_ms, Some(SINCE + 1));
+            count += 1;
+        }
+    }
+    assert_eq!(count, 201);
 }
 
 #[test]
@@ -431,6 +455,7 @@ fn complete_refresh_is_atomic_across_source_batches() {
         FeedApply::Applied
     );
     server.assert_batches(3);
+    assert_batch_observation_times(&app);
     assert_ne!(app.articles(), previous);
     assert!(app.articles().iter().all(|article| {
         article

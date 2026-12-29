@@ -3,7 +3,7 @@
 use siftivra_core::vnext::CanonicalArticleUrl;
 use siftivra_core::vnext::feed::{
     ArticleObservation, FeedApplication, FeedApply, FeedFailure, FeedQuery, FeedScope,
-    FeedViewStatus,
+    FeedViewStatus, RemoteIdKind,
 };
 
 fn query(node: &str, since_ms: u64) -> FeedQuery {
@@ -20,10 +20,12 @@ fn article(name: &str) -> ArticleObservation {
     ArticleObservation {
         source_id: "source".into(),
         remote_id: name.into(),
+        remote_id_kind: RemoteIdKind::Text,
         canonical_url: CanonicalArticleUrl::parse(&url).unwrap(),
         original_url: url,
         title: format!("Article {name}"),
         published_at_ms: Some(20_000),
+        observed_at_ms: None,
     }
 }
 

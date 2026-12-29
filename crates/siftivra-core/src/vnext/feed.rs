@@ -45,15 +45,26 @@ impl fmt::Debug for FeedQuery {
     }
 }
 
+/// The wire representation of a remote ID. Equal spelling can identify
+/// different remote references when one is a number and the other is text.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum RemoteIdKind {
+    Text,
+    Number,
+}
+
 /// One source's evidence for an article. Remote IDs are never reading keys.
 #[derive(Clone, Eq, PartialEq)]
 pub struct ArticleObservation {
     pub source_id: String,
     pub remote_id: String,
+    pub remote_id_kind: RemoteIdKind,
     pub original_url: String,
     pub canonical_url: CanonicalArticleUrl,
     pub title: String,
     pub published_at_ms: Option<u64>,
+    /// The service's batch generation time, when it is a valid millisecond value.
+    pub observed_at_ms: Option<u64>,
 }
 
 impl fmt::Debug for ArticleObservation {

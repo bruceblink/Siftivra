@@ -4,6 +4,7 @@ use siftivra_core::vnext::feed::{FeedAnchor, FeedApplication, FeedApply};
 use super::*;
 use crate::{FixtureResponse, FixtureTransport, HttpTransport, build_source_batch_request};
 
+mod observation_metadata;
 mod read_metadata;
 
 const SINCE: u64 = 1_797_000_000_000;
