@@ -10,7 +10,7 @@ Discover what matters. LatestNews 的下一代 Rust + Rune 信息发现、聚合
 
 ## 运行
 
-根工作区不依赖 Rune 或网络，使用 Rust stable 1.100.1：
+根工作区不依赖 Rune 或网络，使用 Rust 1.101.0：
 
 ```sh
 cargo fmt --all -- --check
@@ -18,7 +18,7 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 ```
 
-桌面工作区固定上游 Rune Git SHA 和 Rust stable 1.100.1：
+桌面工作区固定上游 Rune Git SHA 和 Rust 1.101.0：
 
 ```sh
 cd apps/desktop

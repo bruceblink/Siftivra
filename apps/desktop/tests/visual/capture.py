@@ -13,7 +13,7 @@ import tomllib
 from validate import decode_png, pixel_diff, require, sha, tree_geometry
 
 RUNE = "32ca207562f0f043d00773373f914f389ac7dc34"
-TOOLCHAIN = "1.100.1"
+TOOLCHAIN = "1.101.0"
 SIZES = [(1920, 1080), (1280, 820), (960, 640), (720, 480)]
 SANDBOX = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network*)"]
 # Same isolated environment and sandbox used for the control and every capture.

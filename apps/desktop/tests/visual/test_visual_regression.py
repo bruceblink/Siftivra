@@ -52,7 +52,7 @@ def write_fixture(root: Path) -> Path:
         "scope": "software fixture",
         "app_sha": APP_SHA,
         "rune_sha": "b" * 40,
-        "toolchain": "1.100.1",
+        "toolchain": "1.101.0",
         "captures": [{
             "id": "refreshed-dark-2x1",
             "scene": "refreshed",

@@ -11,7 +11,7 @@ from pathlib import Path
 from validate import decode_png, require, sha
 
 RUNE = "32ca207562f0f043d00773373f914f389ac7dc34"
-TOOLCHAIN = "1.100.1"
+TOOLCHAIN = "1.101.0"
 SIZES = ((1920, 1080), (960, 640))
 SANDBOX = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network*)"]
 TITLE_FRAGMENT = "系统设计：Rust の未来 🚀"
@@ -233,7 +233,7 @@ def main():
     rune = [p for p in metadata.get("packages", []) if p.get("name") == "rune"]
     require(len(rune) == 1 and rune[0].get("source", "").endswith("#" + RUNE),
             "Rune identity mismatch")
-    rustc = subprocess.check_output(["rustup", "run", "stable", "rustc", "-Vv"],
+    rustc = subprocess.check_output(["rustup", "run", TOOLCHAIN, "rustc", "-Vv"],
                                     cwd=root, text=True)
     require(TOOLCHAIN in rustc, "Rust toolchain mismatch")
     out = args.out.resolve()
