@@ -26,7 +26,7 @@ from validate import (
 from u3_geometry import rect, require_control, validate_wide_splitters
 
 RUNE = "32ca207562f0f043d00773373f914f389ac7dc34"
-TOOLCHAIN = "1.100.1"
+TOOLCHAIN = "1.101.0"
 # Keep the approved initial/minimum sizes and capture both sides of the
 # responsive width/height thresholds.  The exact threshold remains wide, while
 # the immediately smaller dimension exercises the compact branch.
@@ -435,7 +435,7 @@ def provenance(root, binary, metadata):
             "macOS sandbox-exec unavailable; refusing unsandboxed U3 capture")
     require(not git(root, "status", "--porcelain", "--untracked-files=no"),
             "tracked worktree is dirty; bind evidence to a clean commit")
-    rustc = subprocess.check_output(["rustup", "run", "stable", "rustc", "-Vv"],
+    rustc = subprocess.check_output(["rustup", "run", TOOLCHAIN, "rustc", "-Vv"],
                                     cwd=root, text=True).strip()
     require(TOOLCHAIN in rustc, f"unexpected Rust toolchain: {rustc.splitlines()[0]}")
     metadata_value = json.loads(metadata.read_text(encoding="utf-8"))

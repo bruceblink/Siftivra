@@ -16,7 +16,7 @@ LatestNews 服务端保有来源采集、缓存/索引、事件注册与审核�
 - `siftivra-storage`：SQLite、schema、缓存/阅读、导入导出、本地配对 Outbox；正式桌面默认 SessionOnly，显式 opt-in 后使用当前 plain SQLite 路径。SQLCipher/KeyProvider 研究不等于产品默认加密。
 - `siftivra-crawler`：Parser、Source Registry、端点权利策略、lease/scheduler 与已验证数据投影。
 - `siftivra-crawler-transport`：有界 GET、响应限制与取消/fence；不分配远端来源身份。
-- 独立 `apps/desktop` workspace：固定 Rune revision `32ca207562f0f043d00773373f914f389ac7dc34`、Rust 1.100.1 和锁文件，拥有状态/视图、平台桥及后台 Worker；不在 UI poll 执行阻塞 IO。
+- 独立 `apps/desktop` workspace：固定 Rune revision `32ca207562f0f043d00773373f914f389ac7dc34`、Rust 1.101.0 和锁文件，拥有状态/视图、平台桥及后台 Worker；不在 UI poll 执行阻塞 IO。
 
 依赖方向 desktop → API/contract/core/storage/crawler；transport → crawler；contract/core 无 Rune/宿主依赖。未来 app/ui 共享 crate 仅在实际复用需求出现后抽取，iOS/Android/Web host 均尚属规划。不预建空抽象、不更换技术路线。
 

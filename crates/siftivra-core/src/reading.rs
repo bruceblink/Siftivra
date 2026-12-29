@@ -5,6 +5,7 @@
 //! pure data that a later storage and recovery layer can serialize.
 
 use std::collections::BTreeMap;
+use std::str::FromStr;
 
 const MAX_SCOPE_FIELD_LENGTH: usize = 160;
 const MAX_ARTICLE_KEY_LENGTH: usize = 512;
@@ -28,11 +29,19 @@ impl ArticleKey {
     }
 }
 
+impl FromStr for ArticleKey {
+    type Err = ReadingKeyError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Self::new(value.to_owned()).ok_or(ReadingKeyError::InvalidArticleKey)
+    }
+}
+
 impl TryFrom<&str> for ArticleKey {
     type Error = ReadingKeyError;
 
     fn try_from(value: &str) -> Result<Self, Self::Error> {
-        Self::new(value.to_owned()).ok_or(ReadingKeyError::InvalidArticleKey)
+        value.parse()
     }
 }
 
@@ -249,6 +258,22 @@ mod tests {
             ArticleKey::try_from("bad key"),
             Err(ReadingKeyError::InvalidArticleKey)
         );
+    }
+
+    #[test]
+    fn article_key_parsing_matches_try_from() {
+        for value in ["stable-id", "https://example.test/article"] {
+            let parsed = value.parse::<ArticleKey>();
+            assert_eq!(parsed, ArticleKey::try_from(value));
+            assert_eq!(parsed.expect("valid article key").as_str(), value);
+        }
+        for value in ["", "bad key", " leading", "line\nnext"] {
+            assert_eq!(
+                value.parse::<ArticleKey>(),
+                Err(ReadingKeyError::InvalidArticleKey)
+            );
+            assert_eq!(value.parse::<ArticleKey>(), ArticleKey::try_from(value));
+        }
     }
 
     #[test]
