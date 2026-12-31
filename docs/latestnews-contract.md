@@ -6,9 +6,9 @@
 
 LatestNews main de296df70c427be159539793e03f533a9208a96a。实际为 React / Electron / TypeScript，而非 GPUI。读取既有协议、源代码和测试（见 upstream-evidence.md），独立重实现行为，不机械复制源码；不改变原仓库、API、数据库、定时任务、认证或部署。
 
-## 初期真实数据源
+## 历史联调数据源（非当前默认入口）
 
-用户指定可使用 LatestNews 已部署 Web 服务。README 公布地址 https://news.likanug.top 。S1 优先连接此地址，先发现节点，不硬编码来源目录。以下为计划复跑命令，当前未实际发起该线上请求；执行时应记录 HTTP 状态、耗时、字段验证及脱敏数量，不存整篇内容：
+S1 的历史联调地址为 https://news.likanug.top 。此处仅记录旧版行为，不授权联网，也不作为当前数据源。以下为计划复跑命令，当前未实际发起该线上请求；执行时应记录 HTTP 状态、耗时、字段验证及脱敏数量，不存整篇内容：
 
 ```sh
 curl --fail-with-body --max-time 15 https://news.likanug.top/api/v1/node

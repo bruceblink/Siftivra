@@ -61,8 +61,8 @@ cargo run --manifest-path apps/desktop/Cargo.toml --locked -- --scene history-fi
 
 使用 `cargo run --manifest-path apps/desktop/Cargo.toml --locked -- --scene refreshed` 启动真实 Rune 窗口。CoreGraphics 窗口列表识别到 owner `siftivra-desktop`。截图文件如下：
 
-- 未选择状态：[siftivra-ui-native-final3.png](/tmp/siftivra-ui-native-final3.png)
-- 发送一次 Down 后的选中状态：[siftivra-ui-native-final3-selected.png](/tmp/siftivra-ui-native-final3-selected.png)
+- 未选择状态：`siftivra-ui-native-final3.png`（历史本机文件）
+- 发送一次 Down 后的选中状态：`siftivra-ui-native-final3-selected.png`（历史本机文件）
 
 选中截图显示首条文章的蓝色整卡、文章操作按钮、右侧 Article detail 内容和 Open article 按钮。检查结束后已停止临时桌面进程。
 

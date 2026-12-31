@@ -1,12 +1,12 @@
 # Siftivra 开发历史与验收记录
 
-本文保留历次开发、验收和决策的历史记录。下列日期、阶段状态和执行顺序属于各自记录时的版本。当前产品范围与阶段顺序统一见 [主线开发计划与产品设计](01-development-and-design-plan.md)。
+本文保留历次开发、验收和决策的历史记录。下列日期、阶段状态和执行顺序属于各自记录时的版本。当前产品范围与阶段顺序统一见 [唯一开发基准](09-topic-and-event-tracking.md)。
 
 原统一计划中的历史原生测试、截图清单摘要和 CI 运行编号可在 [固定提交的原统一计划](https://github.com/bruceblink/Siftivra/blob/875c7e94bc150bbc1e778be92a6ed0cedc05ac3a/docs/01-development-and-design-plan.md) 中查询。该记录只证明对应候选和环境的结果。
 
 ## 2026-12-24 产品继承路线修订（当时执行入口）
 
-基线 `44bd9290c298afc1d508d7a7bb28410a3b1aa964`，保留 S0–S6 与 U0–U6 编号、S2 软件/原生分层、已批准 ADR 和现阶段门禁。本文其余较早 SHA、计数及执行顺序属于历史证据；当前裁决以既有专项验收记录与本节为准。具体 [产品设计](01-development-and-design-plan.md)、[总体架构](architecture.md)、[继承矩阵](latestnews-product-parity.md)、[验收标准](acceptance-criteria.md)。
+基线 `44bd9290c298afc1d508d7a7bb28410a3b1aa964`，保留 S0–S6 与 U0–U6 编号、S2 软件/原生分层、已批准 ADR 和现阶段门禁。本文其余较早 SHA、计数及执行顺序属于历史证据；当前裁决以既有专项验收记录与本节为准。具体 [产品设计](https://github.com/bruceblink/Siftivra/blob/0fa31e61934c8942e7d90085a3c8c5e7be59c26a/docs/01-development-and-design-plan.md)、[总体架构](architecture.md)、[继承矩阵](https://github.com/bruceblink/Siftivra/blob/0fa31e61934c8942e7d90085a3c8c5e7be59c26a/docs/latestnews-product-parity.md)、[验收标准](acceptance-criteria.md)。
 
 - S0/S1 已验收；不重做。S2 整体未通过；P0 已批准，P1 存储适配软件 PASS，P2 阅读 Worker 软件和指定 macOS 原生保存/退出重开有证据，P3 macOS 本地跨进程软件 PASS。P2/P3 记录的 129/129 storage、325/325 desktop、53/53 visual 和 5/5 子进程为各自候选结果；不是当前重新运行。现有独立 Outbox 已接入产品 Worker，正式 account/login、Keychain 与本机加密不属于当前 S2 门槛。
 - **S2 剩余**：复核尚未通过的契约/真实兼容范围、scope/动态 event cursor、版本导入导出/恢复、时钟倒退与软件故障边界、Worker 生命周期、未确认写入；逐项 PASS 或保留 FAIL/NOT_RUN，按原门禁裁决。以 mock/loopback 保持当前合成联调；真实请求需明确授权。有 P1–P3 既有证据，不重复已通过的同版实验，不以报告代替执行。P2/P3 当前已记录的局部原生证据不提升全平台阶段。
@@ -58,7 +58,7 @@ UI 窗口控件修复候选为 `d144cce45f8af971640a43e6a4c3139abeffb3ef`，PR `
 
 ## UI 产品级重构序列（2026-12-23）
 
-用户已同意保留 Rune、建立 Siftivra UI Kit 和 Design Tokens，并新增独立 U0–U6 UI 研发序列。唯一详细规范见 [UI 重构开发与测试验收规范 V1.0](ui/development-and-acceptance-v1.md)，配套 [40 项机器可读验收用例矩阵](ui/acceptance-matrix-v1.json)。
+用户已同意保留 Rune、建立 Siftivra UI Kit 和 Design Tokens，并新增独立 U0–U6 UI 研发序列。唯一详细规范见 [UI 重构开发与测试验收规范 V1.0](https://github.com/bruceblink/Siftivra/blob/0fa31e61934c8942e7d90085a3c8c5e7be59c26a/docs/ui/development-and-acceptance-v1.md)，配套 [40 项机器可读验收用例矩阵](ui/acceptance-matrix-v1.json)。
 
 - U0 技术能力验证 → U1 高保真设计批准 → U2 Design System / UI Kit → U3 资讯工作台 → U4 阅读、搜索与信息发现 → U5 平台与可访问性 → U6 产品级发布验收。每个切片独立 PR；先取得可核验证据再进入下一门禁。
 - U2 软件增量已完成五个独立切片：UI-010 在 `6c5f95c` 通过主题切换回归（`theme_tests` `1/1`，desktop `161/161`）；UI-011 在 `b9652bc` 通过源码 token audit（34 个非注册表 Rust 文件、直接 Python 回归和负样本）；UI-012 在 `9ba80ed` 通过 Button/IconButton 状态回归（`ui_kit` `6/6`、离线 tree validator PASS，desktop `161/161`）；UI-013 在 `863c640` 通过输入框键盘和 Unicode 边界回归（3 个定向测试，desktop `161/161`）；UI-015 在 `b37b056` 的 14 个产品 headless captures 获得用户软件视觉基线批准。`ui-gallery` 窄窗口溢出已由 `5816c07` 修复，证据见 [U2 gallery 响应式证据](ui/32-u2-gallery-responsive.md)。UI-014 对当前批准产品范围 `NOT_APPLICABLE`；如果未来新增菜单或对话框路径，再重新打开该用例。上述结果只表示软件 PASS；System/native theme 监听、native focus、IME、VoiceOver、Retina、真实窗口和发布验收仍未完成，U2 整体未完成。
@@ -447,4 +447,4 @@ S2-P1 本地存储适配软件验收已在候选 `c513481640263dbf1a500725f86dbc
 
 ## 信息源与筛选能力扩展（S6 独立提案）
 
-PR #1 已在 `8314cc8` 合并，形成基于 Sip 固定源码研究的 R0 文档基线：[独立实现与阶段验收](information-pipeline-research.md)、[Source Registry 规范](source-registry.md)、[候选来源目录与授权审核](source-rights-and-catalog.md) 和 [源码证据](sip-source-research.md)。R0 只完成文档研究；R1–R6 是 S6 的候选子路线，必须等待 S2 通过、独立 ADR 和授权审核，不改变当前 S2 状态、Rune 锁定版本、LatestNews 远端契约或正式发布条件，不启动任何第三方采集。
+PR #1 已在 `8314cc8` 合并，形成基于 Sip 固定源码研究的 R0 文档基线：[独立实现与阶段验收](https://github.com/bruceblink/Siftivra/blob/0fa31e61934c8942e7d90085a3c8c5e7be59c26a/docs/information-pipeline-research.md)、[Source Registry 规范](source-registry.md)、[候选来源目录与授权审核](source-rights-and-catalog.md) 和 [源码证据](sip-source-research.md)。R0 只完成文档研究；R1–R6 是 S6 的候选子路线，必须等待 S2 通过、独立 ADR 和授权审核，不改变当前 S2 状态、Rune 锁定版本、LatestNews 远端契约或正式发布条件，不启动任何第三方采集。
