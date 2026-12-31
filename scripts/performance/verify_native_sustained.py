@@ -26,7 +26,31 @@ def slot_artifacts(slot, root):
     return load_artifacts([dict(entry, kind="other") for entry in entries], root)
 
 
-def verify_slot(slot, root, pid, identity):
+def frontmost_state(files, slot, pid, identity, interval, capture, observe):
+    """Only classify observed endpoints, never infer visibility between them."""
+    require(("frontmost.json" in files) == observe, "frontmost evidence declaration mismatch")
+    if not observe:
+        return "unobserved"
+    data = json.loads(files["frontmost.json"])
+    require(isinstance(data, dict) and all(type(data.get(key)) is int and data[key] == value
+            for key, value in (("index", slot["index"]), ("root_pid", pid), ("root_start_ticks", identity))),
+            "frontmost slot or process identity mismatch")
+    before, after = data.get("before"), data.get("after")
+    for point in (before, after):
+        require(isinstance(point, dict) and type(point.get("at_ns")) is int and
+                point.get("state") in ("frontmost", "other", "unknown"), "invalid frontmost observation")
+    samples = [sample for snapshot in interval["snapshots"] for sample in snapshot]
+    require(slot["started_monotonic_ns"] <= before["at_ns"] <= capture["start_monotonic_ns"]
+            <= capture["end_monotonic_ns"] <= after["at_ns"] <= slot["ended_monotonic_ns"]
+            and all(before["at_ns"] <= sample["before_ns"] <= sample["after_ns"] <= after["at_ns"]
+                    for sample in samples), "frontmost observations must bracket resource capture")
+    states = (before["state"], after["state"])
+    if "other" in states:
+        return "other"
+    return "unknown" if "unknown" in states else "both"
+
+
+def verify_slot(slot, root, pid, identity, observe):
     artifacts = slot_artifacts(slot, root)
     if slot["status"] != "ok":
         require("cpu_percent" not in slot and "phys_footprint_bytes" not in slot,
@@ -63,6 +87,7 @@ def verify_slot(slot, root, pid, identity):
     require(metric.get("root_pid") == pid, "footprint metric root mismatch")
     validate_metric("phys_footprint_bytes", metric, footprint_artifacts)
     require(metric["value"] == slot["phys_footprint_bytes"], "footprint metric mismatch")
+    return frontmost_state(files, slot, pid, identity, interval, capture, observe)
 
 
 def verify(summary_path):
@@ -83,6 +108,9 @@ def verify(summary_path):
     slots = summary["slots"]
     require(isinstance(slots, list) and len(slots) <= requested, "invalid slot count")
     counts = {"ok": 0, "failed": 0, "missed": 0, "not_run": requested - len(slots)}
+    observe = summary.get("observe_frontmost", False)
+    require(type(observe) is bool, "invalid frontmost declaration")
+    foreground = dict.fromkeys(("both", "other", "unknown", "unobserved"), 0)
     cpu, memory = [], []
     start = summary["start_monotonic_seconds"]
     require(number(start), "invalid start time")
@@ -97,8 +125,9 @@ def verify(summary_path):
             require(scheduled_ns - 1000 <= slot["started_monotonic_ns"] <= scheduled_ns + interval * 1e9
                     and slot["started_monotonic_ns"] <= slot["ended_monotonic_ns"] <= scheduled_ns + interval * 1e9,
                     "slot timing outside scheduled interval")
-        verify_slot(slot, root, pid, identity)
+        observed = verify_slot(slot, root, pid, identity, observe)
         if state == "ok":
+            foreground[observed] += 1
             cpu.append(slot["cpu_percent"])
             memory.append(slot["phys_footprint_bytes"])
     if status != "running":
@@ -113,6 +142,7 @@ def verify(summary_path):
     return {"status": status, "complete_30_minutes": complete, "counts": counts,
             "slots_requested": requested, "interval_seconds": interval,
             "cpu_percent": distribution(cpu), "phys_footprint_bytes": distribution(memory),
+            "frontmost_slots": foreground,
             "s3_acceptance": "NOT_EVALUATED"}
 
 

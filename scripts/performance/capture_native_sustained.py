@@ -8,6 +8,7 @@ generate application traffic or measure GPU, power, or presentation timing.
 """
 
 import argparse
+from functools import partial
 import json
 import os
 from pathlib import Path
@@ -68,14 +69,41 @@ def root_identity(pid, usage):
     return sample["start_ticks"]
 
 
+def observe_frontmost(pid, deadline, clock):
+    """Ask AppKit without activating windows or logging another application's identity."""
+    script = """
+        ObjC.import("AppKit");
+        function run(argv) {
+            const app = $.NSWorkspace.sharedWorkspace.frontmostApplication;
+            const active = app ? app.processIdentifier : 0;
+            return !(active > 0) ? "unknown" : (active === Number(argv[0]) ? "frontmost" : "other");
+        }
+    """
+    state = "unknown"
+    remaining = deadline - clock()
+    if remaining > 0:
+        try:
+            result = subprocess.run(
+                ["/usr/bin/osascript", "-l", "JavaScript", "-e", script, str(pid)],
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=min(1.0, remaining),
+            )
+            if result.returncode == 0 and result.stdout.strip() in (b"frontmost", b"other"):
+                state = result.stdout.strip().decode("ascii")
+        except (OSError, subprocess.TimeoutExpired):
+            pass  # An unavailable observation must never count as a foreground match.
+    return {"at_ns": time.monotonic_ns(), "state": state}
+
+
 def capture_slot(pid, identity, usage, directory, index, deadline, cpu_seconds,
-                 clock=time.monotonic, runner=run_sampler):
+                 clock=time.monotonic, runner=run_sampler, observe=False):
     """Capture one slot and retain partial artifacts on any failure."""
     slot_dir = directory / f"slot-{index:03d}"
     slot_dir.mkdir()
     result = {"index": index, "status": "failed", "started_monotonic_ns": time.monotonic_ns()}
     try:
         require(root_identity(pid, usage) == identity, "root process identity changed")
+        if observe:
+            before = observe_frontmost(pid, deadline, clock)
         runner([SAMPLER_DIR / "capture_native_cpu.py", "--pid", pid, "--seconds", cpu_seconds,
                 "--out", slot_dir / "cpu.json"], deadline, clock)
         cpu = json.loads((slot_dir / "cpu.json").read_text(encoding="utf8"))
@@ -89,6 +117,12 @@ def capture_slot(pid, identity, usage, directory, index, deadline, cpu_seconds,
         require(footprint["status"] == "ok" and footprint["root_pid"] == pid,
                 "footprint root process mismatch")
         require(root_identity(pid, usage) == identity, "root process identity changed")
+        if observe:
+            after = observe_frontmost(pid, deadline, clock)
+            require(root_identity(pid, usage) == identity, "root process identity changed")
+            evidence = {"index": index, "root_pid": pid, "root_start_ticks": identity,
+                        "before": before, "after": after}
+            (slot_dir / "frontmost.json").write_text(json.dumps(evidence) + "\n", encoding="utf8")
         require(clock() <= deadline, "slot exceeded deadline")
         result.update(status="ok", cpu_percent=cpu["metrics"]["cpu_percent"],
                       phys_footprint_bytes=footprint["metric"]["value"])
@@ -102,7 +136,7 @@ def capture_slot(pid, identity, usage, directory, index, deadline, cpu_seconds,
 
 
 def collect(pid, directory, slots=120, interval=15.0, cpu_seconds=1.0,
-            usage=None, clock=time.monotonic, sleep=time.sleep, slot_capture=capture_slot):
+            usage=None, clock=time.monotonic, sleep=time.sleep, slot_capture=capture_slot, observe=False):
     """Run on a fixed grid, recording late slots without catching them up."""
     require(type(pid) is int and pid > 0, "root PID must be positive")
     require(type(slots) is int and 1 <= slots <= MAX_SLOTS, "slots must be between 1 and 480")
@@ -117,6 +151,9 @@ def collect(pid, directory, slots=120, interval=15.0, cpu_seconds=1.0,
     summary = {"status": "running", "platform": "darwin-arm64", "root_pid": pid,
                "root_start_ticks": identity, "slots_requested": slots, "interval_seconds": interval,
                "cpu_seconds": cpu_seconds, "start_monotonic_seconds": start, "slots": []}
+    if observe:
+        summary["observe_frontmost"] = True
+        slot_capture = partial(slot_capture, observe=True)
     write_summary(directory, summary)
     try:
         for index in range(slots):
@@ -168,13 +205,16 @@ def main():
     parser.add_argument("--slots", type=int, default=120, help="number of slots, 1–480")
     parser.add_argument("--interval", type=float, default=15.0, help="slot spacing in seconds")
     parser.add_argument("--cpu-seconds", type=float, default=1.0, help="CPU sampling interval")
+    parser.add_argument("--observe-frontmost", action="store_true",
+                        help="sample macOS frontmost state before and after each resource capture")
     args = parser.parse_args()
     # Route termination through the same cleanup and summary path as Ctrl+C.
     previous_handler = signal.signal(signal.SIGTERM, signal.default_int_handler)
     try:
         require(platform.system() == "Darwin" and platform.machine() == "arm64",
                 "sustained capture requires native macOS ARM64")
-        summary = collect(args.pid, args.out, args.slots, args.interval, args.cpu_seconds)
+        summary = collect(args.pid, args.out, args.slots, args.interval, args.cpu_seconds,
+                          observe=args.observe_frontmost)
     except (ValueError, OSError, KeyboardInterrupt) as error:
         print(f"Sustained capture failed: {str(error) or type(error).__name__}", file=sys.stderr)
         return 1
