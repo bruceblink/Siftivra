@@ -1663,6 +1663,8 @@ dependencies = [
  "serde",
  "serde_json",
  "siftivra-contract",
+ "siftivra-core",
+ "time",
 ]
 
 [[package]]

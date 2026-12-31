@@ -2,13 +2,13 @@
 
 本文保留组件、数据流和平台的详细技术说明。产品范围与阶段顺序统一维护在 [主线开发计划与产品设计](01-development-and-design-plan.md)。
 
-核查基线 `44bd9290c298afc1d508d7a7bb28410a3b1aa964`。采用既有 LatestNews 服务端 + 独立 Rune 客户端 + 可选受控本地采集的渐进替换架构。以 [兼容契约](latestnews-contract.md) 和 [产品继承矩阵](latestnews-product-parity.md) 为准，不修改 LatestNews、Rune 上游、生产部署或接口。以下目标不等同运行时全部完成。
+2026-12-31 起采用[自主采集方案](08-local-collection-adr.md)。历史核查基线 `44bd9290c298afc1d508d7a7bb28410a3b1aa964` 的远端路径仅作回归对照。下列目标不代表全部运行时已切换。
 
 ## 系统边界与实际 Workspace
 
-LatestNews 服务端保有来源采集、缓存/索引、事件注册与审核、洞察、健康、联邦及既有认证入口；Web/PWA 原样保留。Siftivra 消费其公开、经授权的 `/api/v1` 读取契约。现有 Electron 与 Siftivra 独立运行，待迁移和发布门禁后再决定旧桌面退出。
+Siftivra 自己管理来源、调度、解析、缓存、历史和洞察。桌面运行不应依赖任何聚合服务器。过渡期只保留显式启用的旧兼容入口，不作为自动回退。
 
-根 workspace 当前六个实际 crate：
+根 workspace 当前七个实际 crate：
 
 - `siftivra-contract`：Serde DTO、结构/范围/请求回显验证、来源与事件身份，入站失败 fail-closed，保留 forward-compatible 错误。
 - `siftivra-api`：请求 builder、fixture transport、显式 ureq/rustls 有界阻塞 HTTP（后台 Worker 执行，不假称 socket 可物理取消）。浏览器传输为未来适配。
@@ -16,14 +16,15 @@ LatestNews 服务端保有来源采集、缓存/索引、事件注册与审核�
 - `siftivra-storage`：SQLite、schema、缓存/阅读、导入导出、本地配对 Outbox；正式桌面默认 SessionOnly，显式 opt-in 后使用当前 plain SQLite 路径。SQLCipher/KeyProvider 研究不等于产品默认加密。
 - `siftivra-crawler`：Parser、Source Registry、端点权利策略、lease/scheduler 与已验证数据投影。
 - `siftivra-crawler-transport`：有界 GET、响应限制与取消/fence；不分配远端来源身份。
+- `siftivra-user-store`：本地用户数据、URL 阅读身份与恢复。
 - 独立 `apps/desktop` workspace：固定 Rune revision `32ca207562f0f043d00773373f914f389ac7dc34`、Rust 1.101.0 和锁文件，拥有状态/视图、平台桥及后台 Worker；不在 UI poll 执行阻塞 IO。
 
-依赖方向 desktop → API/contract/core/storage/crawler；transport → crawler；contract/core 无 Rune/宿主依赖。未来 app/ui 共享 crate 仅在实际复用需求出现后抽取，iOS/Android/Web host 均尚属规划。不预建空抽象、不更换技术路线。
+依赖方向 desktop → API/contract/core/storage/crawler；transport → crawler → core/contract；contract/core 无 Rune/宿主依赖。未来 app/ui 共享 crate 仅在实际复用需求出现后抽取，iOS/Android/Web host 均尚属规划。不预建空抽象、不更换技术路线。
 
 ## 数据所有权与洞察扩展
 
-- 远端目录为服务端事实来源，本地 Registry 为可选采集许可而非远端目录替身。保留 endpoint/node/account/profile 以及 source namespace；跨节点相同 ID 不能静默合并，规范 URL 去重保留来源集合，不以 title hash 或 eventId 代替 article identity。
-- 远端文章、登记事件与 alias/registeredAt 由 LatestNews 提供；Feed reducer 不写入事件注册表。计划增加 Insights request/response contract → API → 后台 worker → reducer/view model → Rune；校验请求范围、计数/限额、partial/errors、主题身份、来源覆盖和 generatedAt；仅已登记身份进入 event GET。候选/冲突不得自动注册。若远端服务能力缺失则显式 unavailable，不假造成功或另建服务。
+- 本地 Registry 负责来源和端点授权。账户、用户配置和来源范围隔离。旧节点的来源 ID 不自动成为本地订阅。
+- 本地将每条来源观测直接送入 FeedApplication，先按 URL V1 核验身份，再保留各自标题和出处。事件和趋势由本机生成，不冒充已登记的远端事件。
 - 本机阅读数据的权威是隔离 profile 下的主库和配对 Outbox/receipt；快照可丢弃重取，用户状态不是缓存。缓存/历史/洞察按 scope 分区；未批准本地洞察持久化，不增加 schema 或默认 retention。保存项与阅读状态在映射 ADR 通过前不写旧系统。
 - 未来 SyncHub、身份管理、加密交付、严格历史快照、本地索引及生产 collector 各需 ADR 和平台能力验证。禁止直接复制 Sip AGPL 实现；标准化、排序、剪藏与权利政策按独立规范研发。
 
@@ -31,8 +32,8 @@ LatestNews 服务端保有来源采集、缓存/索引、事件注册与审核�
 
 ```mermaid
 flowchart TD
-  A[LatestNews v1 / local fixtures] --> B[Bounded IO]
-  J[Optional approved collector] --> B
+  A[本地订阅文件] --> B[Bounded IO]
+  J[已启用的来源采集器] --> B
   B --> C[Wire and request validation]
   C --> D[Core reducer and request identity]
   D --> E[Atomic scoped cache]
@@ -66,7 +67,7 @@ flowchart TD
 - iOS UIKit RuneView/LayerHost + CAMetalLayer、CADisplayLink；SwiftUI 可嵌入，系统凭据/触摸/后台有限。上游 M6 in progress。
 - Android Kotlin/JNI RuneView + SurfaceView/Choreographer；GPU surface 生命周期、进程销毁、ARM64 和 Vulkan/GLES 回退实测。
 - Web WASM + Canvas + WebGPU/CPU fallback。上游 WEB.md 明确实验性且 WebGL2 GPU renderer 已退役（部分 PLAN 描述滞后）。共享 Rust 视图不等于统一宿主；需 Https、wasm-bindgen、CORS、CSP、浏览器存储、DOM a11y 与 IME 检查；不可关闭 CORS 或借修改 LatestNews 服务来通过。必要时暂停 Web，旧 Web/PWA 独立保留。SEO/DOM 文档流不是 canvas 的默认强项。
-- 原生生命周期均明确取消、停止、恢复与资源回收。禁止移动端任意 JS 插件；本地采集后续单独 ADR。
+- 原生生命周期均明确取消、停止、恢复与资源回收。禁止移动端任意 JS 插件；本地采集执行 ADR 08。
 
 ## 退出
 

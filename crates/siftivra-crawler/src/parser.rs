@@ -26,6 +26,52 @@ pub fn parse_feed(
     input: &[u8],
     limits: CrawlLimits,
 ) -> Result<CrawlBatch, CrawlError> {
+    let mut items = Vec::new();
+    let mut diagnostics = Vec::new();
+    let mut seen = BTreeSet::new();
+    let format = read_document(source_id, input, limits, |fields, index| {
+        let article = normalize_item(source_id, fields, index, &limits)?;
+        if seen.insert(article.canonical_key.clone()) {
+            items.push(article);
+        } else {
+            diagnostics.push(CrawlDiagnostic::Duplicate {
+                item_index: index,
+                canonical_key: article.canonical_key,
+            });
+        }
+        Ok(())
+    })?;
+    let status = if items.is_empty() {
+        CrawlStatus::Empty
+    } else {
+        CrawlStatus::Complete
+    };
+    let health = if items.is_empty() {
+        CrawlHealth::Empty
+    } else if diagnostics.is_empty() {
+        CrawlHealth::Healthy
+    } else {
+        CrawlHealth::HealthyWithDiagnostics
+    };
+    Ok(CrawlBatch {
+        source_id: source_id.to_owned(),
+        format,
+        parser_version: PARSER_VERSION,
+        status,
+        health,
+        items,
+        diagnostics,
+    })
+}
+
+// Share only the bounded XML reader. Local ingestion must see the original
+// link before legacy alias, tracking parameter and fragment folding.
+fn read_document(
+    source_id: &str,
+    input: &[u8],
+    limits: CrawlLimits,
+    mut accept: impl FnMut(ItemFields, usize) -> Result<(), CrawlError>,
+) -> Result<FeedFormat, CrawlError> {
     validate_source_id(source_id)?;
     if input.len() > limits.max_bytes {
         return Err(CrawlError::InputTooLarge {
@@ -42,9 +88,6 @@ pub fn parse_feed(
     let mut buffer = Vec::new();
     let mut depth = 0;
     let mut format = None;
-    let mut items = Vec::new();
-    let mut diagnostics = Vec::new();
-    let mut seen = BTreeSet::new();
     let mut item_index = 0;
 
     loop {
@@ -73,15 +116,7 @@ pub fn parse_feed(
                     let owned = start.to_owned();
                     let fields =
                         read_item(&mut reader, &owned, entry_format, item_index - 1, &limits)?;
-                    let article = normalize_item(source_id, fields, item_index - 1, &limits)?;
-                    if seen.insert(article.canonical_key.clone()) {
-                        items.push(article);
-                    } else {
-                        diagnostics.push(CrawlDiagnostic::Duplicate {
-                            item_index: item_index - 1,
-                            canonical_key: article.canonical_key,
-                        });
-                    }
+                    accept(fields, item_index - 1)?;
                     depth -= 1;
                 }
             }
@@ -134,29 +169,12 @@ pub fn parse_feed(
         buffer.clear();
     }
 
-    let format = format.ok_or(CrawlError::UnsupportedFormat)?;
-    let status = if items.is_empty() {
-        CrawlStatus::Empty
-    } else {
-        CrawlStatus::Complete
-    };
-    let health = if items.is_empty() {
-        CrawlHealth::Empty
-    } else if diagnostics.is_empty() {
-        CrawlHealth::Healthy
-    } else {
-        CrawlHealth::HealthyWithDiagnostics
-    };
-    Ok(CrawlBatch {
-        source_id: source_id.to_owned(),
-        format,
-        parser_version: PARSER_VERSION,
-        status,
-        health,
-        items,
-        diagnostics,
-    })
+    format.ok_or(CrawlError::UnsupportedFormat)
 }
+
+#[path = "local_feed.rs"]
+mod local_feed;
+pub use local_feed::parse_local_feed;
 
 fn read_item(
     reader: &mut Reader<DecodingReader<&[u8]>>,

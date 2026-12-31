@@ -1,5 +1,7 @@
 # LatestNews 产品继承、三方源码证据及功能取舍
 
+> 2026-12-31：[ADR 08](08-local-collection-adr.md) 已取代远端优先路线。下文 LatestNews 接口及产品对照仅适用于历史路径回归；独立采集以 L1–L4 验收，不得用旧接口成功替代。
+
 状态：设计基线，新增用例均 NOT_RUN，不改变既有专项验收结果。固定提交：
 
 - LatestNews `de296df70c427be159539793e03f533a9208a96a`（main）
