@@ -1,0 +1,26 @@
+name: Performance evidence tools
+on:
+  push:
+    branches: [main]
+    paths: ['scripts/performance/**', '.github/workflows/performance-evidence.yml']
+  pull_request:
+    paths: ['scripts/performance/**', '.github/workflows/performance-evidence.yml']
+permissions:
+  contents: read
+jobs:
+  evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: scripts/performance
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -B -m unittest discover
+      - run: python -OB -m unittest discover
+      - run: node --test test_*.mjs

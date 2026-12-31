@@ -291,6 +291,22 @@ Siftivra `ff170aedf9e5e2083947d176c855d0abbc01db1e` 与 LatestNews `de296df70c42
 
 Siftivra 的 20 次离散前台观测均显示测试进程非前台，覆盖约第 40–116 槽。另一次窗口检查记录窗口已显示且被遮挡。观测间隔内及更早时段的状态未知，LatestNews 没有对应前台观测。进程物理内存之和可能重复计算共享映射。当前数据不足以比较两端资源优势。物理呈现、交互延迟、GPU、功耗、持续前台条件和其他平台仍待验证，完整 S3 状态为 `NOT_EVALUATED`。
 
+**下次双端复测：按槽记录前台状态。** 在 macOS ARM64 上分别指定两个客户端的应用根进程和不同的新目录。保持两次采集参数一致：
+
+```sh
+python3 scripts/performance/capture_native_sustained.py --pid "$APP_PID" --out "$OUT" --observe-frontmost
+python3 scripts/performance/verify_native_sustained.py "$OUT/summary.json"
+```
+
+每个成功槽在 CPU 采样前和物理内存采样后各查询一次 AppKit 的前台应用。工具不激活窗口，不记录其他应用的名称或进程号。每次查询最多等待 1 秒，计入原槽位预算。核验器检查 `frontmost.json` 的摘要、进程身份、槽号及观测时间。报告的 `frontmost_slots` 只统计资源采集成功的槽：
+
+- `both`：两次均为目标应用。不证明期间持续在前台或窗口未被遮挡。
+- `other`：至少一次明确为非目标应用。另一点未知时也归入此类。
+- `unknown`：未发现明确的非目标观测，但至少一次无法判断。
+- `unobserved`：未启用观测或使用旧版记录。旧记录不补造观测值。
+
+不得删除非前台或未知槽后排名。失败、错过和未执行的槽仍在 `counts` 单列。探针自身可能干扰采样，不能将开启与未开启探针的结果直接比较。下一步仍需核对遮挡、刷新率、工作负载和共享内存；即使全部为 `both`，也不表示 S3 通过。
+
 #### 原生呈现时间取证
 
 Siftivra `eb7bedbb7ca182bb679715fd614608c7668f5564` 的 debug 程序通过 `--scene remote --native --trace <文件> --frames 180` 采集。测试使用本地 HTTP 的 30 来源、120 篇 Feed，窗口为 1728×1028 点，缩放 2 倍，刷新率 120 Hz。强制连续绘制产生 180 帧记录，其中 179 帧确认呈现，1 帧的呈现时间为空。178 个呈现间隔的 p50 为 16.667 ms，p95 为 25.000 ms，p99 为 28.834 ms，最大值为 66.667 ms。首篇 `item-source-01-item-000001` 的行在第 0 帧有视口内布局记录。第 1 帧未出现该行的更新或移除记录，首个非空 `present_ms` 为跟踪开始后 192.795 ms。此判断使用 Rune 增量记录的行状态。

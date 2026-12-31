@@ -57,8 +57,8 @@ class Usage:
     def sample(self, pid, ppid):
         return {"start_ticks": 10}
 collect = capture.collect
-def synthetic_collect(pid, directory, slots, interval, cpu_seconds):
-    return collect(pid, directory, slots, interval, cpu_seconds, usage=Usage(),
+def synthetic_collect(pid, directory, slots, interval, cpu_seconds, *, observe):
+    return collect(pid, directory, slots, interval, cpu_seconds, usage=Usage(), observe=observe,
                    slot_capture=lambda pid, identity, usage, directory, index, *args:
                    {"index": index, "status": "ok"})
 capture.collect = synthetic_collect
