@@ -49,7 +49,7 @@ pub use http_adapter::{
     RedirectPolicy, RedirectRejection, ResponseRejection, ResponseValidators, RetryAfter,
     TransportStatus, UnreachableReason, apply_response,
 };
-pub use parser::parse_feed;
+pub use parser::{parse_feed, parse_local_feed};
 pub use rust_blog::{RustBlogFeed, parse_rust_blog};
 pub use scheduler::{CrawlLease, CrawlerScheduler, SchedulerError};
 pub use source_catalog::{

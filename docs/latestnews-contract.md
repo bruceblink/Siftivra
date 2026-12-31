@@ -1,5 +1,7 @@
 # LatestNews 兼容契约及真实服务联调
 
+> 2026-12-31：[ADR 08](08-local-collection-adr.md) 已取代远端优先路线。下文 LatestNews 接口及产品对照仅适用于历史路径回归；独立采集以 L1–L4 验收，不得用旧接口成功替代。
+
 ## 实际基线
 
 LatestNews main de296df70c427be159539793e03f533a9208a96a。实际为 React / Electron / TypeScript，而非 GPUI。读取既有协议、源代码和测试（见 upstream-evidence.md），独立重实现行为，不机械复制源码；不改变原仓库、API、数据库、定时任务、认证或部署。

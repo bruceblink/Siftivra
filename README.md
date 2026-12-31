@@ -2,7 +2,7 @@
 
 <img src="apps/desktop/assets/siftivra-icon.svg" alt="Siftivra 应用图标" width="80" height="80">
 
-Discover what matters. LatestNews 的下一代 Rust + Rune 信息发现、聚合与阅读客户端。保留现有 LatestNews 服务端，逐步继承核心产品能力。
+Discover what matters. Siftivra 是使用 Rust 和 Rune 构建的本地优先新闻采集与阅读工作台。目标是直接订阅来源，无须运行 LatestNews。
 
 品牌素材包含[横版 Logo](apps/desktop/assets/siftivra-logo.svg)和[应用图标 PNG](apps/desktop/assets/siftivra-icon.png)。桌面侧栏使用同一图标和随主题变化的文字。
 
@@ -29,7 +29,14 @@ cargo run --locked
 cargo run --locked -- --snap probe.png --scene refreshed
 ```
 
-首个真正的联调数据源为 [LatestNews Web 服务](https://news.likanug.top)，经现有 /api/v1 读取接口获取真实资讯。默认启动仍为离线 fixture；远端读取和 History archive 持久化均需要显式 opt-in，不在 UI 线程执行 IO。实时服务不是 CI 的必需依赖；不在正式服务上做压力测试。
+
+## 本地订阅预览
+
+```sh
+cargo run --locked -p siftivra-crawler --bin siftivra-preview -- first.xml second.atom
+```
+
+读取用户提供的 RSS 2.0 或 Atom 文件，按 URL V1 聚合同文并以 JSON 展示标题与来源序号。此入口不联网、不写库。桌面联网订阅仍待接入，现有远端读取路径将逐步移除。见[自主采集与退役边界](docs/08-local-collection-adr.md)。
 
 ## 文档
 
