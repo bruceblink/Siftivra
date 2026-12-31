@@ -8,6 +8,7 @@
 
 mod backoff;
 mod contract_projection;
+mod evidence;
 mod github;
 mod hackernews;
 mod hackernews_source;
@@ -27,6 +28,7 @@ pub use contract_projection::{
     MAX_PROJECTED_SOURCE_ITEMS, ProjectionError, project_source_items_response,
     project_source_response, project_source_responses,
 };
+pub use evidence::{Estimate, ReviewError, ReviewOutcome, SourcePool};
 pub use github::{
     GITHUB_API_HOST, GITHUB_COMMIT_API_PARSER_VERSION, GITHUB_COMMIT_ATOM_PARSER_VERSION,
     GITHUB_DEFAULT_PAGE_SIZE, GITHUB_MAX_PAGE_SIZE, GITHUB_RELEASE_API_PARSER_VERSION,
