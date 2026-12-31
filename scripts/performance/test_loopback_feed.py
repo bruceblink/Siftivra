@@ -10,11 +10,23 @@ from loopback_feed import BATCH, NODE, SOURCES, FeedHandler, FeedServer, Snapsho
 from native_samples_evidence import loopback_events
 
 
+class EvidenceLog(io.StringIO):
+    """Reading Content-Length bytes does not imply the server flushed its log."""
+
+    def __init__(self):
+        super().__init__()
+        self.flushed = threading.Event()
+
+    def flush(self):
+        super().flush()
+        self.flushed.set()
+
+
 class LoopbackFeedTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.snapshot = Snapshot(encode_fixture(3000))
-        cls.log = io.StringIO()
+        cls.log = EvidenceLog()
         cls.server = FeedServer(0, cls.snapshot, cls.log)
         cls.thread = threading.Thread(target=cls.server.serve_forever)
         cls.thread.start()
@@ -28,10 +40,13 @@ class LoopbackFeedTests(unittest.TestCase):
     def request(self, method, path, body=None, headers=None):
         connection = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
         try:
+            self.log.flushed.clear()
             connection.request(method, path, body=None if body is None else json.dumps(body),
                                headers={"Content-Type": "application/json", **(headers or {})})
             response = connection.getresponse()
-            return response.status, dict(response.getheaders()), json.loads(response.read())
+            payload = json.loads(response.read())
+            self.assertTrue(self.log.flushed.wait(5), "server did not flush request evidence")
+            return response.status, dict(response.getheaders()), payload
         finally:
             connection.close()
 
@@ -106,7 +121,7 @@ class PairedLoopbackFeedTests(unittest.TestCase):
     def test_paired_clients_receive_identical_articles_and_order(self):
         for rows in (3000, 10000):
             with self.subTest(rows=rows):
-                log = io.StringIO()
+                log = EvidenceLog()
                 with FeedServer(0, Snapshot(encode_fixture(rows)), log, paired=True) as server:
                     thread = threading.Thread(target=server.serve_forever)
                     thread.start()
@@ -117,9 +132,12 @@ class PairedLoopbackFeedTests(unittest.TestCase):
                             if origin:
                                 headers["Origin"] = origin
                             try:
+                                log.flushed.clear()
                                 connection.request(method, path, body=None if body is None else json.dumps(body), headers=headers)
                                 response = connection.getresponse()
-                                return response.status, dict(response.getheaders()), json.loads(response.read())
+                                payload = json.loads(response.read())
+                                self.assertTrue(log.flushed.wait(5), "server did not flush request evidence")
+                                return response.status, dict(response.getheaders()), payload
                             finally:
                                 connection.close()
 
