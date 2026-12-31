@@ -2,7 +2,9 @@
 
 <img src="apps/desktop/assets/siftivra-icon.svg" alt="Siftivra 应用图标" width="80" height="80">
 
-Discover what matters. Siftivra 是使用 Rust 和 Rune 构建的本地优先新闻采集与阅读工作台。目标是直接订阅来源，无须运行 LatestNews。
+Discover what matters. Siftivra 是本地优先的新闻分析工具。它的设计目标是把重复报道整理成事件，用时间线、可比较的数据和原始证据帮助你理解世界的变化。
+
+[产品设计与需求分析](docs/09-topic-and-event-tracking.md)区分世界概览和个人关注。事件分析仍在设计阶段，当前可在本地预览 RSS 与 Atom 文件。
 
 品牌素材包含[横版 Logo](apps/desktop/assets/siftivra-logo.svg)和[应用图标 PNG](apps/desktop/assets/siftivra-icon.png)。桌面侧栏使用同一图标和随主题变化的文字。
 

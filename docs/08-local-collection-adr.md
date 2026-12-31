@@ -29,6 +29,8 @@
 
 ## 阅读体验建议（未实施）
 
+阅读作为[事件时间线](09-topic-and-event-tracking.md)的核查入口。优先定位证据、查看原文和返回事件。以下完整阅读能力不作为首版前置条件。
+
 参考 Sip 固定版本的 [ArticleReader](https://github.com/joeseesun/sip/blob/defc2e1bcc33b5b8a3fdb532ba946948a37f65be/src/components/ArticleReader.tsx)、[完整度判断](https://github.com/joeseesun/sip/blob/defc2e1bcc33b5b8a3fdb532ba946948a37f65be/src/utils/articleFulltext.ts) 和[正文提取](https://github.com/joeseesun/sip/blob/defc2e1bcc33b5b8a3fdb532ba946948a37f65be/ext/sip-native/src/readability.rs)的职责划分。独立实现，不复制上游代码或站点规则。
 
 - 桌面沿用现有文章详情栏，增加专注阅读，窄屏进入单页并保留返回时的列表位置。选择文章不自动打开浏览器；保留「查看原文」。阅读位置、收藏、稍后读、已读相互独立。
