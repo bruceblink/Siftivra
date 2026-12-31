@@ -2,11 +2,11 @@
 
 > 2026-12-31：[ADR 08](08-local-collection-adr.md) 已取代远端优先路线。下文 LatestNews 接口及产品对照仅适用于历史路径回归；独立采集以 L1–L4 验收，不得用旧接口成功替代。
 
-本文定义专项验收条件。产品范围与阶段顺序统一见 [主线开发计划与产品设计](01-development-and-design-plan.md)。
+本文定义专项验收条件。产品范围与阶段顺序统一见 [唯一开发基准](09-topic-and-event-tracking.md)。
 
-## V2.0 产品继承专项增量验收
+## 既有版本回归用例（不定义产品排期）
 
-新增用例初始均为 NOT_RUN，现有 S2/U0–U6 门禁及专项 PASS 不变。每项使用固定 LatestNews `de296df70c427be159539793e03f533a9208a96a` 与 Siftivra 候选、Rune revision、lock、fixture SHA、命令、原始日志、机器/OS、PASS/FAIL/NOT_RUN 及差异 ADR。从 [继承矩阵](latestnews-product-parity.md) 追溯。先合成/mock 与差分，真实低频只读联调另授权。以下不是本次运行结果。
+新增用例初始均为 NOT_RUN，现有 S2/U0–U6 门禁及专项 PASS 不变。每项使用固定 LatestNews `de296df70c427be159539793e03f533a9208a96a` 与 Siftivra 候选、Rune revision、lock、fixture SHA、命令、原始日志、机器/OS、PASS/FAIL/NOT_RUN 及差异 ADR。从 [继承矩阵](https://github.com/bruceblink/Siftivra/blob/0fa31e61934c8942e7d90085a3c8c5e7be59c26a/docs/latestnews-product-parity.md) 追溯。先合成/mock 与差分，真实低频只读联调另授权。以下不是本次运行结果。
 
 | 用例 | 必须检查的输入与结果 | 阶段 |
 | --- | --- | --- |
@@ -31,7 +31,7 @@ LP-T01–04 不取代现有 S2 验收条件。S6 正式发布还需承诺范围 
 
 ## UI 重构专项门禁（2026-12-23）
 
-U0–U6 UI 重构采用 [开发与测试验收规范 V1.0](ui/development-and-acceptance-v1.md) 和 [机器可读验收用例矩阵](ui/acceptance-matrix-v1.json)。所有新增用例以 `NOT_RUN` 初始化；必须绑定候选 Commit SHA、Rune revision、lock、环境、输入及原始证据。视觉基线不得自动更新；Headless 结构/像素证据和实际原生窗口证据单独验收。既有 S2 软件层标准保持不变，目标平台发布须独立通过适用 U5/U6 门禁。文档批准不代表程序、原生渲染或性能验收通过。
+历史 UI 回归仍须核对[机器可读验收用例矩阵](ui/acceptance-matrix-v1.json)。所有新增用例以 `NOT_RUN` 初始化；必须绑定候选 Commit SHA、Rune revision、lock、环境、输入及原始证据。视觉基线不得自动更新；Headless 结构/像素证据和实际原生窗口证据单独验收。既有 S2 软件层标准保持不变，目标平台发布须独立通过适用 U5/U6 门禁。文档批准不代表程序、原生渲染或性能验收通过。
 
 ## 正确性和 CI
 
@@ -62,4 +62,79 @@ iOS：模拟器构建 + 真机，触摸/滑动、转向/安全区、动态字体
 
 ## 证据与发布
 
-每项 acceptance record 记录 commit+lock、机器/OS、工具、输入数据、命令、原始输出、状态 pass/fail/not-run、缺陷及复跑。S3 已取得 macOS 原生呈现取证和单端资源采样等证据，具体候选、条件和限制见[主线计划的 S3 记录](01-development-and-design-plan.md#5-阶段顺序与当前状态)。完整配对与原生目标仍待验收。正式发行须许可证/第三方 notices、签名、安装升级卸载、旧版回滚、独立数据目录与导出验证；未批准不发布。旧客户端完全独立。
+每项 acceptance record 记录 commit+lock、机器/OS、工具、输入数据、命令、原始输出、状态 pass/fail/not-run、缺陷及复跑。S3 已取得 macOS 原生呈现取证和单端资源采样等证据，具体候选、条件和限制见[S3 历史采样记录](s3-measurement-record.md)。完整配对与原生目标仍待验收。正式发行须许可证/第三方 notices、签名、安装升级卸载、旧版回滚、独立数据目录与导出验证；未批准不发布。旧客户端完全独立。
+
+## 工程复验命令
+
+每个切片记录候选 SHA、工具链、锁文件、环境、样本、命令、原始结果和 PASS/FAIL/NOT_RUN。软件检查按变更范围执行，Rust 代码的常用检查如下。
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked -- --test-threads=1
+cargo fmt --manifest-path apps/desktop/Cargo.toml --all -- --check
+cargo test --manifest-path apps/desktop/Cargo.toml --locked -- --test-threads=1
+python3 -m unittest discover -s apps/desktop/tests/visual -q
+python3 apps/desktop/tests/visual/test_ui_token_audit.py
+git diff --check
+```
+
+上述命令是复跑入口。实际执行结果以对应候选的记录为准。真实窗口、IME、辅助技术、GPU、设备、性能、签名和回滚需分别验证。无头截图和编译不能证明原生验收通过。正式发行前须完成适用的平台、许可与发布条件，详见 [许可证决策](licensing.md)。
+
+
+## 历史界面回归方法（不作为新界面设计）
+
+T0 静态：根和桌面 fmt/clippy/check/locked test，Cargo.lock 必须存在；依赖方向及 token 使用 lint（允许 design_system/adapter 的白名单）；全量 preserve 行为测试。
+T1 单元：颜色对比度、主题映射、字号、布局阈值（1199/1200/1201，819/820/821 以及新阈值）、命令可用性、图标名称、视图投影、过滤、计数、稳定键。测试不只断言常量，还断言行为。
+T2 组件：按键/焦点、hover/pressed/disabled/loading/error、菜单关闭及焦点回归、文本/IME 编辑、语义 key、控件对比；截图以真实 Rune 输出为证。
+T3 交互/业务回归：四工作区、Up/Down/Enter/Escape、选择清除、保存/已读/隐藏/恢复、筛选、来源切换、刷新、滚动恢复、显式网络授权、失败/重试、过期结果、重启持久化恢复；使用既有测试 + 新 UI 驱动测试。
+T4 Headless 几何与像素：PNG 解码、尺寸/缩放、内容非空非纯色、tree 关键控件键、可见可达、无非预期重叠/截断/溢出、滚动区有效、字体无缺字；区分合理裁剪（滚动 viewport/虚拟行）与错误裁剪；不能只看 warnings 为空。若本版 tree 不提供文字边界，追加专用布局断言或 screenshot 检查，不假定 schema。
+T5 原生：真实窗口和设备、系统字体、缩放、输入法、无障碍辅助技术；记录截图/视频/手工步骤。禁止用截图树推断 VoiceOver 可用。
+T6 性能/稳定性：release 端到端（input→present，不把 Headless CPU timing 当显示帧耗时）；同机同版本同 fixture 对比；根业务数据完整性、更新频率与资源回收。
+
+详细用例见 [机器可读验收用例矩阵](ui/acceptance-matrix-v1.json)。U0.1 已将 UI-001 至 UI-004 记录为 PASS；其余未执行用例仍按矩阵记录为 NOT_RUN 或其他实际状态。历史源码报告不等价于本轮独立执行。
+
+### 5.1 截图矩阵与执行策略
+PR 快速层：refreshed 未选中/选中、history-fixture、ReadingList/Hidden 正常或空、错误/部分/长标题；1440×900 和 960×640，两个主题；按变更选择相关场景，固定 smoke 必须运行。
+夜间/合并候选层：1920×1080、1440×900、1280×820、1280×800、1199/1200/1201×820、960×640、720×480 headless 压力；主题 light/dark、缩放 1x/2x（仅接口支持时；否则单列实机）、中/英/日混合；正常/选中/空/加载/错误/部分/离线/长标题/高密度。全组合并非每次必要：核心场景×全主尺寸×双主题强制；边界、输入法等正交专用用例；记录覆盖缺口。
+发布层：实际目标平台和设备；移动 390×844 等在对应宿主实现后执行。
+
+### 5.2 可重复执行命令（U0.1 已执行；以下保留为复验入口）
+```bash
+git rev-parse HEAD
+rustc -Vv
+cargo -V
+test -s Cargo.lock
+test -s apps/desktop/Cargo.lock
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+cargo fmt --manifest-path apps/desktop/Cargo.toml -- --check
+cargo check --manifest-path apps/desktop/Cargo.toml --locked --all-targets
+cargo clippy --manifest-path apps/desktop/Cargo.toml --locked --all-targets -- -D warnings
+cargo test --manifest-path apps/desktop/Cargo.toml --locked -- --test-threads=1
+mkdir -p evidence
+cargo run --manifest-path apps/desktop/Cargo.toml --locked -- \
+  --scene refreshed --size 960x640 --chrome \
+  --snap evidence/refreshed-960x640.png \
+  --tree evidence/refreshed-960x640.json
+cargo run --manifest-path apps/desktop/Cargo.toml --locked -- \
+  --scene history-fixture --size 960x640 --chrome \
+  --snap evidence/history-fixture-960x640.png \
+  --tree evidence/history-fixture-960x640.json
+```
+U0.1 实际执行记录和证据索引见 [U0.1 UI 离线基线证据](ui/00-baseline.md)。本轮已确认 UI-001 至 UI-004 为 PASS。U0.2 软件证据见 [Rune 能力核对](ui/01-rune-capability.md)、[虚拟列表能力实验](ui/02-virtual-list-capability.md) 和 [Rune A/B 记录](ui/04-rune-ab-capability.md)；原生字体、输入法、焦点和缩放证据见 [原生窗口、文字与缩放能力记录](ui/03-native-text-capability.md)，状态保持 `NOT_RUN/DEFERRED`。U0.3 软件 CI 配置和本地检查见 [U0.3 软件 CI 与结构门禁记录](ui/05-u03-ci-evidence.md)；远端 Actions 运行未轮询。U1.1 原型软件检查见 [U1.1 Siftivra 高保真原型记录](ui/06-u1-prototype.md)，用户已批准视觉方向。U2.1/U2.2 适配、U2.3 gallery 和 Dark/Light 软件切换证据见 [U2.1/U2.2 UI Kit 适配切片记录](ui/09-u2-adapter-evidence.md)、[U2.3 离线组件 Gallery 记录](ui/10-u2-gallery.md) 和 [U2.1 桌面主题切换证据](ui/11-u2-theme-evidence.md)；下一步需要补齐真实 Kit/组件状态和批准边界。硬件原生证据不阻塞当前软件切片。theme/scale/fixture/interaction CLI 参数待核实后实现，不杜撰当前参数；debug headless 与 release 性能单独运行，未来 release 是否启用 devtools 需明确。
+
+### 5.3 视觉差分门禁
+- 命名：<app-sha>/<rune-sha>/<platform-renderer-font-id>/<scene>/<theme>/<logical-size>@<scale>/{actual.png,tree.json,metadata.json,diff.png,log.txt}。
+- U0 重复同输入同平台至少 5 次，计算像素噪声和几何稳定性；锁定字体、时间、动画完成、颜色空间、分辨率、输入、renderer、fixture。不同平台/renderer 不共享像素 golden。
+- U2 之后只使用人工批准的 Rune golden；可根据校准制定像素变化区域和颜色容差，不设未经验证的“1% 就自动通过”。禁止自动覆盖 golden；所有变更输出 before/after/diff、变化原因。
+- 负样本验证：删除关键按钮、截掉标题、遮盖面板、错色、纯色 PNG、过大偏移时必须使相应 gate 失败；同场景允许的抗锯齿差异不应引发无因失败。
+- 审阅者检查真实完整截图（不是缩略图）及局部细节、必要时与原型叠加；视觉审阅人不能仅凭测试数字确认美观。
+
+### 5.4 性能预算（沿用现有 docs/acceptance-criteria.md，以下均为目标）
+- macOS 同机 60Hz p95 frame interval ≤16.67ms、掉帧率 ≤1%；需要 120Hz 设备才测 8.33ms，未测标 NOT_RUN。
+- 关键交互 p95 不劣于基线 10%，本地可见反馈候选绝对 p95 ≤50ms；统计噪声后再冻结，至少一个核心指标（首条可见或内存）可复现降低 ≥20% 作为现有发布对照目标。
+- 30 来源、3000/10000 合成行；1/10/60Hz 更新为合成压力，并非线上轮询；正常生产频率仍不快于 120s。固定种子、同机、交替运行，冷暖≥10 对，交互每场景≥7 对；记录 p50/p95/p99/max、失败、原始 samples、CPU/GPU、内存、首条可见、输入到呈现、恢复、功耗（设备支持时）。
+- 30 分钟持续运行，发布前 2 小时、重复关闭/重开；检查队列、任务、内存趋势、worker/进程回收；UI 线程不得执行阻塞式 HTTP 或数据库写入。
+- 性能门禁不得用单次测试或删除慢样本替代；无法取得可比环境则不写性能已达标。

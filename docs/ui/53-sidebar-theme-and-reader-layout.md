@@ -210,7 +210,7 @@ git diff --check
 
 同一批离屏截图中的工作区底色为 `#F0F1F4`。调整前侧栏和阅读摘要为 `#FFFFFF`，各自与底色的对比度为 `1.1294:1`。候选侧栏改为 `#F2F3F6`，与底色的对比度降至 `1.0179:1`。候选摘要卡为 `#F4F5F7`，对比度为 `1.0353:1`。搜索框使用填色 `#F7F8FA` 和边框色 `#7B8492`。调整前的边框与填色对比度为 `1.3454:1`，候选为 `3.5558:1`。修正后的令牌测试分别检查浅色背景、侧栏、卡片、输入表面和选中表面上的文字对比度不低于 `4.5:1`，交互边界与焦点对比度不低于 `3:1`。
 
-对照覆盖 Feed `1280×820` 浅色、History `1280×820` 和 `960×640` 浅色，以及 History `1280×820` 深色。四组的控件 role、标签和几何边界完全一致。三组浅色截图记录相同结构下的像素变化；深色 History 的像素差为 `0/1,049,600`。前后画面对照见 [浅色表面样式预览](</Users/bruceblink/.codex/visualizations/2026/12/23/01a2a36c-dd57-78b3-b02e-e7e70525dafd/light-surface-polish/review.html>)。机器可读比较结果位于 `/tmp/siftivra-light-polish.wYibzDAm/comparison.json`，SHA-256 为 `49323bd150e91b2f348987d45b89000825c7d5c7030aacadeeb6e1fb78b68a2f`。候选程序 SHA-256 为 `1c0ec51f38d43780ccbc08b9913ebe6c989a2b3751b16eefaf3e10c33f1330a2`。
+对照覆盖 Feed `1280×820` 浅色、History `1280×820` 和 `960×640` 浅色，以及 History `1280×820` 深色。四组的控件 role、标签和几何边界完全一致。三组浅色截图记录相同结构下的像素变化；深色 History 的像素差为 `0/1,049,600`。前后画面对照见 浅色表面样式预览（历史本机文件：`review.html`）。机器可读比较结果位于 `/tmp/siftivra-light-polish.wYibzDAm/comparison.json`，SHA-256 为 `49323bd150e91b2f348987d45b89000825c7d5c7030aacadeeb6e1fb78b68a2f`。候选程序 SHA-256 为 `1c0ec51f38d43780ccbc08b9913ebe6c989a2b3751b16eefaf3e10c33f1330a2`。
 
 desktop 格式、全目标检查、严格 Clippy、构建和串行测试均通过，桌面测试为 `243/243`。Python visual 为 `53/53`。UI token audit 扫描 `62` 个非注册表 Rust 文件并通过。该候选在 macOS 锁屏期间通过离屏软件检查，没有执行真实窗口验收。
 
@@ -226,7 +226,7 @@ UI 候选以 `d498507` 为基线，提交 `27632f7a64d478ffbe35a1a9e31667407837c
 
 U3 工作区、主题和尺寸为 `50/50`，manifest SHA-256 为 `1227b9679ffa9aa390e6b5782b65b717b8ef80454100194d6f8a5ada5e66c448`。U4 detail 为 `4/4`，SHA-256 为 `495ca5967b3f922a6b7e0ac753900ab15e6c01b3c5658149653228dcafcd8bc1`。U3 mixed 为 `4/4`，SHA-256 为 `0410de7d0c423bf2848935b3bda825f1d25bcad329511975852a062186d30399`。三份 manifest 的 `app_commit` 均为 `27632f7a64d478ffbe35a1a9e31667407837c298`，`native` 均为 `NOT_RUN`。采集目录在 `/tmp/siftivra-s2-remote-bound.d8c7t0Ji/polish-u3/`、`polish-u4/` 和 `polish-mixed/`。
 
-macOS `27.2.1` ARM64 原生窗口检查使用隔离的应用实例。初版候选程序 SHA-256 为 `8af1ee11857ff1c8af34fd6d8303e16e908bdf7fe4bd6a63be05642e7553ea9a`。Feed 首次加载在深色模式检查，切换浅色后检查文章选择和收藏。History mock 视图检查查询、文章行和事件详情，并确认深浅色往返时选中文章和事件仍保留。最终候选程序 SHA-256 为 `738d241a8b636ac5b580e187a7c2ec3a9a7ff25e5ad84918ca6931486ba1d2f1`，又通过 Feed 原生冒烟检查，覆盖加载、选择和主题切换。回环服务使用 ARM64 `nginx:1.31.9-alpine`，端口 `61018`。History 查询和事件读取均返回 HTTP `200`。服务清理后确认端口关闭。脱敏 HTTP 记录 SHA-256 为 `921cc5bc4f7ab0dd1172e017577944c59919982ad46e153ce0a70aff2c4e54d3`。前后对照预览见 [浅色工作区整理](</Users/bruceblink/.codex/visualizations/2026/12/23/01a2a36c-dd57-78b3-b02e-e7e70525dafd/light-workspace-refinement/review.html>)。
+macOS `27.2.1` ARM64 原生窗口检查使用隔离的应用实例。初版候选程序 SHA-256 为 `8af1ee11857ff1c8af34fd6d8303e16e908bdf7fe4bd6a63be05642e7553ea9a`。Feed 首次加载在深色模式检查，切换浅色后检查文章选择和收藏。History mock 视图检查查询、文章行和事件详情，并确认深浅色往返时选中文章和事件仍保留。最终候选程序 SHA-256 为 `738d241a8b636ac5b580e187a7c2ec3a9a7ff25e5ad84918ca6931486ba1d2f1`，又通过 Feed 原生冒烟检查，覆盖加载、选择和主题切换。回环服务使用 ARM64 `nginx:1.31.9-alpine`，端口 `61018`。History 查询和事件读取均返回 HTTP `200`。服务清理后确认端口关闭。脱敏 HTTP 记录 SHA-256 为 `921cc5bc4f7ab0dd1172e017577944c59919982ad46e153ce0a70aff2c4e54d3`。前后对照预览见 浅色工作区整理（历史本机文件：`review.html`）。
 
 完整 VoiceOver、IME、手动窗口拖动、其他系统和发布检查尚未执行。三份离屏 manifest 中的 `native=NOT_RUN` 保持不变。本次记录不改变 S2、U5 或 U6 整体状态。
 
@@ -236,7 +236,7 @@ macOS `27.2.1` ARM64 原生窗口检查使用隔离的应用实例。初版候�
 
 浅色画布、侧栏和摘要共用 `#F6F7F9`，相邻表面对比度为 `1:1`。选中填色与画布的对比度由 `1.0905:1` 降至 `1.0804:1`。选中导航通过图标颜色和字重提示状态，文章行保留左侧标记。栏头、分栏和摘要使用 `1.2949:1` 的装饰线。输入轮廓与画布的对比度为 `3.2933:1`，选中标记与选中背景为 `4.789:1`。焦点对比度为 `5.174:1`。链接与画布为 `5.6571:1`，次要文字与选中背景为 `5.2016:1`。测试继续检查文字至少 `4.5:1`、必要交互轮廓和焦点至少 `3:1`，并计算悬停和按下颜色的透明叠合。
 
-六组离屏对照覆盖 Feed 和 History 宽窗浅色、宽窗深色，以及 History 紧凑浅色和焦点浅色。控件角色、点击区域和文字位置一致，选中字重变化使文字宽度发生变化。两组深色画面像素差均为零。机器可读比较结果位于 `/tmp/siftivra-s2-history-display.dEAClCsJ/paper-comparison.json`，SHA-256 为 `cfd74752746a67fde4bbdd28d94338f71a49306f79480089ca74c190ddf4216c`。画面对照见 [History 调整前](</Users/bruceblink/.codex/visualizations/2026/12/23/01a2a36c-dd57-78b3-b02e-e7e70525dafd/light-workspace-hierarchy/history-wide-light-before.png>)和 [History 调整后](</Users/bruceblink/.codex/visualizations/2026/12/23/01a2a36c-dd57-78b3-b02e-e7e70525dafd/light-workspace-hierarchy/history-wide-light-after.png>)。
+六组离屏对照覆盖 Feed 和 History 宽窗浅色、宽窗深色，以及 History 紧凑浅色和焦点浅色。控件角色、点击区域和文字位置一致，选中字重变化使文字宽度发生变化。两组深色画面像素差均为零。机器可读比较结果位于 `/tmp/siftivra-s2-history-display.dEAClCsJ/paper-comparison.json`，SHA-256 为 `cfd74752746a67fde4bbdd28d94338f71a49306f79480089ca74c190ddf4216c`。画面对照见 History 调整前（历史本机文件：`history-wide-light-before.png`）和 History 调整后（历史本机文件：`history-wide-light-after.png`）。
 
 隔离候选通过 `cargo fmt --manifest-path apps/desktop/Cargo.toml -- --check`、`cargo check --manifest-path apps/desktop/Cargo.toml --locked --all-targets`、`cargo clippy --manifest-path apps/desktop/Cargo.toml --locked --all-targets -- -D warnings`、`cargo build --manifest-path apps/desktop/Cargo.toml --locked` 和 `cargo test --manifest-path apps/desktop/Cargo.toml --locked -- --test-threads=1`。桌面测试为 `257/257`，Python visual 为 `53/53`。UI token audit 扫描 `65` 个 Rust 文件并通过，批准的原型对比度检查为 `14/14`。
 

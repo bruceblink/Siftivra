@@ -44,7 +44,7 @@
 
 ## 实施顺序及验收门禁
 
-以下是 S2 软件恢复缺口的候选子切片，不新增并行产品阶段。每片独立验证并审查。保持 [验收标准](acceptance-criteria.md) 和 [主线开发计划与产品设计](01-development-and-design-plan.md) 中的软件优先、默认 SessionOnly、原生与发布边界。
+以下是 S2 软件恢复缺口的候选子切片，不新增并行产品阶段。每片独立验证并审查。保持 [验收标准](acceptance-criteria.md) 和 [唯一开发基准](09-topic-and-event-tracking.md) 中的软件优先、默认 SessionOnly、原生与发布边界。
 
 ### S2-P0 初审结论（2026-12-24）
 

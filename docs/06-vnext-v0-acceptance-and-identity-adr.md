@@ -2,7 +2,7 @@
 
 日期：2026-12-25。状态：V0 设计与独立契约验收通过；允许启动 V1 合成数据垂直切片。不代表正式运行时、存储迁移、生产服务、UI 或跨平台验收通过。
 
-设计基线见 [Siftivra 产品定位、参考架构和开发路线](05-vnext-product-and-architecture.md)。本 ADR 适用于本轮实现。现有 [阅读状态 Outbox ADR](04-reading-state-durable-outbox-adr.md) 继续约束旧实现，不自动替代或修改其数据。
+当前范围见[唯一开发基准](09-topic-and-event-tracking.md)。本次历史验收的原设计见[旧版 VNext 路线](https://github.com/bruceblink/Siftivra/blob/0fa31e61934c8942e7d90085a3c8c5e7be59c26a/docs/05-vnext-product-and-architecture.md)。下列身份规则继续适用，历史实施顺序不再生效。现有 [阅读状态 Outbox ADR](04-reading-state-durable-outbox-adr.md) 继续约束旧实现，不自动替代或修改其数据。
 
 ## 裁决
 
@@ -32,7 +32,7 @@
 
 ## V1 第一项独立切片
 
-以 [产品继承矩阵](latestnews-product-parity.md)、[LatestNews 接口约定](latestnews-contract.md) 与 [LP-T01/02](acceptance-criteria.md) 为输入。在不连接真实服务、不启用新用户库、不替换旧 UI 的前提下，先验收合成 Feed fixture → typed DTO/adapter → application/domain。至少验证：
+以 [产品继承矩阵](https://github.com/bruceblink/Siftivra/blob/0fa31e61934c8942e7d90085a3c8c5e7be59c26a/docs/latestnews-product-parity.md)、[LatestNews 接口约定](latestnews-contract.md) 与 [LP-T01/02](acceptance-criteria.md) 为输入。在不连接真实服务、不启用新用户库、不替换旧 UI 的前提下，先验收合成 Feed fixture → typed DTO/adapter → application/domain。至少验证：
 
 - 两个来源、同 URL 异 ID 合并且保留全部来源观测；同 ID 异 URL 保持不同文章；相同时间稳定排序。
 - 显式来源、时间和请求 echo；有效空结果清空旧列表，503/partial/无效响应不伪装为空，旧可用快照按实际范围标记。

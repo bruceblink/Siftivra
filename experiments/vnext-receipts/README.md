@@ -1,6 +1,6 @@
 # V0 independent SQLite transaction and operation receipt experiment
 
-Base: Siftivra main `9d559907207f6f87898106969bb814e8d6ada54f` (VNext identity PR #14). Design: [VNext product and architecture](../../docs/05-vnext-product-and-architecture.md).
+Base: Siftivra main `9d559907207f6f87898106969bb814e8d6ada54f` (VNext identity PR #14). Design: [VNext product and architecture](https://github.com/bruceblink/Siftivra/blob/0fa31e61934c8942e7d90085a3c8c5e7be59c26a/docs/05-vnext-product-and-architecture.md).
 
 ## Question
 
