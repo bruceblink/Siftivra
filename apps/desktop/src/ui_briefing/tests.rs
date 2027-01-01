@@ -6,6 +6,9 @@ use rune::{Env, Key, KeyEvent, Mods, Runtime};
 #[path = "checkpoint_tests.rs"]
 mod checkpoint_tests;
 
+#[path = "gutter_tests.rs"]
+mod gutter_tests;
+
 fn runtime(width: f32, appearance: Appearance) -> Runtime<State> {
     let mut state = State {
         appearance,

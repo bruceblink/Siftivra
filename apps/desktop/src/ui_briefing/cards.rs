@@ -137,6 +137,7 @@ fn group(
     state: &State,
     theme: ThemeTokens,
     compact: bool,
+    card_right_inset: f32,
 ) -> Option<El> {
     if items.is_empty() {
         return None;
@@ -145,7 +146,8 @@ fn group(
         col()
             .key(format!("briefing-group-{key}"))
             .w_full()
-            .pl(theme.spacing.sm * 2.0)
+            .pl(theme.spacing.lg)
+            .pr(card_right_inset)
             .gap(8.0)
             .child(
                 text(label)
@@ -161,7 +163,7 @@ fn group(
     )
 }
 
-fn reports(state: &State, theme: ThemeTokens, compact: bool) -> Option<El> {
+fn reports(state: &State, theme: ThemeTokens, compact: bool, card_right_inset: f32) -> Option<El> {
     let page = state.briefing.report_page();
     if page.total == 0 {
         return None;
@@ -178,8 +180,9 @@ fn reports(state: &State, theme: ThemeTokens, compact: bool) -> Option<El> {
             state,
             theme,
             compact,
+            card_right_inset,
         )?)
-        .child(col().pl(theme.spacing.sm * 2.0).child(muted(
+        .child(col().pl(theme.spacing.lg).child(muted(
             format!("{}–{} of {} headlines", page.offset + 1, end, page.total),
             theme,
         )));
@@ -209,7 +212,7 @@ fn paging(page: usize, pages: usize, report: bool, theme: ThemeTokens) -> Option
         col()
             .key(format!("briefing-{kind}-paging"))
             .w_full()
-            .pl(theme.spacing.sm * 2.0)
+            .pl(theme.spacing.lg)
             .gap(4.0)
             .child(muted(format!("Page {} of {pages}", page + 1), theme))
             .child(
@@ -243,7 +246,7 @@ fn paging(page: usize, pages: usize, report: bool, theme: ThemeTokens) -> Option
     )
 }
 
-pub(super) fn list(state: &State, theme: ThemeTokens, compact: bool) -> El {
+pub(super) fn list(state: &State, theme: ThemeTokens, compact: bool, card_right_inset: f32) -> El {
     let mut list = col()
         .key("briefing-card-list")
         .w_full()
@@ -283,6 +286,7 @@ pub(super) fn list(state: &State, theme: ThemeTokens, compact: bool) -> El {
                     state,
                     theme,
                     compact,
+                    card_right_inset,
                 ))
                 .children(group(
                     "change",
@@ -291,6 +295,7 @@ pub(super) fn list(state: &State, theme: ThemeTokens, compact: bool) -> El {
                     state,
                     theme,
                     compact,
+                    card_right_inset,
                 ))
                 .children(group(
                     "trend",
@@ -299,9 +304,10 @@ pub(super) fn list(state: &State, theme: ThemeTokens, compact: bool) -> El {
                     state,
                     theme,
                     compact,
+                    card_right_inset,
                 ))
                 .children(paging(page.page, page.pages, false, theme))
-                .children(reports(state, theme, compact));
+                .children(reports(state, theme, compact, card_right_inset));
             if empty {
                 list = list.child(muted("No verified changes are available in this snapshot. Check coverage above for the reason.", theme).key("briefing-overview-empty"));
             }
@@ -356,6 +362,7 @@ pub(super) fn list(state: &State, theme: ThemeTokens, compact: bool) -> El {
                         state,
                         theme,
                         compact,
+                        card_right_inset,
                     ))
                     .children(paging(page.page, page.pages, false, theme));
             }
