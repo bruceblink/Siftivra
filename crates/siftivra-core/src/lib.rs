@@ -6,6 +6,7 @@ pub mod archive;
 pub mod cache;
 pub mod evidence;
 pub mod feed;
+pub mod local_filter;
 pub mod reading;
 pub mod refresh;
 pub mod virtual_feed;
