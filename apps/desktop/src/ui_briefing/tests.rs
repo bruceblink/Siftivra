@@ -181,7 +181,7 @@ fn briefing_fits_both_themes_and_window_sizes() {
             ] {
                 assert!(has(&runtime, key), "{width} {appearance:?} {key}");
             }
-            if width < 800.0 {
+            if runtime.state.briefing.compact_layout {
                 click(&mut runtime, "briefing-card-correction-1-11-2");
             }
             assert!(has(&runtime, "briefing-current-update"));
@@ -249,11 +249,14 @@ fn follow_pause_revisit_and_acknowledge_are_independent() {
 #[test]
 fn evidence_and_reader_back_are_keyboard_reversible() {
     let mut runtime = runtime(960.0, Appearance::Light);
+    click(&mut runtime, "briefing-card-correction-1-11-2");
     click(&mut runtime, "current-evidence-0");
     assert!(has(&runtime, "briefing-evidence-title"));
     assert!(!has(&runtime, "briefing-open-source"));
     key(&mut runtime, Key::Escape);
     assert!(has(&runtime, "briefing-event-title"));
+    key(&mut runtime, Key::Escape);
+    assert!(has(&runtime, "briefing-list-scroll"));
     key(&mut runtime, Key::Escape);
     assert!(!runtime.state.briefing_open);
 }
@@ -299,7 +302,9 @@ fn coverage_filters_and_trend_evidence_are_reachable() {
 #[test]
 fn progress_dialog_cancellation_keeps_session_choices() {
     let mut runtime = runtime(960.0, Appearance::Dark);
+    click(&mut runtime, "briefing-card-correction-1-11-2");
     click(&mut runtime, "briefing-follow");
+    key(&mut runtime, Key::Escape);
     click(&mut runtime, "briefing-local-files");
     for key in ["briefing-save-progress", "briefing-open-progress"] {
         click(&mut runtime, key);

@@ -159,12 +159,13 @@ fn headline_view(title: &str, update: &UpdateView, state: &State, theme: ThemeTo
         .key("briefing-headline-page")
         .w_full()
         .gap(12.0)
-        .child(
+        .child(super::widgets::detail_focus(
             col()
                 .key("briefing-event-title")
                 .focusable(true)
                 .child(heading(title, typography::PAGE_TITLE, theme)),
-        )
+            "briefing-event-title",
+        ))
         .child(
             col()
                 .key("headline-summary")
@@ -235,12 +236,15 @@ pub(super) fn view(state: &State, theme: ThemeTokens, width: f32) -> El {
     if matches!(update.kind, UpdateKind::Headline { .. }) {
         return headline_view(&detail.card.title, update, state, theme);
     }
-    let title = col()
-        .key("briefing-event-title")
-        .grow(1.0)
-        .min_w(0.0)
-        .focusable(true)
-        .child(heading(&detail.card.title, typography::PAGE_TITLE, theme));
+    let title = super::widgets::detail_focus(
+        col()
+            .key("briefing-event-title")
+            .grow(1.0)
+            .min_w(0.0)
+            .focusable(true)
+            .child(heading(&detail.card.title, typography::PAGE_TITLE, theme)),
+        "briefing-event-title",
+    );
     let actions = follow_actions(state, detail.card.id, theme);
     let title_row = if width >= 780.0 {
         col().key("briefing-title-row").w_full().gap(8.0).child(

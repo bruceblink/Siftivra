@@ -45,7 +45,8 @@ pub(super) fn item(item: &EvidenceItem, key: String, headline: bool, theme: Them
             ),
         )
     };
-    row()
+    let focus_key = key.clone();
+    let item = row()
         .key(key.clone())
         .w_full()
         .min_w(0.0)
@@ -82,7 +83,8 @@ pub(super) fn item(item: &EvidenceItem, key: String, headline: bool, theme: Them
             state.briefing_show_evidence_from(citation.clone(), key.clone());
             tx.scroll_to_instant("briefing-detail-scroll", 0.0, 0.0);
             tx.focus("briefing-evidence-title", true);
-        })
+        });
+    super::widgets::detail_focus(item, focus_key)
 }
 
 fn example_url(url: &str) -> bool {
@@ -169,12 +171,13 @@ pub(super) fn view(source: &SourceText, state: &State, theme: ThemeTokens, show_
             )
         }))
         .child(eyebrow("Evidence record", theme))
-        .child(
+        .child(super::widgets::detail_focus(
             col()
                 .key("briefing-evidence-title")
                 .focusable(true)
                 .child(heading(&source.source, typography::PAGE_TITLE, theme)),
-        );
+            "briefing-evidence-title",
+        ));
     let mut content = col()
         .w_full()
         .pl(theme.spacing.sm)

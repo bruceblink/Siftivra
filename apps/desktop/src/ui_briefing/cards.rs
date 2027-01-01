@@ -56,7 +56,7 @@ pub(super) fn selected_key(state: &State) -> Option<String> {
     find(true).or_else(|| find(false))
 }
 
-fn card(item: EventCard, group_key: &str, state: &State, theme: ThemeTokens, compact: bool) -> El {
+fn card(item: EventCard, group_key: &str, state: &State, theme: ThemeTokens) -> El {
     let update = item.update.key;
     let selected = state.briefing.selected_update == Some(update);
     let status = match item.follow_state {
@@ -123,9 +123,8 @@ fn card(item: EventCard, group_key: &str, state: &State, theme: ThemeTokens, com
         )
         .on_press(move |state: &mut State, tx: &mut Tx| {
             state.briefing_select_update(update);
-            if compact {
-                state.briefing_enter_detail(card_key.clone());
-            }
+            // Preserve the explicitly opened event when the split view narrows.
+            state.briefing_enter_detail(card_key.clone());
             tx.focus("briefing-event-title", true);
         })
 }
@@ -136,7 +135,6 @@ fn group(
     items: Vec<EventCard>,
     state: &State,
     theme: ThemeTokens,
-    compact: bool,
     card_right_inset: f32,
 ) -> Option<El> {
     if items.is_empty() {
@@ -155,15 +153,11 @@ fn group(
                     .font(typography::ACTION)
                     .color(theme.text),
             )
-            .children(
-                items
-                    .into_iter()
-                    .map(|item| card(item, key, state, theme, compact)),
-            ),
+            .children(items.into_iter().map(|item| card(item, key, state, theme))),
     )
 }
 
-fn reports(state: &State, theme: ThemeTokens, compact: bool, card_right_inset: f32) -> Option<El> {
+fn reports(state: &State, theme: ThemeTokens, card_right_inset: f32) -> Option<El> {
     let page = state.briefing.report_page();
     if page.total == 0 {
         return None;
@@ -179,7 +173,6 @@ fn reports(state: &State, theme: ThemeTokens, compact: bool, card_right_inset: f
             page.cards,
             state,
             theme,
-            compact,
             card_right_inset,
         )?)
         .child(col().pl(theme.spacing.lg).child(muted(
@@ -246,7 +239,7 @@ fn paging(page: usize, pages: usize, report: bool, theme: ThemeTokens) -> Option
     )
 }
 
-pub(super) fn list(state: &State, theme: ThemeTokens, compact: bool, card_right_inset: f32) -> El {
+pub(super) fn list(state: &State, theme: ThemeTokens, card_right_inset: f32) -> El {
     let mut list = col()
         .key("briefing-card-list")
         .w_full()
@@ -285,7 +278,6 @@ pub(super) fn list(state: &State, theme: ThemeTokens, compact: bool, card_right_
                     overview.corrections,
                     state,
                     theme,
-                    compact,
                     card_right_inset,
                 ))
                 .children(group(
@@ -294,7 +286,6 @@ pub(super) fn list(state: &State, theme: ThemeTokens, compact: bool, card_right_
                     overview.changes,
                     state,
                     theme,
-                    compact,
                     card_right_inset,
                 ))
                 .children(group(
@@ -303,11 +294,10 @@ pub(super) fn list(state: &State, theme: ThemeTokens, compact: bool, card_right_
                     overview.trends,
                     state,
                     theme,
-                    compact,
                     card_right_inset,
                 ))
                 .children(paging(page.page, page.pages, false, theme))
-                .children(reports(state, theme, compact, card_right_inset));
+                .children(reports(state, theme, card_right_inset));
             if empty {
                 list = list.child(muted("No verified changes are available in this snapshot. Check coverage above for the reason.", theme).key("briefing-overview-empty"));
             }
@@ -361,7 +351,6 @@ pub(super) fn list(state: &State, theme: ThemeTokens, compact: bool, card_right_
                         items,
                         state,
                         theme,
-                        compact,
                         card_right_inset,
                     ))
                     .children(paging(page.page, page.pages, false, theme));

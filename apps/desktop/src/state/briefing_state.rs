@@ -23,6 +23,7 @@ impl State {
         self.briefing_open = false;
         self.briefing.compact_detail = false;
         self.briefing.return_focus = None;
+        self.briefing.resize_detail_focus = None;
         self.briefing.filters_open = false;
         self.briefing.controls_open = false;
         self.briefing.close_evidence();
@@ -139,6 +140,7 @@ impl State {
 
     pub(crate) fn briefing_back_to_list(&mut self) {
         self.briefing.compact_detail = false;
+        self.briefing.resize_detail_focus = None;
         self.briefing.close_evidence();
     }
 
