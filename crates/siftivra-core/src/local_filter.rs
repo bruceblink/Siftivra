@@ -102,6 +102,45 @@ pub struct PassageIndex {
     pub truncated_results: Vec<usize>,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub struct CitationCandidates {
+    /// Indices into the originating snapshot, not confirmed citations.
+    pub passages: Vec<usize>,
+    /// At least one candidate was omitted by the result limit.
+    pub truncated: bool,
+}
+
+impl PassageIndex {
+    /// Expand one selected passage on demand. A roundup can contain both a new
+    /// statistic and a revision. Preserve every outgoing rank, then use spare
+    /// slots for lines pointing back to this passage in stable snapshot order.
+    /// This is one hop only, never a transitive link or an event merge.
+    pub fn citation_candidates(&self, from: usize) -> Option<CitationCandidates> {
+        self.passages.get(from)?;
+        let direct = self.related.iter().filter(|r| r.from == from).map(|r| r.to);
+        let inverse = self.related.iter().filter(|r| r.to == from).map(|r| r.from);
+        let mut result = CitationCandidates {
+            passages: Vec::new(),
+            truncated: self.truncated_results.contains(&from),
+        };
+        let mut seen = BTreeSet::new();
+        for id in direct.chain(inverse) {
+            let passage = self.passages.get(id)?;
+            let report = self.groups.get(passage.group)?.reports.first()?;
+            let text = report.body.get(passage.bytes.clone())?;
+            if !seen.insert((passage.group, text)) {
+                continue;
+            }
+            if result.passages.len() == MAX_RELATED {
+                result.truncated = true;
+                break;
+            }
+            result.passages.push(id);
+        }
+        Some(result)
+    }
+}
+
 /// Search nonempty body lines independently in a single authorized snapshot.
 /// A roundup's headline and adjacent lines cannot create spurious shared terms.
 pub fn filter_passages(reports: Vec<Report>) -> Result<PassageIndex, Error> {
