@@ -225,7 +225,9 @@ impl State {
                 if self.reader_has_unconfirmed_write() {
                     return None;
                 }
-                if self.briefing.has_pending_save() && self.undurable_reading_updates_count() == 0 {
+                // A failed reading store cannot authorize a discard while a
+                // separate briefing write still lacks its terminal result.
+                if self.briefing.has_pending_save() {
                     return None;
                 }
                 match self.persistence_state {
@@ -259,6 +261,9 @@ impl State {
         let PendingQuitState::DecisionRequired { reason } = self.pending_quit else {
             return false;
         };
+        if self.briefing.has_pending_save() {
+            return false;
+        }
         let reading_can_discard = self.persistence_state == PersistenceState::Unavailable
             && self.persistence_workers_quiesced();
         let briefing_only = self.briefing.has_failed_save()
@@ -340,3 +345,7 @@ impl State {
             .count()
     }
 }
+
+#[cfg(test)]
+#[path = "quit_briefing_tests.rs"]
+mod briefing_tests;
