@@ -54,6 +54,9 @@ use ui_history_event_panel::history_event_panel;
 use ui_persistence_controls::retry_persistence_button;
 use ui_sidebar::sidebar;
 pub(crate) use window_view::view;
+pub(crate) fn pending_quit_notice(state: &State, theme: ThemeTokens) -> Option<El> {
+    ui_sidebar::pending_quit_notice(state, theme)
+}
 const INITIAL_FEED_EMPTY_STATE: &str =
     "No articles yet. Refresh to load sample articles or connect to a service.";
 fn visible_items_for_view(state: &State) -> Arc<Vec<FeedItem>> {

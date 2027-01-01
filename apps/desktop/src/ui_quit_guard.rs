@@ -21,6 +21,10 @@ fn message(state: &State) -> Option<String> {
         PendingQuitState::AdmissionTimedOut { .. } => Some(
             "Reading writes were not confirmed before the quit deadline. They may already be saved or may be lost. Cancel quit or close with unconfirmed writes.".into()
         ),
+        PendingQuitState::Saving { quit_reissue_sent: false, .. }
+            if state.briefing.has_pending_save() => Some(
+                "Saving local briefing progress before quitting.".into(),
+            ),
         PendingQuitState::Saving {
             quit_reissue_sent: false,
             ..
@@ -36,10 +40,19 @@ fn message(state: &State) -> Option<String> {
         PendingQuitState::DecisionRequired { .. }
             if !state.reading_unknown_operation_ids.is_empty() || state.reader_has_uncertain_write() =>
         {
-            Some(format!(
-                "A reading write has an unknown result and may already be saved. Retry the original operation, cancel quit, or quit without confirmation. {count} reading {noun} remain."
-            ))
+            if state.briefing.has_failed_save() {
+                Some("A reading write has an unknown result. Local briefing progress could not be saved. Retry either operation or cancel quit.".into())
+            } else if state.briefing.has_pending_save() {
+                Some("A reading write has an unknown result. Local briefing progress is still saving. Retry the reading operation or cancel quit.".into())
+            } else {
+                Some(format!(
+                    "A reading write has an unknown result and may already be saved. Retry the original operation, cancel quit, or quit without confirmation. {count} reading {noun} remain."
+                ))
+            }
         }
+        PendingQuitState::DecisionRequired { .. } if state.briefing.has_failed_save() => Some(
+            "Local briefing progress could not be saved. Retry, cancel quit, or quit with unsaved changes.".into(),
+        ),
         PendingQuitState::DecisionRequired { .. } => Some(format!(
             "Storage is unavailable. {count} reading {noun} {not_saved}."
         )),
@@ -86,91 +99,120 @@ pub(super) fn pending_quit_notice(state: &State, theme: ThemeTokens) -> Option<E
             },
         ))),
         PendingQuitState::DecisionRequired { .. } => {
-            let mut actions = col().w_full().gap(3.0);
-            if !state.reading_unknown_operation_ids.is_empty() || state.reader_has_uncertain_write()
-            {
-                actions = actions
-                    .child(remote_action_button(
-                        "quit-retry-unknown-reading",
-                        "Retry reading write",
-                        "Retry the original reading operation ID",
-                        &icons::REFRESH_CW,
-                        true,
-                        theme,
-                        |state| {
-                            if state.reader_has_uncertain_write() {
-                                state.retry_uncertain_url_write_before_quit();
-                            } else {
-                                state.retry_unknown_reading_writes();
-                            }
-                        },
-                    ))
-                    .child(remote_action_button(
-                        "quit-cancel",
-                        "Cancel quit",
-                        "Cancel quit and keep pending reading changes",
-                        &icons::REFRESH_CW,
-                        false,
-                        theme,
-                        |state| {
-                            state.cancel_pending_quit();
-                        },
-                    ))
-                    .child(remote_action_button(
-                        "quit-unresolved-reading",
-                        "Quit with unresolved reading write",
-                        "The operation may already be saved or may be lost",
-                        &icons::REFRESH_CW,
-                        false,
-                        theme,
-                        |state| {
-                            state.quit_with_unresolved_reading_state();
-                        },
-                    ));
-                return Some(notice.child(actions));
-            }
-            if state.persistence_path.is_some() {
-                actions = actions.child(remote_action_button(
-                    "quit-retry-storage",
-                    "Retry local storage",
-                    "Retry local storage before quitting",
-                    &icons::REFRESH_CW,
-                    true,
-                    theme,
-                    |state| {
-                        state.retry_persistence();
-                    },
-                ));
-            }
-            actions = actions
-                .child(remote_action_button(
-                    "quit-cancel",
-                    "Cancel quit",
-                    "Cancel quit and keep pending reading changes",
-                    &icons::REFRESH_CW,
-                    false,
-                    theme,
-                    |state| {
-                        state.cancel_pending_quit();
-                    },
-                ))
-                .child(remote_action_button(
-                    "quit-discard",
-                    "Discard unsaved changes and quit",
-                    "Discard unsaved reading changes and quit",
-                    &icons::REFRESH_CW,
-                    false,
-                    theme,
-                    |state| {
-                        state.discard_unsaved_reading_changes_and_quit();
-                    },
-                ));
-            Some(notice.child(actions))
+            Some(notice.child(decision_actions(state, theme)))
         }
         PendingQuitState::QuitAfterUnknown { .. } => Some(notice),
         PendingQuitState::ReissueAfterDiscard { .. } => Some(notice),
         PendingQuitState::QuitAuthorized { .. } => Some(notice),
     }
+}
+
+fn decision_actions(state: &State, theme: ThemeTokens) -> El {
+    let mut actions = col().w_full().gap(3.0);
+    if !state.reading_unknown_operation_ids.is_empty() || state.reader_has_uncertain_write() {
+        return uncertain_reading_actions(state, theme);
+    }
+    if state.briefing.has_failed_save() {
+        actions = actions.child(retry_briefing_button(theme));
+    }
+    if state.persistence_path.is_some() {
+        actions = actions.child(remote_action_button(
+            "quit-retry-storage",
+            "Retry local storage",
+            "Retry local storage before quitting",
+            &icons::REFRESH_CW,
+            true,
+            theme,
+            |state| {
+                state.retry_persistence();
+            },
+        ));
+    }
+    actions
+        .child(remote_action_button(
+            "quit-cancel",
+            "Cancel quit",
+            "Cancel quit and keep pending reading changes",
+            &icons::REFRESH_CW,
+            false,
+            theme,
+            |state| {
+                state.cancel_pending_quit();
+            },
+        ))
+        .child(remote_action_button(
+            "quit-discard",
+            "Discard unsaved changes and quit",
+            if state.briefing.has_failed_save() {
+                "Discard unsaved local changes and quit"
+            } else {
+                "Discard unsaved reading changes and quit"
+            },
+            &icons::REFRESH_CW,
+            false,
+            theme,
+            |state| {
+                state.discard_unsaved_reading_changes_and_quit();
+            },
+        ))
+}
+
+fn retry_briefing_button(theme: ThemeTokens) -> El {
+    remote_action_button(
+        "quit-retry-briefing",
+        "Retry briefing progress",
+        "Retry saving local briefing progress before quitting",
+        &icons::REFRESH_CW,
+        true,
+        theme,
+        |state| state.retry_briefing_save(),
+    )
+}
+
+fn uncertain_reading_actions(state: &State, theme: ThemeTokens) -> El {
+    let mut actions = col().w_full().gap(3.0).child(remote_action_button(
+        "quit-retry-unknown-reading",
+        "Retry reading write",
+        "Retry the original reading operation ID",
+        &icons::REFRESH_CW,
+        true,
+        theme,
+        |state| {
+            if state.reader_has_uncertain_write() {
+                state.retry_uncertain_url_write_before_quit();
+            } else {
+                state.retry_unknown_reading_writes();
+            }
+        },
+    ));
+    if state.briefing.has_failed_save() {
+        actions = actions.child(retry_briefing_button(theme));
+    }
+    actions = actions.child(remote_action_button(
+        "quit-cancel",
+        "Cancel quit",
+        "Cancel quit and keep pending local changes",
+        &icons::REFRESH_CW,
+        false,
+        theme,
+        |state| {
+            state.cancel_pending_quit();
+        },
+    ));
+    if !state.briefing.has_pending_save() && !state.briefing.has_failed_save() {
+        actions = actions.child(remote_action_button(
+            "quit-unresolved-reading",
+            "Quit with unresolved reading write",
+            "The operation may already be saved or may be lost",
+            &icons::REFRESH_CW,
+            false,
+            theme,
+            |state| {
+                state.quit_with_unresolved_reading_state();
+            },
+        ));
+    }
+    actions
 }
 
 fn admission_timeout_actions(theme: ThemeTokens) -> El {
@@ -252,5 +294,83 @@ mod tests {
                     && element.label.as_deref() == Some(label)
             }));
         }
+    }
+
+    #[test]
+    fn uncertain_reading_and_briefing_save_show_only_available_decisions() {
+        use std::sync::{Arc, mpsc};
+        use std::time::{Duration, Instant};
+
+        let mut state = State::default();
+        state
+            .reading_unknown_operation_ids
+            .insert("synthetic-write".into());
+        state.pending_quit = PendingQuitState::DecisionRequired {
+            reason: rune::QuitReason::User,
+        };
+        let (tx, rx) = mpsc::channel();
+        state.briefing.setup_worker(Arc::new(move || {
+            let _ = tx.send(());
+        }));
+        let path = std::env::temp_dir()
+            .join(format!("siftivra-quit-missing-{}", std::process::id()))
+            .join("progress.json");
+        assert!(!path.parent().unwrap().exists());
+        state.briefing.request_profile(path, true);
+        assert!(state.briefing.has_pending_save());
+        let mut runtime = Runtime::new(state, view, (320.0, 640.0), Env::new(true, 1.0));
+        runtime.frame(0.0);
+        let has = |runtime: &Runtime<State>, key: &str| {
+            runtime
+                .elements()
+                .iter()
+                .any(|e| e.key.as_deref() == Some(key) && !e.exiting)
+        };
+        let notice = |runtime: &Runtime<State>| {
+            runtime
+                .elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some("pending-quit"))
+                .unwrap()
+                .label
+                .unwrap()
+        };
+        assert!(notice(&runtime).contains("still saving"));
+        assert!(has(&runtime, "quit-retry-unknown-reading") && has(&runtime, "quit-cancel"));
+        assert!(!has(&runtime, "quit-unresolved-reading"));
+        assert!(!has(&runtime, "quit-retry-briefing"));
+
+        rx.recv_timeout(Duration::from_secs(3)).unwrap();
+        runtime.update(|state, _| {
+            state.briefing.poll_worker();
+        });
+        assert!(runtime.state.briefing.has_failed_save());
+        runtime.frame(0.0);
+        assert!(
+            notice(&runtime).contains("could not be saved"),
+            "{}",
+            notice(&runtime)
+        );
+        assert!(
+            has(&runtime, "quit-retry-unknown-reading") && has(&runtime, "quit-retry-briefing")
+        );
+        assert!(has(&runtime, "quit-cancel"));
+        assert!(!has(&runtime, "quit-unresolved-reading"));
+        runtime.click("quit-cancel");
+        assert_eq!(
+            runtime.state.pending_quit,
+            PendingQuitState::CancelDeferredQuit
+        );
+        let watch = runtime
+            .state
+            .briefing
+            .worker
+            .take()
+            .unwrap()
+            .shutdown_watch();
+        assert!(crate::persistence_lifecycle::wait_for_joins(
+            &[watch],
+            Instant::now() + Duration::from_secs(3)
+        ));
     }
 }

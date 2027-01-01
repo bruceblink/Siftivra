@@ -2,6 +2,10 @@ use super::*;
 
 pub(crate) fn setup(state: &mut State, waker: Waker) {
     state.set_waker(waker.clone());
+    let briefing_waker = waker.clone();
+    state
+        .briefing
+        .setup_worker(Arc::new(move || briefing_waker()));
     let reader_waker = waker.clone();
     state
         .reader_identity
@@ -28,6 +32,7 @@ pub(crate) fn setup(state: &mut State, waker: Waker) {
 pub(crate) fn poll(state: &mut State, _: f64, tx: &mut Tx) -> bool {
     const CRAWLER_WAKE: rune::WakeKey = rune::WakeKey::new(0x5349_4654_4352_4157);
     let remote_changed = state.poll_remote();
+    let briefing_changed = state.briefing.poll_worker();
     let crawler_changed = state.poll_crawler_worker();
     // An idle native window may coalesce an app wake before the result is polled.
     // Keep one timer armed only while this request is loading.
@@ -47,7 +52,8 @@ pub(crate) fn poll(state: &mut State, _: f64, tx: &mut Tx) -> bool {
             PendingQuitAction::Reissue(reason) => tx.request_quit_with_reason(reason),
         }
     }
-    reader_changed
+    briefing_changed
+        || reader_changed
         || remote_changed
         || crawler_changed
         || persistence_changed

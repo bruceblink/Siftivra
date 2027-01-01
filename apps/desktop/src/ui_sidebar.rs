@@ -16,6 +16,10 @@ const SIDEBAR_LABEL_STYLE: TextStyle = TextStyle::new(12.0, 600.0);
 const SIDEBAR_BODY_STYLE: TextStyle = TextStyle::new(13.0, 400.0);
 const SIDEBAR_SMALL_STYLE: TextStyle = TextStyle::new(12.0, 400.0);
 
+pub(super) fn pending_quit_notice(state: &State, theme: ThemeTokens) -> Option<El> {
+    ui_quit_guard::pending_quit_notice(state, theme)
+}
+
 fn navigation_focus(element: El, theme: ThemeTokens) -> El {
     if theme.dark {
         element
@@ -228,17 +232,31 @@ fn workspace_section(state: &State, theme: ThemeTokens) -> El {
     let feed_nav = workspace_nav_button(
         &icons::NEWSPAPER,
         "Feed",
-        state.utility_panel.is_none() && state.workspace == Workspace::Feed,
+        state.utility_panel.is_none() && !state.briefing_open && state.workspace == Workspace::Feed,
         theme,
     )
     .on_press(|state: &mut State| {
         state.close_utility_panel();
         state.set_workspace(Workspace::Feed);
     });
+    let briefing_nav = workspace_nav_button(
+        &icons::BOOK_OPEN,
+        "Daily briefing",
+        state.utility_panel.is_none() && state.briefing_open,
+        theme,
+    )
+    .press_on_return()
+    .tab_always(true)
+    .on_press(|state: &mut State, tx: &mut rune::Tx| {
+        state.open_briefing();
+        tx.focus("briefing-overview", true);
+    });
     let discover_nav = workspace_nav_button(
         &icons::COMPASS,
         "Discover",
-        state.utility_panel.is_none() && state.workspace == Workspace::Discover,
+        state.utility_panel.is_none()
+            && !state.briefing_open
+            && state.workspace == Workspace::Discover,
         theme,
     )
     .on_press(|state: &mut State| {
@@ -248,7 +266,9 @@ fn workspace_section(state: &State, theme: ThemeTokens) -> El {
     let history_nav = workspace_nav_button(
         &icons::HISTORY,
         "History archive",
-        state.utility_panel.is_none() && state.workspace == Workspace::History,
+        state.utility_panel.is_none()
+            && !state.briefing_open
+            && state.workspace == Workspace::History,
         theme,
     )
     .on_press(|state: &mut State| {
@@ -258,7 +278,9 @@ fn workspace_section(state: &State, theme: ThemeTokens) -> El {
     let reading_nav = workspace_nav_button(
         &icons::BOOKMARK,
         "Reading list",
-        state.utility_panel.is_none() && state.workspace == Workspace::ReadingList,
+        state.utility_panel.is_none()
+            && !state.briefing_open
+            && state.workspace == Workspace::ReadingList,
         theme,
     )
     .on_press(|state: &mut State| {
@@ -268,7 +290,9 @@ fn workspace_section(state: &State, theme: ThemeTokens) -> El {
     let later_nav = workspace_nav_button(
         &icons::LATER,
         "Read later",
-        state.utility_panel.is_none() && state.workspace == Workspace::Later,
+        state.utility_panel.is_none()
+            && !state.briefing_open
+            && state.workspace == Workspace::Later,
         theme,
     )
     .on_press(|state: &mut State| {
@@ -278,7 +302,9 @@ fn workspace_section(state: &State, theme: ThemeTokens) -> El {
     let hidden_nav = workspace_nav_button(
         &icons::EYE_OFF,
         "Hidden",
-        state.utility_panel.is_none() && state.workspace == Workspace::Hidden,
+        state.utility_panel.is_none()
+            && !state.briefing_open
+            && state.workspace == Workspace::Hidden,
         theme,
     )
     .on_press(|state: &mut State| {
@@ -297,6 +323,7 @@ fn workspace_section(state: &State, theme: ThemeTokens) -> El {
         .children(
             [
                 feed_nav,
+                briefing_nav,
                 discover_nav,
                 history_nav,
                 reading_nav,

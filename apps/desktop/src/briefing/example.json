@@ -1,0 +1,73 @@
+{
+  "schema_version": 1,
+  "dataset": "fictional-local-template-v1",
+  "as_of_ms": 1798847999999,
+  "events": [{
+    "id": 1,
+    "title": "Northline’s workforce plan",
+    "region": "North Coast",
+    "topic": "Employment",
+    "importance": 95,
+    "lane": "change",
+    "updates": [{
+      "node": 11,
+      "version": 1,
+      "occurred_ms": 1798675200000,
+      "visible_ms": 1798675200000,
+      "kind": "planned",
+      "text": "Northline plans to eliminate 1,000 positions.",
+      "limitation": "Actual departures are unknown.",
+      "links": [],
+      "claim": { "subject": 1, "region": 1, "occurrence": 1, "period": 1, "measure": "planned_cuts" }
+    }, {
+      "node": 11,
+      "version": 2,
+      "occurred_ms": 1798761600000,
+      "visible_ms": 1798761600000,
+      "kind": "correction",
+      "text": "Northline corrected its plan to 800 positions, down from 1,000.",
+      "limitation": "The correction excludes 200 vacant posts. Departures remain unknown.",
+      "links": [],
+      "claim": { "subject": 1, "region": 1, "occurrence": 1, "period": 1, "measure": "planned_cuts" }
+    }],
+    "series": []
+  }],
+  "records": [{
+    "claim": { "subject": 1, "region": 1, "occurrence": 1, "period": 1, "measure": "planned_cuts" },
+    "citation": { "url": "https://briefing.example/northline/notice", "version": 1, "passage": 1 },
+    "observed_ms": 1798675200000,
+    "published_ms": 1798675200000,
+    "origin": { "kind": "primary", "series": 1, "revision": 1 },
+    "value": 1000
+  }, {
+    "claim": { "subject": 1, "region": 1, "occurrence": 1, "period": 1, "measure": "planned_cuts" },
+    "citation": { "url": "https://briefing.example/northline/notice", "version": 2, "passage": 1 },
+    "observed_ms": 1798761600000,
+    "published_ms": 1798761600000,
+    "origin": { "kind": "primary", "series": 1, "revision": 2 },
+    "value": 800
+  }],
+  "sources": [{
+    "citation": { "url": "https://briefing.example/northline/notice", "version": 1, "passage": 1 },
+    "source": "Fictional Northline notice",
+    "excerpt": "The company plans to eliminate 1,000 positions.",
+    "visible_ms": 1798675200000
+  }, {
+    "citation": { "url": "https://briefing.example/northline/notice", "version": 2, "passage": 1 },
+    "source": "Fictional Northline correction",
+    "excerpt": "The corrected plan covers 800 positions, excluding 200 vacant posts.",
+    "visible_ms": 1798761600000
+  }],
+  "coverage": [{
+    "observed_ms": 1798761600000,
+    "state": "partial",
+    "scope": "Fictional North Coast notices in English",
+    "sources_total": 2,
+    "sources_succeeded": 1,
+    "sources_failed": 1,
+    "sources_denied": 0,
+    "last_success_ms": 1798761600000,
+    "period_start_ms": 1798675200000,
+    "period_end_ms": 1798761600000
+  }]
+}

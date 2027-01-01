@@ -7,6 +7,8 @@
 
 use rune::{Color, oklcha, tok};
 
+pub(crate) mod typography;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Appearance {
     Dark,
@@ -76,17 +78,35 @@ pub(crate) struct Typography {
     pub(crate) body_size: f32,
     pub(crate) body_line_height: f32,
     pub(crate) label_size: f32,
+    pub(crate) label_line_height: f32,
     pub(crate) title_size: f32,
+    pub(crate) title_line_height: f32,
     pub(crate) article_title_size: f32,
+    pub(crate) article_title_line_height: f32,
+    pub(crate) row_title_size: f32,
+    pub(crate) row_title_line_height: f32,
+    pub(crate) meta_size: f32,
+    pub(crate) meta_line_height: f32,
+    pub(crate) action_size: f32,
+    pub(crate) action_line_height: f32,
 }
 
 impl Typography {
     const PRODUCT: Self = Self {
-        body_size: 13.0,
-        body_line_height: 20.0,
+        body_size: 15.0,
+        body_line_height: 23.0,
         label_size: 12.0,
+        label_line_height: 16.0,
         title_size: 22.0,
+        title_line_height: 28.0,
         article_title_size: 28.0,
+        article_title_line_height: 35.0,
+        row_title_size: 18.0,
+        row_title_line_height: 23.0,
+        meta_size: 13.0,
+        meta_line_height: 19.0,
+        action_size: 14.0,
+        action_line_height: 18.0,
     };
 }
 

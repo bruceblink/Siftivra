@@ -8,6 +8,8 @@ pub(crate) use crate::state::filtered_items_for_state;
 use rune::{Key, KeyEvent, Tx};
 use siftivra_core::feed::FeedItem;
 
+#[path = "ui_briefing.rs"]
+mod ui_briefing;
 #[path = "ui_layout.rs"]
 mod ui_layout;
 
@@ -18,6 +20,8 @@ pub(crate) use ui_gallery::gallery_scene;
 pub(crate) fn view(state: &State, cx: &mut rune::Cx<State>) -> rune::El {
     if state.gallery_mode {
         ui_gallery::view(state, cx)
+    } else if state.briefing_open {
+        ui_briefing::view(state, cx)
     } else {
         ui_layout::view(state, cx)
     }
@@ -43,6 +47,36 @@ pub(crate) fn next_selected_item(
 }
 
 pub(crate) fn on_key(state: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
+    if state.briefing_open {
+        if matches!(event.key, Key::Escape) {
+            if state.pending_quit != crate::state::PendingQuitState::Idle {
+                return false;
+            }
+            if state.briefing.selected_evidence().is_some() {
+                state.briefing_close_evidence();
+                tx.focus("briefing-event-title", true);
+                return true;
+            }
+            if state.briefing.compact_layout && state.briefing.compact_detail {
+                state.briefing_back_to_list();
+                return true;
+            }
+            if state.briefing.filters_open {
+                state.briefing_toggle_filters();
+                tx.focus("briefing-filters", true);
+                return true;
+            }
+            if state.briefing.controls_open {
+                state.briefing_toggle_controls();
+                tx.focus("briefing-local-files", true);
+                return true;
+            }
+            state.close_briefing();
+            tx.focus("workspace-briefing", true);
+            return true;
+        }
+        return false;
+    }
     if let Some(panel) = state.utility_panel {
         if matches!(event.key, Key::Escape) {
             state.close_utility_panel();

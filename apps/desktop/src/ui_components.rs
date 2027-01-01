@@ -137,6 +137,7 @@ fn workspace_nav_key(label: &str) -> &'static str {
         "Reading list" => "workspace-reading-list",
         "Read later" => "workspace-later",
         "Hidden" => "workspace-hidden",
+        "Daily briefing" => "workspace-briefing",
         _ => "workspace-unknown",
     }
 }

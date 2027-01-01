@@ -1,0 +1,188 @@
+use crate::design_system::{ThemeTokens, typography};
+use crate::feed::safe_external_url;
+use crate::state::State;
+use rune::{El, Tx, col, row, text};
+use siftivra_core::briefing::{EvidenceItem, EvidenceRole, SourceText, UpdateKind};
+use siftivra_core::evidence::Measure;
+
+use super::{
+    date,
+    widgets::{body, button_surface, eyebrow, heading, muted, rule},
+};
+
+fn role_label(role: EvidenceRole) -> &'static str {
+    match role {
+        EvidenceRole::Supports => "Supports",
+        EvidenceRole::Contradicts => "Contradicts",
+        EvidenceRole::Context => "Context",
+        EvidenceRole::Copy => "Copy of another source",
+        EvidenceRole::Withdrawn => "Withdrawn",
+        EvidenceRole::Historical => "Earlier version",
+        EvidenceRole::Unknown => "Independence unknown",
+    }
+}
+
+pub(super) fn item(item: &EvidenceItem, key: String, headline: bool, theme: ThemeTokens) -> El {
+    let citation = item.citation.clone();
+    let value = match (item.value, item.measure) {
+        (Some(n), Some(Measure::WaterCoverageBps)) => format!(" · {}.{:02}%", n / 100, n % 100),
+        (Some(n), Some(Measure::PlannedCuts | Measure::ExecutedCuts)) => format!(" · {n} people"),
+        _ => String::new(),
+    };
+    let (label, meta) = if headline {
+        let original = item
+            .excerpt
+            .lines()
+            .find_map(|line| line.strip_prefix("Original URL: "))
+            .unwrap_or_else(|| item.citation.url.as_str());
+        (item.source.clone(), original.to_owned())
+    } else {
+        (
+            format!("{} · {}{value}", role_label(item.role), item.source),
+            format!(
+                "Version {} · Passage {}",
+                item.citation.version, item.citation.passage
+            ),
+        )
+    };
+    row()
+        .key(key)
+        .w_full()
+        .min_w(0.0)
+        .min_h(44.0)
+        .px(10.0)
+        .py(6.0)
+        .gap(8.0)
+        .center_y()
+        .role("button")
+        .label(format!("{label} · {meta}"))
+        .focusable(true)
+        .tab_always(true)
+        .press_on_return()
+        .radius(theme.radius.control)
+        .border(1.0, theme.card_border)
+        .fill(theme.card)
+        .hover_fill(theme.hover)
+        .focus_ring(2.0, 2.0, theme.focus)
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(2.0)
+                .child(
+                    text(label)
+                        .font(typography::ACTION)
+                        .color(theme.text)
+                        .wrap_anywhere(),
+                )
+                .child(muted(meta, theme)),
+        )
+        .child(text("View").font(typography::CAPTION).color(theme.accent))
+        .on_press(move |state: &mut State, tx: &mut Tx| {
+            state.briefing_show_evidence(citation.clone());
+            tx.focus("briefing-evidence-title", true);
+        })
+}
+
+fn example_url(url: &str) -> bool {
+    url.split_once("://")
+        .and_then(|(_, rest)| rest.split(['/', '?', '#']).next())
+        .and_then(|authority| authority.split(':').next())
+        .is_some_and(|host| {
+            host.eq_ignore_ascii_case("example") || host.to_ascii_lowercase().ends_with(".example")
+        })
+}
+
+pub(super) fn source_action(url: &str, example: bool, theme: ThemeTokens, key: String) -> El {
+    if example || example_url(url) {
+        return muted("This example source link is for illustration only.", theme);
+    }
+    if safe_external_url(url).is_none() {
+        return muted(
+            "The original link is unavailable or cannot be opened safely.",
+            theme,
+        );
+    }
+    let url = url.to_owned();
+    button_surface(key, "Open original source", false, theme).on_press(
+        move |state: &mut State, tx: &mut Tx| {
+            if let Some(safe) = safe_external_url(&url) {
+                let result = tx.open_url_redacted_then(safe, |state: &mut State, result, _| {
+                    state.briefing.link_notice = Some(if result.is_ok() {
+                        "The system accepted the source link.".to_owned()
+                    } else {
+                        "The source could not be opened. You can copy the link above.".to_owned()
+                    });
+                });
+                if result.is_err() {
+                    state.briefing.link_notice =
+                        Some("The source link could not be opened.".to_owned());
+                }
+            }
+        },
+    )
+}
+
+pub(super) fn view(source: &SourceText, state: &State, theme: ThemeTokens, show_back: bool) -> El {
+    let url = source.citation.url.as_str().to_owned();
+    let headline = state
+        .briefing
+        .selected_detail()
+        .is_some_and(|d| matches!(d.card.update.kind, UpdateKind::Headline { .. }));
+    let panel = col()
+        .w_full()
+        .min_w(0.0)
+        .gap(16.0)
+        .pb(24.0)
+        .children(show_back.then(|| {
+            button_surface("briefing-evidence-back", "Back to event", false, theme).on_press(
+                |state: &mut State, tx: &mut Tx| {
+                    state.briefing_close_evidence();
+                    tx.focus("briefing-event-title", true);
+                },
+            )
+        }))
+        .child(eyebrow("Evidence record", theme))
+        .child(
+            col()
+                .key("briefing-evidence-title")
+                .focusable(true)
+                .child(heading(&source.source, typography::PAGE_TITLE, theme)),
+        );
+    let mut content = col()
+        .w_full()
+        .pl(theme.spacing.sm)
+        .gap(16.0)
+        .child(muted(
+            if headline {
+                format!("Imported {}", date(source.visible_ms))
+            } else {
+                format!(
+                    "Version {} · Passage {} · Available {}",
+                    source.citation.version,
+                    source.citation.passage,
+                    date(source.visible_ms)
+                )
+            },
+            theme,
+        ))
+        .child(
+            col()
+                .w_full()
+                .gap(8.0)
+                .child(rule(theme))
+                .child(eyebrow("Recorded excerpt or summary", theme))
+                .child(body(&source.excerpt, theme)),
+        )
+        .child(muted(&url, theme));
+    content = content.child(source_action(
+        &url,
+        state.briefing.is_example,
+        theme,
+        "briefing-open-source".into(),
+    ));
+    if let Some(notice) = &state.briefing.link_notice {
+        content = content.child(muted(notice, theme).role("status"));
+    }
+    panel.child(content)
+}

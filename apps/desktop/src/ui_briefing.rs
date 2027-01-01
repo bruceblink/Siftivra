@@ -1,0 +1,385 @@
+//! Local briefing views. All decisions and persisted state belong to the host.
+
+use crate::briefing::{BriefingDay, BriefingMode};
+use crate::design_system::{ThemeTokens, typography};
+use crate::state::State;
+use rune::{Cx, El, ScrollSpec, col, row};
+
+#[path = "ui_briefing/cards.rs"]
+mod cards;
+#[path = "ui_briefing/chart.rs"]
+mod chart;
+#[path = "ui_briefing/coverage.rs"]
+mod coverage;
+#[path = "ui_briefing/detail.rs"]
+mod detail;
+#[path = "ui_briefing/evidence.rs"]
+mod evidence;
+#[path = "ui_briefing/filters.rs"]
+mod filters;
+#[path = "ui_briefing/picker.rs"]
+mod picker;
+#[path = "ui_briefing/widgets.rs"]
+mod widgets;
+
+use widgets::{button, button_surface, eyebrow, heading, muted, rule};
+
+fn header(state: &State, theme: ThemeTokens, compact: bool) -> El {
+    let appearance = state.appearance.toggle_label();
+    col()
+        .key("briefing-header")
+        .w_full()
+        .gap(12.0)
+        .child(
+            row()
+                .key("briefing-header-title-row")
+                .w_full()
+                .center_y()
+                .gap(12.0)
+                .child(
+                    col()
+                        .key("briefing-brand-title")
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .gap(2.0)
+                        .child(eyebrow("SIFTIVRA  /  LOCAL EDITION", theme))
+                        .child(heading("Daily briefing", typography::PAGE_TITLE, theme))
+                        .child(
+                            col()
+                                .key("briefing-source-status")
+                                .pl(theme.spacing.sm)
+                                .child(muted(
+                                    format!(
+                                        "{} · {} · Snapshot {} UTC",
+                                        state.briefing.source_label,
+                                        state.briefing.persistence_label,
+                                        date(state.briefing.as_of_ms())
+                                    ),
+                                    theme,
+                                )),
+                        ),
+                )
+                .child(button("briefing-theme", appearance, false, theme, |s| {
+                    s.toggle_appearance();
+                }))
+                .child(
+                    button_surface("briefing-close", "Back to reader", false, theme).on_press(
+                        |s: &mut State, tx: &mut rune::Tx| {
+                            s.close_briefing();
+                            tx.focus("workspace-briefing", true);
+                        },
+                    ),
+                ),
+        )
+        .children(
+            (!compact
+                || !state.briefing.compact_detail && state.briefing.selected_evidence().is_none())
+            .then(|| {
+                col()
+                    .key("briefing-nav-inset")
+                    .w_full()
+                    .pl(theme.spacing.sm)
+                    .child(navigation(state, theme))
+            }),
+        )
+        .children(
+            (!compact)
+                .then(|| filters::view(state, theme))
+                .flatten()
+                .map(|panel| {
+                    col()
+                        .key("briefing-filters-inset")
+                        .pl(theme.spacing.sm)
+                        .child(panel)
+                }),
+        )
+        .children(
+            (!compact)
+                .then(|| picker::controls(state, theme))
+                .flatten()
+                .map(|panel| {
+                    col()
+                        .key("briefing-files-inset")
+                        .pl(theme.spacing.sm)
+                        .child(panel)
+                }),
+        )
+}
+
+fn navigation(state: &State, theme: ThemeTokens) -> El {
+    let mode = state.briefing.mode;
+    let mut nav = row()
+        .key("briefing-nav")
+        .w_full()
+        .center_y()
+        .gap(typography::CONTROL_GAP)
+        .child(button(
+            "briefing-overview",
+            "Overview",
+            mode == BriefingMode::Overview,
+            theme,
+            |s| {
+                s.briefing_show_overview();
+            },
+        ))
+        .child(button(
+            "briefing-following",
+            "Following",
+            mode == BriefingMode::Following,
+            theme,
+            |s| {
+                s.briefing_show_following();
+            },
+        ))
+        .child(button(
+            "briefing-local-files",
+            "Local files",
+            state.briefing.controls_open,
+            theme,
+            |s| {
+                if s.briefing.filters_open {
+                    s.briefing_toggle_filters();
+                }
+                s.briefing_toggle_controls();
+            },
+        ))
+        .child(button(
+            "briefing-filters",
+            "Filters",
+            state.briefing.filters_open,
+            theme,
+            |s| {
+                if s.briefing.controls_open {
+                    s.briefing_toggle_controls();
+                }
+                s.briefing_toggle_filters();
+            },
+        ));
+    if state.briefing.is_example {
+        nav = nav
+            .child(col().w(12.0))
+            .child(button(
+                "briefing-yesterday",
+                "Previous day",
+                state.briefing.day == BriefingDay::Yesterday,
+                theme,
+                |s| {
+                    s.briefing_set_day(BriefingDay::Yesterday);
+                },
+            ))
+            .child(button(
+                "briefing-today",
+                "Today",
+                state.briefing.day == BriefingDay::Today,
+                theme,
+                |s| {
+                    s.briefing_set_day(BriefingDay::Today);
+                },
+            ));
+    }
+    nav
+}
+
+fn notice(key: &'static str, label: &str, theme: ThemeTokens) -> El {
+    col()
+        .key(key)
+        .w_full()
+        .padding(10.0)
+        .radius(theme.radius.control)
+        .border(1.0, theme.card_border)
+        .fill(theme.surface)
+        .role("status")
+        .label(label)
+        .child(muted(label, theme))
+}
+
+const SPLIT_WIDTH: f32 = 800.0;
+
+fn list_scroll(state: &State, theme: ThemeTokens, compact: bool, width: f32) -> El {
+    let mut scroll = col()
+        .key("briefing-list-scroll")
+        .min_h(0.0)
+        .scroll(ScrollSpec::default())
+        .on_scroll_offset_state::<State>(|s, pos, _| {
+            s.briefing_record_list_scroll(f64::from(pos.offset[1]))
+        })
+        .child(cards::list(state, theme, compact));
+    if compact {
+        scroll = scroll.w_full().grow(1.0);
+        let focus = state.briefing.return_focus.clone();
+        let offset = state.briefing.list_scroll;
+        if focus.is_some() || offset > 0.0 {
+            scroll = scroll.on_mount(move |_: &mut State, tx| {
+                tx.scroll_to_instant_f64("briefing-list-scroll", 0.0, offset);
+                if let Some(key) = &focus {
+                    tx.focus(key.clone(), true);
+                }
+            });
+        }
+    } else {
+        scroll = scroll.w(width).h_full();
+    }
+    scroll
+}
+
+fn detail_scroll(state: &State, theme: ThemeTokens, width: f32, compact: bool) -> El {
+    let detail = if let Some(source) = state.briefing.selected_evidence() {
+        evidence::view(source, state, theme, !compact)
+    } else {
+        detail::view(state, theme, width)
+    };
+    col()
+        .key("briefing-detail-scroll")
+        .grow(1.0)
+        .min_w(0.0)
+        .min_h(0.0)
+        .scroll(ScrollSpec::default())
+        .child(detail)
+}
+
+fn compact_content(state: &State, theme: ThemeTokens, width: f32) -> El {
+    if state.briefing.filters_open || state.briefing.controls_open {
+        let panel = filters::view(state, theme).or_else(|| picker::controls(state, theme));
+        return col()
+            .key("briefing-panel-scroll")
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .scroll(ScrollSpec::default())
+            .children(panel);
+    }
+    let evidence = state.briefing.selected_evidence().is_some();
+    if !state.briefing.compact_detail && !evidence {
+        return list_scroll(state, theme, true, width);
+    }
+    let back = widgets::button_surface(
+        "briefing-compact-back",
+        if evidence {
+            "Back to event"
+        } else {
+            "Back to list"
+        },
+        false,
+        theme,
+    )
+    .on_press(move |s: &mut State| {
+        if evidence {
+            s.briefing_close_evidence();
+        } else {
+            s.briefing_back_to_list();
+        }
+    });
+    let mut page = col()
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .gap(8.0)
+        .child(back)
+        .child(detail_scroll(state, theme, width, true));
+    if evidence && !state.briefing.compact_detail {
+        let focus = cards::selected_key(state).unwrap_or_else(|| "briefing-overview".into());
+        page = page.on_mount(move |s: &mut State, _| s.briefing_enter_detail(focus.clone()));
+    }
+    page
+}
+
+/// Wide windows retain separate scroll regions. Compact windows navigate
+/// between list, event and evidence while preserving the list position.
+fn content(state: &State, theme: ThemeTokens, width: f32) -> El {
+    if width < SPLIT_WIDTH {
+        return col()
+            .key("briefing-compact-workspace")
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .on_mount(|s: &mut State, _| s.briefing.compact_layout = true)
+            .child(compact_content(state, theme, width));
+    }
+    let list_width = (width * 0.32).clamp(280.0, 460.0);
+    let detail_width = width - list_width - 49.0;
+    row()
+        .key("briefing-workspace")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .gap(24.0)
+        .on_mount(|s: &mut State, _| {
+            s.briefing.compact_layout = false;
+            s.briefing.compact_detail = false;
+        })
+        .child(list_scroll(state, theme, false, list_width))
+        .child(col().w(1.0).h_full().fill(theme.separator).a11y_hidden())
+        .child(detail_scroll(state, theme, detail_width, false))
+}
+
+pub(super) fn view(state: &State, cx: &mut Cx<State>) -> El {
+    let theme = ThemeTokens::for_mode(state.appearance);
+    let width = cx.window_width();
+    let inset = if width >= 1300.0 { 36.0 } else { 20.0 };
+    let compact = width - inset * 2.0 < SPLIT_WIDTH;
+    col()
+        .key("briefing-page")
+        .w_full()
+        .h_full()
+        .min_h(0.0)
+        .fill(theme.bg)
+        .child(
+            col()
+                .key("briefing-chrome")
+                .w_full()
+                .h(36.0)
+                .window_drag()
+                .fill(theme.chrome),
+        )
+        .child(
+            col()
+                .key("briefing-body")
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .px(inset)
+                .py(16.0)
+                .gap(typography::CONTENT_GAP)
+                .children(crate::ui::ui_layout::pending_quit_notice(state, theme))
+                .child(header(state, theme, compact))
+                .children(
+                    state
+                        .briefing
+                        .import_notice
+                        .as_deref()
+                        .map(|s| notice("briefing-import-notice", s, theme)),
+                )
+                .children(
+                    state
+                        .briefing
+                        .profile_notice
+                        .as_deref()
+                        .map(|s| notice("briefing-profile-notice", s, theme)),
+                )
+                .children(
+                    state
+                        .briefing
+                        .error
+                        .as_deref()
+                        .map(|s| notice("briefing-error-notice", s, theme)),
+                )
+                .child(rule(theme))
+                .child(content(state, theme, width - inset * 2.0)),
+        )
+}
+
+pub(super) fn date(ms: u64) -> String {
+    crate::feed::format_unix_millis(ms)
+        .and_then(|s| s.get(..10).map(str::to_owned))
+        .unwrap_or_else(|| "Date unavailable".to_owned())
+}
+
+pub(super) fn timestamp(ms: u64) -> String {
+    crate::feed::format_unix_millis(ms)
+        .map(|s| s.replace('T', " "))
+        .unwrap_or_else(|| "Time unavailable".to_owned())
+}
+
+#[cfg(test)]
+#[path = "ui_briefing/tests.rs"]
+mod tests;
