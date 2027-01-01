@@ -19,7 +19,7 @@
 
 - LatestNews：现有 [公开服务](https://news.likanug.top) 的 /api/v1/node 和 /sources 是当前产品指定来源；既定显式只读客户端契约继续生效。该授权仅适用于现有联调范围，不能扩展为生产全文爬取、转售或服务器改造。未新增真实流量。
 - Tim Qian 等人维护的 [中文独立博客原始目录](https://github.com/timqian/chinese-independent-blogs/tree/4fbded82114fc10f16770d53f287e3af951678cd)：已直接读取固定提交 LICENSE 证实为 MIT，树内有 blogs-original.csv 和 feed.opml。允许按 MIT 条件独立整理目录，保留原始版权和许可；目录里的第三方站点、原文、图片不随 MIT 授权。生产清单导入前逐个核对官方主页、订阅声明、用途和条款；不复用 Sip 改写数据。目录本身 reviewed，逐站访问 candidate。
-- 用户主动输入自己的 RSS/Atom/OPML：只有本人可访问、有权提交的来源才可用。普通 feed 预览也应先通过网络与权限门禁；订阅前确认，私有 feed 不纳入公共包。不能把使用者的上传自动视为公开再分发授权。
+- 用户主动添加 RSS/Atom 地址：只有本人可访问、有权提交的来源才可用。普通 feed 预览也应先通过网络与权限门禁；订阅前确认，私有 feed 不纳入公共包。不能把使用者添加来源自动视为公开再分发授权。
 
 ### P1：一手公开技术信息
 
