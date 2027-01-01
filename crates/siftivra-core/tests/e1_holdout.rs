@@ -9,6 +9,8 @@ mod metrics;
 mod rules;
 #[path = "e1_holdout/runner.rs"]
 mod runner;
+#[path = "e1_holdout/statistical_release_full_reports.rs"]
+mod statistical_release_full_reports;
 
 #[test]
 fn replay_frozen_holdout() {
@@ -16,7 +18,8 @@ fn replay_frozen_holdout() {
     let mut total = metrics::Totals::default();
     for story in ["canada", "eurostat"] {
         let data = fixture::load(&root.join(story)).expect("invalid holdout fixture");
-        let result = runner::evaluate(&data, &rules::frozen()).expect("holdout replay failed");
+        let result = runner::evaluate_statistical(&data, &rules::frozen())
+            .expect("statistical holdout replay failed");
         println!(
             "story={story} reports={} complete={} cutoffs={}",
             result.reports, result.complete, result.cutoffs

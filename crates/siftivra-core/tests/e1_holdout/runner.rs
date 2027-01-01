@@ -4,7 +4,7 @@ use super::{
     metrics::{self, Candidates, Pairs, Timeline, Updates},
 };
 use siftivra_core::event_clues::{self, Clue, Kind, Rules};
-use siftivra_core::event_groups::{self, Observation, PassageId, seismic};
+use siftivra_core::event_groups::{Observation, PassageId, seismic, statistical};
 use siftivra_core::local_filter::{PassageIndex, Report, filter_passages};
 use std::collections::{BTreeMap, BTreeSet};
 use time::Date;
@@ -31,8 +31,8 @@ struct Snapshot {
 
 #[derive(Clone, Copy)]
 enum ReplayMode {
-    Standard,
     Seismic,
+    Statistical,
 }
 
 /// Each fixture row contains one original nonempty line. Preserve the actual
@@ -143,8 +143,8 @@ fn snapshot(
         .map(|g| g.reports.iter().map(|r| ids[&identity(r)]).collect())
         .collect();
     let replay = match mode {
-        ReplayMode::Standard => event_groups::replay(observations, rules, &[], millis(day)),
         ReplayMode::Seismic => seismic::replay(observations, rules, &[], millis(day)),
+        ReplayMode::Statistical => statistical::replay(observations, rules, &[], millis(day)),
     }
     .map_err(|e| format!("event replay: {e:?}"))?;
     let mut grouped = Vec::new();
@@ -269,8 +269,9 @@ impl ResultSet {
     }
 }
 
-pub fn evaluate(data: &Data, rules: &Rules) -> Result<ResultSet, String> {
-    evaluate_mode(data, rules, ReplayMode::Standard)
+/// The publication overlay is opt-in for the two statistical stories only.
+pub fn evaluate_statistical(data: &Data, rules: &Rules) -> Result<ResultSet, String> {
+    evaluate_mode(data, rules, ReplayMode::Statistical)
 }
 
 /// The cross-agency overlay is opt-in for the combined seismic story only.
@@ -345,10 +346,18 @@ mod tests {
     fn gold_changes_scores_without_changing_production_groups_or_index() {
         let mut reports = Vec::new();
         let mut labels = BTreeMap::new();
-        for (i, body) in [
-            "employment increased Canada H-17 occurred 2020-01-01.",
-            "employment increased Canada H-17 occurred 2020-01-01. More.",
-            "unrelated report",
+        for (i, (url, body, source)) in [
+            (
+                "https://www150.statcan.gc.ca/n1/daily-quotidien/320417/dq320417a-eng.htm",
+                "Synthetic English release.",
+                1,
+            ),
+            (
+                "https://www150.statcan.gc.ca/n1/daily-quotidien/320417/dq320417a-fra.htm",
+                "Publication fictive.",
+                1,
+            ),
+            ("https://example.test/other", "unrelated report", 2),
         ]
         .into_iter()
         .enumerate()
@@ -359,11 +368,11 @@ mod tests {
                 language: "en".into(),
                 seen: 2_440_588 + i as i32,
                 report: Report {
-                    source: i as u32 + 1,
+                    source,
                     version: 1,
                     event_day: None,
                     complete: false,
-                    url: CanonicalArticleUrl::parse(&format!("https://example.test/{i}")).unwrap(),
+                    url: CanonicalArticleUrl::parse(url).unwrap(),
                     title: "Synthetic".into(),
                     body: body.into(),
                 },
@@ -388,16 +397,16 @@ mod tests {
             .collect();
         let rules = super::super::rules::frozen();
         // Future observations must have no effect on the earlier replay.
-        let early = event_groups::replay(&observations, &rules, &[], millis(2_440_588)).unwrap();
+        let early = statistical::replay(&observations, &rules, &[], millis(2_440_588)).unwrap();
         let prefix =
-            event_groups::replay(&observations[..1], &rules, &[], millis(2_440_588)).unwrap();
+            statistical::replay(&observations[..1], &rules, &[], millis(2_440_588)).unwrap();
         assert_eq!(early, prefix);
         let early_snapshot = snapshot(
             &data,
             &observations,
             2_440_588,
             &rules,
-            ReplayMode::Standard,
+            ReplayMode::Statistical,
         )
         .unwrap();
         assert_eq!(early_snapshot.groups[2], vec![vec![0]]);
@@ -406,7 +415,7 @@ mod tests {
             &observations,
             2_440_589,
             &rules,
-            ReplayMode::Standard,
+            ReplayMode::Statistical,
         )
         .unwrap();
         assert_eq!(before.groups[2].len(), 1);
@@ -416,7 +425,7 @@ mod tests {
             &observations,
             2_440_589,
             &rules,
-            ReplayMode::Standard,
+            ReplayMode::Statistical,
         )
         .unwrap();
         assert_eq!(before.groups, after.groups);
