@@ -510,3 +510,82 @@ fn excessive_expanded_evidence_is_rejected_before_rendering() {
         Err(Error::TooMany)
     ));
 }
+
+#[test]
+fn zero_feedback_keeps_counterevidence_ahead_of_copies_and_surfaces_next_day_revision() {
+    let tomorrow = 172_800_010;
+    let other = Claim {
+        occurrence: 2,
+        ..PLAN
+    };
+    let mut records = vec![
+        primary(PLAN, 1, 1, 86_400_010, Some(1000)),
+        primary(other, 2, 1, 1, Some(400)),
+        primary(PLAN, 1, 2, tomorrow, Some(900)),
+    ];
+    let mut sources = vec![
+        source(1, 1, 86_400_010),
+        source(2, 1, 1),
+        source(1, 2, tomorrow),
+    ];
+    // 100 plain copies and a mixed article whose second passage adds evidence.
+    for id in 3..=103 {
+        sources.push(source(id, 1, 86_400_011));
+        records.push(Record {
+            origin: Origin::Copy(citation(1, 1)),
+            ..primary(PLAN, id, 1, 86_400_011, Some(1000))
+        });
+    }
+    let mut counter = primary(PLAN, 103, 1, 86_400_011, Some(900));
+    counter.citation.passage = 2;
+    sources.push(SourceText {
+        citation: counter.citation.clone(),
+        excerpt: "Independent counterevidence".into(),
+        ..source(103, 1, 86_400_011)
+    });
+    let mut dissent = update(2, 1, 86_400_011, UpdateKind::Context, PLAN);
+    dissent.links.push(Link {
+        citation: counter.citation.clone(),
+        role: EvidenceRole::Contradicts,
+    });
+    records.push(counter);
+    let events = vec![
+        event(
+            1,
+            vec![
+                update(1, 1, 86_400_010, UpdateKind::Planned, PLAN),
+                dissent,
+                update(3, 1, tomorrow, UpdateKind::Correction, PLAN),
+            ],
+        ),
+        event(2, vec![update(1, 1, 1, UpdateKind::Planned, other)]),
+    ];
+    let snapshot = Snapshot::new(events, records, sources, vec![]).unwrap();
+    let today = snapshot.overview(tomorrow - 1, 5);
+    assert!(today.corrections.is_empty());
+    assert_eq!(today.changes.len(), 2);
+    assert!(today.changes.iter().any(|card| card.id == 2));
+    let disputed = &today
+        .changes
+        .iter()
+        .find(|card| card.id == 1)
+        .unwrap()
+        .update;
+    assert_eq!(disputed.estimate, EstimateView::Disputed);
+    assert_eq!(disputed.evidence.len(), 103);
+    assert_eq!(disputed.evidence[0].role, EvidenceRole::Context);
+    assert_eq!(disputed.evidence[1].role, EvidenceRole::Contradicts);
+    assert_eq!(disputed.evidence[1].citation.passage, 2);
+    assert!(
+        disputed.evidence[2..]
+            .iter()
+            .all(|e| e.role == EvidenceRole::Copy)
+    );
+    let next = snapshot.overview(tomorrow, 5);
+    assert_eq!(next.corrections.len(), 1);
+    assert_eq!(next.corrections[0].id, 1);
+    assert_eq!(
+        next.corrections[0].update.estimate,
+        EstimateView::Reported(900)
+    );
+}
