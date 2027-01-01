@@ -31,7 +31,8 @@ fn replay_frozen_holdout() {
             .collect(),
     )
     .expect("invalid combined seismic story");
-    let result = runner::evaluate(&seismic, &rules::seismic()).expect("seismic replay failed");
+    let result =
+        runner::evaluate_seismic(&seismic, &rules::seismic()).expect("seismic replay failed");
     println!(
         "story=seismic reports={} complete={} cutoffs={}",
         result.reports, result.complete, result.cutoffs

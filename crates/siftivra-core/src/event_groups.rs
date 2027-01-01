@@ -8,6 +8,7 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
 mod relations;
+pub mod seismic;
 pub use relations::{
     MAX_RELATIONS, RelationError, RelationKind, ReviewedRelation, resolve_relations,
 };
