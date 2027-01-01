@@ -6,6 +6,8 @@ use crate::design_system::{ThemeTokens, typography};
 use crate::state::{FEED_ROW_HEIGHT, State};
 use crate::ui_kit::{ControlSemantics, SECONDARY_INSET, SELECTION_RAIL, button, focus_ring};
 
+const ROW_DIVIDER_WIDTH: f32 = 1.0;
+
 #[derive(Clone, Copy)]
 struct ReadingActionContext {
     current_status: ReadingStatus,
@@ -106,7 +108,7 @@ pub(crate) fn feed_item_row(
         .h(FEED_ROW_HEIGHT as f32)
         .gap(0.0)
         .radius(0.0)
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.separator)
+        .border_sides([0.0, 0.0, ROW_DIVIDER_WIDTH, 0.0], theme.separator)
         .fill(if selected { theme.selected } else { theme.bg })
         // Selecting a row is local. Opening an external URL remains explicit in
         // the detail rail or keyboard Enter path, so reading actions cannot
@@ -184,7 +186,7 @@ pub(crate) fn feed_item_row(
     let item_row = item_row
         .child(
             el().w(SELECTION_RAIL)
-                .h_full()
+                .h(FEED_ROW_HEIGHT as f32 - ROW_DIVIDER_WIDTH)
                 .fill(if selected { theme.focus } else { theme.bg }),
         )
         .child(content);

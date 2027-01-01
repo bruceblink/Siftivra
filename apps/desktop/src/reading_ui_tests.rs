@@ -201,3 +201,45 @@ fn long_titles_do_not_cover_metadata_or_save_at_narrow_widths() {
         assert!(save.rect[1] + save.rect[3] <= row.rect[1] + row.rect[3] + 1.0);
     }
 }
+
+#[test]
+fn selection_rail_stops_before_the_row_divider() {
+    fn view(state: &State, _: &mut Cx<State>) -> rune::El {
+        feed_item_row(
+            &state.feed_items[0],
+            state.selected_item.as_deref(),
+            state,
+            ThemeTokens::for_mode(state.appearance),
+        )
+    }
+    for appearance in [Appearance::Light, Appearance::Dark] {
+        for selected in [false, true] {
+            let item = article("divider");
+            let state = State {
+                appearance,
+                selected_item: selected.then(|| item.id.clone()),
+                feed_items: vec![item],
+                ..State::default()
+            };
+            let mut runtime = Runtime::new(state, view, (320.0, 180.0), Env::new(true, 1.0));
+            runtime.frame(0.0);
+            let elements = runtime.elements();
+            let row = elements
+                .iter()
+                .find(|e| e.key.as_deref() == Some("item-divider"))
+                .unwrap();
+            let rail = elements
+                .iter()
+                .find(|e| {
+                    (e.rect[2] - crate::ui_kit::SELECTION_RAIL).abs() < 0.1
+                        && e.rect[3] > FEED_ROW_HEIGHT as f32 - 2.0
+                })
+                .expect("selection rail is reserved");
+            let theme = ThemeTokens::for_mode(appearance);
+            assert_eq!(row.border_color, Some(theme.separator));
+            assert_eq!(rail.fill, if selected { theme.focus } else { theme.bg });
+            let divider_top = row.rect[1] + row.rect[3] - 1.0;
+            assert!((rail.rect[1] + rail.rect[3] - divider_top).abs() < 0.1);
+        }
+    }
+}
