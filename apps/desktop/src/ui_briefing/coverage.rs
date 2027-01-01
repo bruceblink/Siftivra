@@ -14,6 +14,7 @@ fn status(state: CoverageState, local_feed: bool) -> &'static str {
         CoverageState::Empty if local_feed => "Empty local feed",
         CoverageState::Fresh => "Fresh snapshot",
         CoverageState::Partial => "Partial coverage",
+        CoverageState::Stale => "Stale snapshot",
         CoverageState::Offline => "Offline · cached",
         CoverageState::Unavailable => "Unavailable",
         CoverageState::Empty => "No matching results",
@@ -21,10 +22,15 @@ fn status(state: CoverageState, local_feed: bool) -> &'static str {
     }
 }
 
-pub(super) fn view(coverage: &Coverage, state: &State, theme: ThemeTokens) -> El {
-    let local_feed = state.briefing.is_local_feed();
-    let title = status(coverage.state, local_feed);
-    let summary = if local_feed {
+fn last_success(coverage: &Coverage) -> String {
+    coverage
+        .last_success_ms
+        .map(timestamp)
+        .unwrap_or_else(|| "None recorded".to_owned())
+}
+
+fn summary(coverage: &Coverage, local_feed: bool) -> String {
+    let mut summary = if local_feed {
         format!(
             "Imported {} · No remote refresh",
             timestamp(coverage.observed_ms)
@@ -42,6 +48,17 @@ pub(super) fn view(coverage: &Coverage, state: &State, theme: ThemeTokens) -> El
             }
         )
     };
+    if coverage.state == CoverageState::Stale {
+        summary.push_str(&format!(" · Last success: {}", last_success(coverage)));
+    }
+    summary
+}
+
+pub(super) fn view(coverage: &Coverage, state: &State, theme: ThemeTokens) -> El {
+    let local_feed = state.briefing.is_local_feed();
+    let title = status(coverage.state, local_feed);
+    let summary = summary(coverage, local_feed);
+    let last = last_success(coverage);
     let period = match (coverage.period_start_ms, coverage.period_end_ms) {
         (Some(start), Some(end)) => {
             format!(
@@ -52,10 +69,6 @@ pub(super) fn view(coverage: &Coverage, state: &State, theme: ThemeTokens) -> El
         }
         _ => "Period: Not recorded".to_owned(),
     };
-    let last = coverage
-        .last_success_ms
-        .map(timestamp)
-        .unwrap_or_else(|| "None recorded".to_owned());
     let open = state.briefing.coverage_open;
     let mut panel = col().key("briefing-coverage").w_full().gap(8.0).child(
         row()
@@ -114,7 +127,7 @@ pub(super) fn view(coverage: &Coverage, state: &State, theme: ThemeTokens) -> El
 
 #[cfg(test)]
 mod tests {
-    use super::{CoverageState, status};
+    use super::{Coverage, CoverageState, last_success, status, summary};
 
     #[test]
     fn local_file_status_does_not_imply_a_remote_refresh() {
@@ -122,5 +135,35 @@ mod tests {
         assert_eq!(status(CoverageState::Empty, true), "Empty local feed");
         assert_eq!(status(CoverageState::Fresh, false), "Fresh snapshot");
         assert_eq!(status(CoverageState::Empty, false), "No matching results");
+        assert_eq!(status(CoverageState::Stale, false), "Stale snapshot");
+        assert_eq!(status(CoverageState::Offline, false), "Offline · cached");
+        assert_eq!(
+            status(CoverageState::Permission, false),
+            "Permission required"
+        );
+    }
+
+    #[test]
+    fn stale_summary_shows_the_recorded_success_or_its_absence() {
+        let mut coverage = Coverage {
+            observed_ms: 2_000,
+            state: CoverageState::Stale,
+            scope: "Synthetic".into(),
+            sources_total: 2,
+            sources_succeeded: 1,
+            sources_failed: 1,
+            sources_denied: 0,
+            last_success_ms: Some(1_000),
+            period_start_ms: None,
+            period_end_ms: None,
+        };
+        assert!(
+            summary(&coverage, false)
+                .ends_with(&format!("Last success: {}", last_success(&coverage)))
+        );
+        coverage.last_success_ms = None;
+        assert!(summary(&coverage, false).ends_with("Last success: None recorded"));
+        coverage.state = CoverageState::Offline;
+        assert!(!summary(&coverage, false).contains("Last success"));
     }
 }

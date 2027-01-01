@@ -348,6 +348,7 @@ fn coverage(value: Value) -> Result<Coverage> {
     let state = match obj.string("state")?.as_str() {
         "fresh" => CoverageState::Fresh,
         "partial" => CoverageState::Partial,
+        "stale" => CoverageState::Stale,
         "offline" => CoverageState::Offline,
         "unavailable" => CoverageState::Unavailable,
         "empty" => CoverageState::Empty,

@@ -6,6 +6,7 @@ use siftivra_core::briefing::{FollowState, Reader, UpdateKey};
 
 use super::{BriefingDay, BriefingState, input, profile};
 
+mod coverage_replay;
 mod snapshot_replay;
 
 struct Temp(PathBuf);
