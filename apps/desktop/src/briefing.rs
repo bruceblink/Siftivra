@@ -30,6 +30,14 @@ pub(crate) enum BriefingMode {
     Following,
 }
 
+/// Display order for every event timeline during this application session.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) enum TimelineOrder {
+    #[default]
+    OldestFirst,
+    NewestFirst,
+}
+
 /// The event control and viewport that opened an evidence record.
 pub(crate) struct EvidenceReturn {
     pub(crate) event: Option<u64>,
@@ -63,6 +71,7 @@ pub(crate) struct BriefingState {
     pub(crate) day: BriefingDay,
     pub(crate) selected_event: Option<u64>,
     pub(crate) selected_update: Option<UpdateKey>,
+    pub(crate) timeline_order: TimelineOrder,
     evidence: Option<Citation>,
     evidence_return: Option<EvidenceReturn>,
     restore_evidence: bool,
@@ -121,6 +130,7 @@ impl BriefingState {
             day: BriefingDay::Today,
             selected_event: None,
             selected_update: None,
+            timeline_order: TimelineOrder::default(),
             evidence: None,
             evidence_return: None,
             restore_evidence: false,
