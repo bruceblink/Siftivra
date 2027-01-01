@@ -56,14 +56,19 @@ fn native_minimum_is_inside_the_compact_layout() {
 }
 
 #[test]
-fn initial_window_uses_the_full_workbench_layout() {
+fn initial_window_keeps_wide_columns_with_compact_height() {
     assert_eq!(
         responsive_layout(WINDOW_INITIAL_SIZE.0, WINDOW_INITIAL_SIZE.1),
         ResponsiveLayout {
             compact_width: false,
-            compact_height: false,
+            compact_height: true,
         }
     );
+    let geometry = responsive_geometry(WINDOW_INITIAL_SIZE.0, WINDOW_INITIAL_SIZE.1);
+    assert!(geometry.feed_width >= MIN_FEED_WIDTH);
+    assert!(geometry.detail_width >= geometry.feed_width);
+    assert_eq!(geometry.feed_min_height, 0.0);
+    assert_eq!(geometry.rail_min_height, 0.0);
 }
 
 #[test]
@@ -89,7 +94,7 @@ fn narrow_wide_feed_stacks_toolbar_rows_before_the_status_can_overflow() {
     assert!(narrow.feed_width < super::ui_geometry::TOOLBAR_STACK_WIDTH);
     assert!(toolbar_stacks(narrow.layout, narrow.feed_width));
 
-    let reference = responsive_geometry(WINDOW_INITIAL_SIZE.0, WINDOW_INITIAL_SIZE.1);
+    let reference = responsive_geometry(1600.0, 989.0);
     assert!(!toolbar_stacks(reference.layout, reference.feed_width));
 }
 
