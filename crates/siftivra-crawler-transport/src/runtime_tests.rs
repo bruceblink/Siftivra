@@ -426,3 +426,5 @@ fn runtime_exposes_transport_error_without_advancing_state() {
     ));
     assert_eq!(runtime.state("source-a", "rss").unwrap().cursor, None);
 }
+
+mod loopback_refresh;
