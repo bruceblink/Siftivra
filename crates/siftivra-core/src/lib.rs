@@ -4,6 +4,7 @@
 
 pub mod archive;
 pub mod cache;
+pub mod evidence;
 pub mod feed;
 pub mod reading;
 pub mod refresh;
