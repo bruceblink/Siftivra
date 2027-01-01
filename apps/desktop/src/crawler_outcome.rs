@@ -97,6 +97,12 @@ fn crawler_error_detail(outcome: &CrawlerOutcome) -> ApiError {
             "CRAWLER_REDIRECT_REJECTED",
             format!("redirect rejected: {reason:?}"),
         ),
+        CrawlerOutcome::InvalidResponse {
+            reason: siftivra_crawler::ResponseRejection::MissingCachedBatch,
+        } => (
+            "CRAWLER_NOT_MODIFIED_WITHOUT_SNAPSHOT",
+            "No previous snapshot exists for this source".to_owned(),
+        ),
         CrawlerOutcome::InvalidResponse { reason } => (
             "CRAWLER_INVALID_RESPONSE",
             format!("invalid crawler response: {reason:?}"),
@@ -172,6 +178,24 @@ mod tests {
         )
         .expect("304 should map");
         assert_eq!(result, RemoteFeedResult::Complete(previous));
+    }
+
+    #[test]
+    fn only_missing_cached_batch_reports_an_orphaned_304() {
+        for (reason, expected) in [
+            (
+                ResponseRejection::MissingCachedBatch,
+                "CRAWLER_NOT_MODIFIED_WITHOUT_SNAPSHOT",
+            ),
+            (ResponseRejection::MissingStatus, "CRAWLER_INVALID_RESPONSE"),
+            (
+                ResponseRejection::CursorTooLarge,
+                "CRAWLER_INVALID_RESPONSE",
+            ),
+        ] {
+            let error = crawler_error_detail(&CrawlerOutcome::InvalidResponse { reason });
+            assert_eq!(error.code.as_deref(), Some(expected));
+        }
     }
 
     #[test]
