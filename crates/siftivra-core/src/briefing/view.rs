@@ -2,6 +2,9 @@ use super::*;
 use crate::evidence::{Citation, Estimate, Measure, Origin};
 use std::collections::BTreeMap;
 
+mod pages;
+pub use pages::{FollowingPage, ReviewedPage};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SelectionReason {
     ImportantChange,
@@ -123,56 +126,11 @@ impl Snapshot {
         limit: usize,
         filter: &BriefingFilter,
     ) -> Overview {
-        let limit = limit.min(MAX_CARDS);
-        let mut changes = Vec::new();
-        let mut trends = Vec::new();
-        let mut corrections = Vec::new();
-        for event in self.events.values() {
-            if event.lane == Lane::Report {
-                continue;
-            }
-            let current = current_updates(event, as_of_ms);
-            if let Some(latest) = latest(&current) {
-                if !filter.matches(event, latest) {
-                    continue;
-                }
-                if !is_correction(latest) {
-                    let reason = lane_reason(event.lane);
-                    let card = self.card(event, latest, reason, None, as_of_ms);
-                    match event.lane {
-                        Lane::Change => changes.push((event.importance, card)),
-                        Lane::Trend => trends.push((event.importance, card)),
-                        Lane::Report => unreachable!("reports are paged separately"),
-                    }
-                }
-                if let Some(correction) = latest_correction(&current) {
-                    let card = self.card(
-                        event,
-                        correction,
-                        SelectionReason::Correction,
-                        None,
-                        as_of_ms,
-                    );
-                    corrections.push((event.importance, card));
-                }
-            }
+        let mut overview = self.overview_page(as_of_ms, filter, 0, limit).overview;
+        if filter.is_empty() {
+            overview.reports = self.report_page(as_of_ms, 0, limit).cards;
         }
-        Overview {
-            changes: ranked(changes, limit),
-            trends: ranked(trends, limit),
-            corrections: ranked(corrections, limit),
-            reports: if filter.is_empty() {
-                self.report_page(as_of_ms, 0, limit).cards
-            } else {
-                Vec::new()
-            },
-            coverage: self
-                .coverage
-                .iter()
-                .rev()
-                .find(|c| c.observed_ms <= as_of_ms)
-                .cloned(),
-        }
+        overview
     }
 
     /// All loaded headlines are reachable without promoting them to events.
@@ -222,49 +180,8 @@ impl Snapshot {
         limit: usize,
         filter: &BriefingFilter,
     ) -> Vec<EventCard> {
-        if !reader.enabled() {
-            return Vec::new();
-        }
-        let mut cards = Vec::new();
-        for event in self
-            .events
-            .values()
-            .filter(|e| reader.follow_state(e.id).is_some())
-        {
-            let current = current_updates(event, as_of_ms);
-            if let Some(update) = latest(&current) {
-                if !filter.matches(event, update) {
-                    continue;
-                }
-                let reason = if is_correction(update) {
-                    SelectionReason::Correction
-                } else {
-                    lane_reason(event.lane)
-                };
-                let card = self.card(event, update, reason, Some(reader), as_of_ms);
-                cards.push((event.importance, card));
-            }
-        }
-        cards.sort_by(|(ai, a), (bi, b)| {
-            (
-                b.unseen > 0,
-                b.reason == SelectionReason::Correction,
-                bi,
-                b.update.visible_ms,
-            )
-                .cmp(&(
-                    a.unseen > 0,
-                    a.reason == SelectionReason::Correction,
-                    ai,
-                    a.update.visible_ms,
-                ))
-                .then(a.id.cmp(&b.id))
-        });
-        cards
-            .into_iter()
-            .take(limit.min(MAX_CARDS))
-            .map(|(_, card)| card)
-            .collect()
+        self.following_page(reader, as_of_ms, filter, 0, limit)
+            .cards
     }
 
     /// Viewing a detail is read-only. Only mark_seen changes reader state.
@@ -564,17 +481,4 @@ fn lane_reason(lane: Lane) -> SelectionReason {
         Lane::Trend => SelectionReason::SlowTrend,
         Lane::Report => SelectionReason::FeedReport,
     }
-}
-
-fn ranked(mut cards: Vec<(u8, EventCard)>, limit: usize) -> Vec<EventCard> {
-    cards.sort_by(|(ai, a), (bi, b)| {
-        (bi, b.update.occurred_ms, b.update.visible_ms)
-            .cmp(&(ai, a.update.occurred_ms, a.update.visible_ms))
-            .then(a.id.cmp(&b.id))
-    });
-    cards
-        .into_iter()
-        .take(limit)
-        .map(|(_, card)| card)
-        .collect()
 }
