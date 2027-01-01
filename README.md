@@ -8,7 +8,7 @@ Discover what matters. Siftivra 是本地优先的新闻分析工具。它的设
 
 品牌素材包含[横版 Logo](apps/desktop/assets/siftivra-logo.svg)和[应用图标 PNG](apps/desktop/assets/siftivra-icon.png)。桌面侧栏使用同一图标和随主题变化的文字。
 
-**现状**：本地文件预览已合并。事件分析、世界概览和证据回查尚未上线。下一项为 E1 事件与证据模型。默认离线，不自动连接旧服务或迁移数据。
+**现状**：已支持本地文件预览。核心库能折叠逐字相同且发生日一致的完整报道，并按整篇检索相关材料。检索不等于认定同一事件。[E1 下一步](docs/09-topic-and-event-tracking.md#当前进度和依赖)是用可追溯的原文验证跨来源事件识别，简报和证据回查尚未接入桌面端。默认离线，不自动连接旧服务或迁移数据。
 
 ## 运行
 
