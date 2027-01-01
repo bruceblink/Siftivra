@@ -196,8 +196,15 @@ fn notice(key: &'static str, label: &str, theme: ThemeTokens) -> El {
 }
 
 const SPLIT_WIDTH: f32 = 800.0;
+const WORKSPACE_GAP: f32 = 24.0;
 
-fn list_scroll(state: &State, theme: ThemeTokens, compact: bool, width: f32) -> El {
+fn list_scroll(
+    state: &State,
+    theme: ThemeTokens,
+    compact: bool,
+    width: f32,
+    card_right_inset: f32,
+) -> El {
     let mut scroll = col()
         .key("briefing-list-scroll")
         .min_h(0.0)
@@ -205,7 +212,7 @@ fn list_scroll(state: &State, theme: ThemeTokens, compact: bool, width: f32) -> 
         .on_scroll_offset_state::<State>(|s, pos, _| {
             s.briefing_record_list_scroll(f64::from(pos.offset[1]))
         })
-        .child(cards::list(state, theme, compact));
+        .child(cards::list(state, theme, compact, card_right_inset));
     if compact {
         scroll = scroll.w_full().grow(1.0);
         let focus = state.briefing.return_focus.clone();
@@ -292,7 +299,7 @@ fn compact_content(state: &State, theme: ThemeTokens, width: f32) -> El {
     }
     let evidence = state.briefing.selected_evidence().is_some();
     if !state.briefing.compact_detail && !evidence {
-        return list_scroll(state, theme, true, width);
+        return list_scroll(state, theme, true, width, theme.spacing.lg);
     }
     let back = widgets::button_surface(
         "briefing-compact-back",
@@ -327,7 +334,7 @@ fn compact_content(state: &State, theme: ThemeTokens, width: f32) -> El {
 
 /// Wide windows retain separate scroll regions. Compact windows navigate
 /// between list, event and evidence while preserving the list position.
-fn content(state: &State, theme: ThemeTokens, width: f32) -> El {
+fn content(state: &State, theme: ThemeTokens, width: f32, page_inset: f32) -> El {
     if width < SPLIT_WIDTH {
         return col()
             .key("briefing-compact-workspace")
@@ -338,19 +345,35 @@ fn content(state: &State, theme: ThemeTokens, width: f32) -> El {
             .child(compact_content(state, theme, width));
     }
     let list_width = (width * 0.32).clamp(280.0, 460.0);
-    let detail_width = width - list_width - 49.0;
+    let detail_width = width - list_width - 2.0 * WORKSPACE_GAP - 1.0;
+    // The right gutter ends at the divider's left edge. The page inset and
+    // group inset together determine the matching distance from the window.
+    let card_right_inset = page_inset + theme.spacing.lg - WORKSPACE_GAP;
     row()
         .key("briefing-workspace")
         .w_full()
         .grow(1.0)
         .min_h(0.0)
-        .gap(24.0)
+        .gap(WORKSPACE_GAP)
         .on_mount(|s: &mut State, _| {
             s.briefing.compact_layout = false;
             s.briefing.compact_detail = false;
         })
-        .child(list_scroll(state, theme, false, list_width))
-        .child(col().w(1.0).h_full().fill(theme.separator).a11y_hidden())
+        .child(list_scroll(
+            state,
+            theme,
+            false,
+            list_width,
+            card_right_inset,
+        ))
+        .child(
+            col()
+                .key("briefing-workspace-divider")
+                .w(1.0)
+                .h_full()
+                .fill(theme.separator)
+                .a11y_hidden(),
+        )
         .child(detail_scroll(state, theme, detail_width, false))
 }
 
@@ -406,7 +429,7 @@ pub(super) fn view(state: &State, cx: &mut Cx<State>) -> El {
                         .map(|s| notice("briefing-error-notice", s, theme)),
                 )
                 .child(rule(theme))
-                .child(content(state, theme, width - inset * 2.0)),
+                .child(content(state, theme, width - inset * 2.0, inset)),
         )
 }
 
