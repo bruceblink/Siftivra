@@ -592,3 +592,24 @@ fn stale_preview_cannot_displace_or_confirm_another_profiles_feed() {
         .endpoint_for_schedule("source-a", "rss", NOW)
         .unwrap();
 }
+
+#[test]
+fn cleared_native_preview_finishes_without_subscribing() {
+    let mut sources = registry();
+    sources.opt_out("source-a", "rss").unwrap();
+    let mut slot = PreviewSlot::default();
+    let request = slot.begin_native(39);
+    slot.clear();
+    let reply = std::thread::scope(|scope| {
+        scope
+            .spawn(|| request.read(&sources, "source-a", "rss", NOW))
+            .join()
+            .unwrap()
+    });
+    assert!(slot.accept(reply).is_none());
+    assert!(slot.confirm(&mut sources, NOW).is_none());
+    assert!(matches!(
+        sources.endpoint_for_schedule("source-a", "rss", NOW),
+        Err(RegistryError::NotOptedIn { .. })
+    ));
+}

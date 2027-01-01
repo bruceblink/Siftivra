@@ -1,5 +1,5 @@
 //! A preview is separate from the scheduler and never seeds its cache.
-use crate::RuntimeError;
+use crate::{CrawlerRequestId, CrawlerTransport, RuntimeError};
 use siftivra_crawler::{
     CrawlerHttpResponse, CrawlerOutcome, CrawlerRequestPolicy, RegistryError, SourcePolicy,
     SourceRegistry, SubscriptionState,
@@ -73,6 +73,7 @@ impl FeedPreview {
 #[derive(Default)]
 pub struct PreviewSlot {
     pending: Option<Arc<()>>,
+    native: Option<NativeControl>,
     ready: Option<FeedPreview>,
 }
 
@@ -88,18 +89,67 @@ impl PreviewTicket {
     }
 }
 
+// Each preview owns a separate transport. A late cancellation therefore
+// never accumulates in the scheduler or affects another profile.
+struct NativeControl(CrawlerTransport, CrawlerRequestId);
+
+/// One explicit read. Move this to the supervised worker, not the scheduler.
+pub struct NativePreview {
+    ticket: PreviewTicket,
+    transport: CrawlerTransport,
+    id: CrawlerRequestId,
+}
+
+impl NativePreview {
+    pub fn read(
+        self,
+        registry: &SourceRegistry,
+        source: &str,
+        endpoint: &str,
+        now: u64,
+    ) -> PreviewReply {
+        self.ticket.run(|| {
+            self.transport
+                .preview_for_confirmation(self.id, registry, source, endpoint, now)
+        })
+    }
+}
+
+impl Drop for PreviewSlot {
+    fn drop(&mut self) {
+        self.clear();
+    }
+}
+
 impl PreviewSlot {
     /// Starting a new request immediately invalidates any previous consent target.
     pub fn begin(&mut self) -> PreviewTicket {
         let token = Arc::new(());
-        self.ready = None;
+        self.clear();
         self.pending = Some(token.clone());
         PreviewTicket(token)
     }
 
-    /// Invalidate projection. The owner must separately cancel and fence transport IO.
+    /// A new preview invalidates the old one before the worker can read.
+    pub fn begin_native(&mut self, id: CrawlerRequestId) -> NativePreview {
+        let ticket = self.begin();
+        let transport = CrawlerTransport::new();
+        self.native = Some(NativeControl(transport.clone(), id));
+        NativePreview {
+            ticket,
+            transport,
+            id,
+        }
+    }
+
+    /// Fence the reply and request cooperative cancellation. A blocked
+    /// socket still needs its deadline; the supervisor must join the worker.
     pub fn clear(&mut self) {
-        *self = Self::default();
+        self.pending = None;
+        self.ready = None;
+        if let Some(NativeControl(transport, id)) = self.native.take() {
+            transport.cancel(id);
+        }
     }
 
     /// None means stale, including a late failure. The live reply retains its
@@ -109,6 +159,7 @@ impl PreviewSlot {
             return None;
         }
         self.pending = None;
+        self.native = None;
         Some(reply.1.map(|preview| self.ready = Some(preview)))
     }
 
@@ -123,5 +174,34 @@ impl PreviewSlot {
         now: u64,
     ) -> Option<Result<(), ConfirmationError>> {
         Some(self.ready.take()?.confirm(current, now))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::TransportStatus;
+
+    #[test]
+    fn native_preview_cancellation_is_local_even_with_shared_numeric_ids() {
+        let mut slot = PreviewSlot::default();
+        let first = slot.begin_native(41);
+        let second = slot.begin_native(41);
+        assert_eq!(
+            first.transport.take_rejection(41),
+            Some(TransportStatus::Cancelled)
+        );
+        assert_eq!(second.transport.take_rejection(41), None);
+        slot.clear();
+        assert_eq!(
+            second.transport.take_rejection(41),
+            Some(TransportStatus::Cancelled)
+        );
+        let third = slot.begin_native(42);
+        drop(slot);
+        assert_eq!(
+            third.transport.take_rejection(42),
+            Some(TransportStatus::Cancelled)
+        );
     }
 }
