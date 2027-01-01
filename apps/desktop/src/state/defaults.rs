@@ -4,6 +4,8 @@ impl Default for State {
     fn default() -> Self {
         let reading_scope = reading_scope::local_reading_scope();
         Self {
+            briefing_open: false,
+            briefing: Default::default(),
             utility_panel: None,
             gallery_mode: false,
             gallery_action_count: 0,

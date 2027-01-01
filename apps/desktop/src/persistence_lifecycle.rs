@@ -237,6 +237,9 @@ impl crate::state::State {
     /// Stops admission and transfers both worker handles to their join owners.
     pub(crate) fn take_persistence_join_watches(&mut self) -> Vec<JoinWatch> {
         let mut watches = Vec::new();
+        if let Some(worker) = self.briefing.worker.take() {
+            watches.push(worker.shutdown_watch());
+        }
         if let Some(worker) = self.reading_persistence.take()
             && let Some(watch) = worker.shutdown_watch()
         {

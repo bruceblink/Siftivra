@@ -5,6 +5,7 @@
 // panic unwinding and debug information; suppress only this macOS diagnostic.
 #![cfg_attr(target_os = "macos", allow(linker_messages))]
 
+mod briefing;
 mod crawler_all_sources;
 mod crawler_batch;
 mod crawler_catalog;
@@ -94,34 +95,57 @@ pub(crate) const COMPACT_BREAKPOINT: (f32, f32) = (1200.0, 820.0);
 pub(crate) const WINDOW_INITIAL_SIZE: (f32, f32) = (1920.0, 1080.0);
 
 fn main() {
+    // Prepare explicitly requested local input before starting Rune's UI loop.
+    let initial_state = State::initial();
     if let Err(error) = rune::set_app_icon(include_bytes!("../assets/siftivra-icon.png").as_slice())
     {
         eprintln!("could not set Siftivra application icon: {error}");
     }
+    // Rune applies a named scene after init and before setup. Legacy scenes
+    // explicitly return to their original workspace.
+    macro_rules! legacy_scene {
+        ($scene:expr) => {
+            |state: &mut State| {
+                state.briefing_open = false;
+                ($scene)(state);
+            }
+        };
+    }
     let spec = AppSpec::<State> {
         scenes: &[
-            ("refreshed", State::refresh_fixture),
-            ("settings", State::settings_scene),
-            ("account", State::account_scene),
-            ("discover-fixture", State::discover_fixture_scene),
-            ("remote", refresh_remote_scene),
+            ("briefing", State::briefing_scene),
+            ("briefing-following", State::briefing_following_scene),
+            ("briefing-correction", State::briefing_correction_scene),
+            ("briefing-evidence", State::briefing_evidence_scene),
+            ("briefing-trend", State::briefing_trend_scene),
+            ("refreshed", legacy_scene!(State::refresh_fixture)),
+            ("settings", legacy_scene!(State::settings_scene)),
+            ("account", legacy_scene!(State::account_scene)),
+            (
+                "discover-fixture",
+                legacy_scene!(State::discover_fixture_scene),
+            ),
+            ("remote", legacy_scene!(refresh_remote_scene)),
             #[cfg(feature = "native-perf")]
-            ("remote-light", state::remote_light_scene),
-            ("discover", discover_remote_sources_scene),
-            ("history", history_scene),
-            ("history-fixture", history_fixture_scene),
-            ("light", State::light_scene),
-            ("reading-list", State::reading_list_scene),
-            ("hidden", State::hidden_scene),
-            ("mixed-language", State::mixed_language_scene),
-            ("stale-fixture", State::stale_fixture_scene),
-            ("crawler-all-sources", all_sources_scene),
+            ("remote-light", legacy_scene!(state::remote_light_scene)),
+            ("discover", legacy_scene!(discover_remote_sources_scene)),
+            ("history", legacy_scene!(history_scene)),
+            ("history-fixture", legacy_scene!(history_fixture_scene)),
+            ("light", legacy_scene!(State::light_scene)),
+            ("reading-list", legacy_scene!(State::reading_list_scene)),
+            ("hidden", legacy_scene!(State::hidden_scene)),
+            ("mixed-language", legacy_scene!(State::mixed_language_scene)),
+            ("stale-fixture", legacy_scene!(State::stale_fixture_scene)),
+            ("crawler-all-sources", legacy_scene!(all_sources_scene)),
             (
                 "crawler-hackernews-discovery",
-                crawler_hackernews_discovery::scene,
+                legacy_scene!(crawler_hackernews_discovery::scene),
             ),
-            ("crawler-opt-in-fixture", crawler_opt_in_fixture_scene),
-            ("ui-gallery", gallery_scene),
+            (
+                "crawler-opt-in-fixture",
+                legacy_scene!(crawler_opt_in_fixture_scene),
+            ),
+            ("ui-gallery", legacy_scene!(gallery_scene)),
         ],
         setup: Some(setup),
         poll: Some(poll),
@@ -134,7 +158,7 @@ fn main() {
             view,
         )
     };
-    let app = rune::App::new(spec);
+    let app = rune::App::new(spec).with_state(initial_state);
     #[cfg(feature = "native-perf")]
     let app = match State::native_performance_state() {
         Ok(Some(state)) => app.with_state(state),

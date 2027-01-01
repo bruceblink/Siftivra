@@ -57,7 +57,12 @@ pub(crate) fn on_quit_request_with_reason(
         let pending_count = state.undurable_reading_updates_count();
         let url_write_unconfirmed = state.reader_has_unconfirmed_write();
         let url_write_uncertain = state.reader_has_uncertain_write();
-        if pending_count > 0 || url_write_unconfirmed || url_write_uncertain {
+        if pending_count > 0
+            || url_write_unconfirmed
+            || url_write_uncertain
+            || state.briefing.has_pending_save()
+            || state.briefing.has_failed_save()
+        {
             eprintln!(
                 "application session ending with reading updates legacy_pending={pending_count} url_write_unconfirmed={url_write_unconfirmed} url_write_uncertain={url_write_uncertain}"
             );
@@ -75,28 +80,38 @@ pub(crate) fn on_quit_request_with_reason(
         QuitResponse::Defer
     } else if state.url_uncertainty_needs_decision()
         || !state.reading_unknown_operation_ids.is_empty()
+        || state.briefing.has_failed_save()
     {
         state.pending_quit = PendingQuitState::DecisionRequired { reason };
         QuitResponse::Defer
-    } else if state.undurable_reading_updates_count() == 0 && !state.reader_has_unconfirmed_write()
+    } else if state.undurable_reading_updates_count() == 0
+        && !state.reader_has_unconfirmed_write()
+        && !state.briefing.has_pending_save()
     {
         state.pending_quit = PendingQuitState::Idle;
         QuitResponse::Quit
     } else {
-        state.pending_quit = match state.persistence_state {
-            PersistenceState::Starting | PersistenceState::Ready | PersistenceState::OutboxOnly => {
-                PendingQuitState::Saving {
+        state.pending_quit = if state.briefing.has_pending_save() {
+            PendingQuitState::Saving {
+                reason,
+                quit_reissue_sent: false,
+            }
+        } else {
+            match state.persistence_state {
+                PersistenceState::Starting
+                | PersistenceState::Ready
+                | PersistenceState::OutboxOnly => PendingQuitState::Saving {
                     reason,
                     quit_reissue_sent: false,
+                },
+                PersistenceState::Unavailable if state.persistence_workers_quiesced() => {
+                    PendingQuitState::DecisionRequired { reason }
                 }
-            }
-            PersistenceState::Unavailable if state.persistence_workers_quiesced() => {
-                PendingQuitState::DecisionRequired { reason }
-            }
-            PersistenceState::SessionOnly | PersistenceState::Unavailable => {
-                PendingQuitState::Saving {
-                    reason,
-                    quit_reissue_sent: false,
+                PersistenceState::SessionOnly | PersistenceState::Unavailable => {
+                    PendingQuitState::Saving {
+                        reason,
+                        quit_reissue_sent: false,
+                    }
                 }
             }
         };
@@ -185,12 +200,14 @@ impl State {
             } => {
                 if self.url_uncertainty_needs_decision()
                     || !self.reading_unknown_operation_ids.is_empty()
+                    || self.briefing.has_failed_save()
                 {
                     self.pending_quit = PendingQuitState::DecisionRequired { reason };
                     return None;
                 }
                 if self.undurable_reading_updates_count() == 0
                     && !self.reader_has_unconfirmed_write()
+                    && !self.briefing.has_pending_save()
                 {
                     self.pending_quit = PendingQuitState::Saving {
                         reason,
@@ -206,6 +223,9 @@ impl State {
                     return None;
                 }
                 if self.reader_has_unconfirmed_write() {
+                    return None;
+                }
+                if self.briefing.has_pending_save() && self.undurable_reading_updates_count() == 0 {
                     return None;
                 }
                 match self.persistence_state {
@@ -239,15 +259,19 @@ impl State {
         let PendingQuitState::DecisionRequired { reason } = self.pending_quit else {
             return false;
         };
-        if self.persistence_state != PersistenceState::Unavailable
-            || !self.persistence_workers_quiesced()
-        {
+        let reading_can_discard = self.persistence_state == PersistenceState::Unavailable
+            && self.persistence_workers_quiesced();
+        let briefing_only = self.briefing.has_failed_save()
+            && self.undurable_reading_updates_count() == 0
+            && !self.reader_has_unconfirmed_write();
+        if !reading_can_discard && !briefing_only {
             return false;
         }
 
         let discarded_count = self.undurable_reading_updates_count();
         self.reading_pending_updates
             .retain(|_, update| update.durably_queued);
+        self.briefing.discard_unsaved();
         self.pending_quit = PendingQuitState::ReissueAfterDiscard { reason };
         eprintln!("user discarded unpersisted reading updates before quit count={discarded_count}");
         true
@@ -257,7 +281,10 @@ impl State {
         let PendingQuitState::DecisionRequired { reason } = self.pending_quit else {
             return false;
         };
-        if self.reading_unknown_operation_ids.is_empty() && !self.reader_has_uncertain_write() {
+        if self.briefing.has_pending_save()
+            || self.briefing.has_failed_save()
+            || (self.reading_unknown_operation_ids.is_empty() && !self.reader_has_uncertain_write())
+        {
             return false;
         }
         if !self.reading_unknown_operation_ids.is_empty() {
@@ -300,6 +327,7 @@ impl State {
         self.reading_pending_updates
             .retain(|_, update| update.durably_queued);
         self.reading_unknown_operation_ids.clear();
+        self.briefing.discard_unsaved();
         self.rollover_persistence_session();
         self.pending_quit = PendingQuitState::ReissueAfterDiscard { reason };
         true

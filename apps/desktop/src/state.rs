@@ -207,6 +207,8 @@ pub(crate) struct PendingReadingUpdate {
 }
 
 pub(crate) struct State {
+    pub(crate) briefing_open: bool,
+    pub(crate) briefing: crate::briefing::BriefingState,
     pub(crate) utility_panel: Option<UtilityPanel>,
     pub(crate) feed_time_range: FeedTimeRange,
     pub(crate) feed_column_filter: FeedColumnFilter,
@@ -345,6 +347,9 @@ pub(crate) struct State {
 }
 
 mod defaults;
+
+#[path = "state/briefing_state.rs"]
+mod briefing_state;
 
 impl State {
     /// Opening a utility panel leaves the current workspace and its data intact.
