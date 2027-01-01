@@ -1,13 +1,16 @@
 use crate::design_system::{ThemeTokens, typography};
 use crate::state::State;
-use rune::{El, Tx, col, row};
+use rune::{El, col, row};
 use siftivra_core::briefing::{EstimateView, FollowState, UpdateKind, UpdateView};
 use std::collections::BTreeSet;
 
 use super::{
     chart, evidence, timestamp,
-    widgets::{body, button, button_surface, eyebrow, heading, muted, rule},
+    widgets::{body, button, eyebrow, heading, muted, rule},
 };
+
+#[path = "timeline.rs"]
+mod timeline;
 
 fn kind_label(kind: UpdateKind) -> &'static str {
     match kind {
@@ -143,85 +146,6 @@ fn current_update(update: &UpdateView, theme: ThemeTokens) -> El {
             )
         }))
     }
-}
-
-fn timeline_item(update: &UpdateView, selected: bool, checkpoint: bool, theme: ThemeTokens) -> El {
-    let key = update.key;
-    let id = format!("{}-{}-{}", key.event, key.node, key.version);
-    let mut panel = col()
-        .key(format!("timeline-{id}"))
-        .w_full()
-        .min_w(0.0)
-        .pl(theme.spacing.sm)
-        .gap(8.0)
-        .child(rule(theme).key("timeline-rule"))
-        .child(
-            eyebrow(
-                format!(
-                    "{} · {}",
-                    kind_label(update.kind),
-                    timestamp(update.occurred_ms)
-                ),
-                theme,
-            )
-            .key("timeline-kind"),
-        )
-        .child(
-            muted(
-                format!(
-                    "Available {} · Version {} · {}",
-                    timestamp(update.visible_ms),
-                    key.version,
-                    if update.seen {
-                        "Reviewed"
-                    } else {
-                        "Not marked reviewed"
-                    }
-                ),
-                theme,
-            )
-            .key("timeline-meta"),
-        );
-    if checkpoint {
-        panel = panel.child(
-            eyebrow(
-                format!(
-                    "Latest reviewed update in timeline · Version {}",
-                    key.version
-                ),
-                theme,
-            )
-            .key(format!("timeline-checkpoint-{id}")),
-        );
-    }
-    if selected {
-        panel = panel.child(muted("Selected update", theme).key("timeline-selected"));
-    } else {
-        panel = panel
-            .child(body(&update.text, theme).key("timeline-text"))
-            .child(
-                button_surface(
-                    format!("timeline-select-{id}"),
-                    "View this update",
-                    false,
-                    theme,
-                )
-                .on_press(move |state: &mut State, tx: &mut Tx| {
-                    state.briefing_select_update(key);
-                    tx.focus("briefing-event-title", true);
-                }),
-            );
-    }
-    if !selected && !update.seen {
-        panel = panel.child(button(
-            format!("timeline-review-{id}"),
-            "Mark this update reviewed",
-            false,
-            theme,
-            move |state| state.briefing_acknowledge(key),
-        ));
-    }
-    panel
 }
 
 fn headline_view(title: &str, update: &UpdateView, state: &State, theme: ThemeTokens) -> El {
@@ -364,26 +288,10 @@ pub(super) fn view(state: &State, theme: ThemeTokens, width: f32) -> El {
     for series in &detail.series {
         page = page.child(chart::view(series, theme));
     }
-    page = page
-        .child(heading("Timeline", typography::PANEL_TITLE, theme).key("briefing-timeline-title"))
-        .child(col().key("briefing-timeline-intro").pl(theme.spacing.sm).child(muted(
-            "Review each version when you are ready. Opening an event does not mark it reviewed.",
-            theme,
-        )));
-    // The timeline is already sorted by occurrence, visibility, node and version.
-    // Acknowledging one exact version says nothing about any earlier entry.
-    let checkpoint = detail
-        .timeline
-        .iter()
-        .rfind(|entry| entry.seen)
-        .map(|entry| entry.key);
-    for entry in detail.timeline.iter().rev() {
-        page = page.child(timeline_item(
-            entry,
-            Some(entry.key) == selected,
-            Some(entry.key) == checkpoint,
-            theme,
-        ));
-    }
-    page
+    page.child(timeline::view(
+        &detail.timeline,
+        selected,
+        state.briefing.timeline_order,
+        theme,
+    ))
 }

@@ -9,6 +9,9 @@ mod checkpoint_tests;
 #[path = "gutter_tests.rs"]
 mod gutter_tests;
 
+#[path = "timeline_tests.rs"]
+mod timeline_tests;
+
 fn runtime(width: f32, appearance: Appearance) -> Runtime<State> {
     let mut state = State {
         appearance,
@@ -130,8 +133,19 @@ fn briefing_times_are_visible_in_detail_coverage_and_evidence() {
         if width < 800.0 {
             click(&mut runtime, "briefing-card-correction-1-11-2");
         }
-        assert!(contains_text(&runtime, &format!("Correction · {today}")));
-        assert!(contains_text(&runtime, &format!("Available {today}")));
+        let elements = runtime.elements();
+        let text_at = |key: &str| {
+            elements
+                .iter()
+                .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
+                .and_then(|e| e.text.as_deref())
+        };
+        assert_eq!(text_at("timeline-kind-1-11-2"), Some("Correction"));
+        assert_eq!(text_at("timeline-time-1-11-2"), Some(today.as_str()));
+        assert_eq!(
+            text_at("timeline-meta-1-11-2"),
+            Some(format!("Available {today} · Version 2 · Not marked reviewed").as_str())
+        );
         assert!(contains_text(&runtime, "Period 2026-12-31"));
         click(&mut runtime, "current-evidence-0");
         runtime.frame(0.0);
