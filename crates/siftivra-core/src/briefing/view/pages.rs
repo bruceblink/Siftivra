@@ -151,7 +151,7 @@ impl Snapshot {
             for event in self
                 .events
                 .values()
-                .filter(|e| reader.follow_state(e.id).is_some())
+                .filter(|e| self.effective_follow(e, reader).is_some())
             {
                 let current = current_updates(event, as_of_ms);
                 let Some(latest_update) = latest(&current) else {
@@ -162,7 +162,7 @@ impl Snapshot {
                 }
                 // A correction can arrive after a later event in the timeline.
                 // Surface its exact unseen version until the reader reviews it.
-                let update = if reader.follow_state(event.id) == Some(FollowState::Active) {
+                let update = if self.effective_follow(event, reader) == Some(FollowState::Active) {
                     current
                         .iter()
                         .copied()
@@ -177,7 +177,7 @@ impl Snapshot {
                 } else {
                     lane_reason(event.lane)
                 };
-                let unread = reader.follow_state(event.id) == Some(FollowState::Active)
+                let unread = self.effective_follow(event, reader) == Some(FollowState::Active)
                     && current
                         .iter()
                         .any(|u| !reader.seen(&update_key(event.id, u)));

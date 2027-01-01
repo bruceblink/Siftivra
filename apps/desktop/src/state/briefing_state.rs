@@ -100,6 +100,36 @@ impl State {
         self.briefing.set_personalization(enabled);
     }
 
+    pub(crate) fn briefing_preview_topic(&mut self) {
+        if self.pending_quit == super::PendingQuitState::Idle {
+            self.briefing.preview_topic();
+        }
+    }
+
+    pub(crate) fn briefing_save_topic(&mut self) {
+        if self.pending_quit == super::PendingQuitState::Idle {
+            self.briefing.save_topic();
+        }
+    }
+
+    pub(crate) fn briefing_pause_topic(&mut self, id: u64, paused: bool) {
+        if self.pending_quit == super::PendingQuitState::Idle {
+            self.briefing.pause_topic(id, paused);
+        }
+    }
+
+    pub(crate) fn briefing_remove_topic(&mut self, id: u64) {
+        if self.pending_quit == super::PendingQuitState::Idle {
+            self.briefing.remove_topic(id);
+        }
+    }
+
+    pub(crate) fn briefing_reset_topics(&mut self) {
+        if self.pending_quit == super::PendingQuitState::Idle {
+            self.briefing.reset_topics();
+        }
+    }
+
     pub(crate) fn request_briefing_import(&mut self, path: std::path::PathBuf) {
         if self.pending_quit != super::PendingQuitState::Idle {
             return;
