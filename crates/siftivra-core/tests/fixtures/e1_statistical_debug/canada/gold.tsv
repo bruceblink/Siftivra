@@ -1,0 +1,5 @@
+id	event	update	correction
+ca-debug-dec-en	ca-lfs-2025-12	ca-dec-initial	false
+ca-debug-dec-fr	ca-lfs-2025-12	ca-dec-initial	false
+ca-debug-jan-en	ca-lfs-2026-01	ca-jan-initial	false
+ca-debug-jan-fr	ca-lfs-2026-01	ca-jan-initial	false

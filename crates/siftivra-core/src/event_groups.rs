@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod relations;
 pub mod seismic;
+pub mod statistical;
 pub use relations::{
     MAX_RELATIONS, RelationError, RelationKind, ReviewedRelation, resolve_relations,
 };
