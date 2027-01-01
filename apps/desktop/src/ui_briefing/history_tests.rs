@@ -255,3 +255,56 @@ fn history_button_shows_its_hover_help() {
             .is_some_and(|(text, _)| text.contains("Go back in briefing history"))
     );
 }
+
+#[test]
+fn history_keeps_the_correction_and_visible_opener_across_window_sizes() {
+    const CORRECTION: &str = "current-evidence-1";
+    for appearance in [Appearance::Light, Appearance::Dark] {
+        let mut state = State {
+            appearance,
+            ..State::default()
+        };
+        state.open_briefing();
+        let mut runtime = Runtime::new(
+            state,
+            crate::ui::view,
+            crate::WINDOW_INITIAL_SIZE,
+            Env::new(true, 1.0),
+        );
+        settle(&mut runtime);
+        for key in [CARD, CORRECTION] {
+            runtime.try_click(key).unwrap();
+            settle(&mut runtime);
+        }
+        let citation = runtime
+            .state
+            .briefing
+            .selected_evidence()
+            .unwrap()
+            .citation
+            .clone();
+        assert_eq!(citation.version, 2);
+        for viewport in [crate::WINDOW_MIN_SIZE, (1350.0, 840.0)] {
+            runtime.set_viewport(viewport, 1.0);
+            settle(&mut runtime);
+            runtime.try_click(BACK).unwrap();
+            settle(&mut runtime);
+            assert!(runtime.state.briefing.selected_evidence().is_none());
+            let opener = element(&runtime, CORRECTION);
+            let [_, y, _, height] = opener.rect;
+            let [_, top, _, visible] = element(&runtime, "briefing-detail-scroll").rect;
+            assert!(opener.focused);
+            assert!(
+                y >= top && y + height <= top + visible,
+                "clipped opener at {viewport:?}: {y} + {height} in {top} + {visible}"
+            );
+            runtime.try_click(FORWARD).unwrap();
+            settle(&mut runtime);
+            assert!(element(&runtime, "briefing-evidence-title").focused);
+            assert_eq!(
+                runtime.state.briefing.selected_evidence().unwrap().citation,
+                citation
+            );
+        }
+    }
+}
