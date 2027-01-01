@@ -259,13 +259,8 @@ fn toolbar(
             col()
                 .w_full()
                 .gap(6.0)
-                .child(ui_feed_time::toolbar(
-                    state,
-                    theme,
-                    stack_rows,
-                    action_buttons,
-                ))
-                .child(ui_feed_column::toolbar(state, theme, stack_rows)),
+                .child(ui_feed_time::toolbar(state, theme, action_buttons))
+                .child(ui_feed_column::toolbar(state, theme)),
         );
     }
     if state.workspace == Workspace::Discover {
