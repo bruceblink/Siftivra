@@ -314,6 +314,9 @@ impl Snapshot {
         for link in &update.links {
             self.push_evidence(&mut evidence, &link.citation, link.role, update.visible_ms);
         }
+        // Keep every citation and preserve discovery order within each group.
+        // A long run of syndications must not bury an independent passage.
+        evidence.sort_by_key(|item| item.role == EvidenceRole::Copy);
         UpdateView {
             key,
             occurred_ms: update.occurred_ms,
