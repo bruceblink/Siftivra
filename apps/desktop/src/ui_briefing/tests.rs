@@ -9,6 +9,9 @@ mod checkpoint_tests;
 #[path = "gutter_tests.rs"]
 mod gutter_tests;
 
+#[path = "relationship_graph_tests.rs"]
+mod relationship_graph_tests;
+
 #[path = "timeline_tests.rs"]
 mod timeline_tests;
 

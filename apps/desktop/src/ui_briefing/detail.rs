@@ -9,6 +9,8 @@ use super::{
     widgets::{body, button, eyebrow, heading, muted, rule},
 };
 
+#[path = "relationship_graph.rs"]
+mod relationship_graph;
 #[path = "timeline.rs"]
 mod timeline;
 
@@ -292,10 +294,46 @@ pub(super) fn view(state: &State, theme: ThemeTokens, width: f32) -> El {
     for series in &detail.series {
         page = page.child(chart::view(series, theme));
     }
-    page.child(timeline::view(
-        &detail.timeline,
-        selected,
-        state.briefing.timeline_order,
-        theme,
-    ))
+    let graph = state.briefing.graph.visible(update.key);
+    let key = update.key;
+    page = page.child(
+        row()
+            .key("briefing-detail-views")
+            .role("group")
+            .label("Event detail views")
+            .gap(8.0)
+            .child(button(
+                "briefing-view-timeline",
+                "Timeline",
+                !graph,
+                theme,
+                move |s| {
+                    s.briefing.graph.show(key, false);
+                },
+            ))
+            .child(button(
+                "briefing-view-graph",
+                "Relationship graph",
+                graph,
+                theme,
+                move |s| {
+                    s.briefing.graph.show(key, true);
+                },
+            )),
+    );
+    if graph {
+        page.child(relationship_graph::view(
+            &detail.card.title,
+            update,
+            state,
+            theme,
+        ))
+    } else {
+        page.child(timeline::view(
+            &detail.timeline,
+            selected,
+            state.briefing.timeline_order,
+            theme,
+        ))
+    }
 }
