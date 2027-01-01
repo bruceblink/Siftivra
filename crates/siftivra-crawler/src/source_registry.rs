@@ -304,12 +304,12 @@ impl SourceRegistry {
         Ok(())
     }
 
-    pub fn opt_in(
-        &mut self,
+    fn active_endpoint(
+        &self,
         source_id: &str,
         endpoint_id: &str,
         now_millis: u64,
-    ) -> Result<(), RegistryError> {
+    ) -> Result<&SourceEndpointPolicy, RegistryError> {
         let source = self
             .source(source_id)
             .ok_or_else(|| RegistryError::UnknownSource(source_id.to_owned()))?;
@@ -327,6 +327,45 @@ impl SourceRegistry {
                 endpoint_id: endpoint_id.to_owned(),
             });
         }
+        Ok(endpoint)
+    }
+
+    /// Call only in response to an explicit preview action. The injected reader
+    /// must enforce transport limits and must not follow redirects automatically.
+    /// No scheduled endpoint, cursor or validator survives this single read.
+    pub fn preview_feed_once(
+        &self,
+        source_id: &str,
+        endpoint_id: &str,
+        now_millis: u64,
+        read: impl FnOnce(&str, &CrawlerRequestPolicy) -> crate::CrawlerHttpResponse,
+    ) -> Result<crate::CrawlerOutcome, RegistryError> {
+        let endpoint = self
+            .active_endpoint(source_id, endpoint_id, now_millis)?
+            .to_endpoint()?;
+        if !matches!(
+            endpoint.kind,
+            CrawlerSourceKind::Rss | CrawlerSourceKind::Atom
+        ) {
+            return Err(RegistryError::UnsupportedPreviewKind);
+        }
+        let response = read(&endpoint.url, &endpoint.request_policy);
+        Ok(crate::apply_response(
+            &endpoint,
+            &response,
+            &mut crate::CrawlerState::default(),
+            now_millis,
+            None,
+        ))
+    }
+
+    pub fn opt_in(
+        &mut self,
+        source_id: &str,
+        endpoint_id: &str,
+        now_millis: u64,
+    ) -> Result<(), RegistryError> {
+        let endpoint = self.active_endpoint(source_id, endpoint_id, now_millis)?;
         endpoint.to_endpoint()?;
         self.subscriptions.insert(
             (source_id.to_owned(), endpoint_id.to_owned()),
@@ -368,23 +407,7 @@ impl SourceRegistry {
         endpoint_id: &str,
         now_millis: u64,
     ) -> Result<CrawlerEndpoint, RegistryError> {
-        let source = self
-            .source(source_id)
-            .ok_or_else(|| RegistryError::UnknownSource(source_id.to_owned()))?;
-        ensure_source_usable(source, now_millis)?;
-        let endpoint =
-            source
-                .endpoint(endpoint_id)
-                .ok_or_else(|| RegistryError::UnknownEndpoint {
-                    source_id: source_id.to_owned(),
-                    endpoint_id: endpoint_id.to_owned(),
-                })?;
-        if !endpoint.active {
-            return Err(RegistryError::EndpointInactive {
-                source_id: source_id.to_owned(),
-                endpoint_id: endpoint_id.to_owned(),
-            });
-        }
+        let endpoint = self.active_endpoint(source_id, endpoint_id, now_millis)?;
         if self.subscription_state(source_id, endpoint_id) != Some(SubscriptionState::OptedIn) {
             return Err(RegistryError::NotOptedIn {
                 source_id: source_id.to_owned(),
@@ -463,6 +486,7 @@ pub enum RegistryError {
         expected: String,
         actual: String,
     },
+    UnsupportedPreviewKind,
     RevisionOverflow,
     Endpoint(EndpointError),
 }
@@ -532,6 +556,9 @@ impl fmt::Display for RegistryError {
                     formatter,
                     "parser version {actual} does not match expected {expected}"
                 )
+            }
+            Self::UnsupportedPreviewKind => {
+                formatter.write_str("preview requires an RSS or Atom feed")
             }
             Self::RevisionOverflow => formatter.write_str("source policy revision overflowed"),
             Self::Endpoint(error) => error.fmt(formatter),

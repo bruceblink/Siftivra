@@ -251,6 +251,10 @@ fn release_and_commit_endpoints_never_fallback_to_each_other() {
     registry
         .opt_in("github", "repo-release", NOW)
         .expect("release endpoint opt-in is valid");
+    assert!(matches!(
+        registry.preview_feed_once("github", "repo-release", NOW, |_, _| panic!("not a feed")),
+        Err(RegistryError::UnsupportedPreviewKind)
+    ));
     let release = registry
         .endpoint_for_schedule("github", "repo-release", NOW)
         .expect("release endpoint is scheduled exactly");
@@ -318,4 +322,57 @@ fn registry_rejects_duplicate_sources_and_sources_without_endpoints() {
             source_id: "source-a".to_owned()
         })
     );
+}
+
+#[test]
+fn explicit_preview_reads_once_without_enabling_scheduled_requests() {
+    let mut registry = approved_registry();
+    let mut calls = 0;
+    let result = registry
+        .preview_feed_once("source-a", "rss", NOW, |url, _| {
+            calls += 1;
+            assert_eq!(url, "https://source-a.example.test/feed/rss");
+            crate::CrawlerHttpResponse::ok(url, b"<rss version=\"2.0\"><channel/></rss>")
+        })
+        .unwrap();
+    assert!(matches!(result, crate::CrawlerOutcome::Parsed { .. }));
+    assert_eq!(calls, 1);
+    assert_eq!(registry.subscription_state("source-a", "rss"), None);
+    assert!(matches!(
+        registry.endpoint_for_schedule("source-a", "rss", NOW),
+        Err(RegistryError::NotOptedIn { .. })
+    ));
+    registry.opt_out("source-a", "rss").unwrap();
+    let outcome = registry
+        .preview_feed_once("source-a", "rss", NOW, |url, _| {
+            crate::CrawlerHttpResponse::status(304, url, b"")
+        })
+        .unwrap();
+    assert!(matches!(
+        outcome,
+        crate::CrawlerOutcome::InvalidResponse {
+            reason: crate::ResponseRejection::MissingCachedBatch
+        }
+    ));
+    assert_eq!(
+        registry.subscription_state("source-a", "rss"),
+        Some(SubscriptionState::OptedOut)
+    );
+}
+
+#[test]
+fn preview_refuses_unknown_and_revoked_sources_before_invoking_reader() {
+    let mut registry = approved_registry();
+    let never = |_: &str, _: &CrawlerRequestPolicy| panic!("unexpected preview read");
+    assert!(matches!(
+        registry.preview_feed_once("source-a", "other", NOW, never),
+        Err(RegistryError::UnknownEndpoint { .. })
+    ));
+    registry
+        .transition_status("source-a", SourceRightsStatus::Revoked)
+        .unwrap();
+    assert!(matches!(
+        registry.preview_feed_once("source-a", "rss", NOW, never),
+        Err(RegistryError::RightsRevoked(_))
+    ));
 }
