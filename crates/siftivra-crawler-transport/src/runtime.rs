@@ -33,6 +33,12 @@ impl std::fmt::Display for RuntimeError {
 
 impl std::error::Error for RuntimeError {}
 
+impl From<siftivra_crawler::RegistryError> for RuntimeError {
+    fn from(error: siftivra_crawler::RegistryError) -> Self {
+        Self::Scheduler(SchedulerError::Registry(error))
+    }
+}
+
 impl From<SchedulerError> for RuntimeError {
     fn from(error: SchedulerError) -> Self {
         Self::Scheduler(error)

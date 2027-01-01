@@ -98,17 +98,56 @@ impl CrawlerTransport {
             .validate_redirect_url(&endpoint.url)
             .map_err(TransportError::RedirectRejected)?;
 
+        self.fetch_validated(
+            request_id,
+            &endpoint.url,
+            &endpoint.request_policy,
+            validators,
+            Some(endpoint),
+        )
+    }
+
+    /// Explicit preview only. Run off the UI thread with a unique request ID.
+    /// No validator, redirect follow-up, scheduler or persisted state.
+    pub fn preview_feed_once(
+        &self,
+        request_id: CrawlerRequestId,
+        registry: &siftivra_crawler::SourceRegistry,
+        source_id: &str,
+        endpoint_id: &str,
+        now_millis: u64,
+    ) -> Result<siftivra_crawler::CrawlerOutcome, RuntimeError> {
+        registry.try_preview_feed_once(source_id, endpoint_id, now_millis, |url, policy| {
+            self.fetch_validated(
+                Some(request_id),
+                url,
+                policy,
+                &ResponseValidators::default(),
+                None,
+            )
+            .map_err(RuntimeError::Transport)
+        })
+    }
+
+    fn fetch_validated(
+        &self,
+        request_id: Option<CrawlerRequestId>,
+        url: &str,
+        policy: &siftivra_crawler::CrawlerRequestPolicy,
+        validators: &ResponseValidators,
+        redirect_endpoint: Option<&CrawlerEndpoint>,
+    ) -> Result<CrawlerHttpResponse, TransportError> {
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .http_status_as_error(false)
             .https_only(true)
             .max_redirects(0)
             .max_redirects_will_error(false)
-            .timeout_global(Some(endpoint.request_policy.deadline))
+            .timeout_global(Some(policy.deadline))
             .build()
             .into();
 
-        let limit = endpoint.request_policy.max_response_bytes;
-        let mut current_url = endpoint.url.clone();
+        let limit = policy.max_response_bytes;
+        let mut current_url = url.to_owned();
         let mut redirects = Vec::new();
         for _ in 0..=MAX_REDIRECTS {
             if let Some(request_id) = request_id
@@ -138,6 +177,8 @@ impl CrawlerTransport {
 
             let status = response.status().as_u16();
             if is_redirect(status) {
+                let endpoint =
+                    redirect_endpoint.ok_or(TransportError::RedirectLimitExceeded { max: 0 })?;
                 let location = bounded_header(&response, "location")
                     .ok_or(TransportError::MissingLocation { status })?;
                 let target = resolve_location(&current_url, &location)?;
