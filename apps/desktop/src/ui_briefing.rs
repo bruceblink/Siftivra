@@ -195,7 +195,9 @@ fn notice(key: &'static str, label: &str, theme: ThemeTokens) -> El {
         .child(muted(label, theme))
 }
 
-const SPLIT_WIDTH: f32 = 800.0;
+// The native window has a 960px minimum. Use the usable body width so that
+// compact navigation remains reachable at that size.
+const SPLIT_WIDTH: f32 = 1000.0;
 const WORKSPACE_GAP: f32 = 24.0;
 
 fn list_scroll(
@@ -212,23 +214,24 @@ fn list_scroll(
         .on_scroll_offset_state::<State>(|s, pos, _| {
             s.briefing_record_list_scroll(f64::from(pos.offset[1]))
         })
-        .child(cards::list(state, theme, compact, card_right_inset));
-    if compact {
-        scroll = scroll.w_full().grow(1.0);
-        let focus = state.briefing.return_focus.clone();
-        let offset = state.briefing.list_scroll;
-        if focus.is_some() || offset > 0.0 {
-            scroll = scroll.on_mount(move |_: &mut State, tx| {
-                tx.scroll_to_instant_f64("briefing-list-scroll", 0.0, offset);
-                if let Some(key) = &focus {
-                    tx.focus(key.clone(), true);
-                }
-            });
-        }
-    } else {
-        scroll = scroll.w(width).h_full();
+        .child(cards::list(state, theme, card_right_inset));
+    let focus = compact
+        .then(|| state.briefing.return_focus.clone())
+        .flatten();
+    let offset = state.briefing.list_scroll;
+    if focus.is_some() || offset > 0.0 {
+        scroll = scroll.on_mount(move |_: &mut State, tx| {
+            tx.scroll_to_instant_f64("briefing-list-scroll", 0.0, offset);
+            if let Some(key) = &focus {
+                tx.focus(key.clone(), true);
+            }
+        });
     }
-    scroll
+    if compact {
+        scroll.w_full().grow(1.0)
+    } else {
+        scroll.w(width).h_full()
+    }
 }
 
 fn detail_scroll(state: &State, theme: ThemeTokens, width: f32, compact: bool) -> El {
@@ -332,33 +335,63 @@ fn compact_content(state: &State, theme: ThemeTokens, width: f32) -> El {
     page
 }
 
+// A breakpoint change reparents the scroll regions. Restore the remembered
+// detail control once the new tree is visible.
+fn workspace_lifecycle(workspace: El, compact: bool) -> El {
+    workspace.on_mount(move |s: &mut State, tx| {
+        let changed = s.briefing.compact_layout != compact;
+        s.briefing.compact_layout = compact;
+        if !changed {
+            return;
+        }
+        let evidence = s.briefing.selected_evidence().is_some();
+        if compact && s.briefing.resize_detail_focus.is_some() {
+            s.briefing.compact_detail = true;
+            if s.briefing.return_focus.is_none() {
+                s.briefing.return_focus = cards::selected_key(s);
+            }
+        }
+        if !compact || s.briefing.compact_detail || evidence {
+            let offset = if evidence {
+                s.briefing.evidence_scroll
+            } else {
+                s.briefing.event_scroll
+            };
+            tx.scroll_to_instant_f64("briefing-detail-scroll", 0.0, offset);
+            if let Some(key) = s.briefing.resize_detail_focus.clone() {
+                tx.read_layout::<State>(key.clone(), move |_, rect, tx| {
+                    if rect.is_some() {
+                        tx.focus(key, true);
+                    }
+                });
+            }
+        }
+    })
+}
+
 /// Wide windows retain separate scroll regions. Compact windows navigate
 /// between list, event and evidence while preserving the list position.
-fn content(state: &State, theme: ThemeTokens, width: f32, page_inset: f32) -> El {
-    if width < SPLIT_WIDTH {
-        return col()
+fn content(state: &State, theme: ThemeTokens, width: f32, page_inset: f32, compact: bool) -> El {
+    if compact {
+        let workspace = col()
             .key("briefing-compact-workspace")
             .w_full()
             .grow(1.0)
             .min_h(0.0)
-            .on_mount(|s: &mut State, _| s.briefing.compact_layout = true)
             .child(compact_content(state, theme, width));
+        return workspace_lifecycle(workspace, true);
     }
     let list_width = (width * 0.32).clamp(280.0, 460.0);
     let detail_width = width - list_width - 2.0 * WORKSPACE_GAP - 1.0;
     // The right gutter ends at the divider's left edge. The page inset and
     // group inset together determine the matching distance from the window.
     let card_right_inset = page_inset + theme.spacing.lg - WORKSPACE_GAP;
-    row()
+    let workspace = row()
         .key("briefing-workspace")
         .w_full()
         .grow(1.0)
         .min_h(0.0)
         .gap(WORKSPACE_GAP)
-        .on_mount(|s: &mut State, _| {
-            s.briefing.compact_layout = false;
-            s.briefing.compact_detail = false;
-        })
         .child(list_scroll(
             state,
             theme,
@@ -374,14 +407,16 @@ fn content(state: &State, theme: ThemeTokens, width: f32, page_inset: f32) -> El
                 .fill(theme.separator)
                 .a11y_hidden(),
         )
-        .child(detail_scroll(state, theme, detail_width, false))
+        .child(detail_scroll(state, theme, detail_width, false));
+    workspace_lifecycle(workspace, false)
 }
 
 pub(super) fn view(state: &State, cx: &mut Cx<State>) -> El {
     let theme = ThemeTokens::for_mode(state.appearance);
     let width = cx.window_width();
     let inset = if width >= 1300.0 { 36.0 } else { 20.0 };
-    let compact = width - inset * 2.0 < SPLIT_WIDTH;
+    let body_width = width - inset * 2.0;
+    let compact = body_width < SPLIT_WIDTH;
     col()
         .key("briefing-page")
         .w_full()
@@ -429,7 +464,7 @@ pub(super) fn view(state: &State, cx: &mut Cx<State>) -> El {
                         .map(|s| notice("briefing-error-notice", s, theme)),
                 )
                 .child(rule(theme))
-                .child(content(state, theme, width - inset * 2.0, inset)),
+                .child(content(state, theme, body_width, inset, compact)),
         )
 }
 
@@ -447,3 +482,7 @@ mod tests;
 #[cfg(test)]
 #[path = "ui_briefing/evidence_return_tests.rs"]
 mod evidence_return_tests;
+
+#[cfg(test)]
+#[path = "ui_briefing/native_layout_tests.rs"]
+mod native_layout_tests;

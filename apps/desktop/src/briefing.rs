@@ -75,7 +75,9 @@ pub(crate) struct BriefingState {
     evidence: Option<Citation>,
     evidence_return: Option<EvidenceReturn>,
     restore_evidence: bool,
-    event_scroll: f64,
+    pub(crate) event_scroll: f64,
+    pub(crate) evidence_scroll: f64,
+    pub(crate) resize_detail_focus: Option<String>,
     detail_viewport: [f32; 2],
     pub(crate) is_example: bool,
     pub(crate) source_label: String,
@@ -135,6 +137,8 @@ impl BriefingState {
             evidence_return: None,
             restore_evidence: false,
             event_scroll: 0.0,
+            evidence_scroll: 0.0,
+            resize_detail_focus: None,
             detail_viewport: [0.0; 2],
             is_example,
             source_label,
@@ -325,6 +329,7 @@ impl BriefingState {
     }
 
     fn select_first(&mut self) {
+        self.resize_detail_focus = None;
         let first = match self.mode {
             BriefingMode::Overview => {
                 let page = self.reviewed_page();
@@ -497,6 +502,7 @@ impl BriefingState {
                 viewport: self.detail_viewport,
             });
             self.restore_evidence = false;
+            self.evidence_scroll = 0.0;
             self.evidence = Some(citation);
             self.link_notice = None;
         }
@@ -541,8 +547,12 @@ impl BriefingState {
     }
 
     pub(crate) fn record_event_scroll(&mut self, offset: f64) {
-        if self.evidence.is_none() && !self.restore_evidence && offset.is_finite() {
-            self.event_scroll = offset.max(0.0);
+        if offset.is_finite() {
+            if self.evidence.is_some() {
+                self.evidence_scroll = offset.max(0.0);
+            } else if !self.restore_evidence {
+                self.event_scroll = offset.max(0.0);
+            }
         }
     }
 

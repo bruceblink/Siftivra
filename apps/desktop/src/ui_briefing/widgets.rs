@@ -3,6 +3,16 @@ use crate::state::State;
 use rune::tok::TextStyle;
 use rune::{El, col, row, text};
 
+/// Remember the focused detail control when the responsive layout reparents it.
+pub(super) fn detail_focus(element: El, key: impl Into<String>) -> El {
+    let key = key.into();
+    element.on_focus_change(move |s: &mut State, focused, tx| {
+        if focused && tx.focus_within("briefing-detail-scroll") {
+            s.briefing.resize_detail_focus = Some(key.clone());
+        }
+    })
+}
+
 pub(super) fn eyebrow(label: impl Into<String>, theme: ThemeTokens) -> El {
     text(label.into())
         .font(typography::CAPTION)
@@ -48,8 +58,9 @@ pub(super) fn button_surface(
     theme: ThemeTokens,
 ) -> El {
     let label = label.into();
-    row()
-        .key(key.into())
+    let key = key.into();
+    let surface = row()
+        .key(key.clone())
         .role("button")
         .label(label.clone())
         .help(label.clone())
@@ -85,7 +96,8 @@ pub(super) fn button_surface(
                 .shrink()
                 .min_w(0.0)
                 .truncate(),
-        )
+        );
+    detail_focus(surface, key)
 }
 
 pub(super) fn surface(key: impl Into<String>, theme: ThemeTokens) -> El {
