@@ -8,6 +8,11 @@ pub(super) fn detail_focus(element: El, key: impl Into<String>) -> El {
     let key = key.into();
     element.on_focus_change(move |s: &mut State, focused, tx| {
         if focused && tx.focus_within("briefing-detail-scroll") {
+            // Reparenting can briefly focus the heading before the saved
+            // control is restored. Keep the more specific control in that case.
+            if key == "briefing-event-title" && s.briefing.resize_detail_focus.is_some() {
+                return;
+            }
             s.briefing.resize_detail_focus = Some(key.clone());
         }
     })

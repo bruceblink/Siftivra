@@ -27,6 +27,7 @@ impl State {
         self.briefing.filters_open = false;
         self.briefing.controls_open = false;
         self.briefing.close_evidence();
+        self.briefing.reset_navigation();
     }
 
     pub(crate) fn briefing_show_overview(&mut self) {
@@ -42,11 +43,27 @@ impl State {
     }
 
     pub(crate) fn briefing_select_event(&mut self, id: u64) {
-        self.briefing.select_event(id);
+        self.briefing.navigate_event(id);
     }
 
     pub(crate) fn briefing_select_update(&mut self, key: UpdateKey) {
-        self.briefing.select_update(key);
+        self.briefing.navigate_update(key);
+    }
+
+    pub(crate) fn briefing_can_go_back(&self) -> bool {
+        self.briefing.can_navigate_back()
+    }
+
+    pub(crate) fn briefing_can_go_forward(&self) -> bool {
+        self.briefing.can_navigate_forward()
+    }
+
+    pub(crate) fn briefing_go_back(&mut self) {
+        self.briefing.navigate_back();
+    }
+
+    pub(crate) fn briefing_go_forward(&mut self) {
+        self.briefing.navigate_forward();
     }
 
     pub(crate) fn briefing_follow(&mut self, id: u64) {
@@ -60,7 +77,13 @@ impl State {
         if self.pending_quit != super::PendingQuitState::Idle {
             return;
         }
+        let previous = self.briefing.follow_state(id);
         self.briefing.pause(id);
+        if self.briefing.mode == BriefingMode::Following
+            && previous != self.briefing.follow_state(id)
+        {
+            self.briefing.invalidate_navigation();
+        }
     }
 
     pub(crate) fn briefing_unfollow(&mut self, id: u64) {
@@ -164,14 +187,11 @@ impl State {
     }
 
     pub(crate) fn briefing_enter_detail(&mut self, key: String) {
-        self.briefing.return_focus = Some(key);
-        self.briefing.compact_detail = true;
+        self.briefing.enter_navigation_detail(key);
     }
 
     pub(crate) fn briefing_back_to_list(&mut self) {
-        self.briefing.compact_detail = false;
-        self.briefing.resize_detail_focus = None;
-        self.briefing.close_evidence();
+        self.briefing.navigate_to_list();
     }
 
     pub(crate) fn briefing_record_list_scroll(&mut self, offset: f64) {
@@ -185,10 +205,12 @@ impl State {
     }
 
     pub(crate) fn briefing_report_next(&mut self) {
+        self.briefing.reset_navigation();
         self.briefing.report_next();
     }
 
     pub(crate) fn briefing_report_previous(&mut self) {
+        self.briefing.reset_navigation();
         self.briefing.report_previous();
     }
 

@@ -177,7 +177,7 @@ fn display_excerpt(excerpt: &str, local_feed: bool) -> String {
     format!("{body}\nPublisher date: {local}")
 }
 
-pub(super) fn view(source: &SourceText, state: &State, theme: ThemeTokens, show_back: bool) -> El {
+pub(super) fn view(source: &SourceText, state: &State, theme: ThemeTokens) -> El {
     let url = source.citation.url.as_str().to_owned();
     let headline = state
         .briefing
@@ -192,13 +192,6 @@ pub(super) fn view(source: &SourceText, state: &State, theme: ThemeTokens, show_
         .min_w(0.0)
         .gap(16.0)
         .pb(24.0)
-        .children(show_back.then(|| {
-            button_surface("briefing-evidence-back", "Back to event", false, theme).on_press(
-                |state: &mut State, _tx: &mut Tx| {
-                    state.briefing_close_evidence();
-                },
-            )
-        }))
         .child(eyebrow("Evidence record", theme))
         .child(super::widgets::detail_focus(
             col()

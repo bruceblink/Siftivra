@@ -58,12 +58,9 @@ fn round_trip(width: f32, opener: &str, button: bool) {
     assert!(focused(&runtime, "briefing-evidence-title"));
     assert_eq!(runtime.scroll_offset_f64(DETAIL_SCROLL).unwrap().1, 0.0);
     if button {
-        let back = if width < 840.0 {
-            "briefing-compact-back"
-        } else {
-            "briefing-evidence-back"
-        };
-        runtime.try_click(back).expect("visible back button");
+        runtime
+            .try_click("briefing-history-back")
+            .expect("visible history back button");
         frame(&mut runtime);
     } else {
         escape(&mut runtime);

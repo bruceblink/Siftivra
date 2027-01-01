@@ -19,11 +19,7 @@ pub(super) fn reason_label(reason: SelectionReason) -> &'static str {
 }
 
 fn card_key(group: &str, item: &EventCard) -> String {
-    let update = item.update.key;
-    format!(
-        "briefing-card-{group}-{}-{}-{}",
-        item.id, update.node, update.version
-    )
+    crate::briefing::card_focus_key(group, item)
 }
 
 /// Find the list control to restore when a wide evidence pane becomes compact.
@@ -125,6 +121,8 @@ fn card(item: EventCard, group_key: &str, state: &State, theme: ThemeTokens) -> 
             state.briefing_select_update(update);
             // Preserve the explicitly opened event when the split view narrows.
             state.briefing_enter_detail(card_key.clone());
+            state.briefing.resize_detail_focus = None;
+            tx.scroll_to_instant("briefing-detail-scroll", 0.0, 0.0);
             tx.focus("briefing-event-title", true);
         })
 }
