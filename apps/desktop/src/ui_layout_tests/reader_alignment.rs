@@ -53,14 +53,23 @@ fn reader_primary_and_secondary_origins_match_in_both_themes() {
             runtime.frame(0.0);
             let elements = bounds(&runtime);
             let title = x(&elements, "workspace-title");
+            let sidebar = elements["workspace-sidebar"];
+            let left = sidebar[0] + sidebar[2] - 0.5;
+            let right = if width >= 1200.0 {
+                let line = elements["workspace-divider-line"];
+                line[0] + line[2] / 2.0
+            } else {
+                width
+            };
+            close(title, left + 24.0, "title left");
+            let refresh = elements["refresh"];
+            close(refresh[0] + refresh[2], right - 24.0, "title right");
             let viewport = elements["feed-items"];
             let filters = elements["feed-filters-toolbar"];
-            close(viewport[0], filters[0] + SECONDARY_INSET, "result inset");
-            close(
-                viewport[0] + viewport[2],
-                filters[0] + filters[2],
-                "result trailing edge",
-            );
+            close(filters[0], left + 32.0, "filters left");
+            close(filters[0] + filters[2], right - 32.0, "filters right");
+            close(viewport[0], left + 40.0, "results left");
+            close(viewport[0] + viewport[2], right - 40.0, "results right");
             close(
                 x(&elements, "item-title-alignment"),
                 viewport[0] + SECONDARY_INSET,
@@ -81,6 +90,9 @@ fn reader_primary_and_secondary_origins_match_in_both_themes() {
             );
             if width >= 1280.0 {
                 let article = x(&elements, "article-header-title");
+                close(article, right + 24.0, "detail title left");
+                let open = elements["detail-open-article"];
+                close(open[0] + open[2], width - 24.0, "detail title right");
                 close(
                     x(&elements, "article-content-title"),
                     article,
@@ -232,7 +244,7 @@ fn empty_and_search_results_keep_the_filter_boundary() {
             );
             close(
                 results[0] + results[2],
-                filters[0] + filters[2],
+                filters[0] + filters[2] - SECONDARY_INSET,
                 "results right edge",
             );
             if query.starts_with("no ") {
@@ -274,7 +286,7 @@ fn history_results_follow_the_same_filter_inset() {
         );
         close(
             results[0] + results[2],
-            filters[0] + filters[2],
+            filters[0] + filters[2] - SECONDARY_INSET,
             "history results right edge",
         );
     }

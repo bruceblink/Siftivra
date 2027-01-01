@@ -5,7 +5,7 @@ pub(crate) use panels::{PanelWidths, SPLITTER_HIT_WIDTH, SplitPanel};
 
 const DETAIL_RAIL_MIN_WIDTH: f32 = 520.0;
 pub(crate) const MIN_FEED_WIDTH: f32 = 320.0;
-pub(crate) const MAIN_PADDING: f32 = 16.0;
+pub(crate) const MAIN_PADDING: f32 = 8.0;
 pub(crate) const DETAIL_CONTENT_INSET: f32 = 16.0;
 const SIDEBAR_COMPACT_MIN_WIDTH: f32 = 160.0;
 const SIDEBAR_WIDE_MIN_WIDTH: f32 = 172.0;
@@ -22,7 +22,7 @@ fn default_sidebar_width(window_width: f32) -> f32 {
     }
 }
 pub(crate) const WORKSPACE_HEADER_HEIGHT: f32 = 46.0;
-pub(crate) const WORKSPACE_GAP: f32 = 12.0;
+pub(crate) const WORKSPACE_GAP: f32 = 2.0 * MAIN_PADDING;
 pub(crate) const WORKSPACE_DIVIDER_WIDTH: f32 = 1.0;
 const WIDE_FEED_RATIO: f32 = 0.42;
 const WIDE_FEED_MAX_WIDTH: f32 = 720.0;
