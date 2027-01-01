@@ -1,8 +1,9 @@
 //! Compact navigation for the briefing's visited pages.
 
+use crate::briefing::BriefingMode;
 use crate::design_system::ThemeTokens;
 use crate::state::State;
-use rune::{El, Icon, Tx, col, icon, row};
+use rune::{Chord, ChordKey, ChordMod, El, Icon, KeyEvent, KeyPlatform, Tx, col, icon, row};
 
 // Siftivra's local chevrons use the same stroke weight as the other line icons.
 static BACK: Icon = Icon::svg(
@@ -35,18 +36,14 @@ fn arrow(back: bool, enabled: bool, theme: ThemeTokens) -> El {
         .role("button")
         .label(label)
         .help(help)
+        .help_keys(if cfg!(target_os = "macos") {
+            vec!["⌘", if back { "[" } else { "]" }]
+        } else {
+            Vec::new()
+        })
         .size(34.0, 34.0)
         .center()
         .radius(theme.radius.control)
-        .border(
-            1.0,
-            if enabled {
-                theme.control_border
-            } else {
-                theme.separator
-            },
-        )
-        .fill(if enabled { theme.surface } else { theme.bg })
         .disabled(!enabled)
         .focusable(enabled)
         .tab_always(enabled)
@@ -54,9 +51,9 @@ fn arrow(back: bool, enabled: bool, theme: ThemeTokens) -> El {
         .child(
             icon(glyph, 18.0)
                 .color(if enabled {
-                    theme.text
-                } else {
                     theme.text_secondary
+                } else {
+                    theme.separator
                 })
                 .a11y_hidden(),
         );
@@ -77,12 +74,22 @@ fn arrow(back: bool, enabled: bool, theme: ThemeTokens) -> El {
 }
 
 pub(super) fn controls(state: &State, theme: ThemeTokens) -> El {
+    let available = !state.briefing.topic_reset_confirm
+        && state.pending_quit == crate::state::PendingQuitState::Idle;
     row()
         .key("briefing-history-controls")
         .center_y()
-        .gap(4.0)
-        .child(arrow(true, state.briefing_can_go_back(), theme))
-        .child(arrow(false, state.briefing_can_go_forward(), theme))
+        .gap(2.0)
+        .child(arrow(
+            true,
+            available && state.briefing_can_go_back(),
+            theme,
+        ))
+        .child(arrow(
+            false,
+            available && state.briefing_can_go_forward(),
+            theme,
+        ))
         .children(state.briefing.has_navigation_restore().then(|| {
             // Mount after the destination is committed so layout reads and focus
             // refer to its controls, including a newly mounted compact pane.
@@ -92,6 +99,30 @@ pub(super) fn controls(state: &State, theme: ThemeTokens) -> El {
                 .a11y_hidden()
                 .on_mount(restore)
         }))
+}
+
+/// Window shortcuts follow the active keyboard layout and leave edits and
+/// confirmation decisions to their focused controls.
+pub(super) fn on_key(state: &mut State, event: &KeyEvent, tx: &Tx) -> bool {
+    if tx.key_platform() != KeyPlatform::Mac
+        || tx.text_focused()
+        || event.mods.shift
+        || state.briefing.topic_reset_confirm
+        || state.pending_quit != crate::state::PendingQuitState::Idle
+        || state.gallery_mode
+    {
+        return false;
+    }
+    let chord = |key| Chord::new(ChordKey::Char(key)).with(ChordMod::Primary);
+    if chord('[').matches_tx(event, tx) && state.briefing_can_go_back() {
+        state.briefing_go_back();
+        true
+    } else if chord(']').matches_tx(event, tx) && state.briefing_can_go_forward() {
+        state.briefing_go_forward();
+        true
+    } else {
+        false
+    }
 }
 
 fn restore(state: &mut State, tx: &mut Tx) {
@@ -106,7 +137,10 @@ fn restore(state: &mut State, tx: &mut Tx) {
             "briefing-detail-scroll"
         };
         let fallback = if list {
-            "briefing-overview"
+            match state.briefing.mode {
+                BriefingMode::Overview => "briefing-overview",
+                BriefingMode::Following => "briefing-following",
+            }
         } else if state.briefing.selected_evidence().is_some() {
             "briefing-evidence-title"
         } else {

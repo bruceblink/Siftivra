@@ -122,6 +122,10 @@ fn header(state: &State, theme: ThemeTokens, compact: bool) -> El {
         )
 }
 
+pub(super) fn history_on_key(state: &mut State, event: &rune::KeyEvent, tx: &rune::Tx) -> bool {
+    history::on_key(state, event, tx)
+}
+
 fn navigation(state: &State, theme: ThemeTokens) -> El {
     let mode = state.briefing.mode;
     let mut nav = row()

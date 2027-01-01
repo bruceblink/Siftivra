@@ -1,11 +1,16 @@
 //! Bounded session history for the current briefing. Scope changes discard it.
 
-use super::{BriefingState, Citation, EvidenceReturn, GraphState, UpdateKey, card_focus_key};
+use super::{
+    BriefingMode, BriefingState, Citation, EvidenceReturn, GraphState, UpdateKey, card_focus_key,
+};
 
 const HISTORY_LIMIT: usize = 64;
 
 #[derive(Clone)]
 struct Destination {
+    mode: BriefingMode,
+    page: usize,
+    report_offset: usize,
     detail: bool,
     event: Option<u64>,
     update: Option<UpdateKey>,
@@ -22,7 +27,10 @@ struct Destination {
 
 impl Destination {
     fn same_place(&self, other: &Self) -> bool {
-        self.detail == other.detail
+        self.mode == other.mode
+            && self.page == other.page
+            && self.report_offset == other.report_offset
+            && self.detail == other.detail
             && self.event == other.event
             && self.update == other.update
             && self.evidence == other.evidence
@@ -76,6 +84,9 @@ impl BriefingState {
 
     fn destination(&self) -> Destination {
         Destination {
+            mode: self.mode,
+            page: self.reviewed_page_index,
+            report_offset: self.report_offset,
             detail: self.navigation.detail,
             event: self.selected_event,
             update: self.selected_update,
@@ -101,6 +112,82 @@ impl BriefingState {
         self.navigation.back.push(previous);
         self.navigation.forward.clear();
         self.navigation.restore = None;
+    }
+
+    /// Tab changes are new locations in this snapshot, not a new history scope.
+    pub(crate) fn navigate_mode(&mut self, mode: BriefingMode) {
+        if self.mode == mode && !self.navigation.detail {
+            return;
+        }
+        let previous = self.destination();
+        self.mode = mode;
+        self.navigation.detail = false;
+        self.reset_reviewed_page();
+        self.compact_detail = false;
+        self.return_focus = None;
+        self.list_scroll = 0.0;
+        self.event_scroll = 0.0;
+        self.evidence_scroll = 0.0;
+        self.select_first_in_view();
+        self.record_destination(previous);
+        let tab = match mode {
+            BriefingMode::Overview => "briefing-overview",
+            BriefingMode::Following => "briefing-following",
+        };
+        self.navigation.restore = Some((Some(tab.into()), 0.0, self.detail_viewport, false));
+    }
+
+    pub(crate) fn reviewed_next(&mut self) {
+        let (page, pages) = self.current_page();
+        if page + 1 < pages {
+            self.navigate_reviewed_page(page + 1);
+        }
+    }
+
+    pub(crate) fn reviewed_previous(&mut self) {
+        let (page, _) = self.current_page();
+        if page > 0 {
+            self.navigate_reviewed_page(page - 1);
+        }
+    }
+
+    fn navigate_reviewed_page(&mut self, page: usize) {
+        let previous = self.destination();
+        self.reviewed_page_index = page;
+        self.reset_list_destination();
+        self.record_destination(previous);
+    }
+
+    pub(crate) fn navigate_report_page(&mut self, next: bool) {
+        if !next && self.report_offset == 0 {
+            return;
+        }
+        let previous = self.destination();
+        if next {
+            self.report_next();
+        } else {
+            self.report_previous();
+        }
+        if self.report_offset != previous.report_offset {
+            self.navigation.detail = false;
+            self.compact_detail = false;
+            self.return_focus = None;
+            self.list_scroll = 0.0;
+            self.event_scroll = 0.0;
+            self.evidence_scroll = 0.0;
+            self.close_evidence();
+            self.record_destination(previous);
+        }
+    }
+
+    fn reset_list_destination(&mut self) {
+        self.navigation.detail = false;
+        self.compact_detail = false;
+        self.return_focus = None;
+        self.list_scroll = 0.0;
+        self.event_scroll = 0.0;
+        self.evidence_scroll = 0.0;
+        self.select_first_in_view();
     }
 
     pub(crate) fn navigate_event(&mut self, id: u64) {
@@ -223,7 +310,35 @@ impl BriefingState {
             .any(|d| self.valid_destination(d))
     }
 
-    fn restore_destination(&mut self, dest: Destination) {
+    /// Reader changes made in Overview can reorder a saved Following list.
+    /// Resolve its selection against the current filtered page when restoring it.
+    fn refresh_following_list(&self, dest: &mut Destination) {
+        if dest.mode != BriefingMode::Following || dest.detail {
+            return;
+        }
+        let page = self.following_page_at(dest.page);
+        let card = page
+            .cards
+            .iter()
+            .find(|c| Some(c.id) == dest.event)
+            .or_else(|| page.cards.first());
+        let update = card.map(|c| c.update.key);
+        if dest.page != page.page || dest.update != update {
+            dest.page = page.page;
+            dest.event = card.map(|c| c.id);
+            dest.update = update;
+            dest.graph = GraphState::default();
+            dest.event_scroll = 0.0;
+            dest.list_scroll = 0.0;
+            if dest.opener.is_some() {
+                dest.opener = card.map(|c| card_focus_key("following", c));
+                dest.reveal = card.is_some();
+            }
+        }
+    }
+
+    fn restore_destination(&mut self, mut dest: Destination) {
+        self.refresh_following_list(&mut dest);
         let evidence_opener = self.evidence_return.as_ref().and_then(|saved| {
             (saved.event == dest.event && saved.update == dest.update)
                 .then(|| saved.opener.clone())
@@ -237,7 +352,14 @@ impl BriefingState {
                 dest.event_scroll,
             )
         } else {
-            (dest.opener.clone(), dest.list_scroll)
+            let tab = match dest.mode {
+                BriefingMode::Overview => "briefing-overview",
+                BriefingMode::Following => "briefing-following",
+            };
+            (
+                dest.opener.clone().or_else(|| Some(tab.into())),
+                dest.list_scroll,
+            )
         };
         let returning_from_evidence = self.evidence.is_some()
             && dest.evidence.is_none()
@@ -246,6 +368,9 @@ impl BriefingState {
             && self.selected_update == dest.update;
         let evidence_return = self.evidence_return.take();
         self.navigation.detail = dest.detail;
+        self.mode = dest.mode;
+        self.reviewed_page_index = dest.page;
+        self.report_offset = dest.report_offset;
         self.selected_event = dest.event;
         self.selected_update = dest.update;
         self.graph = dest.graph;
@@ -292,7 +417,14 @@ impl BriefingState {
     pub(crate) fn navigate_to_list(&mut self) {
         let opener = self.return_focus.clone();
         let list_scroll = self.list_scroll;
-        if self.navigation.back.iter().any(|d| !d.detail) {
+        let has_list = self
+            .navigation
+            .back
+            .iter()
+            .rev()
+            .take_while(|d| d.mode == self.mode)
+            .any(|d| !d.detail);
+        if has_list {
             while self.navigation.detail && self.can_navigate_back() {
                 self.navigate_back();
             }
@@ -300,6 +432,7 @@ impl BriefingState {
             let current = self.destination();
             self.navigation.detail = false;
             self.close_evidence();
+            self.select_first_in_view();
             self.compact_detail = false;
             self.navigation.forward.clear();
             self.navigation.forward.push(current);

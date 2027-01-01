@@ -1,6 +1,7 @@
+use crate::briefing::BriefingMode;
 use crate::design_system::Appearance;
 use crate::state::State;
-use rune::{Env, Key, KeyEvent, Mods, Runtime};
+use rune::{Env, Key, KeyEvent, KeyPlatform, Mods, Runtime};
 
 const BACK: &str = "briefing-history-back";
 const FORWARD: &str = "briefing-history-forward";
@@ -61,6 +62,7 @@ fn check_title_alignment(runtime: &Runtime<State>) {
     let forward = element(runtime, FORWARD).rect;
     assert!((title[0] - brand[0]).abs() < 1.0);
     assert!(back[0] >= title[0] + title[2]);
+    assert!(back[0] - title[0] - title[2] <= 16.0);
     assert!(forward[0] >= back[0] + back[2]);
     assert!(forward[0] + forward[2] <= brand[0] + brand[2]);
     assert!((back[1] + back[3] / 2.0 - forward[1] - forward[3] / 2.0).abs() < 1.0);
@@ -157,4 +159,99 @@ fn forward_restores_the_evidence_scroll_position() {
             "{width}: {offset} became {restored}"
         );
     }
+}
+
+fn chord(runtime: &mut Runtime<State>, key: char, mods: Mods) {
+    runtime.key(KeyEvent {
+        key: Key::Command(key),
+        mods,
+    });
+    settle(runtime);
+}
+
+#[test]
+fn mac_history_chords_share_buttons_and_ignore_extra_modifiers() {
+    let mut state = State::default();
+    state.open_briefing();
+    let mut runtime = Runtime::new(state, crate::ui::view, (1280.0, 640.0), Env::new(true, 1.0));
+    runtime.set_key_platform(KeyPlatform::Mac);
+    runtime.on_key = Some(crate::ui::on_key);
+    settle(&mut runtime);
+    runtime.update(|s, _| s.briefing_show_following());
+    settle(&mut runtime);
+    assert!(runtime.state.briefing_can_go_back());
+    for mods in [
+        Mods::NONE,
+        Mods {
+            shift: true,
+            ..Mods::CMD
+        },
+        Mods {
+            alt: true,
+            ..Mods::CMD
+        },
+        Mods {
+            ctrl: true,
+            ..Mods::CMD
+        },
+    ] {
+        chord(&mut runtime, '[', mods);
+        assert!(runtime.state.briefing_can_go_back());
+    }
+    chord(&mut runtime, '[', Mods::CMD);
+    assert!(!runtime.state.briefing_can_go_back());
+    assert!(runtime.state.briefing_can_go_forward());
+    assert_eq!(runtime.state.briefing.mode, BriefingMode::Overview);
+    chord(&mut runtime, ']', Mods::CMD);
+    assert!(runtime.state.briefing_can_go_back());
+    assert!(!runtime.state.briefing_can_go_forward());
+    assert_eq!(runtime.state.briefing.mode, BriefingMode::Following);
+
+    runtime.set_key_platform(KeyPlatform::Linux);
+    chord(&mut runtime, '[', Mods::CMD);
+    assert_eq!(runtime.state.briefing.mode, BriefingMode::Following);
+}
+
+#[test]
+fn history_chords_leave_topic_editing_and_confirmation_alone() {
+    let mut state = State::default();
+    state.open_briefing();
+    state.briefing_show_following();
+    state.briefing.topic_rules_open = true;
+    let mut runtime = Runtime::new(state, crate::ui::view, (1280.0, 640.0), Env::new(true, 1.0));
+    runtime.set_key_platform(KeyPlatform::Mac);
+    runtime.on_key = Some(crate::ui::on_key);
+    settle(&mut runtime);
+    assert!(runtime.state.briefing_can_go_back());
+    runtime.update(|_, tx| tx.focus("briefing-topic-name", true));
+    settle(&mut runtime);
+    assert!(element(&runtime, "briefing-topic-name").focused);
+    chord(&mut runtime, '[', Mods::CMD);
+    assert!(runtime.state.briefing_can_go_back());
+    runtime.update(|s, tx| {
+        s.briefing.topic_reset_confirm = true;
+        tx.focus("briefing-topic-toggle", true);
+    });
+    settle(&mut runtime);
+    check_arrow(&runtime, BACK, "Back", false);
+    chord(&mut runtime, '[', Mods::CMD);
+    assert!(runtime.state.briefing_can_go_back());
+}
+
+#[test]
+fn history_button_shows_its_hover_help() {
+    let mut state = State::default();
+    state.open_briefing();
+    state.briefing_show_following();
+    let mut runtime = Runtime::new(state, crate::ui::view, (1280.0, 640.0), Env::new(true, 1.0));
+    settle(&mut runtime);
+    let [x, y, w, h] = element(&runtime, BACK).rect;
+    runtime.pointer_move(x + w / 2.0, y + h / 2.0);
+    settle(&mut runtime);
+    runtime.frame(runtime.help_delay + 0.05);
+    assert!(
+        runtime
+            .help_tooltip()
+            .is_some_and(|(text, _)| text.contains("Go back in briefing history"))
+    );
 }
