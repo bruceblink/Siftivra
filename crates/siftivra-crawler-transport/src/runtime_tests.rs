@@ -19,6 +19,10 @@ fn endpoint_url(source_id: &str) -> String {
 }
 
 fn registry() -> SourceRegistry {
+    registry_with_expiry(None)
+}
+
+fn registry_with_expiry(expiry: Option<u64>) -> SourceRegistry {
     let mut source = SourcePolicy::new("source-a", "Source A");
     source
         .add_endpoint(SourceEndpointPolicy::new(
@@ -28,6 +32,7 @@ fn registry() -> SourceRegistry {
             CrawlerSourceKind::Rss,
         ))
         .expect("endpoint policy is valid");
+    source.set_review_expires_at_millis(expiry);
     let mut registry = SourceRegistry::default();
     registry.register(source).expect("source policy is valid");
     registry
@@ -473,4 +478,64 @@ fn rejected_preview_preserves_transport_error_and_subscription() {
         }))
     );
     assert_eq!(sources.subscription_state("source-a", "rss"), before);
+}
+
+#[test]
+fn confirmation_requires_parsed_feed_and_unchanged_source() {
+    let mut sources = registry();
+    sources.opt_out("source-a", "rss").unwrap();
+    let preview = |status| {
+        FeedPreview::read(&sources, "source-a", "rss", NOW, |_, _| {
+            Ok(response(status, EMPTY_RSS))
+        })
+        .unwrap()
+    };
+    let mut current = sources.clone();
+    assert_eq!(
+        preview(403).confirm(&mut current, NOW),
+        Err(ConfirmationError::NotParsed)
+    );
+    assert_eq!(current, sources);
+    let parsed = preview(200);
+    assert!(matches!(parsed.outcome(), CrawlerOutcome::Parsed { .. }));
+    assert!(
+        current
+            .endpoint_for_schedule("source-a", "rss", NOW)
+            .is_err()
+    );
+    parsed.confirm(&mut current, NOW).unwrap();
+    current
+        .endpoint_for_schedule("source-a", "rss", NOW)
+        .unwrap();
+    assert_eq!(
+        preview(200).confirm(&mut current, NOW),
+        Err(ConfirmationError::Changed)
+    );
+    current
+        .transition_status("source-a", SourceRightsStatus::Revoked)
+        .unwrap();
+    let before = current.clone();
+    assert_eq!(
+        preview(200).confirm(&mut current, NOW),
+        Err(ConfirmationError::Changed)
+    );
+    assert_eq!(current, before);
+}
+
+#[test]
+fn confirmation_rechecks_expiry_at_the_exact_boundary() {
+    let mut sources = registry_with_expiry(Some(NOW + 1));
+    sources.opt_out("source-a", "rss").unwrap();
+    let before = sources.clone();
+    let preview = FeedPreview::read(&sources, "source-a", "rss", NOW, |_, _| {
+        Ok(response(200, EMPTY_RSS))
+    })
+    .unwrap();
+    assert_eq!(
+        preview.confirm(&mut sources, NOW + 1),
+        Err(ConfirmationError::Policy(RegistryError::RightsExpired(
+            "source-a".into()
+        )))
+    );
+    assert_eq!(sources, before);
 }

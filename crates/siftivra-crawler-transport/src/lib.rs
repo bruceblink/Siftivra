@@ -22,6 +22,8 @@ const MAX_HEADER_VALUE_UTF16: usize = 4_096;
 /// An opaque caller-owned request identity used for cancellation and fencing.
 pub type CrawlerRequestId = u64;
 
+mod preview;
+pub use preview::{ConfirmationError, FeedPreview};
 mod runtime;
 pub use runtime::{CrawlerRuntime, RuntimeError};
 
@@ -117,16 +119,35 @@ impl CrawlerTransport {
         endpoint_id: &str,
         now_millis: u64,
     ) -> Result<siftivra_crawler::CrawlerOutcome, RuntimeError> {
-        registry.try_preview_feed_once(source_id, endpoint_id, now_millis, |url, policy| {
-            self.fetch_validated(
-                Some(request_id),
-                url,
-                policy,
-                &ResponseValidators::default(),
-                None,
-            )
-            .map_err(RuntimeError::Transport)
-        })
+        self.preview_for_confirmation(request_id, registry, source_id, endpoint_id, now_millis)
+            .map(FeedPreview::into_outcome)
+    }
+
+    /// Read once on a worker; retain the result only for the active request.
+    pub fn preview_for_confirmation(
+        &self,
+        request_id: CrawlerRequestId,
+        registry: &siftivra_crawler::SourceRegistry,
+        source_id: &str,
+        endpoint_id: &str,
+        now_millis: u64,
+    ) -> Result<FeedPreview, RuntimeError> {
+        FeedPreview::read(
+            registry,
+            source_id,
+            endpoint_id,
+            now_millis,
+            |url, policy| {
+                self.fetch_validated(
+                    Some(request_id),
+                    url,
+                    policy,
+                    &ResponseValidators::default(),
+                    None,
+                )
+                .map_err(RuntimeError::Transport)
+            },
+        )
     }
 
     fn fetch_validated(
