@@ -428,3 +428,49 @@ fn runtime_exposes_transport_error_without_advancing_state() {
 }
 
 mod loopback_refresh;
+
+#[test]
+fn native_preview_checks_rights_before_consuming_cancellation() {
+    let mut sources = registry();
+    sources.opt_out("source-a", "rss").unwrap();
+    let transport = CrawlerTransport::new();
+    transport.cancel(12);
+    let mut revoked = sources.clone();
+    revoked
+        .transition_status("source-a", SourceRightsStatus::Revoked)
+        .unwrap();
+    assert!(matches!(
+        transport.preview_feed_once(12, &revoked, "source-a", "rss", NOW),
+        Err(RuntimeError::Scheduler(SchedulerError::Registry(
+            RegistryError::RightsRevoked(_)
+        )))
+    ));
+    assert!(matches!(
+        transport.preview_feed_once(12, &sources, "source-a", "rss", NOW),
+        Ok(CrawlerOutcome::Unreachable {
+            reason: siftivra_crawler::UnreachableReason::Cancelled
+        })
+    ));
+    assert!(matches!(
+        sources.endpoint_for_schedule("source-a", "rss", NOW),
+        Err(RegistryError::NotOptedIn { .. })
+    ));
+}
+
+#[test]
+fn rejected_preview_preserves_transport_error_and_subscription() {
+    let sources = registry();
+    let before = sources.subscription_state("source-a", "rss");
+    let result = sources.try_preview_feed_once("source-a", "rss", NOW, |_, policy| {
+        Err(RuntimeError::Transport(TransportError::BodyTooLarge {
+            max: policy.max_response_bytes,
+        }))
+    });
+    assert_eq!(
+        result,
+        Err(RuntimeError::Transport(TransportError::BodyTooLarge {
+            max: CrawlerRequestPolicy::default().max_response_bytes
+        }))
+    );
+    assert_eq!(sources.subscription_state("source-a", "rss"), before);
+}

@@ -340,6 +340,20 @@ impl SourceRegistry {
         now_millis: u64,
         read: impl FnOnce(&str, &CrawlerRequestPolicy) -> crate::CrawlerHttpResponse,
     ) -> Result<crate::CrawlerOutcome, RegistryError> {
+        self.try_preview_feed_once(source_id, endpoint_id, now_millis, |url, policy| {
+            Ok(read(url, policy))
+        })
+    }
+
+    /// Fallible variant for bounded transports. Preserve the reader's error
+    /// without treating a rejected response as a successful empty feed.
+    pub fn try_preview_feed_once<E: From<RegistryError>>(
+        &self,
+        source_id: &str,
+        endpoint_id: &str,
+        now_millis: u64,
+        read: impl FnOnce(&str, &CrawlerRequestPolicy) -> Result<crate::CrawlerHttpResponse, E>,
+    ) -> Result<crate::CrawlerOutcome, E> {
         let endpoint = self
             .active_endpoint(source_id, endpoint_id, now_millis)?
             .to_endpoint()?;
@@ -347,9 +361,9 @@ impl SourceRegistry {
             endpoint.kind,
             CrawlerSourceKind::Rss | CrawlerSourceKind::Atom
         ) {
-            return Err(RegistryError::UnsupportedPreviewKind);
+            return Err(RegistryError::UnsupportedPreviewKind.into());
         }
-        let response = read(&endpoint.url, &endpoint.request_policy);
+        let response = read(&endpoint.url, &endpoint.request_policy)?;
         Ok(crate::apply_response(
             &endpoint,
             &response,
