@@ -4,7 +4,7 @@ use super::{
     metrics::{self, Candidates, Pairs, Timeline, Updates},
 };
 use siftivra_core::event_clues::{self, Clue, Kind, Rules};
-use siftivra_core::event_groups::{self, Observation, PassageId};
+use siftivra_core::event_groups::{self, Observation, PassageId, seismic};
 use siftivra_core::local_filter::{PassageIndex, Report, filter_passages};
 use std::collections::{BTreeMap, BTreeSet};
 use time::Date;
@@ -27,6 +27,12 @@ struct Snapshot {
     candidates: Candidates,
     index: PassageIndex,
     passage_for: BTreeMap<usize, usize>,
+}
+
+#[derive(Clone, Copy)]
+enum ReplayMode {
+    Standard,
+    Seismic,
 }
 
 /// Each fixture row contains one original nonempty line. Preserve the actual
@@ -113,6 +119,7 @@ fn snapshot(
     observations: &[Observation],
     day: i32,
     rules: &Rules,
+    mode: ReplayMode,
 ) -> Result<Snapshot, String> {
     let visible: Vec<_> = data
         .reports
@@ -135,8 +142,11 @@ fn snapshot(
         .iter()
         .map(|g| g.reports.iter().map(|r| ids[&identity(r)]).collect())
         .collect();
-    let replay = event_groups::replay(observations, rules, &[], millis(day))
-        .map_err(|e| format!("event replay: {e:?}"))?;
+    let replay = match mode {
+        ReplayMode::Standard => event_groups::replay(observations, rules, &[], millis(day)),
+        ReplayMode::Seismic => seismic::replay(observations, rules, &[], millis(day)),
+    }
+    .map_err(|e| format!("event replay: {e:?}"))?;
     let mut grouped = Vec::new();
     for group in replay.groups {
         let mut members = Vec::new();
@@ -260,6 +270,15 @@ impl ResultSet {
 }
 
 pub fn evaluate(data: &Data, rules: &Rules) -> Result<ResultSet, String> {
+    evaluate_mode(data, rules, ReplayMode::Standard)
+}
+
+/// The cross-agency overlay is opt-in for the combined seismic story only.
+pub fn evaluate_seismic(data: &Data, rules: &Rules) -> Result<ResultSet, String> {
+    evaluate_mode(data, rules, ReplayMode::Seismic)
+}
+
+fn evaluate_mode(data: &Data, rules: &Rules, mode: ReplayMode) -> Result<ResultSet, String> {
     let days: BTreeSet<_> = data.reports.iter().map(|r| r.seen).collect();
     let last = *days.last().ok_or("empty story")?;
     // Replay sees the full observation list and must enforce its own cutoff.
@@ -275,7 +294,7 @@ pub fn evaluate(data: &Data, rules: &Rules) -> Result<ResultSet, String> {
     let mut frames = Vec::new();
     let mut final_coverage = None;
     for &day in &days {
-        let snapshot = snapshot(data, &observations, day, rules)?;
+        let snapshot = snapshot(data, &observations, day, rules, mode)?;
         for (timeline, groups) in timelines.iter_mut().zip(&snapshot.groups) {
             timeline.observe(data, day, groups);
         }
@@ -373,12 +392,33 @@ mod tests {
         let prefix =
             event_groups::replay(&observations[..1], &rules, &[], millis(2_440_588)).unwrap();
         assert_eq!(early, prefix);
-        let early_snapshot = snapshot(&data, &observations, 2_440_588, &rules).unwrap();
+        let early_snapshot = snapshot(
+            &data,
+            &observations,
+            2_440_588,
+            &rules,
+            ReplayMode::Standard,
+        )
+        .unwrap();
         assert_eq!(early_snapshot.groups[2], vec![vec![0]]);
-        let before = snapshot(&data, &observations, 2_440_589, &rules).unwrap();
+        let before = snapshot(
+            &data,
+            &observations,
+            2_440_589,
+            &rules,
+            ReplayMode::Standard,
+        )
+        .unwrap();
         assert_eq!(before.groups[2].len(), 1);
         data.labels.get_mut("r1").unwrap().event = Some("b".into());
-        let after = snapshot(&data, &observations, 2_440_589, &rules).unwrap();
+        let after = snapshot(
+            &data,
+            &observations,
+            2_440_589,
+            &rules,
+            ReplayMode::Standard,
+        )
+        .unwrap();
         assert_eq!(before.groups, after.groups);
         assert_eq!(before.index, after.index);
         assert_ne!(metrics::pairs(&data, &after.groups[2]).distinct_joined, 0);
