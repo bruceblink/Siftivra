@@ -54,7 +54,6 @@ pub(crate) fn on_key(state: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
             }
             if state.briefing.selected_evidence().is_some() {
                 state.briefing_close_evidence();
-                tx.focus("briefing-event-title", true);
                 return true;
             }
             if state.briefing.compact_layout && state.briefing.compact_detail {

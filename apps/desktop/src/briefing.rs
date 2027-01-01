@@ -30,6 +30,15 @@ pub(crate) enum BriefingMode {
     Following,
 }
 
+/// The event control and viewport that opened an evidence record.
+pub(crate) struct EvidenceReturn {
+    pub(crate) event: Option<u64>,
+    pub(crate) update: Option<UpdateKey>,
+    pub(crate) opener: Option<String>,
+    pub(crate) offset: f64,
+    viewport: [f32; 2],
+}
+
 pub(crate) struct LoadedBriefing {
     pub(crate) dataset: String,
     pub(crate) snapshot: Snapshot,
@@ -55,6 +64,10 @@ pub(crate) struct BriefingState {
     pub(crate) selected_event: Option<u64>,
     pub(crate) selected_update: Option<UpdateKey>,
     evidence: Option<Citation>,
+    evidence_return: Option<EvidenceReturn>,
+    restore_evidence: bool,
+    event_scroll: f64,
+    detail_viewport: [f32; 2],
     pub(crate) is_example: bool,
     pub(crate) source_label: String,
     pub(crate) persistence_label: String,
@@ -109,6 +122,10 @@ impl BriefingState {
             selected_event: None,
             selected_update: None,
             evidence: None,
+            evidence_return: None,
+            restore_evidence: false,
+            event_scroll: 0.0,
+            detail_viewport: [0.0; 2],
             is_example,
             source_label,
             persistence_label: "Session only".to_owned(),
@@ -319,8 +336,7 @@ impl BriefingState {
         };
         self.selected_event = first.map(|k| k.event);
         self.selected_update = first;
-        self.evidence = None;
-        self.link_notice = None;
+        self.close_evidence();
     }
 
     pub(crate) fn clear_selection(&mut self) {
@@ -335,8 +351,7 @@ impl BriefingState {
             .is_some()
         {
             self.selected_event = Some(id);
-            self.evidence = None;
-            self.link_notice = None;
+            self.close_evidence();
             self.selected_update = self.selected_detail().map(|d| d.card.update.key);
         }
     }
@@ -350,8 +365,7 @@ impl BriefingState {
         {
             self.selected_event = Some(key.event);
             self.selected_update = Some(key);
-            self.evidence = None;
-            self.link_notice = None;
+            self.close_evidence();
         }
     }
 
@@ -432,7 +446,7 @@ impl BriefingState {
                 let page = self.following_page();
                 if let Some(card) = page.cards.iter().find(|card| card.id == key.event) {
                     self.selected_update = Some(card.update.key);
-                    self.evidence = None;
+                    self.close_evidence();
                 } else {
                     self.select_first();
                 }
@@ -455,12 +469,24 @@ impl BriefingState {
     }
 
     pub(crate) fn show_evidence(&mut self, citation: Citation) {
+        self.show_evidence_from(citation, None);
+    }
+
+    pub(crate) fn show_evidence_from(&mut self, citation: Citation, opener: Option<String>) {
         if self
             .loaded
             .snapshot
             .source(&citation, self.as_of_ms())
             .is_some()
         {
+            self.evidence_return = Some(EvidenceReturn {
+                event: self.selected_event,
+                update: self.selected_update,
+                opener,
+                offset: self.event_scroll,
+                viewport: self.detail_viewport,
+            });
+            self.restore_evidence = false;
             self.evidence = Some(citation);
             self.link_notice = None;
         }
@@ -468,7 +494,46 @@ impl BriefingState {
 
     pub(crate) fn close_evidence(&mut self) {
         self.evidence = None;
+        self.evidence_return = None;
+        self.restore_evidence = false;
         self.link_notice = None;
+    }
+
+    /// Restore only after the event content mounts again. A changed selection
+    /// cannot reuse a control or scroll position from the previous update.
+    pub(crate) fn return_from_evidence(&mut self) {
+        if self.evidence.take().is_none() {
+            return;
+        }
+        self.link_notice = None;
+        self.restore_evidence = true;
+    }
+
+    pub(crate) fn take_evidence_return(&mut self) -> Option<(Option<String>, f64, bool)> {
+        if !std::mem::take(&mut self.restore_evidence) {
+            return None;
+        }
+        let saved = self.evidence_return.take()?;
+        if saved.event == self.selected_event && saved.update == self.selected_update {
+            let resized = saved
+                .viewport
+                .iter()
+                .zip(self.detail_viewport)
+                .any(|(old, current)| (old - current).abs() > 0.5);
+            Some((saved.opener, saved.offset, resized))
+        } else {
+            Some((None, 0.0, false))
+        }
+    }
+
+    pub(crate) fn record_detail_viewport(&mut self, width: f32, height: f32) {
+        self.detail_viewport = [width, height];
+    }
+
+    pub(crate) fn record_event_scroll(&mut self, offset: f64) {
+        if self.evidence.is_none() && !self.restore_evidence && offset.is_finite() {
+            self.event_scroll = offset.max(0.0);
+        }
     }
 
     pub(crate) fn mark_selected_sample_seen(&mut self) {

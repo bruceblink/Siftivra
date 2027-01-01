@@ -28,21 +28,32 @@ fn card_key(group: &str, item: &EventCard) -> String {
 
 /// Find the list control to restore when a wide evidence pane becomes compact.
 pub(super) fn selected_key(state: &State) -> Option<String> {
-    let selected = state.briefing.selected_update?;
-    let find = |group: &str, cards: Vec<EventCard>| {
-        cards
-            .iter()
-            .find(|c| c.update.key == selected)
-            .map(|c| card_key(group, c))
+    let groups = if state.briefing.mode == BriefingMode::Following {
+        vec![("following", state.briefing.following_page().cards)]
+    } else {
+        let overview = state.briefing.reviewed_page().overview;
+        vec![
+            ("correction", overview.corrections),
+            ("change", overview.changes),
+            ("trend", overview.trends),
+            ("report", state.briefing.report_page().cards),
+        ]
     };
-    if state.briefing.mode == BriefingMode::Following {
-        return find("following", state.briefing.following_page().cards);
-    }
-    let overview = state.briefing.reviewed_page().overview;
-    find("correction", overview.corrections)
-        .or_else(|| find("change", overview.changes))
-        .or_else(|| find("trend", overview.trends))
-        .or_else(|| find("report", state.briefing.report_page().cards))
+    let find = |by_update| {
+        groups.iter().find_map(|(group, cards)| {
+            cards
+                .iter()
+                .find(|card| {
+                    if by_update {
+                        Some(card.update.key) == state.briefing.selected_update
+                    } else {
+                        Some(card.id) == state.briefing.selected_event
+                    }
+                })
+                .map(|card| card_key(group, card))
+        })
+    };
+    find(true).or_else(|| find(false))
 }
 
 fn card(item: EventCard, group_key: &str, state: &State, theme: ThemeTokens, compact: bool) -> El {
