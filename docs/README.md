@@ -13,9 +13,9 @@
 
 ## 历史证据（不排期）
 
-S、U、V、LP 和 R 编号用于还原旧版实现、对照试验及回归范围，不是当前的产品任务。历史记录中的“下一步”“已批准”“当前”只指记录当时的版本。旧原型和 UI 截图不能自行覆盖新需求，也不能自动更新视觉基线。
+S、U、V、LP 和 R 编号用于还原旧版实现、对照试验及回归范围，不是当前的产品任务。历史记录中的“下一步”“已批准”“当前”只指记录当时的版本。[U2 三栏布局](ui/44-u2-reference-layout-spec.md)只用于验证原阅读器，不约束新简报和事件页。旧原型和 UI 截图不能自行覆盖新需求，也不能自动更新视觉基线。
 
-- [开发历史](development-history-2026-12-24.md)、[S2 软件验收](s2-acceptance-record.md)、[S3 采样记录](s3-measurement-record.md)、[早期 Feed 验收](07-vnext-feed-acceptance-record.md)。
+- [旧排期与当时的测试记录（固定提交）](https://github.com/bruceblink/Siftivra/blob/dd682d0baf1125f7daae86fd05ec18225488b0e0/docs/development-history-2026-12-24.md)、[S2 软件验收](s2-acceptance-record.md)、[S3 采样记录](s3-measurement-record.md)、[早期 Feed 验收](07-vnext-feed-acceptance-record.md)。
 - [界面回归矩阵](ui/acceptance-matrix-v1.json)、[既有视觉证据](ui/00-baseline.md)、[旧服务兼容记录](latestnews-contract.md)、[Sip 研究](sip-source-research.md)。
 
-旧主计划、VNext 路线、原产品继承矩阵与旧界面排期已退出工作树。需要考证时查看[清理前固定版本](https://github.com/bruceblink/Siftivra/tree/0fa31e61934c8942e7d90085a3c8c5e7be59c26a/docs)，不以其为新工作入口。
+旧主计划、VNext 路线、原产品继承矩阵、旧界面排期和 S0–S6 工期表已退出工作树。需要考证时查看[清理前固定版本](https://github.com/bruceblink/Siftivra/tree/0fa31e61934c8942e7d90085a3c8c5e7be59c26a/docs)，不以其为新工作入口。

@@ -1,12 +1,12 @@
 # V0 验收与领域身份 ADR
 
-日期：2026-12-25。状态：V0 设计与独立契约验收通过；允许启动 V1 合成数据垂直切片。不代表正式运行时、存储迁移、生产服务、UI 或跨平台验收通过。
+日期：2026-12-25。状态：V0 设计与独立契约验收通过；下文 V1、V2 仅记录当时的验证范围。不代表正式运行时、存储迁移、生产服务、UI 或跨平台验收通过。
 
 当前范围见[唯一开发基准](09-topic-and-event-tracking.md)。本次历史验收的原设计见[旧版 VNext 路线](https://github.com/bruceblink/Siftivra/blob/0fa31e61934c8942e7d90085a3c8c5e7be59c26a/docs/05-vnext-product-and-architecture.md)。下列身份规则继续适用，历史实施顺序不再生效。现有 [阅读状态 Outbox ADR](04-reading-state-durable-outbox-adr.md) 继续约束旧实现，不自动替代或修改其数据。
 
 ## 裁决
 
-1. 产品围绕技术工作者和研究者的本地优先信息发现与阅读工作台。LatestNews 为既有只读服务契约；Rune 为目标原生界面。保持现有客户端、服务及数据路径。
+1. URL 身份用于文章和阅读状态，不能作为跨来源事件标识。依赖边界见[自主采集决定](08-local-collection-adr.md)。旧服务仅作兼容回归，不影响本地分析。
 2. URL V1 是独立身份域。使用标准 URL 解析器；仅 HTTP(S)，输入和规范化结果最多 4096 字节；拒绝空 authority、用户凭据、控制字符、空白和反斜线。采用解析器规范化的 scheme、host、默认端口等，不进行未经证明的来源别名、语义参数、片段或尾斜线折叠。
 3. 身份存储为版本整数 1 和 32 字节 SHA-256 摘要；哈希输入为 ASCII 域分隔符 `siftivra:article:url:v1\0`（最后一个字节为 NUL），再接规范 URL 的 UTF-8 字节。同 digest 时仍比较规范 URL；不一致则拒绝。规范 URL 不能进入日志；摘要不等于加密。远端文章 ID 与来源观测仅用于服务引用，不是阅读状态主键。
 4. 已读、收藏、稍后读、隐藏独立 Set/Unset；明确的操作 UUID、期望 revision 与 endpoint/node/account/profile/source namespace 隔离。合成 UUID scope 的编码不是生产鉴权契约；节点自报 ID 不代表身份认证。
