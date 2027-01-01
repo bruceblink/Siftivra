@@ -201,8 +201,7 @@ fn source_details(
             ),
             theme,
         ))
-        .child(eyebrow("Recorded excerpt or summary", theme))
-        .child(body(&item.excerpt, theme))
+        .child(evidence::content(item.content_kind, &item.excerpt, theme))
         .child(muted(item.citation.url.as_str(), theme));
     panel = panel.child(
         button_surface(opener, "View evidence record", false, theme).on_press(

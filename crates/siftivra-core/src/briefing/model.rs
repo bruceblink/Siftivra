@@ -50,12 +50,22 @@ pub struct Link {
     pub role: EvidenceRole,
 }
 
+/// The caller's declared permission and form for locally stored source text.
+/// Restricted sources retain citation metadata only and must have an empty excerpt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SourceContentKind {
+    AuthorizedExcerpt,
+    Summary,
+    Restricted,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SourceText {
     pub citation: Citation,
     pub source: String,
-    /// Authorized excerpt or explicitly labelled summary, never inferred text.
+    /// Authorized excerpt or summary, or an empty string for restricted sources.
     pub excerpt: String,
+    pub content_kind: SourceContentKind,
     pub visible_ms: u64,
 }
 

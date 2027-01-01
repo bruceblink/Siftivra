@@ -202,6 +202,7 @@ fn many_sources() -> LoadedBriefing {
             },
             source: format!("Synthetic source {i}"),
             excerpt: format!("Recorded passage {i}"),
+            content_kind: siftivra_core::briefing::SourceContentKind::AuthorizedExcerpt,
             visible_ms: 10,
         })
         .collect();

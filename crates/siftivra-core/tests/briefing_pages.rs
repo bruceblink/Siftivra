@@ -15,6 +15,7 @@ fn fixture() -> Snapshot {
         citation: citation.clone(),
         source: "Synthetic source".into(),
         excerpt: "Synthetic reviewed excerpt".into(),
+        content_kind: SourceContentKind::AuthorizedExcerpt,
         visible_ms: 1,
     };
     let events = (1..=107)
@@ -134,6 +135,7 @@ fn a_late_correction_is_reviewed_before_the_newer_event_progress() {
         citation: citation.clone(),
         source: "Source".into(),
         excerpt: "Excerpt".into(),
+        content_kind: SourceContentKind::AuthorizedExcerpt,
         visible_ms: 1,
     };
     let update = |node, version, occurred_ms, visible_ms, kind| Update {

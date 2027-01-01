@@ -24,6 +24,7 @@ fn source(id: u32, version: u32, time: u64) -> SourceText {
         citation: citation(id, version),
         source: format!("Source {id}"),
         excerpt: format!("Synthetic source {id}, version {version}"),
+        content_kind: SourceContentKind::AuthorizedExcerpt,
         visible_ms: time,
     }
 }

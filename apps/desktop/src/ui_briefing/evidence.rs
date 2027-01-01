@@ -2,7 +2,9 @@ use crate::design_system::{ThemeTokens, typography};
 use crate::feed::safe_external_url;
 use crate::state::State;
 use rune::{El, Tx, col, row, text};
-use siftivra_core::briefing::{EvidenceItem, EvidenceRole, SourceText, UpdateKind};
+use siftivra_core::briefing::{
+    EvidenceItem, EvidenceRole, SourceContentKind, SourceText, UpdateKind,
+};
 use siftivra_core::evidence::Measure;
 
 use super::{
@@ -19,6 +21,31 @@ pub(super) fn role_label(role: EvidenceRole) -> &'static str {
         EvidenceRole::Withdrawn => "Withdrawn",
         EvidenceRole::Historical => "Earlier version",
         EvidenceRole::Unknown => "Independence unknown",
+    }
+}
+
+fn content_label(kind: SourceContentKind) -> &'static str {
+    match kind {
+        SourceContentKind::AuthorizedExcerpt => "Authorized excerpt",
+        SourceContentKind::Summary => "Recorded summary",
+        SourceContentKind::Restricted => "Restricted source",
+    }
+}
+
+/// Render only the content supplied in the snapshot. The original link is a
+/// separate, explicit user action and is never fetched to fill a missing excerpt.
+pub(super) fn content(kind: SourceContentKind, excerpt: &str, theme: ThemeTokens) -> El {
+    let panel = col()
+        .w_full()
+        .gap(8.0)
+        .child(eyebrow(content_label(kind), theme));
+    if kind == SourceContentKind::Restricted {
+        panel.child(muted(
+            "The original text is restricted. No local text is available. Review the original source if you have access.",
+            theme,
+        ))
+    } else {
+        panel.child(body(excerpt, theme))
     }
 }
 
@@ -40,8 +67,10 @@ pub(super) fn item(item: &EvidenceItem, key: String, headline: bool, theme: Them
         (
             format!("{} · {}{value}", role_label(item.role), item.source),
             format!(
-                "Version {} · Passage {}",
-                item.citation.version, item.citation.passage
+                "Version {} · Passage {} · {}",
+                item.citation.version,
+                item.citation.passage,
+                content_label(item.content_kind)
             ),
         )
     };
@@ -195,14 +224,11 @@ pub(super) fn view(source: &SourceText, state: &State, theme: ThemeTokens, show_
             },
             theme,
         ))
-        .child(
-            col()
-                .w_full()
-                .gap(8.0)
-                .child(rule(theme))
-                .child(eyebrow("Recorded excerpt or summary", theme))
-                .child(body(excerpt, theme)),
-        )
+        .child(col().w_full().gap(8.0).child(rule(theme)).child(content(
+            source.content_kind,
+            &excerpt,
+            theme,
+        )))
         .child(muted(&url, theme));
     content = content.child(source_action(
         &url,
@@ -218,7 +244,86 @@ pub(super) fn view(source: &SourceText, state: &State, theme: ThemeTokens, show_
 
 #[cfg(test)]
 mod tests {
-    use super::display_excerpt;
+    use super::{SourceContentKind, content_label, display_excerpt};
+    use crate::state::State;
+    use rune::{Env, Runtime};
+
+    #[test]
+    fn content_labels_are_distinct() {
+        assert_eq!(
+            content_label(SourceContentKind::AuthorizedExcerpt),
+            "Authorized excerpt"
+        );
+        assert_eq!(
+            content_label(SourceContentKind::Summary),
+            "Recorded summary"
+        );
+        assert_eq!(
+            content_label(SourceContentKind::Restricted),
+            "Restricted source"
+        );
+    }
+
+    #[test]
+    fn restricted_evidence_keeps_provenance_without_opening_a_link() {
+        for (host, can_open) in [("briefing.example", false), ("briefing.test", true)] {
+            check_restricted_evidence(host, can_open);
+        }
+    }
+
+    fn check_restricted_evidence(host: &str, can_open: bool) {
+        let mut input: serde_json::Value = serde_json::from_str(
+            &include_str!("../briefing/example.json").replace("briefing.example", host),
+        )
+        .unwrap();
+        input["sources"][1]["content_kind"] = "restricted".into();
+        input["sources"][1]["excerpt"] = "".into();
+        let path =
+            std::env::temp_dir().join(format!("siftivra-source-{}.json", uuid::Uuid::new_v4()));
+        std::fs::write(&path, serde_json::to_vec(&input).unwrap()).unwrap();
+        let loaded = crate::briefing::load_file(&path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        let mut state = State {
+            briefing: crate::briefing::BriefingState::new(loaded),
+            ..State::default()
+        };
+        state.open_briefing();
+        state.briefing_select_event(1);
+        let citation = state
+            .briefing
+            .selected_detail()
+            .unwrap()
+            .card
+            .update
+            .evidence
+            .iter()
+            .find(|item| item.citation.version == 2)
+            .unwrap()
+            .citation
+            .clone();
+        state.briefing_show_evidence(citation);
+        let mut runtime =
+            Runtime::new(state, crate::ui::view, (1280.0, 800.0), Env::new(true, 1.0));
+        for _ in 0..8 {
+            runtime.frame(1.0 / 60.0);
+        }
+        let elements = runtime.elements();
+        let has_text = |needle: &str| {
+            elements
+                .iter()
+                .any(|e| e.text.as_deref().is_some_and(|s| s.contains(needle)))
+        };
+        assert!(has_text("Restricted source"));
+        assert!(has_text("Version 2 · Passage 1"));
+        assert!(has_text("The original text is restricted"));
+        assert!(has_text(&format!("https://{host}/northline/notice")));
+        assert_eq!(
+            elements
+                .iter()
+                .any(|e| e.key.as_deref() == Some("briefing-open-source")),
+            can_open
+        );
+    }
 
     #[test]
     fn only_generated_local_feed_dates_are_localized() {
