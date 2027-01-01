@@ -152,3 +152,67 @@ pub fn frozen() -> Rules {
         notices,
     }
 }
+
+/// Separate generic seismic vocabulary. Regions remain distinct in scope.
+/// The field spellings below are taken from the two bulletin formats or their
+/// conventional UTC equivalents. No event identifiers or measured values enter.
+pub fn seismic() -> Rules {
+    let literals = [
+        (
+            Kind::Subject,
+            60,
+            &["Earthquake", "earthquake", "Séisme", "séisme"][..],
+        ),
+        (
+            Kind::Action,
+            61,
+            &["Earthquake", "earthquake", "Séisme", "séisme"][..],
+        ),
+        (Kind::Region, 40, &["Canada"][..]),
+        (
+            Kind::Region,
+            62,
+            &["British Columbia", "Colombie-Britannique"][..],
+        ),
+    ]
+    .into_iter()
+    .flat_map(|(kind, id, aliases)| {
+        aliases.iter().map(move |&text| Literal {
+            kind,
+            id,
+            text: text.into(),
+        })
+    })
+    .collect();
+    let time_cues = [
+        (TimeRole::Occurrence, "time:"),
+        (TimeRole::Occurrence, "UT Date and Time"),
+        (TimeRole::Occurrence, "UT date and time"),
+        (TimeRole::Occurrence, "UTC Date and Time"),
+        (TimeRole::Occurrence, "UTC Date/Time"),
+        (TimeRole::Occurrence, "Date et heure TU"),
+        (TimeRole::Occurrence, "Date et heure UTC"),
+        (TimeRole::Occurrence, "date et heure TU"),
+        (TimeRole::Occurrence, "date et heure UTC"),
+        (TimeRole::Occurrence, "occurred"),
+        (TimeRole::Occurrence, "occurred on"),
+        (TimeRole::Occurrence, "survenu le"),
+        (TimeRole::Occurrence, "ereignete sich am"),
+        (TimeRole::Publication, "published"),
+        (TimeRole::Publication, "publié le"),
+        (TimeRole::Revision, "updated:"),
+        (TimeRole::Revision, "revised"),
+        (TimeRole::Revision, "révisé le"),
+    ]
+    .into_iter()
+    .map(|(role, text)| TimeCue {
+        role,
+        text: text.into(),
+    })
+    .collect();
+    Rules {
+        literals,
+        time_cues,
+        notices: vec![NoticeRule::compact("us"), NoticeRule::compact("uw")],
+    }
+}

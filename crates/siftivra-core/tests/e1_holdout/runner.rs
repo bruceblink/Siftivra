@@ -2,9 +2,8 @@
 use super::{
     fixture::{Data, millis},
     metrics::{self, Candidates, Pairs, Timeline, Updates},
-    rules,
 };
-use siftivra_core::event_clues::{self, Clue, Kind};
+use siftivra_core::event_clues::{self, Clue, Kind, Rules};
 use siftivra_core::event_groups::{self, Observation, PassageId};
 use siftivra_core::local_filter::{PassageIndex, Report, filter_passages};
 use std::collections::{BTreeMap, BTreeSet};
@@ -100,12 +99,21 @@ fn candidate_score(
                 result.cross_eligible += 1;
                 result.cross_hits += usize::from(hit);
             }
+            if data.reports[a].report.source != data.reports[b].report.source {
+                result.source_eligible += 1;
+                result.source_hits += usize::from(hit);
+            }
         }
     }
     result
 }
 
-fn snapshot(data: &Data, observations: &[Observation], day: i32) -> Result<Snapshot, String> {
+fn snapshot(
+    data: &Data,
+    observations: &[Observation],
+    day: i32,
+    rules: &Rules,
+) -> Result<Snapshot, String> {
     let visible: Vec<_> = data
         .reports
         .iter()
@@ -127,7 +135,7 @@ fn snapshot(data: &Data, observations: &[Observation], day: i32) -> Result<Snaps
         .iter()
         .map(|g| g.reports.iter().map(|r| ids[&identity(r)]).collect())
         .collect();
-    let replay = event_groups::replay(observations, &rules::frozen(), &[], millis(day))
+    let replay = event_groups::replay(observations, rules, &[], millis(day))
         .map_err(|e| format!("event replay: {e:?}"))?;
     let mut grouped = Vec::new();
     for group in replay.groups {
@@ -167,16 +175,15 @@ struct Coverage {
 }
 
 /// Descriptive clue coverage, not a determination of why any pair failed to join.
-fn singleton_coverage(snapshot: &Snapshot) -> Result<Coverage, String> {
+fn singleton_coverage(snapshot: &Snapshot, rules: &Rules) -> Result<Coverage, String> {
     let mut result = Coverage::default();
-    let rules = rules::frozen();
     for group in &snapshot.groups[2] {
         if group.len() != 1 {
             continue;
         }
         result.singleton_reports += 1;
         let number = snapshot.passage_for[&group[0]];
-        let clues = event_clues::extract(&snapshot.index, number, &rules)
+        let clues = event_clues::extract(&snapshot.index, number, rules)
             .map_err(|e| format!("clue extraction: {e:?}"))?;
         let mut present = [false; 5];
         for clue in clues.clues {
@@ -222,6 +229,8 @@ struct Frame {
 
 pub struct ResultSet {
     pub cutoffs: usize,
+    pub reports: usize,
+    pub complete: usize,
     pub methods: [Method; 3],
     pub candidates: Candidates,
     coverage: Coverage,
@@ -250,7 +259,7 @@ impl ResultSet {
     }
 }
 
-pub fn evaluate(data: &Data) -> Result<ResultSet, String> {
+pub fn evaluate(data: &Data, rules: &Rules) -> Result<ResultSet, String> {
     let days: BTreeSet<_> = data.reports.iter().map(|r| r.seen).collect();
     let last = *days.last().ok_or("empty story")?;
     // Replay sees the full observation list and must enforce its own cutoff.
@@ -266,12 +275,12 @@ pub fn evaluate(data: &Data) -> Result<ResultSet, String> {
     let mut frames = Vec::new();
     let mut final_coverage = None;
     for &day in &days {
-        let snapshot = snapshot(data, &observations, day)?;
+        let snapshot = snapshot(data, &observations, day, rules)?;
         for (timeline, groups) in timelines.iter_mut().zip(&snapshot.groups) {
             timeline.observe(data, day, groups);
         }
         if day == last {
-            final_coverage = Some(singleton_coverage(&snapshot)?);
+            final_coverage = Some(singleton_coverage(&snapshot, rules)?);
         }
         frames.push(Frame {
             day,
@@ -291,11 +300,15 @@ pub fn evaluate(data: &Data) -> Result<ResultSet, String> {
         eligible: final_frame.candidates.eligible,
         cross_hits: final_frame.candidates.cross_hits,
         cross_eligible: final_frame.candidates.cross_eligible,
+        source_hits: final_frame.candidates.source_hits,
+        source_eligible: final_frame.candidates.source_eligible,
         truncated: final_frame.candidates.truncated,
         queries: final_frame.candidates.queries,
     };
     Ok(ResultSet {
         cutoffs: days.len(),
+        reports: data.reports.len(),
+        complete: data.reports.iter().filter(|r| r.report.complete).count(),
         methods,
         candidates,
         coverage: final_coverage.expect("final day"),
@@ -354,10 +367,18 @@ mod tests {
                 first_seen_ms: millis(r.seen),
             })
             .collect();
-        let before = snapshot(&data, &observations, 2_440_589).unwrap();
+        let rules = super::super::rules::frozen();
+        // Future observations must have no effect on the earlier replay.
+        let early = event_groups::replay(&observations, &rules, &[], millis(2_440_588)).unwrap();
+        let prefix =
+            event_groups::replay(&observations[..1], &rules, &[], millis(2_440_588)).unwrap();
+        assert_eq!(early, prefix);
+        let early_snapshot = snapshot(&data, &observations, 2_440_588, &rules).unwrap();
+        assert_eq!(early_snapshot.groups[2], vec![vec![0]]);
+        let before = snapshot(&data, &observations, 2_440_589, &rules).unwrap();
         assert_eq!(before.groups[2].len(), 1);
         data.labels.get_mut("r1").unwrap().event = Some("b".into());
-        let after = snapshot(&data, &observations, 2_440_589).unwrap();
+        let after = snapshot(&data, &observations, 2_440_589, &rules).unwrap();
         assert_eq!(before.groups, after.groups);
         assert_eq!(before.index, after.index);
         assert_ne!(metrics::pairs(&data, &after.groups[2]).distinct_joined, 0);

@@ -24,6 +24,66 @@ pub struct Data {
     pub labels: BTreeMap<String, Label>,
 }
 
+/// Combine independently loaded sources into one story without losing identities
+/// or allowing a shared update to acquire contradictory gold labels.
+pub fn combine(parts: Vec<Data>) -> Result<Data, String> {
+    let mut reports = Vec::new();
+    let mut labels = BTreeMap::new();
+    for part in parts {
+        reports.extend(part.reports);
+        for (id, label) in part.labels {
+            if labels.insert(id.clone(), label).is_some() {
+                return Err(format!("combined story: duplicate gold identity {id}"));
+            }
+        }
+    }
+    let data = Data { reports, labels };
+    validate(&data).map_err(|e| format!("combined story: {e}"))?;
+    Ok(data)
+}
+
+/// Validate identity, visibility and shared gold consistently for both a single
+/// source file and a combined story. No gold is passed to retrieval.
+fn validate(data: &Data) -> Result<(), String> {
+    let mut ids = BTreeSet::new();
+    let mut identities = BTreeSet::new();
+    let mut versions = BTreeMap::<(u32, String), Vec<(u32, i32)>>::new();
+    for (n, entry) in data.reports.iter().enumerate() {
+        let r = &entry.report;
+        if !ids.insert(entry.id.clone())
+            || !identities.insert((r.source, r.url.as_str().to_owned(), r.version))
+        {
+            return Err(format!("reports row {}: duplicate identity", n + 2));
+        }
+        versions
+            .entry((r.source, r.url.as_str().into()))
+            .or_default()
+            .push((r.version, entry.seen));
+    }
+    if !ids.iter().eq(data.labels.keys()) {
+        return Err("report and gold identities differ".into());
+    }
+    for values in versions.values_mut() {
+        values.sort();
+        if values.windows(2).any(|w| w[0].1 > w[1].1) {
+            return Err("version visibility is out of order".into());
+        }
+    }
+    let mut updates = BTreeMap::new();
+    for label in data.labels.values() {
+        if let Some(update) = &label.update {
+            let scope = (&label.event, label.correction);
+            if updates
+                .insert(update, scope)
+                .is_some_and(|old| old != scope)
+            {
+                return Err("shared update has inconsistent event or correction".into());
+            }
+        }
+    }
+    Ok(())
+}
+
 fn rows(path: &Path, header: &str) -> Result<Vec<String>, String> {
     let contents = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut lines = contents.lines();
@@ -176,54 +236,71 @@ pub fn load(dir: &Path) -> Result<Data, String> {
         "id\tsource\turl\tversion\tlanguage\tseen\tevent_day\tcomplete\ttitle\tbody",
     )?;
     let mut reports = Vec::new();
-    let mut ids = BTreeSet::new();
-    let mut identities = BTreeSet::new();
-    let mut versions = BTreeMap::<(u32, String), Vec<(u32, i32)>>::new();
     for (n, line) in lines.iter().enumerate() {
-        let entry = parse_entry(line).map_err(|e| format!("reports row {}: {e}", n + 2))?;
-        let r = &entry.report;
-        if !ids.insert(entry.id.clone())
-            || !identities.insert((r.source, r.url.as_str().to_owned(), r.version))
-        {
-            return Err(format!("reports row {}: duplicate identity", n + 2));
-        }
-        versions
-            .entry((r.source, r.url.as_str().into()))
-            .or_default()
-            .push((r.version, entry.seen));
-        reports.push(entry);
-    }
-    for values in versions.values_mut() {
-        values.sort();
-        if values.windows(2).any(|w| w[0].1 > w[1].1) {
-            return Err("version visibility is out of order".into());
-        }
+        reports.push(
+            parse_entry(line)
+                .map_err(|e| format!("{}: reports row {}: {e}", dir.display(), n + 2))?,
+        );
     }
     let mut labels = BTreeMap::new();
-    let mut updates = BTreeMap::new();
     for (n, line) in rows(&dir.join("gold.tsv"), "id\tevent\tupdate\tcorrection")?
         .iter()
         .enumerate()
     {
-        let (id, value) = parse_label(line).map_err(|e| format!("gold row {}: {e}", n + 2))?;
-        if !ids.contains(&id) {
-            return Err(format!("gold row {}: unknown report", n + 2));
-        }
-        if let Some(update) = &value.update {
-            let scope = (value.event.clone(), value.correction);
-            if updates
-                .insert(update.clone(), scope.clone())
-                .is_some_and(|old| old != scope)
-            {
-                return Err("shared update has inconsistent event or correction".into());
-            }
-        }
+        let (id, value) =
+            parse_label(line).map_err(|e| format!("{}: gold row {}: {e}", dir.display(), n + 2))?;
         if labels.insert(id, value).is_some() {
-            return Err("duplicate gold identity".into());
+            return Err(format!(
+                "{}: gold row {}: duplicate identity",
+                dir.display(),
+                n + 2
+            ));
         }
     }
-    if labels.len() != reports.len() {
-        return Err("missing gold identity".into());
+    let data = Data { reports, labels };
+    validate(&data).map_err(|e| format!("{}: {e}", dir.display()))?;
+    Ok(data)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn part(id: &str, source: u32, event: &str) -> Data {
+        let entry = Entry {
+            id: id.into(),
+            language: "en".into(),
+            seen: 2_440_588,
+            report: Report {
+                source,
+                url: CanonicalArticleUrl::parse(&format!("https://example.test/{id}")).unwrap(),
+                version: 1,
+                event_day: None,
+                complete: false,
+                title: "Synthetic".into(),
+                body: "Synthetic".into(),
+            },
+        };
+        Data {
+            reports: vec![entry],
+            labels: BTreeMap::from([(
+                id.into(),
+                Label {
+                    event: Some(event.into()),
+                    update: Some("shared".into()),
+                    correction: false,
+                },
+            )]),
+        }
     }
-    Ok(Data { reports, labels })
+
+    #[test]
+    fn combined_parts_reject_duplicate_identity_and_conflicting_gold() {
+        assert!(combine(vec![part("a", 1, "event"), part("b", 2, "event")]).is_ok());
+        assert!(combine(vec![part("a", 1, "event"), part("a", 2, "event")]).is_err());
+        let mut duplicate = part("b", 2, "event");
+        duplicate.reports[0].report = part("a", 1, "event").reports.remove(0).report;
+        assert!(combine(vec![part("a", 1, "event"), duplicate]).is_err());
+        assert!(combine(vec![part("a", 1, "event"), part("b", 2, "other")]).is_err());
+    }
 }
