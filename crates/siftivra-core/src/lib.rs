@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 pub mod archive;
+pub mod briefing;
 pub mod cache;
 pub mod event_clues;
 pub mod event_groups;
