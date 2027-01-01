@@ -181,3 +181,65 @@ fn conditional_refresh_never_binds_validators_to_a_missing_or_invalid_batch() {
     assert!(requests[3].contains("if-none-match: \"v1\""));
     assert!(requests[4].contains("if-none-match: \"v2\""));
 }
+
+#[test]
+fn preview_does_not_seed_the_first_subscribed_http_request() {
+    let mut sources = registry();
+    sources.opt_out("source-a", "rss").unwrap();
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let getter = Arc::new(LoopbackGet(listener.local_addr().unwrap()));
+    let worker = thread::spawn(move || {
+        [
+            serve_once(&listener, "200 OK", "\"preview\"", RSS),
+            serve_once(&listener, "304 Not Modified", "\"preview\"", b""),
+            serve_once(&listener, "200 OK", "\"subscribed\"", EMPTY_RSS),
+        ]
+    });
+
+    let preview = sources
+        .preview_feed_once("source-a", "rss", NOW, |url, policy| {
+            assert_eq!(url, endpoint_url("source-a"));
+            let mut endpoint =
+                CrawlerEndpoint::new("source-a", "rss", url, CrawlerSourceKind::Rss).unwrap();
+            endpoint.request_policy = *policy;
+            getter
+                .get(None, &endpoint, &ResponseValidators::default())
+                .unwrap()
+        })
+        .unwrap();
+    assert!(
+        matches!(preview, CrawlerOutcome::Parsed { batch } if batch.items[0].item.title == "One")
+    );
+    assert!(matches!(
+        sources.endpoint_for_schedule("source-a", "rss", NOW),
+        Err(RegistryError::NotOptedIn { .. })
+    ));
+
+    sources.opt_in("source-a", "rss", NOW).unwrap();
+    let mut runtime =
+        CrawlerRuntime::from_registry_with_getter(sources, "source-a", "rss", NOW, getter).unwrap();
+    assert!(matches!(
+        tick(&mut runtime, NOW),
+        CrawlerOutcome::InvalidResponse {
+            reason: ResponseRejection::MissingCachedBatch
+        }
+    ));
+    assert!(
+        matches!(tick(&mut runtime, NOW + 120_000), CrawlerOutcome::Parsed { batch } if batch.items.is_empty())
+    );
+    for request in worker.join().unwrap() {
+        assert!(request.starts_with("get /feed "));
+        assert!(!request.contains("if-none-match:"));
+        assert!(!request.contains("if-modified-since:"));
+    }
+    assert_eq!(
+        runtime
+            .state("source-a", "rss")
+            .unwrap()
+            .validators
+            .etag
+            .as_deref(),
+        Some("\"subscribed\"")
+    );
+}
