@@ -126,17 +126,17 @@ fn splitter_hit_area_preserves_the_original_content_inset() {
 fn assert_symmetric_results(runtime: &Runtime<State>) {
     let sidebar = rect(runtime, "workspace-sidebar");
     let line = rect(runtime, "workspace-divider-line");
-    let left = sidebar[0] + sidebar[2] - 0.5;
-    let right = line[0] + line[2] / 2.0;
+    let left = sidebar[0] + sidebar[2];
+    let right = line[0];
     for (key, inset) in [
         ("feed-time-toolbar", 32.0),
         ("feed-filters-toolbar", 32.0),
         ("feed-items", 40.0),
     ] {
         let bounds = rect(runtime, key);
-        assert!((bounds[0] - left - inset).abs() < 1.0, "{key} left");
+        assert!((bounds[0] - left - inset).abs() < 0.1, "{key} left");
         assert!(
-            (right - bounds[0] - bounds[2] - inset).abs() < 1.0,
+            (right - bounds[0] - bounds[2] - inset).abs() < 0.1,
             "{key} right"
         );
     }

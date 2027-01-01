@@ -39,7 +39,7 @@ fn x(elements: &HashMap<String, [f32; 4]>, key: &str) -> f32 {
 
 fn close(actual: f32, expected: f32, label: &str) {
     assert!(
-        (actual - expected).abs() < 1.0,
+        (actual - expected).abs() < 0.1,
         "{label}: {actual} != {expected}"
     );
 }
@@ -54,10 +54,10 @@ fn reader_primary_and_secondary_origins_match_in_both_themes() {
             let elements = bounds(&runtime);
             let title = x(&elements, "workspace-title");
             let sidebar = elements["workspace-sidebar"];
-            let left = sidebar[0] + sidebar[2] - 0.5;
+            let left = sidebar[0] + sidebar[2];
             let right = if width >= 1200.0 {
                 let line = elements["workspace-divider-line"];
-                line[0] + line[2] / 2.0
+                line[0]
             } else {
                 width
             };
@@ -90,7 +90,8 @@ fn reader_primary_and_secondary_origins_match_in_both_themes() {
             );
             if width >= 1280.0 {
                 let article = x(&elements, "article-header-title");
-                close(article, right + 24.0, "detail title left");
+                let line = elements["workspace-divider-line"];
+                close(article, right + line[2] + 24.0, "detail title left");
                 let open = elements["detail-open-article"];
                 close(open[0] + open[2], width - 24.0, "detail title right");
                 close(
