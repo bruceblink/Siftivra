@@ -8,7 +8,9 @@ Discover what matters. Siftivra 是本地优先的新闻分析工具。它的设
 
 品牌素材包含[横版 Logo](apps/desktop/assets/siftivra-logo.svg)和[应用图标 PNG](apps/desktop/assets/siftivra-icon.png)。桌面侧栏使用同一图标和随主题变化的文字。
 
-**现状**：已支持本地文件预览。核心库能折叠逐字相同且发生日一致的完整报道，并按整篇检索相关材料。检索不等于认定同一事件。[E1 下一步](docs/09-topic-and-event-tracking.md#当前进度和依赖)是用可追溯的原文验证跨来源事件识别，简报和证据回查尚未接入桌面端。默认离线，不自动连接旧服务或迁移数据。
+**现状**
+
+桌面默认打开虚构的本地简报。可查看公共概览、关注、进展、图表和出处，也可打开获准的 JSON 快照或预览 RSS/Atom 标题。事件和说法由输入提供，系统不从标题自动认定事件或事实。默认离线，不自动连接旧服务或迁移数据。功能边界和验证状态见[本地简报验收记录](docs/p0-local-briefing-acceptance.md)。
 
 ## 运行
 
@@ -24,13 +26,15 @@ cargo test --workspace --locked
 
 ```sh
 cd apps/desktop
-cargo generate-lockfile # 首次解析；提交锁文件后不再自动更新
 cargo check --locked --all-targets
 cargo test --locked
 cargo run --locked
 cargo run --locked -- --snap probe.png --scene refreshed
 ```
 
+启动后可用 **Back to reader** 返回原阅读器，用侧栏 **Daily briefing** 再打开简报。原阅读器的 **Refresh** 保留其工作区行为。更新本地简报输入时，在 **Local files → Open local file** 重新选择文件。可在 **Local files** 创建或打开独立的进度文件。未启用时进度仅在本次会话有效。
+
+JSON 示例和输入约定见[本地简报验收记录](docs/p0-local-briefing-acceptance.md#本地输入)。该记录也说明筛选、进度恢复、RSS/Atom 预览及离屏检查的边界。
 
 ## 本地订阅预览
 
@@ -38,7 +42,7 @@ cargo run --locked -- --snap probe.png --scene refreshed
 cargo run --locked -p siftivra-crawler --bin siftivra-preview -- first.xml second.atom
 ```
 
-读取用户提供的 RSS 2.0 或 Atom 文件，按 URL V1 聚合同文并以 JSON 展示标题与来源序号。此入口不联网、不写库。桌面联网订阅仍待接入，现有远端读取路径将逐步移除。见[自主采集与退役边界](docs/08-local-collection-adr.md)。
+读取用户提供的 RSS 2.0 或 Atom 文件，按 URL V1 聚合同文并以 JSON 展示标题与来源序号。此入口不联网、不写库。桌面也可通过 **Local files** 打开单个文件，标题标为未审阅。桌面联网订阅仍待接入，现有远端读取路径将逐步移除。见[自主采集与退役边界](docs/08-local-collection-adr.md)。
 
 ## 工程参考
 
