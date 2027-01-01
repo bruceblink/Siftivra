@@ -145,3 +145,49 @@ fn local_reimport_keeps_correction_unseen_across_profile_restart() {
     assert_eq!(other.overview(), public_corrected);
     stop(&mut other);
 }
+
+#[test]
+fn conflicting_reimport_does_not_reuse_reviewed_update_identity() {
+    let temp = Temp::new();
+    let first_path = temp.file("first.json");
+    let conflict_path = temp.file("conflict.json");
+    let corrected_path = temp.file("corrected.json");
+    let (first, corrected) = snapshots();
+    let mut conflict = first.clone();
+    conflict["events"][0]["updates"][0]["text"] = "A different statement.".into();
+    for (path, snapshot) in [
+        (&first_path, &first),
+        (&conflict_path, &conflict),
+        (&corrected_path, &corrected),
+    ] {
+        std::fs::write(path, serde_json::to_vec(snapshot).unwrap()).unwrap();
+    }
+    let (mut state, rx) = start_and_import(&first_path);
+    state.follow(1);
+    state.select_event(1);
+    let original = state.selected_detail().unwrap().card.update;
+    state.acknowledge(original.key);
+    let overview = state.overview();
+
+    state.request_import(conflict_path);
+    wait_for_profile(&mut state, &rx);
+    assert!(
+        state
+            .import_notice
+            .as_deref()
+            .unwrap()
+            .contains("Import failed")
+    );
+    assert_eq!(state.overview(), overview);
+    let retained = state.selected_detail().unwrap().card.update;
+    assert_eq!(retained.key, original.key);
+    assert_eq!(retained.text, original.text);
+    assert!(retained.seen);
+    assert_eq!(state.following()[0].unseen, 0);
+
+    import(&mut state, &rx, &corrected_path);
+    state.select_event(1);
+    assert_eq!(state.following()[0].unseen, 1);
+    assert!(!state.selected_detail().unwrap().card.update.seen);
+    stop(&mut state);
+}

@@ -238,6 +238,17 @@ impl BriefingState {
         }
         if let Some(imported) = updates.imported {
             self.import_pending = false;
+            let imported = imported.and_then(|loaded| {
+                // Feed discovery times are generated per import. Reviewed JSON
+                // versions, in contrast, must keep the same statement and metadata.
+                if self.loaded.scope() == loaded.scope() && !loaded.dataset.starts_with("rss.") {
+                    self.loaded
+                        .snapshot
+                        .validate_update_versions(&loaded.snapshot)
+                        .map_err(|_| "A reviewed update changed without a new version")?;
+                }
+                Ok(loaded)
+            });
             match imported {
                 Ok(loaded) => {
                     self.replace_loaded(loaded);

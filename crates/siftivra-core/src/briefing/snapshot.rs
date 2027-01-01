@@ -76,6 +76,27 @@ impl Snapshot {
         })
     }
 
+    /// Reject reused update identities across two snapshots of the same dataset.
+    /// Missing updates and new versions are allowed. This compares only the
+    /// overlapping update records; the caller must establish the dataset scope.
+    pub fn validate_update_versions(&self, next: &Self) -> Result<(), Error> {
+        for (id, event) in &next.events {
+            let Some(previous) = self.events.get(id) else {
+                continue;
+            };
+            for update in &event.updates {
+                if let Ok(index) = previous
+                    .updates
+                    .binary_search_by_key(&(update.node, update.version), |u| (u.node, u.version))
+                    && previous.updates[index] != *update
+                {
+                    return Err(Error::Conflict);
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Source lookups honor the same discovery cutoff as the briefing.
     pub fn source(&self, citation: &Citation, as_of_ms: u64) -> Option<&SourceText> {
         self.sources
