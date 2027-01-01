@@ -121,6 +121,8 @@ pub struct SeriesPoint {
 pub enum CoverageState {
     Fresh,
     Partial,
+    /// The caller reports that the snapshot is out of date. Connectivity is independent.
+    Stale,
     Offline,
     Unavailable,
     Empty,

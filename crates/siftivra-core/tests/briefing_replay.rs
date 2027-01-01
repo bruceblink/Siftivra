@@ -373,6 +373,7 @@ fn coverage_states_and_history_are_not_inferred_from_article_counts() {
         coverage(CoverageState::Unavailable, 40, 0, 4, 0),
         coverage(CoverageState::Empty, 50, 4, 0, 0),
         coverage(CoverageState::Permission, 60, 0, 0, 4),
+        coverage(CoverageState::Stale, 70, 2, 1, 0),
     ];
     let snapshot = Snapshot::new(vec![], vec![], vec![], states).unwrap();
     assert!(snapshot.overview(9, 5).coverage.is_none());
@@ -383,6 +384,7 @@ fn coverage_states_and_history_are_not_inferred_from_article_counts() {
         (40, CoverageState::Unavailable),
         (50, CoverageState::Empty),
         (60, CoverageState::Permission),
+        (70, CoverageState::Stale),
     ] {
         let c = snapshot.overview(time, 5).coverage.unwrap();
         assert_eq!(c.state, state);
