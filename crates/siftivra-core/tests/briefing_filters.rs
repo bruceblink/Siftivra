@@ -12,6 +12,7 @@ fn event(id: u64, region: &str, topic: &str, time: u64) -> (Event, SourceText) {
         citation: citation.clone(),
         source: "Synthetic".into(),
         excerpt: "Reviewed source".into(),
+        content_kind: SourceContentKind::AuthorizedExcerpt,
         visible_ms: time,
     };
     let event = Event {

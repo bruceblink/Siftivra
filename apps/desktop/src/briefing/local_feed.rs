@@ -6,8 +6,8 @@
 use super::LoadedBriefing;
 use ring::digest::{Context, SHA256};
 use siftivra_core::briefing::{
-    Coverage, CoverageState, Event, EvidenceRole, Lane, Link, Snapshot, SourceText, Update,
-    UpdateKind,
+    Coverage, CoverageState, Event, EvidenceRole, Lane, Link, Snapshot, SourceContentKind,
+    SourceText, Update, UpdateKind,
 };
 use siftivra_core::evidence::Citation;
 use siftivra_core::vnext::CanonicalArticleUrl;
@@ -139,6 +139,7 @@ impl Headline {
                     "Feed title only: {}\nOriginal URL: {original}\nPublisher date: {published}",
                     self.title
                 ),
+                content_kind: SourceContentKind::Summary,
                 visible_ms: now,
             });
             links.push(Link {

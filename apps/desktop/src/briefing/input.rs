@@ -8,7 +8,7 @@ use std::path::Path;
 use serde_json::{Map, Value};
 use siftivra_core::briefing::{
     Coverage, CoverageState, Event, EvidenceRole, Lane, Link, Series, SeriesPoint, Snapshot,
-    SourceText, Update, UpdateKind,
+    SourceContentKind, SourceText, Update, UpdateKind,
 };
 use siftivra_core::evidence::{Citation, Claim, Measure, Origin, Record};
 use siftivra_core::vnext::CanonicalArticleUrl;
@@ -221,12 +221,23 @@ fn source(value: Value) -> Result<SourceText> {
     let citation = citation(obj.take("citation")?)?;
     let source = obj.string("source")?;
     let excerpt = obj.string("excerpt")?;
+    let content_kind = match obj.0.remove("content_kind") {
+        None => SourceContentKind::Summary,
+        Some(Value::String(kind)) => match kind.as_str() {
+            "authorized_excerpt" => SourceContentKind::AuthorizedExcerpt,
+            "summary" => SourceContentKind::Summary,
+            "restricted" => SourceContentKind::Restricted,
+            _ => return Err("Unknown source content kind"),
+        },
+        Some(_) => return Err("Invalid source content kind"),
+    };
     let visible_ms = obj.number("visible_ms")?;
     obj.finish()?;
     Ok(SourceText {
         citation,
         source,
         excerpt,
+        content_kind,
         visible_ms,
     })
 }
@@ -377,3 +388,6 @@ fn coverage(value: Value) -> Result<Coverage> {
         period_end_ms,
     })
 }
+
+#[cfg(test)]
+mod evidence_tests;

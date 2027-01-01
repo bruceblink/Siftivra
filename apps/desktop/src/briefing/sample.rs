@@ -2,7 +2,7 @@
 
 use siftivra_core::briefing::{
     Coverage, CoverageState, Event, EvidenceRole, Lane, Link, Series, SeriesPoint, Snapshot,
-    SourceText, Update, UpdateKind,
+    SourceContentKind, SourceText, Update, UpdateKind,
 };
 use siftivra_core::evidence::{Citation, Claim, Estimate, Evidence, Measure, Origin, Record};
 use siftivra_core::vnext::CanonicalArticleUrl;
@@ -37,6 +37,7 @@ fn source(citation: &Citation, name: &str, excerpt: &str, visible_ms: u64) -> So
         citation: citation.clone(),
         source: name.to_owned(),
         excerpt: excerpt.to_owned(),
+        content_kind: SourceContentKind::AuthorizedExcerpt,
         visible_ms,
     }
 }

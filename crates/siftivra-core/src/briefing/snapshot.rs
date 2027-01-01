@@ -164,7 +164,10 @@ fn source_index(sources: Vec<SourceText>) -> Result<BTreeMap<CitationKey, Source
         if source.citation.version == 0
             || source.citation.passage == 0
             || !valid_text(&source.source)
-            || !valid_text(&source.excerpt)
+            || match source.content_kind {
+                SourceContentKind::Restricted => !source.excerpt.is_empty(),
+                _ => !valid_text(&source.excerpt),
+            }
         {
             return Err(Error::Invalid);
         }
