@@ -1,0 +1,151 @@
+use super::super::{BriefingDay, BriefingState, GraphSelection};
+
+#[test]
+fn history_restores_event_evidence_graph_and_opener() {
+    let mut state = BriefingState {
+        list_scroll: 42.0,
+        ..BriefingState::default()
+    };
+    state.navigate_event(4);
+    state.enter_navigation_detail("card-four".into());
+    let update = state.selected_update.unwrap();
+    let citation = state.selected_detail().unwrap().card.update.evidence[0]
+        .citation
+        .clone();
+    state
+        .graph
+        .select(update, GraphSelection::Source(citation.clone()));
+    state.event_scroll = 120.0;
+    state.show_evidence_from(citation.clone(), Some("graph-record".into()));
+    state.evidence_scroll = 35.0;
+    assert!(state.can_navigate_back());
+    assert!(!state.can_navigate_forward());
+
+    state.navigate_back();
+    assert!(state.selected_evidence().is_none());
+    assert_eq!(state.selected_update, Some(update));
+    assert_eq!(
+        state.graph.selection(update),
+        Some(GraphSelection::Source(citation.clone()))
+    );
+    assert_eq!(
+        state.take_navigation_restore().unwrap().0.as_deref(),
+        Some("graph-record")
+    );
+    assert!(state.can_navigate_forward());
+
+    state.navigate_back();
+    assert!(!state.is_navigation_detail());
+    let (focus, offset, _) = state.take_navigation_restore().unwrap();
+    assert_eq!(focus.as_deref(), Some("card-four"));
+    assert_eq!(offset, 42.0);
+    assert!(!state.can_navigate_back());
+    state.navigate_forward();
+    assert!(state.is_navigation_detail());
+    state.navigate_forward();
+    assert_eq!(state.selected_evidence().unwrap().citation, citation);
+    assert_eq!(state.evidence_scroll, 35.0);
+}
+
+#[test]
+fn new_destinations_and_scope_changes_discard_forward_history() {
+    let mut state = BriefingState::default();
+    state.navigate_event(4);
+    state.navigate_event(2);
+    state.navigate_back();
+    assert!(state.can_navigate_forward());
+    state.navigate_event(1);
+    assert!(!state.can_navigate_forward());
+    state.navigate_back();
+    assert!(state.can_navigate_forward());
+    state.set_day(BriefingDay::Yesterday);
+    assert!(!state.can_navigate_back());
+    assert!(!state.can_navigate_forward());
+}
+
+#[test]
+fn invalid_destinations_do_not_change_history() {
+    let mut state = BriefingState::default();
+    state.navigate_event(4);
+    state.navigate_back();
+    state.navigate_event(u64::MAX);
+    assert!(!state.can_navigate_back());
+    assert!(state.can_navigate_forward());
+    state.navigate_forward();
+    assert_eq!(state.selected_event, Some(4));
+}
+
+#[test]
+fn escape_to_list_keeps_forward_path_and_history_is_bounded() {
+    let mut state = BriefingState::default();
+    state.navigate_event(4);
+    state.enter_navigation_detail("card-four".into());
+    state.navigate_event(2);
+    state.navigate_to_list();
+    assert!(!state.is_navigation_detail());
+    assert!(state.can_navigate_forward());
+    state.navigate_forward();
+    assert_eq!(state.selected_event, Some(4));
+
+    for i in 0..100 {
+        state.navigate_event(if i % 2 == 0 { 1 } else { 2 });
+    }
+    let mut count = 0;
+    while state.can_navigate_back() {
+        state.navigate_back();
+        count += 1;
+    }
+    assert_eq!(count, 64);
+}
+
+#[test]
+fn following_reader_changes_keep_a_route_to_the_list() {
+    use crate::state::State;
+
+    for pause in [false, true] {
+        let mut state = State::default();
+        state.briefing_follow(1);
+        state.briefing_show_following();
+        state.briefing.compact_layout = true;
+        let card = state.briefing.following_page().cards.remove(0);
+        let opener = super::super::card_focus_key("following", &card);
+        state.briefing_select_update(card.update.key);
+        state.briefing_enter_detail(opener);
+        let citation = state
+            .briefing
+            .selected_detail()
+            .unwrap()
+            .card
+            .update
+            .evidence[0]
+            .citation
+            .clone();
+        state.briefing_show_evidence(citation);
+        state.briefing_go_back();
+        state.briefing.take_navigation_restore();
+        state.briefing.take_evidence_return();
+        assert!(state.briefing_can_go_forward());
+
+        if pause {
+            state.briefing_pause(card.id);
+        } else {
+            state.briefing_acknowledge(card.update.key);
+        }
+        assert!(state.briefing.compact_detail);
+        assert!(state.briefing_can_go_back());
+        assert!(!state.briefing_can_go_forward());
+        state.briefing_go_back();
+        assert!(!state.briefing.compact_detail);
+        assert!(!state.briefing.is_navigation_detail());
+        let (focus, _, _) = state.briefing.take_navigation_restore().unwrap();
+        let page = state.briefing.following_page();
+        let expected = page
+            .cards
+            .iter()
+            .find(|c| c.id == card.id)
+            .or_else(|| page.cards.first())
+            .map(|c| super::super::card_focus_key("following", c))
+            .unwrap_or_else(|| "briefing-following".into());
+        assert_eq!(focus.as_deref(), Some(expected.as_str()));
+    }
+}

@@ -18,7 +18,7 @@ pub(crate) enum GraphSelection {
     Relationship(Citation),
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct GraphState {
     scope: Option<UpdateKey>,
     visible: bool,

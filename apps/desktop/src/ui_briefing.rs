@@ -18,6 +18,8 @@ mod detail;
 mod evidence;
 #[path = "ui_briefing/filters.rs"]
 mod filters;
+#[path = "ui_briefing/history.rs"]
+mod history;
 #[path = "ui_briefing/picker.rs"]
 mod picker;
 #[path = "ui_briefing/topic_rules.rs"]
@@ -46,7 +48,17 @@ fn header(state: &State, theme: ThemeTokens, compact: bool) -> El {
                         .min_w(0.0)
                         .gap(2.0)
                         .child(eyebrow("SIFTIVRA  /  LOCAL EDITION · Local time", theme))
-                        .child(heading("Daily briefing", typography::PAGE_TITLE, theme))
+                        .child(
+                            row()
+                                .key("briefing-title-actions")
+                                .center_y()
+                                .gap(theme.spacing.md)
+                                .child(
+                                    heading("Daily briefing", typography::PAGE_TITLE, theme)
+                                        .key("briefing-page-title"),
+                                )
+                                .child(history::controls(state, theme)),
+                        )
                         .child(
                             col()
                                 .key("briefing-source-status")
@@ -236,9 +248,9 @@ fn list_scroll(
     }
 }
 
-fn detail_scroll(state: &State, theme: ThemeTokens, width: f32, compact: bool) -> El {
+fn detail_scroll(state: &State, theme: ThemeTokens, width: f32) -> El {
     let detail = if let Some(source) = state.briefing.selected_evidence() {
-        evidence::view(source, state, theme, !compact)
+        evidence::view(source, state, theme)
     } else {
         col()
             .key("briefing-event-scroll-content")
@@ -247,8 +259,6 @@ fn detail_scroll(state: &State, theme: ThemeTokens, width: f32, compact: bool) -
                 if let Some((opener, offset, resized)) = s.briefing.take_evidence_return() {
                     let fallback = if s.briefing.selected_detail().is_some() {
                         "briefing-event-title"
-                    } else if s.briefing.compact_layout {
-                        "briefing-compact-back"
                     } else {
                         "briefing-overview"
                     };
@@ -306,30 +316,7 @@ fn compact_content(state: &State, theme: ThemeTokens, width: f32) -> El {
     if !state.briefing.compact_detail && !evidence {
         return list_scroll(state, theme, true, width, theme.spacing.lg);
     }
-    let back = widgets::button_surface(
-        "briefing-compact-back",
-        if evidence {
-            "Back to event"
-        } else {
-            "Back to list"
-        },
-        false,
-        theme,
-    )
-    .on_press(move |s: &mut State| {
-        if evidence {
-            s.briefing_close_evidence();
-        } else {
-            s.briefing_back_to_list();
-        }
-    });
-    let mut page = col()
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .gap(8.0)
-        .child(back)
-        .child(detail_scroll(state, theme, width, true));
+    let mut page = detail_scroll(state, theme, width).w_full();
     if evidence && !state.briefing.compact_detail {
         let focus = cards::selected_key(state).unwrap_or_else(|| "briefing-overview".into());
         page = page.on_mount(move |s: &mut State, _| s.briefing_enter_detail(focus.clone()));
@@ -339,13 +326,16 @@ fn compact_content(state: &State, theme: ThemeTokens, width: f32) -> El {
 
 // A breakpoint change reparents the scroll regions. Restore the remembered
 // detail control once the new tree is visible.
-fn workspace_lifecycle(workspace: El, compact: bool) -> El {
+fn workspace_lifecycle(workspace: El, state: &State, compact: bool) -> El {
+    // Capture before Rune reparents controls and chooses a temporary focus.
+    let remembered_focus = state.briefing.resize_detail_focus.clone();
     workspace.on_mount(move |s: &mut State, tx| {
         let changed = s.briefing.compact_layout != compact;
         s.briefing.compact_layout = compact;
         if !changed {
             return;
         }
+        s.briefing.resize_detail_focus = remembered_focus.clone();
         let evidence = s.briefing.selected_evidence().is_some();
         if compact && s.briefing.resize_detail_focus.is_some() {
             s.briefing.compact_detail = true;
@@ -360,7 +350,7 @@ fn workspace_lifecycle(workspace: El, compact: bool) -> El {
                 s.briefing.event_scroll
             };
             tx.scroll_to_instant_f64("briefing-detail-scroll", 0.0, offset);
-            if let Some(key) = s.briefing.resize_detail_focus.clone() {
+            if let Some(key) = remembered_focus.clone() {
                 tx.read_layout::<State>(key.clone(), move |_, rect, tx| {
                     if rect.is_some() {
                         tx.focus(key, true);
@@ -381,7 +371,7 @@ fn content(state: &State, theme: ThemeTokens, width: f32, page_inset: f32, compa
             .grow(1.0)
             .min_h(0.0)
             .child(compact_content(state, theme, width));
-        return workspace_lifecycle(workspace, true);
+        return workspace_lifecycle(workspace, state, true);
     }
     let list_width = (width * 0.32).clamp(280.0, 460.0);
     let detail_width = width - list_width - 2.0 * WORKSPACE_GAP - 1.0;
@@ -409,8 +399,8 @@ fn content(state: &State, theme: ThemeTokens, width: f32, page_inset: f32, compa
                 .fill(theme.separator)
                 .a11y_hidden(),
         )
-        .child(detail_scroll(state, theme, detail_width, false));
-    workspace_lifecycle(workspace, false)
+        .child(detail_scroll(state, theme, detail_width));
+    workspace_lifecycle(workspace, state, false)
 }
 
 pub(super) fn view(state: &State, cx: &mut Cx<State>) -> El {
@@ -484,6 +474,10 @@ mod tests;
 #[cfg(test)]
 #[path = "ui_briefing/evidence_return_tests.rs"]
 mod evidence_return_tests;
+
+#[cfg(test)]
+#[path = "ui_briefing/history_tests.rs"]
+mod history_tests;
 
 #[cfg(test)]
 #[path = "ui_briefing/native_layout_tests.rs"]

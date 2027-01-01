@@ -4,6 +4,7 @@ mod controller;
 mod detail_views;
 mod input;
 mod local_feed;
+mod navigation;
 mod profile;
 mod sample;
 #[cfg(test)]
@@ -15,8 +16,8 @@ pub(crate) use detail_views::{GraphSelection, GraphState, TimelineOrder};
 pub(crate) use input::load_file;
 pub(crate) use sample::SAMPLE_EVENT;
 use siftivra_core::briefing::{
-    BriefingFilter, EventDetail, FilterOptions, FollowState, FollowingPage, Reader, ReviewedPage,
-    Snapshot, SourceText, UpdateKey,
+    BriefingFilter, EventCard, EventDetail, FilterOptions, FollowState, FollowingPage, Reader,
+    ReviewedPage, Snapshot, SourceText, UpdateKey,
 };
 use siftivra_core::evidence::Citation;
 pub(crate) use topic_rules::TopicDraft;
@@ -34,7 +35,17 @@ pub(crate) enum BriefingMode {
     Following,
 }
 
+/// Stable control identity shared by the briefing list and navigation history.
+pub(crate) fn card_focus_key(group: &str, card: &EventCard) -> String {
+    let update = card.update.key;
+    format!(
+        "briefing-card-{group}-{}-{}-{}",
+        card.id, update.node, update.version
+    )
+}
+
 /// The event control and viewport that opened an evidence record.
+#[derive(Clone)]
 pub(crate) struct EvidenceReturn {
     pub(crate) event: Option<u64>,
     pub(crate) update: Option<UpdateKey>,
@@ -75,6 +86,7 @@ pub(crate) struct BriefingState {
     evidence: Option<Citation>,
     evidence_return: Option<EvidenceReturn>,
     restore_evidence: bool,
+    navigation: navigation::History,
     pub(crate) event_scroll: f64,
     pub(crate) evidence_scroll: f64,
     pub(crate) resize_detail_focus: Option<String>,
@@ -140,6 +152,7 @@ impl BriefingState {
             evidence: None,
             evidence_return: None,
             restore_evidence: false,
+            navigation: navigation::History::default(),
             event_scroll: 0.0,
             evidence_scroll: 0.0,
             resize_detail_focus: None,
@@ -333,6 +346,7 @@ impl BriefingState {
     }
 
     fn select_first(&mut self) {
+        self.reset_navigation();
         self.graph = GraphState::default();
         self.resize_detail_focus = None;
         let first = match self.mode {
@@ -431,6 +445,9 @@ impl BriefingState {
             self.error = Some("Turn on personalization before following an event.".into());
         } else if self.reader.follow(id) {
             self.save_reader();
+            if self.mode == BriefingMode::Following {
+                self.invalidate_navigation();
+            }
         } else {
             self.error =
                 Some("The follow limit has been reached. Unfollow an event to continue.".into());
@@ -448,10 +465,17 @@ impl BriefingState {
             .mark_seen(&mut self.reader, key, cutoff)
         {
             self.save_reader();
+            if self.mode == BriefingMode::Following {
+                self.invalidate_navigation();
+            }
             if self.mode == BriefingMode::Following && self.selected_update == Some(key) {
                 let page = self.following_page();
                 if let Some(card) = page.cards.iter().find(|card| card.id == key.event) {
                     self.selected_update = Some(card.update.key);
+                    self.close_evidence();
+                } else if self.is_navigation_detail() {
+                    // The reviewed event may move to another page. Keep its
+                    // detail open with a route back to the current list.
                     self.close_evidence();
                 } else {
                     self.select_first();
@@ -474,63 +498,11 @@ impl BriefingState {
         }
     }
 
-    pub(crate) fn show_evidence(&mut self, citation: Citation) {
-        self.show_evidence_from(citation, None);
-    }
-
-    pub(crate) fn show_evidence_from(&mut self, citation: Citation, opener: Option<String>) {
-        if self
-            .loaded
-            .snapshot
-            .source(&citation, self.as_of_ms())
-            .is_some()
-        {
-            self.evidence_return = Some(EvidenceReturn {
-                event: self.selected_event,
-                update: self.selected_update,
-                opener,
-                offset: self.event_scroll,
-                viewport: self.detail_viewport,
-            });
-            self.restore_evidence = false;
-            self.evidence_scroll = 0.0;
-            self.evidence = Some(citation);
-            self.link_notice = None;
-        }
-    }
-
     pub(crate) fn close_evidence(&mut self) {
         self.evidence = None;
         self.evidence_return = None;
         self.restore_evidence = false;
         self.link_notice = None;
-    }
-
-    /// Restore only after the event content mounts again. A changed selection
-    /// cannot reuse a control or scroll position from the previous update.
-    pub(crate) fn return_from_evidence(&mut self) {
-        if self.evidence.take().is_none() {
-            return;
-        }
-        self.link_notice = None;
-        self.restore_evidence = true;
-    }
-
-    pub(crate) fn take_evidence_return(&mut self) -> Option<(Option<String>, f64, bool)> {
-        if !std::mem::take(&mut self.restore_evidence) {
-            return None;
-        }
-        let saved = self.evidence_return.take()?;
-        if saved.event == self.selected_event && saved.update == self.selected_update {
-            let resized = saved
-                .viewport
-                .iter()
-                .zip(self.detail_viewport)
-                .any(|(old, current)| (old - current).abs() > 0.5);
-            Some((saved.opener, saved.offset, resized))
-        } else {
-            Some((None, 0.0, false))
-        }
     }
 
     pub(crate) fn record_detail_viewport(&mut self, width: f32, height: f32) {
