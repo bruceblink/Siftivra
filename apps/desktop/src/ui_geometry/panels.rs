@@ -2,7 +2,7 @@ use super::{
     DETAIL_RAIL_MIN_WIDTH, MAIN_PADDING, MIN_FEED_WIDTH, SIDEBAR_WIDE_MIN_WIDTH, WORKSPACE_GAP,
 };
 
-pub(crate) const SPLITTER_HIT_WIDTH: f32 = 8.0;
+pub(crate) const SPLITTER_HIT_WIDTH: f32 = MAIN_PADDING;
 const SIDEBAR_MAX_WIDTH: f32 = 420.0;
 
 /// Preferred widths survive temporary window constraints and compact layout.

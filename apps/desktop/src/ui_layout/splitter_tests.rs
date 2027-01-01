@@ -66,7 +66,7 @@ fn visible_rule_is_centered_in_the_accessible_hit_area() {
     for _ in 0..2 {
         let hit = rect(&runtime, "workspace-divider");
         let line = rect(&runtime, "workspace-divider-line");
-        assert!((hit[2] - 12.0).abs() < 0.01);
+        assert!((hit[2] - crate::ui_geometry::WORKSPACE_GAP).abs() < 0.01);
         assert!((line[2] - 1.0).abs() < 0.01);
         assert!((line[0] + line[2] / 2.0 - hit[0] - hit[2] / 2.0).abs() < 0.01);
         assert!((line[1] - hit[1]).abs() < 0.01);
@@ -115,10 +115,49 @@ fn splitter_hit_area_preserves_the_original_content_inset() {
                 - viewport[0]
                 - viewport[2]
                 - crate::ui_kit::CONTENT_INSET
-                - crate::ui_kit::SECONDARY_INSET)
+                - 2.0 * crate::ui_kit::SECONDARY_INSET)
                 .abs()
                 < 1.0
         );
+        assert_symmetric_results(&runtime);
+    }
+}
+
+fn assert_symmetric_results(runtime: &Runtime<State>) {
+    let sidebar = rect(runtime, "workspace-sidebar");
+    let line = rect(runtime, "workspace-divider-line");
+    let left = sidebar[0] + sidebar[2] - 0.5;
+    let right = line[0] + line[2] / 2.0;
+    for (key, inset) in [
+        ("feed-time-toolbar", 32.0),
+        ("feed-filters-toolbar", 32.0),
+        ("feed-items", 40.0),
+    ] {
+        let bounds = rect(runtime, key);
+        assert!((bounds[0] - left - inset).abs() < 1.0, "{key} left");
+        assert!(
+            (right - bounds[0] - bounds[2] - inset).abs() < 1.0,
+            "{key} right"
+        );
+    }
+}
+
+#[test]
+fn dragging_both_dividers_preserves_symmetric_result_edges() {
+    for appearance in [Appearance::Light, Appearance::Dark] {
+        let state = State {
+            appearance,
+            ..State::default()
+        };
+        let mut runtime =
+            Runtime::new(state, crate::ui::view, (1600.0, 900.0), Env::new(true, 1.0));
+        runtime.frame(0.0);
+        assert_symmetric_results(&runtime);
+        let sidebar = rect(&runtime, "sidebar-divider");
+        drag(&mut runtime, sidebar[0] + sidebar[2] / 2.0, 40.0);
+        let feed = rect(&runtime, "workspace-divider");
+        drag(&mut runtime, feed[0] + feed[2] / 2.0, -40.0);
+        assert_symmetric_results(&runtime);
     }
 }
 

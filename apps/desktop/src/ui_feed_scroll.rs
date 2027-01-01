@@ -9,9 +9,8 @@ use crate::reading_ui::feed_item_row;
 use crate::state::{FEED_ROW_HEIGHT, State};
 use crate::ui_kit::{CONTENT_INSET, SECONDARY_INSET};
 
-/// Keep the entire scroll viewport inside the filter's trailing edge and
-/// one step to the right of its leading edge. Selection and dividers scroll
-/// with the rows; empty results use the same boundary.
+/// Inset both sides of the scroll viewport equally. Selection and dividers
+/// scroll with the rows, and empty results use the same boundary.
 pub(super) fn results(
     items: Arc<Vec<FeedItem>>,
     scope: String,
@@ -42,8 +41,7 @@ pub(super) fn results(
         .grow(1.0)
         .shrink()
         .min_h(if compact { 220.0 } else { 0.0 })
-        .pl(CONTENT_INSET + 2.0 * SECONDARY_INSET)
-        .pr(CONTENT_INSET + SECONDARY_INSET)
+        .px(CONTENT_INSET + 2.0 * SECONDARY_INSET)
         .child(viewport)
 }
 

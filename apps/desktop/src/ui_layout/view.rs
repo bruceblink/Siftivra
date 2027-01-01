@@ -37,7 +37,7 @@ pub(crate) fn view(state: &State, cx: &mut Cx<State>) -> El {
         .pl(if geometry.layout.compact_width {
             MAIN_PADDING
         } else {
-            MAIN_PADDING - crate::ui_geometry::SPLITTER_HIT_WIDTH
+            0.0
         })
         .fill(theme.bg)
         .child(content);
