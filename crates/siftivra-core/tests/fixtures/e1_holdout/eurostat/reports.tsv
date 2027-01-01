@@ -1,0 +1,9 @@
+id	source	url	version	language	seen	event_day	complete	title	body
+eu01	2	https://ec.europa.eu/eurostat/en/web/products-euro-indicators/w/2-30042025-ap	1	en	2025-04-30	-	false	Eurostat GDP Q1 2025 preliminary estimate	GDP up by 0.4% in the euro area and by 0.3% in the EU
+eu02	2	https://ec.europa.eu/eurostat/fr/web/products-euro-indicators/w/2-30042025-ap	1	fr	2025-04-30	-	false	Eurostat PIB T1 2025 estimation préliminaire	Le PIB en hausse de 0,4% dans la zone euro et de 0,3% dans l'UE
+eu03	2	https://ec.europa.eu/eurostat/en/web/products-euro-indicators/w/2-15052025-ap	1	en	2025-05-15	-	false	Eurostat GDP Q1 2025 flash estimate	GDP and employment both up by 0.3% in the euro area
+eu04	2	https://ec.europa.eu/eurostat/fr/web/products-euro-indicators/w/2-15052025-ap	1	fr	2025-05-15	-	false	Eurostat PIB T1 2025 estimation rapide	Le PIB et l'emploi en hausse de 0,3% dans la zone euro
+eu05	2	https://ec.europa.eu/eurostat/en/web/products-euro-indicators/w/2-06062025-ap	1	en	2025-06-06	-	false	Eurostat GDP Q1 2025 regular estimate	GDP up by 0.6% and employment up by 0.2% in the euro area
+eu06	2	https://ec.europa.eu/eurostat/fr/web/products-euro-indicators/w/2-06062025-ap	1	fr	2025-06-06	-	false	Eurostat PIB T1 2025 estimation régulière	Le PIB en hausse de 0,6% et l’emploi en hausse de 0,2% dans la zone euro
+eu07	2	https://ec.europa.eu/eurostat/en/web/products-euro-indicators/w/2-30072025-ap	1	en	2025-07-30	-	false	Eurostat GDP Q2 2025 preliminary estimate	GDP up by 0.1% in the euro area and by 0.2% in the EU
+eu08	2	https://ec.europa.eu/eurostat/fr/web/products-euro-indicators/w/2-30072025-ap	1	fr	2025-07-30	-	false	Eurostat PIB T2 2025 estimation préliminaire	Le PIB en hausse de 0,1% dans la zone euro et de 0,2% dans l'UE

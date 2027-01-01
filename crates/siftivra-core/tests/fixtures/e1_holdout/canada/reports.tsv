@@ -1,0 +1,8 @@
+id	source	url	version	language	seen	event_day	complete	title	body
+ca-aug-en	1	https://www150.statcan.gc.ca/n1/daily-quotidien/200904/dq200904a-eng.htm	1	en	2020-09-04	-	false	August 2020 employment change	Employment rose by 246,000 (+1.4%) in August, compared with 419,000 (+2.4%) in July.
+ca-aug-fr	1	https://www150.statcan.gc.ca/n1/daily-quotidien/200904/dq200904a-fra.htm	1	fr	2020-09-04	-	false	Variation de l’emploi en août 2020	L'emploi a progressé de 246 000 (+1,4 %) en août après avoir augmenté de 419 000 (+2,4 %) en juillet.
+ca-rev-en	1	https://www150.statcan.gc.ca/n1/daily-quotidien/210125/dq210125a-eng.htm	1	en	2021-01-25	-	false	August 2020 employment revision	the originally published estimate was an increase of 246,000 (+1.4%), compared with a revised estimate of +214,000 (+1.2%).
+ca-rev-fr	1	https://www150.statcan.gc.ca/n1/daily-quotidien/210125/dq210125a-fra.htm	1	fr	2021-01-25	-	false	Révision de l’emploi en août 2020	une hausse de 246 000 (+1,4 %), comparativement à une estimation révisée de +214 000 (+1,2 %).
+ca-sep-en	1	https://www150.statcan.gc.ca/n1/daily-quotidien/201009/dq201009a-eng.htm	1	en	2020-10-09	-	false	September 2020 employment change	Employment rose by 378,000 (+2.1%) in September
+ca-sep-fr	1	https://www150.statcan.gc.ca/n1/daily-quotidien/201009/dq201009a-fra.htm	1	fr	2020-10-09	-	false	Variation de l’emploi en septembre 2020	L'emploi a progressé de 378 000 (+2,1 %) en septembre.
+ca-unknown-en	1	https://www150.statcan.gc.ca/n1/daily-quotidien/210205/dq210205a-eng.htm	1	en	2021-02-05	-	false	January health sector context	the number of people working in health care and social assistance increased (+19,000; +0.7%)
