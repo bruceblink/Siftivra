@@ -6,7 +6,7 @@ use siftivra_core::feed::FeedItem;
 use super::{detail_panel, sidebar, view};
 use crate::design_system::{Appearance, ThemeTokens};
 use crate::state::State;
-use crate::ui_kit::{CONTENT_INSET, SECONDARY_INSET};
+use crate::ui_kit::{CONTENT_INSET, SECONDARY_INSET, SELECTION_RAIL};
 
 fn state(appearance: Appearance) -> State {
     let item = FeedItem::new(
@@ -72,7 +72,7 @@ fn reader_primary_and_secondary_origins_match_in_both_themes() {
             close(viewport[0] + viewport[2], right - 40.0, "results right");
             close(
                 x(&elements, "item-title-alignment"),
-                viewport[0] + SECONDARY_INSET,
+                viewport[0] + SELECTION_RAIL + CONTENT_INSET,
                 "article title",
             );
             for key in [
@@ -85,7 +85,7 @@ fn reader_primary_and_secondary_origins_match_in_both_themes() {
             }
             close(
                 x(&elements, "item-metadata-alignment"),
-                viewport[0] + 2.0 * SECONDARY_INSET,
+                viewport[0] + SELECTION_RAIL + CONTENT_INSET,
                 "article metadata",
             );
             if width >= 1280.0 {
@@ -187,12 +187,13 @@ fn narrow_article_actions_and_long_title_remain_inside_the_panel() {
 
 #[test]
 fn narrow_selected_row_keeps_status_and_save_visible() {
-    fn view_row(state: &State, _: &mut rune::Cx<State>) -> rune::El {
+    fn view_row(state: &State, cx: &mut rune::Cx<State>) -> rune::El {
         crate::reading_ui::feed_item_row(
             &state.feed_items[0],
             state.selected_item.as_deref(),
             state,
             ThemeTokens::for_mode(state.appearance),
+            cx.window_width(),
         )
     }
     for appearance in [Appearance::Light, Appearance::Dark] {
@@ -210,16 +211,16 @@ fn narrow_selected_row_keeps_status_and_save_visible() {
             let title = elements["item-title-alignment"];
             let source = elements["item-meta-source-alignment"];
             let status = elements["item-meta-status-alignment"];
-            close(title[0], SECONDARY_INSET, "title inset");
-            close(source[0], title[0] + SECONDARY_INSET, "metadata inset");
+            close(title[0], SELECTION_RAIL + CONTENT_INSET, "title inset");
+            close(source[0], title[0], "metadata inset");
             assert!(source[0] + source[2] <= status[0] + 1.0);
-            assert!(status[0] + status[2] <= 320.0 - SECONDARY_INSET + 1.0);
+            assert!(status[0] + status[2] <= 320.0 - CONTENT_INSET + 1.0);
             if selected {
                 let save = elements["reading-save-alignment"];
                 assert!(status[0] + status[2] <= save[0] + 1.0);
                 close(
                     save[0] + save[2],
-                    320.0 - SECONDARY_INSET,
+                    320.0 - CONTENT_INSET,
                     "save trailing edge",
                 );
             }

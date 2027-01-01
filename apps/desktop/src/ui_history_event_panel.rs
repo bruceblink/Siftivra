@@ -122,7 +122,7 @@ fn history_event_row(
         .child(
             text(format!(
                 "{} · {} · {:?}",
-                item.published_at,
+                crate::display_time::published(&item.published_at),
                 item.id,
                 state.article_reading_status(item)
             ))
@@ -201,4 +201,50 @@ fn history_event_actions(state: &State, theme: ThemeTokens) -> Option<El> {
             .gap(theme.spacing.xs)
             .children(actions)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{State, ThemeTokens, history_event_row};
+    use rune::{Cx, Env, Runtime};
+    use siftivra_core::feed::FeedItem;
+
+    #[test]
+    fn event_row_displays_local_time_and_preserves_source() {
+        fn view(state: &State, _: &mut Cx<State>) -> rune::El {
+            history_event_row(
+                &state.feed_items[0],
+                false,
+                state,
+                ThemeTokens::for_mode(state.appearance),
+            )
+        }
+        let item = FeedItem::new(
+            "event-article",
+            "Synthetic article",
+            "https://example.test/event",
+            "2026-12-20T02:45:00Z",
+            "fixture",
+        );
+        let state = State {
+            feed_items: vec![item],
+            ..State::default()
+        };
+        let mut runtime = Runtime::new(state, view, (640.0, 180.0), Env::new(true, 1.0));
+        runtime.frame(0.0);
+        let expected = format!(
+            "{} · event-article · Unread",
+            crate::display_time::published("2026-12-20T02:45:00Z")
+        );
+        assert!(
+            runtime
+                .elements()
+                .iter()
+                .any(|element| element.text.as_deref() == Some(expected.as_str()))
+        );
+        assert_eq!(
+            runtime.state.feed_items[0].published_at,
+            "2026-12-20T02:45:00Z"
+        );
+    }
 }

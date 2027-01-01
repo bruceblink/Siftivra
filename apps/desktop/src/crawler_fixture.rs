@@ -67,7 +67,7 @@ pub(crate) fn load_mixed_language_fixture_items() -> Result<Vec<FeedItem>, Strin
         "fixture-mixed-language",
         title,
         url,
-        "2026-12-23T10:00:00+08:00",
+        "2026-12-23T02:00:00Z",
         ["engineering", "研究", source.as_str()],
     );
     let scope = Scope::from("offline-mixed-language-fixture");

@@ -4,7 +4,7 @@ use rune::{El, col, row, text};
 use siftivra_core::briefing::{Coverage, CoverageState};
 
 use super::{
-    date,
+    timestamp,
     widgets::{eyebrow, muted},
 };
 
@@ -26,8 +26,8 @@ pub(super) fn view(coverage: &Coverage, state: &State, theme: ThemeTokens) -> El
     let title = status(coverage.state, local_feed);
     let summary = if local_feed {
         format!(
-            "Imported {} UTC · No remote refresh",
-            date(coverage.observed_ms)
+            "Imported {} · No remote refresh",
+            timestamp(coverage.observed_ms)
         )
     } else {
         format!(
@@ -43,12 +43,18 @@ pub(super) fn view(coverage: &Coverage, state: &State, theme: ThemeTokens) -> El
         )
     };
     let period = match (coverage.period_start_ms, coverage.period_end_ms) {
-        (Some(start), Some(end)) => format!("{} – {}", date(start), date(end)),
-        _ => "Not recorded".to_owned(),
+        (Some(start), Some(end)) => {
+            format!(
+                "Period start: {}\nPeriod end: {}",
+                timestamp(start),
+                timestamp(end)
+            )
+        }
+        _ => "Period: Not recorded".to_owned(),
     };
     let last = coverage
         .last_success_ms
-        .map(date)
+        .map(timestamp)
         .unwrap_or_else(|| "None recorded".to_owned());
     let open = state.briefing.coverage_open;
     let mut panel = col().key("briefing-coverage").w_full().gap(8.0).child(
@@ -96,8 +102,8 @@ pub(super) fn view(coverage: &Coverage, state: &State, theme: ThemeTokens) -> El
         if !local_feed {
             panel = panel.child(muted(
                 format!(
-                    "Period: {period}\nLast success: {last}\nRecorded: {}",
-                    date(coverage.observed_ms)
+                    "{period}\nLast success: {last}\nRecorded: {}",
+                    timestamp(coverage.observed_ms)
                 ),
                 theme,
             ));

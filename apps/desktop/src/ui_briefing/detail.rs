@@ -5,7 +5,7 @@ use siftivra_core::briefing::{EstimateView, FollowState, UpdateKind, UpdateView}
 use std::collections::BTreeSet;
 
 use super::{
-    chart, date, evidence,
+    chart, evidence, timestamp,
     widgets::{body, button, button_surface, eyebrow, heading, muted, rule},
 };
 
@@ -157,7 +157,11 @@ fn timeline_item(update: &UpdateView, selected: bool, theme: ThemeTokens) -> El 
         .child(rule(theme).key("timeline-rule"))
         .child(
             eyebrow(
-                format!("{} · {}", kind_label(update.kind), date(update.occurred_ms)),
+                format!(
+                    "{} · {}",
+                    kind_label(update.kind),
+                    timestamp(update.occurred_ms)
+                ),
                 theme,
             )
             .key("timeline-kind"),
@@ -166,7 +170,7 @@ fn timeline_item(update: &UpdateView, selected: bool, theme: ThemeTokens) -> El 
             muted(
                 format!(
                     "Available {} · Version {} · {}",
-                    date(update.visible_ms),
+                    timestamp(update.visible_ms),
                     key.version,
                     if update.seen {
                         "Reviewed"
@@ -213,7 +217,7 @@ fn headline_view(title: &str, update: &UpdateView, state: &State, theme: ThemeTo
         unreachable!()
     };
     let published = published_ms
-        .map(date)
+        .map(timestamp)
         .unwrap_or_else(|| "Unknown".to_owned());
     let mut page = col()
         .key("briefing-headline-page")
@@ -233,8 +237,8 @@ fn headline_view(title: &str, update: &UpdateView, state: &State, theme: ThemeTo
                 .gap(8.0)
                 .child(muted(
                     format!(
-                        "Published {published} · Imported {}",
-                        date(update.visible_ms)
+                        "Published {published}\nImported {}",
+                        timestamp(update.visible_ms)
                     ),
                     theme,
                 ))

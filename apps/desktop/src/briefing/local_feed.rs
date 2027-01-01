@@ -229,6 +229,40 @@ mod tests {
     }
 
     #[test]
+    fn generated_publisher_date_keeps_utc_and_preserves_unknown() {
+        let loaded = decode_at(RSS, &file("Cargo.toml"), 100).unwrap();
+        let page = loaded.snapshot.report_page(100, 0, 50);
+        let first = page.cards.iter().find(|c| c.title == "First").unwrap();
+        assert_eq!(
+            first.update.kind,
+            UpdateKind::Headline {
+                published_ms: Some(1_700_000_000_000)
+            }
+        );
+        assert!(!first.update.evidence.is_empty());
+        assert!(
+            first
+                .update
+                .evidence
+                .iter()
+                .all(|e| e.excerpt.ends_with("Publisher date: 2023-11-14T22:13:20Z"))
+        );
+        let unknown = page
+            .cards
+            .iter()
+            .find(|c| c.title == "Conflicting title")
+            .unwrap();
+        assert!(!unknown.update.evidence.is_empty());
+        assert!(
+            unknown
+                .update
+                .evidence
+                .iter()
+                .all(|e| e.excerpt.ends_with("Publisher date: Unknown"))
+        );
+    }
+
+    #[test]
     fn rss_atom_keep_attribution_and_never_assert_event_identity() {
         let rss = decode_at(RSS, &file("Cargo.toml"), 100).unwrap();
         let page = rss.snapshot.report_page(100, 0, 50);

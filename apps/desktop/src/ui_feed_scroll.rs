@@ -9,6 +9,8 @@ use crate::reading_ui::feed_item_row;
 use crate::state::{FEED_ROW_HEIGHT, State};
 use crate::ui_kit::{CONTENT_INSET, SECONDARY_INSET};
 
+const RESULTS_INSET: f32 = CONTENT_INSET + 2.0 * SECONDARY_INSET;
+
 /// Inset both sides of the scroll viewport equally. Selection and dividers
 /// scroll with the rows, and empty results use the same boundary.
 pub(super) fn results(
@@ -41,7 +43,7 @@ pub(super) fn results(
         .grow(1.0)
         .shrink()
         .min_h(if compact { 220.0 } else { 0.0 })
-        .px(CONTENT_INSET + 2.0 * SECONDARY_INSET)
+        .px(RESULTS_INSET)
         .child(viewport)
 }
 
@@ -50,7 +52,9 @@ pub(super) fn feed_rows(
     selected_id: Option<String>,
     theme: ThemeTokens,
     restoring: bool,
+    feed_width: f32,
 ) -> El {
+    let row_width = (feed_width - 2.0 * RESULTS_INSET).max(0.0);
     let item_keys = Arc::clone(&items);
     let item_rows = items;
     let rows = col()
@@ -62,7 +66,13 @@ pub(super) fn feed_rows(
             FEED_ROW_HEIGHT as f32,
             move |_: &State, index| format!("item-{}", item_keys[index].id).into(),
             move |state: &State, index| {
-                feed_item_row(&item_rows[index], selected_id.as_deref(), state, theme)
+                feed_item_row(
+                    &item_rows[index],
+                    selected_id.as_deref(),
+                    state,
+                    theme,
+                    row_width,
+                )
             },
         );
     // Snap only the refresh that changes virtual indices. Normal control

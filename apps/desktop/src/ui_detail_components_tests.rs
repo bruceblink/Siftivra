@@ -261,6 +261,44 @@ fn restored_article_metadata_hides_internal_ids_and_shows_unknown_time() {
 }
 
 #[test]
+fn published_detail_uses_local_time_without_changing_the_source() {
+    fn view(state: &State, _: &mut Cx<State>) -> rune::El {
+        detail_panel(
+            state.feed_items.first(),
+            state,
+            ThemeTokens::for_mode(state.appearance),
+        )
+    }
+    let item = FeedItem::new(
+        "published-time",
+        "Synthetic article",
+        "https://example.test/published",
+        "2026-12-20T02:45:00Z",
+        "fixture",
+    );
+    let state = State {
+        feed_items: vec![item],
+        ..State::default()
+    };
+    let mut runtime = Runtime::new(state, view, (640.0, 480.0), Env::new(true, 1.0));
+    runtime.frame(0.0);
+    assert!(
+        runtime
+            .elements()
+            .iter()
+            .any(|element| { element.text.as_deref() == Some("Published (local time)") })
+    );
+    assert!(runtime.elements().iter().any(|element| {
+        element.text.as_deref()
+            == Some(crate::display_time::published("2026-12-20T02:45:00Z").as_str())
+    }));
+    assert_eq!(
+        runtime.state.feed_items[0].published_at,
+        "2026-12-20T02:45:00Z"
+    );
+}
+
+#[test]
 fn detail_later_action_toggles_only_the_later_decision() {
     fn view(state: &State, _: &mut Cx<State>) -> rune::El {
         detail_panel(

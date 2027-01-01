@@ -293,11 +293,7 @@ fn article_metadata(
     state: &State,
     theme: ThemeTokens,
 ) -> El {
-    let published = if item.published_at.trim().is_empty() {
-        "unknown"
-    } else {
-        &item.published_at
-    };
+    let published = crate::display_time::published(&item.published_at);
     let mut card = inspector_card("article-preview", theme)
         .child(article_status(status, theme))
         .child(
@@ -306,7 +302,7 @@ fn article_metadata(
                 .w_full()
                 .gap(2.0)
                 .child(
-                    text("Published")
+                    text("Published (local time)")
                         .font(ARTICLE_META)
                         .color(theme.text_secondary),
                 )

@@ -77,6 +77,77 @@ fn has(runtime: &Runtime<State>, key: &str) -> bool {
 }
 
 #[test]
+fn briefing_displays_local_instants_and_keeps_reporting_dates() {
+    // Reporting dates retain their UTC calendar date in every local time zone.
+    assert_eq!(super::period_date(1_704_067_199_999), "2023-12-31");
+    let runtime = runtime(1280.0, Appearance::Light);
+    assert!(
+        runtime
+            .elements()
+            .iter()
+            .any(|e| { e.text.as_deref().is_some_and(|s| s.contains("Local time")) })
+    );
+    assert!(
+        !runtime
+            .elements()
+            .iter()
+            .any(|e| { e.text.as_deref().is_some_and(|s| s.contains("UTC+8")) })
+    );
+    let snapshot = super::timestamp(runtime.state.briefing.as_of_ms());
+    assert!(runtime.elements().iter().any(|e| {
+        e.text
+            .as_deref()
+            .is_some_and(|s| s.contains(&format!("Snapshot {snapshot}")))
+    }));
+    assert!(!runtime.elements().iter().any(|e| {
+        e.text
+            .as_deref()
+            .is_some_and(|s| s.contains("Snapshot ") && s.ends_with(" UTC"))
+    }));
+}
+
+#[test]
+fn briefing_times_are_visible_in_detail_coverage_and_evidence() {
+    fn contains_text(runtime: &Runtime<State>, needle: &str) -> bool {
+        runtime
+            .elements()
+            .iter()
+            .any(|e| e.text.as_deref().is_some_and(|s| s.contains(needle)))
+    }
+
+    for width in [720.0, 1280.0] {
+        let mut runtime = runtime(width, Appearance::Light);
+        let today = super::timestamp(1_798_761_600_000);
+        let yesterday = super::timestamp(1_798_675_200_000);
+        click(&mut runtime, "briefing-coverage-toggle");
+        assert!(contains_text(&runtime, &format!("Last success: {today}")));
+        if width < 800.0 {
+            click(&mut runtime, "briefing-card-correction-1-11-2");
+        }
+        assert!(contains_text(&runtime, &format!("Correction · {today}")));
+        assert!(contains_text(&runtime, &format!("Available {today}")));
+        assert!(contains_text(&runtime, "Period 2026-12-31"));
+        click(&mut runtime, "current-evidence-0");
+        runtime.frame(0.0);
+        let source = runtime.state.briefing.selected_evidence().unwrap();
+        assert_eq!(source.visible_ms, 1_798_675_200_000);
+        let expected = format!("Version 1 · Passage 1 · Available {yesterday}");
+        let elements = runtime.elements();
+        assert!(
+            elements
+                .iter()
+                .any(|e| e.text.as_deref() == Some(expected.as_str())),
+            "expected {expected:?}, evidence text {:?}",
+            elements
+                .iter()
+                .filter_map(|e| e.text.as_deref())
+                .filter(|s| s.contains("Available"))
+                .collect::<Vec<_>>()
+        );
+    }
+}
+
+#[test]
 fn briefing_fits_both_themes_and_window_sizes() {
     for width in [720.0, 960.0, 1280.0, 1920.0] {
         for appearance in [Appearance::Light, Appearance::Dark] {
