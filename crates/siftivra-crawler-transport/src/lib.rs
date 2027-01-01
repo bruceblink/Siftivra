@@ -23,7 +23,7 @@ const MAX_HEADER_VALUE_UTF16: usize = 4_096;
 pub type CrawlerRequestId = u64;
 
 mod preview;
-pub use preview::{ConfirmationError, FeedPreview};
+pub use preview::{ConfirmationError, FeedPreview, PreviewReply, PreviewSlot, PreviewTicket};
 mod runtime;
 pub use runtime::{CrawlerRuntime, RuntimeError};
 

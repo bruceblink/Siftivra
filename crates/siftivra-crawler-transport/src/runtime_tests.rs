@@ -539,3 +539,56 @@ fn confirmation_rechecks_expiry_at_the_exact_boundary() {
     );
     assert_eq!(sources, before);
 }
+
+#[test]
+fn stale_preview_cannot_displace_or_confirm_another_profiles_feed() {
+    let mut sources = registry();
+    sources.opt_out("source-a", "rss").unwrap();
+    let before = sources.clone();
+    let read = || {
+        FeedPreview::read(&before, "source-a", "rss", NOW, |_, _| {
+            Ok(response(200, EMPTY_RSS))
+        })
+    };
+    let mut slot = PreviewSlot::default();
+    let cancelled = slot.begin().run(read);
+    slot.clear();
+    assert!(slot.accept(cancelled).is_none());
+    let old = slot.begin().run(read);
+    let stale_error = slot.begin().run(|| {
+        Err(RuntimeError::Transport(TransportError::BodyTooLarge {
+            max: 1,
+        }))
+    });
+    let current = slot.begin().run(read);
+    assert!(slot.accept(stale_error).is_none());
+    let other = PreviewSlot::default().begin().run(read);
+    assert!(slot.accept(other).is_none());
+    slot.accept(current).unwrap().unwrap();
+    assert!(slot.accept(old).is_none());
+    assert!(matches!(
+        slot.outcome(),
+        Some(CrawlerOutcome::Parsed { .. })
+    ));
+    slot.clear();
+    assert!(slot.confirm(&mut sources, NOW).is_none());
+    assert_eq!(sources, before);
+    let good = slot.begin().run(read);
+    slot.accept(good).unwrap().unwrap();
+    let failed = slot.begin().run(|| {
+        Err(RuntimeError::Transport(TransportError::BodyTooLarge {
+            max: 1,
+        }))
+    });
+    assert!(slot.outcome().is_none());
+    assert!(slot.accept(failed).unwrap().is_err());
+    assert!(slot.confirm(&mut sources, NOW).is_none());
+    assert_eq!(sources, before);
+    let good = slot.begin().run(read);
+    slot.accept(good).unwrap().unwrap();
+    slot.confirm(&mut sources, NOW).unwrap().unwrap();
+    assert!(slot.confirm(&mut sources, NOW).is_none());
+    sources
+        .endpoint_for_schedule("source-a", "rss", NOW)
+        .unwrap();
+}
