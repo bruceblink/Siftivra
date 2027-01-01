@@ -9,6 +9,7 @@
 - [工程规范](../AGENTS.md)、[架构与数据边界](architecture.md)、[后台任务生命周期](background-task-lifecycle.md)。
 - [URL V1 身份](06-vnext-v0-acceptance-and-identity-adr.md)、[自主采集与旧依赖退役](08-local-collection-adr.md)、[来源准入](source-registry.md)、[来源许可](source-rights-and-catalog.md)。
 - [阅读状态与 Outbox 恢复](04-reading-state-durable-outbox-adr.md)、[回归与平台验收](acceptance-criteria.md)、[许可证](licensing.md)。
+- [P0 本地简报验收记录](p0-local-briefing-acceptance.md)说明本地回放、输入约定、进度恢复以及界面和任务边界。该记录不改变唯一开发基准的顺序。
 - [存储加密](02-storage-encryption-adr.md)与[账户密钥](03-account-session-keychain-lifecycle-adr.md)只在相关改动时参考，提案不等于已批准启用。
 
 ## 历史证据（不排期）
