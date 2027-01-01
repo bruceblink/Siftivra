@@ -161,6 +161,17 @@ pub(crate) fn execute_request(
                 ));
             }
         };
+        // Fixture refresh recreates the runtime, but the desktop owns a separate
+        // source snapshot (possibly empty). Never seed HTTP validators from it.
+        // Keep the ambiguity and missing-snapshot checks below for that path.
+        let outcome = match outcome {
+            siftivra_crawler::CrawlerOutcome::InvalidResponse {
+                reason: siftivra_crawler::ResponseRejection::MissingCachedBatch,
+            } if spec.retain_source_items => siftivra_crawler::CrawlerOutcome::NotModified {
+                retained_batch: None,
+            },
+            other => other,
+        };
         if matches!(
             outcome,
             siftivra_crawler::CrawlerOutcome::NotModified { .. }
