@@ -5,6 +5,7 @@
 pub mod archive;
 pub mod cache;
 pub mod event_clues;
+pub mod event_groups;
 pub mod evidence;
 pub mod feed;
 pub mod local_filter;
