@@ -17,18 +17,16 @@ pub(super) fn toggle(state: &State, theme: ThemeTokens) -> El {
         .iter()
         .find(|(filter, _, _)| *filter == state.feed_type_filter)
         .map_or("All types", |(_, label, _)| *label);
-    button(
+    super::ui_feed_column::filter_toggle(
         "feed-type-toggle",
+        format!(
+            "Source type · {}",
+            if label == "All types" { "All" } else { label }
+        ),
         format!("Source type · {label}"),
+        state.feed_type_menu_open,
         theme,
-        ControlSemantics {
-            pressed: state.feed_type_menu_open,
-            ..ControlSemantics::interactive()
-        },
     )
-    .h(34.0)
-    .tab_always(true)
-    .press_on_return()
     .on_press(|state: &mut State| {
         state.feed_type_menu_open = !state.feed_type_menu_open;
         state.feed_column_menu_open = false;

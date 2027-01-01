@@ -170,14 +170,18 @@ fn refreshing_local_samples_resets_the_source_type() {
 }
 
 #[test]
-fn filter_controls_share_a_row_and_stack_in_narrow_windows() {
-    for (size, stacked) in [((1920.0, 1080.0), false), ((1280.0, 820.0), true)] {
-        let mut runtime = Runtime::new(
-            super::State::default(),
-            crate::ui::view,
-            size,
-            Env::new(true, 1.0),
-        );
+fn filter_controls_share_the_available_row_at_supported_widths() {
+    for (size, feed_width) in [
+        ((960.0, 640.0), None),
+        ((1200.0, 820.0), None),
+        ((1280.0, 820.0), None),
+        ((1920.0, 1080.0), None),
+        ((1600.0, 900.0), Some(320.0)),
+        ((1600.0, 900.0), Some(600.0)),
+    ] {
+        let mut state = super::State::default();
+        state.panel_widths.feed = feed_width;
+        let mut runtime = Runtime::new(state, crate::ui::view, size, Env::new(true, 1.0));
         runtime.frame(0.0);
         let elements = runtime.elements();
         let rect = |key: &str| {
@@ -189,15 +193,26 @@ fn filter_controls_share_a_row_and_stack_in_narrow_windows() {
         };
         let column = rect("feed-column-toggle");
         let source_type = rect("feed-type-toggle");
+        let toolbar = rect("feed-filters-toolbar");
+        let time_toolbar = rect("feed-time-toolbar");
         assert!(column[2] > 0.0 && source_type[2] > 0.0);
-        if stacked {
-            assert!((column[0] - source_type[0]).abs() <= 1.0);
-            assert!(source_type[1] >= column[1] + column[3]);
-        } else {
-            assert!((column[1] - source_type[1]).abs() <= 1.0);
-            assert!((column[2] - source_type[2]).abs() <= 1.0);
-            assert!(source_type[0] >= column[0] + column[2]);
-        }
+        assert!((column[1] - source_type[1]).abs() <= 1.0);
+        assert!((column[2] - source_type[2]).abs() <= 1.0);
+        assert!((source_type[0] - column[0] - column[2] - 4.0).abs() <= 1.0);
+        assert!((column[0] - toolbar[0]).abs() <= 1.0);
+        assert!((source_type[0] + source_type[2] - toolbar[0] - toolbar[2]).abs() <= 1.0);
+        assert!((toolbar[0] - time_toolbar[0]).abs() <= 1.0);
+        assert!((toolbar[2] - time_toolbar[2]).abs() <= 1.0);
+        runtime.click("feed-column-toggle");
+        runtime.frame(0.0);
+        assert!(runtime.state.feed_column_menu_open);
+        runtime.click("feed-type-toggle");
+        runtime.frame(0.0);
+        assert!(runtime.state.feed_type_menu_open && !runtime.state.feed_column_menu_open);
+        runtime.click("feed-type-hottest");
+        runtime.frame(0.0);
+        assert_eq!(runtime.state.feed_type_filter, FeedTypeFilter::Hottest);
+        assert!(!runtime.state.has_remote_work());
     }
 }
 
