@@ -3,7 +3,7 @@ use rune::{El, col, row};
 use siftivra_core::briefing::{MetricValue, PointView, SeriesView};
 
 use super::{
-    date, evidence, timestamp,
+    evidence, period_date, timestamp,
     widgets::{eyebrow, heading, muted, rule},
 };
 
@@ -38,7 +38,7 @@ fn point_view(
         .child(muted(
             format!(
                 "Period {} · {value} · revision {}",
-                date(point.at_ms),
+                period_date(point.at_ms),
                 point.revision
             ),
             theme,
@@ -76,7 +76,9 @@ fn point_view(
 
 pub(super) fn view(series: &SeriesView, theme: ThemeTokens) -> El {
     let period = match (series.points.first(), series.points.last()) {
-        (Some(first), Some(last)) => format!("{} – {}", date(first.at_ms), date(last.at_ms)),
+        (Some(first), Some(last)) => {
+            format!("{} – {}", period_date(first.at_ms), period_date(last.at_ms))
+        }
         _ => "No observations in this period".to_owned(),
     };
     let ratios = series

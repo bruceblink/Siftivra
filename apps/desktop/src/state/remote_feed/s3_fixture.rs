@@ -8,7 +8,7 @@ use siftivra_api::RemoteNodeIdentity;
 use siftivra_core::feed::FeedItem;
 
 use crate::feed::source_catalog::{CatalogSource, SourceCatalog};
-use crate::feed::{FeedStatus, safe_external_url};
+use crate::feed::{FeedStatus, normalize_published_at, safe_external_url};
 use crate::remote_feed_result::RemoteFeedResult;
 use crate::state::State;
 use crate::state::node_remote::NodeFeed;
@@ -30,12 +30,10 @@ fn field<'a>(value: &'a Value, name: &str) -> Result<&'a str, String> {
 
 fn timestamp(value: &Value, name: &str) -> Result<String, String> {
     let text = field(value, name)?;
-    if !text.contains('T')
-        || siftivra_contract::normalize_history_since(&Value::from(text)).is_none()
-    {
+    if !text.contains('T') {
         return Err(format!("invalid RFC3339 {name}"));
     }
-    Ok(text.to_owned())
+    normalize_published_at(&Value::from(text)).ok_or_else(|| format!("invalid RFC3339 {name}"))
 }
 
 pub(super) fn parse_fixture(value: &Value) -> Result<Fixture, String> {

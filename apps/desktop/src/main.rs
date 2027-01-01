@@ -16,6 +16,7 @@ mod crawler_outcome;
 mod crawler_projection;
 mod crawler_worker;
 mod design_system;
+mod display_time;
 mod feed;
 mod history_event;
 mod history_event_state;

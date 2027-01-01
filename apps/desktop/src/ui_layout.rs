@@ -369,6 +369,7 @@ fn feed_panel(
         state.selected_item.clone(),
         theme,
         state.feed_scroll_restore.is_some(),
+        geometry.feed_width,
     );
     let empty_state = visible_items
         .is_empty()

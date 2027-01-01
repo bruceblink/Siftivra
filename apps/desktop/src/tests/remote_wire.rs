@@ -149,7 +149,7 @@ fn numeric_pub_dates_are_formatted_as_utc_rfc3339() {
 }
 
 #[test]
-fn string_dates_stay_unchanged_and_invalid_numbers_use_updated_time() {
+fn zoned_dates_are_utc_and_invalid_numbers_use_updated_time() {
     let source = serde_json::from_value::<SourceResponse>(serde_json::json!({
         "id": "mixed-source",
         "status": "success",
@@ -170,8 +170,65 @@ fn string_dates_stay_unchanged_and_invalid_numbers_use_updated_time() {
 
     let items = source_items_to_feed(source);
 
-    assert_eq!(items[0].published_at, "2026-12-20T02:45:00+01:00");
+    assert_eq!(items[0].published_at, "2026-12-20T01:45:00Z");
     assert_eq!(items[1].published_at, "2026-12-20T03:00:00Z");
+}
+
+#[test]
+fn source_dates_normalize_without_losing_subseconds_or_fallback_order() {
+    let source = serde_json::from_value::<SourceResponse>(serde_json::json!({
+        "id": "mixed-source",
+        "status": "success",
+        "updatedTime": "2026-12-20T03:00:00Z",
+        "items": [
+            {"id": "utc", "title": "UTC", "url": "https://example.test/utc",
+             "pubDate": "2026-12-20T00:15:30.123456789Z"},
+            {"id": "east", "title": "East", "url": "https://example.test/east",
+             "pubDate": "2026-12-20T08:15:30.123456789+08:00"},
+            {"id": "west", "title": "West", "url": "https://example.test/west",
+             "pubDate": "2026-12-19T19:15:30.123456789-05:00"},
+            {"id": "rss", "title": "RSS", "url": "https://example.test/rss",
+             "pubDate": "Sun, 20 Dec 2026 02:45:00 +0100"},
+            {"id": "extra", "title": "Extra", "url": "https://example.test/extra",
+             "pubDate": "invalid", "extra": {"date": "2026-12-20T02:00:00+02:00"}},
+            {"id": "missing", "title": "Missing", "url": "https://example.test/missing"}
+        ]
+    }))
+    .expect("source date fixture should decode");
+    let items = source_items_to_feed(source);
+    for item in &items[..3] {
+        assert_eq!(item.published_at, "2026-12-20T00:15:30.123456789Z");
+    }
+    assert_eq!(items[3].published_at, "2026-12-20T01:45:00Z");
+    assert_eq!(items[4].published_at, "2026-12-20T00:00:00Z");
+    assert_eq!(items[5].published_at, "2026-12-20T03:00:00Z");
+    assert_eq!(items[4].url, "https://example.test/extra");
+    assert_eq!(items[4].id, "extra");
+}
+
+#[test]
+fn equivalent_source_dates_have_identical_utc_representations() {
+    let source = serde_json::from_value::<SourceResponse>(serde_json::json!({
+        "id": "mixed-source", "status": "success", "updatedTime": "2024-01-01T00:00:00Z",
+        "items": [
+            {"id": "offset", "title": "Offset", "url": "https://example.test/offset",
+             "pubDate": "2024-01-01T08:00:00.120+08:00"},
+            {"id": "utc", "title": "UTC", "url": "https://example.test/utc",
+             "pubDate": "2024-01-01T00:00:00.12Z"},
+            {"id": "seconds", "title": "Seconds", "url": "https://example.test/seconds",
+             "pubDate": 1704067200.12},
+            {"id": "millis", "title": "Millis", "url": "https://example.test/millis",
+             "pubDate": 1704067200120_u64}
+        ]
+    }))
+    .expect("equivalent date source fixture should decode");
+    let items = source_items_to_feed(source);
+    assert_eq!(items.len(), 4);
+    assert!(
+        items
+            .iter()
+            .all(|item| item.published_at == "2024-01-01T00:00:00.12Z")
+    );
 }
 
 #[test]

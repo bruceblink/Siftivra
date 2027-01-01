@@ -6,7 +6,7 @@ use siftivra_core::briefing::{EvidenceItem, EvidenceRole, SourceText, UpdateKind
 use siftivra_core::evidence::Measure;
 
 use super::{
-    date,
+    timestamp,
     widgets::{body, button_surface, eyebrow, heading, muted, rule},
 };
 
@@ -123,12 +123,38 @@ pub(super) fn source_action(url: &str, example: bool, theme: ThemeTokens, key: S
     )
 }
 
+/// Only local feed imports construct this three-line summary. Preserve all
+/// other excerpts verbatim, including their timestamps.
+fn display_excerpt(excerpt: &str, local_feed: bool) -> String {
+    if !local_feed
+        || !excerpt.starts_with("Feed title only: ")
+        || !excerpt.contains("\nOriginal URL: ")
+    {
+        return excerpt.to_owned();
+    }
+    let Some((body, raw)) = excerpt.rsplit_once("\nPublisher date: ") else {
+        return excerpt.to_owned();
+    };
+    if raw.as_bytes().get(10) != Some(&b'T') || !raw.ends_with('Z') || raw.contains('\n') {
+        return excerpt.to_owned();
+    }
+    let local = crate::display_time::published(raw);
+    if local == "unknown" || local == "Time unavailable" {
+        return excerpt.to_owned();
+    }
+    format!("{body}\nPublisher date: {local}")
+}
+
 pub(super) fn view(source: &SourceText, state: &State, theme: ThemeTokens, show_back: bool) -> El {
     let url = source.citation.url.as_str().to_owned();
     let headline = state
         .briefing
         .selected_detail()
         .is_some_and(|d| matches!(d.card.update.kind, UpdateKind::Headline { .. }));
+    let excerpt = display_excerpt(
+        &source.excerpt,
+        state.briefing.is_local_feed() && source.source == "Local RSS/Atom file",
+    );
     let panel = col()
         .w_full()
         .min_w(0.0)
@@ -155,13 +181,13 @@ pub(super) fn view(source: &SourceText, state: &State, theme: ThemeTokens, show_
         .gap(16.0)
         .child(muted(
             if headline {
-                format!("Imported {}", date(source.visible_ms))
+                format!("Imported {}", timestamp(source.visible_ms))
             } else {
                 format!(
                     "Version {} · Passage {} · Available {}",
                     source.citation.version,
                     source.citation.passage,
-                    date(source.visible_ms)
+                    timestamp(source.visible_ms)
                 )
             },
             theme,
@@ -172,7 +198,7 @@ pub(super) fn view(source: &SourceText, state: &State, theme: ThemeTokens, show_
                 .gap(8.0)
                 .child(rule(theme))
                 .child(eyebrow("Recorded excerpt or summary", theme))
-                .child(body(&source.excerpt, theme)),
+                .child(body(excerpt, theme)),
         )
         .child(muted(&url, theme));
     content = content.child(source_action(
@@ -185,4 +211,24 @@ pub(super) fn view(source: &SourceText, state: &State, theme: ThemeTokens, show_
         content = content.child(muted(notice, theme).role("status"));
     }
     panel.child(content)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::display_excerpt;
+
+    #[test]
+    fn only_generated_local_feed_dates_are_localized() {
+        let generated = "Feed title only: Example\nOriginal URL: https://example.test/a\nPublisher date: 2023-11-14T22:13:20Z";
+        let expected = format!(
+            "Feed title only: Example\nOriginal URL: https://example.test/a\nPublisher date: {}",
+            crate::display_time::published("2023-11-14T22:13:20Z")
+        );
+        assert_eq!(display_excerpt(generated, true), expected);
+        assert_eq!(display_excerpt(generated, false), generated);
+        let ordinary = "A quoted report\nPublisher date: 2023-11-14T22:13:20Z";
+        assert_eq!(display_excerpt(ordinary, true), ordinary);
+        let unknown = "Feed title only: Example\nOriginal URL: https://example.test/a\nPublisher date: Unknown";
+        assert_eq!(display_excerpt(unknown, true), unknown);
+    }
 }

@@ -5,7 +5,7 @@ use rune::{El, Tx, col, row, text};
 use siftivra_core::briefing::{EventCard, FollowState, SelectionReason, UpdateKind};
 
 use super::{
-    coverage, date,
+    coverage, timestamp,
     widgets::{eyebrow, heading, muted},
 };
 
@@ -62,9 +62,9 @@ fn card(item: EventCard, group_key: &str, state: &State, theme: ThemeTokens, com
     let date_label = match item.update.kind {
         UpdateKind::Headline {
             published_ms: Some(ms),
-        } => format!("Published {}", date(ms)),
+        } => format!("Published {}", timestamp(ms)),
         UpdateKind::Headline { published_ms: None } => "Publication date unknown".to_owned(),
-        _ => date(item.update.visible_ms),
+        _ => timestamp(item.update.visible_ms),
     };
     let card_key = card_key(group_key, &item);
     col()

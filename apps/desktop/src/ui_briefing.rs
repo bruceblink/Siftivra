@@ -2,6 +2,7 @@
 
 use crate::briefing::{BriefingDay, BriefingMode};
 use crate::design_system::{ThemeTokens, typography};
+use crate::display_time::timestamp;
 use crate::state::State;
 use rune::{Cx, El, ScrollSpec, col, row};
 
@@ -42,18 +43,19 @@ fn header(state: &State, theme: ThemeTokens, compact: bool) -> El {
                         .grow(1.0)
                         .min_w(0.0)
                         .gap(2.0)
-                        .child(eyebrow("SIFTIVRA  /  LOCAL EDITION", theme))
+                        .child(eyebrow("SIFTIVRA  /  LOCAL EDITION · Local time", theme))
                         .child(heading("Daily briefing", typography::PAGE_TITLE, theme))
                         .child(
                             col()
                                 .key("briefing-source-status")
+                                .min_w(0.0)
                                 .pl(theme.spacing.sm)
                                 .child(muted(
                                     format!(
-                                        "{} · {} · Snapshot {} UTC",
+                                        "{} · {} · Snapshot {}",
                                         state.briefing.source_label,
                                         state.briefing.persistence_label,
-                                        date(state.briefing.as_of_ms())
+                                        timestamp(state.briefing.as_of_ms())
                                     ),
                                     theme,
                                 )),
@@ -368,16 +370,11 @@ pub(super) fn view(state: &State, cx: &mut Cx<State>) -> El {
         )
 }
 
-pub(super) fn date(ms: u64) -> String {
+/// Reporting-period anchors are calendar labels and retain their UTC date.
+pub(super) fn period_date(ms: u64) -> String {
     crate::feed::format_unix_millis(ms)
         .and_then(|s| s.get(..10).map(str::to_owned))
         .unwrap_or_else(|| "Date unavailable".to_owned())
-}
-
-pub(super) fn timestamp(ms: u64) -> String {
-    crate::feed::format_unix_millis(ms)
-        .map(|s| s.replace('T', " "))
-        .unwrap_or_else(|| "Time unavailable".to_owned())
 }
 
 #[cfg(test)]

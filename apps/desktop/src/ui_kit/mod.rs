@@ -13,7 +13,7 @@ use crate::design_system::{ThemeTokens, typography};
 pub(crate) mod icons;
 
 /// Primary content and its single secondary indentation, measured from each
-/// panel's inner edge. Selection rails occupy part of the primary inset.
+/// panel's inner edge. Selection rails are reserved separately from this inset.
 pub(crate) const CONTENT_INSET: f32 = crate::ui_geometry::DETAIL_CONTENT_INSET;
 pub(crate) const SECONDARY_INSET: f32 = 8.0;
 pub(crate) const SELECTION_RAIL: f32 = 3.0;
