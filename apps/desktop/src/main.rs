@@ -35,6 +35,7 @@ mod ui;
 mod ui_gallery;
 mod ui_geometry;
 mod ui_kit;
+mod window_geometry;
 
 #[cfg(test)]
 mod history_persistence_worker_tests;
@@ -92,7 +93,8 @@ pub(crate) const WINDOW_MIN_SIZE: (f32, f32) = (960.0, 640.0);
 /// Content size below which the desktop layout stacks the detail rail and
 /// wraps the toolbar controls into a compact, scrollable arrangement.
 pub(crate) const COMPACT_BREAKPOINT: (f32, f32) = (1200.0, 820.0);
-pub(crate) const WINDOW_INITIAL_SIZE: (f32, f32) = (1920.0, 1080.0);
+/// Fallback content size when the window system reports no usable display.
+pub(crate) const WINDOW_INITIAL_SIZE: (f32, f32) = (1600.0, 989.0);
 
 fn main() {
     // Prepare explicitly requested local input before starting Rune's UI loop.
@@ -158,18 +160,24 @@ fn main() {
             view,
         )
     };
-    let app = rune::App::new(spec).with_state(initial_state);
-    #[cfg(feature = "native-perf")]
-    let app = match State::native_performance_state() {
-        Ok(Some(state)) => app.with_state(state),
-        Ok(None) => app,
-        Err(error) => {
-            eprintln!("S3 native fixture could not be loaded: {error}");
-            std::process::exit(2);
-        }
-    };
-    app.on_quit_request_with_reason(on_quit_request_with_reason)
-        .on_close(on_window_close)
-        .on_quit_cleanup(std::time::Duration::from_secs(2), on_quit_cleanup)
-        .run();
+    rune::run_windows(move |displays| {
+        let mut spec = spec;
+        spec.size = window_geometry::initial_size(displays);
+        let app = rune::App::new(spec).with_state(initial_state);
+        #[cfg(feature = "native-perf")]
+        let app = match State::native_performance_state() {
+            Ok(Some(state)) => app.with_state(state),
+            Ok(None) => app,
+            Err(error) => {
+                eprintln!("S3 native fixture could not be loaded: {error}");
+                std::process::exit(2);
+            }
+        };
+        let app = app
+            .on_quit_request_with_reason(on_quit_request_with_reason)
+            .on_close(on_window_close)
+            .on_quit_cleanup(std::time::Duration::from_secs(2), on_quit_cleanup)
+            .centered();
+        vec![rune::WindowSpec::from_app("main", app)]
+    });
 }

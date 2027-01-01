@@ -18,7 +18,12 @@ pub(crate) fn view(state: &State, cx: &mut Cx<State>) -> El {
         state.panel_widths,
     );
     let content = match state.utility_panel {
-        Some(panel) => ui_settings::view(state, theme, panel),
+        Some(panel) => ui_settings::view(
+            state,
+            theme,
+            panel,
+            window_width - geometry.sidebar_width - 2.0 * MAIN_PADDING,
+        ),
         None => {
             let visible_items = visible_items_for_view(state);
             workspace_layout(state, &visible_items, theme, geometry, window_width)

@@ -98,9 +98,27 @@ fn splitter_hit_area_preserves_the_original_content_inset() {
         runtime.frame(0.0);
         let geometry = geometry_with_panels(width, 900.0, PanelWidths::default());
         assert!((rect(&runtime, "sidebar-divider")[0] - geometry.sidebar_width).abs() < 1.0);
-        let feed = rect(&runtime, "feed-items");
+        let feed = rect(&runtime, "feed-results-inset");
         assert!((feed[0] - geometry.sidebar_width - crate::ui_geometry::MAIN_PADDING).abs() < 1.0);
         assert!((feed[2] - geometry.feed_width).abs() < 1.0);
+        let viewport = rect(&runtime, "feed-items");
+        assert!(
+            (viewport[0]
+                - feed[0]
+                - crate::ui_kit::CONTENT_INSET
+                - 2.0 * crate::ui_kit::SECONDARY_INSET)
+                .abs()
+                < 1.0
+        );
+        assert!(
+            (feed[0] + feed[2]
+                - viewport[0]
+                - viewport[2]
+                - crate::ui_kit::CONTENT_INSET
+                - crate::ui_kit::SECONDARY_INSET)
+                .abs()
+                < 1.0
+        );
     }
 }
 
@@ -108,9 +126,14 @@ fn splitter_hit_area_preserves_the_original_content_inset() {
 fn splitters_support_keyboard_limits_and_restore_after_resize() {
     let mut runtime = runtime();
     runtime.focus_by_role("separator", "Resize sidebar");
+    key(&mut runtime, Key::Home);
+    assert_eq!(
+        geometry_with_panels(1600.0, 900.0, runtime.state.panel_widths).sidebar_width,
+        172.0
+    );
     key(&mut runtime, Key::End);
     let wide = geometry_with_panels(1600.0, 900.0, runtime.state.panel_widths);
-    assert!(wide.sidebar_width > 216.0);
+    assert!(wide.sidebar_width > 200.0);
     key(&mut runtime, Key::Left);
     assert!(
         (geometry_with_panels(1600.0, 900.0, runtime.state.panel_widths).sidebar_width
@@ -167,7 +190,7 @@ fn wide_geometry_clamps_each_column_at_window_limits() {
                 feed: Some(requested),
             };
             let geometry = geometry_with_panels(width, 900.0, panels);
-            assert!(geometry.sidebar_width >= 216.0);
+            assert!(geometry.sidebar_width >= 172.0);
             assert!(geometry.feed_width >= 320.0);
             assert!(geometry.detail_width >= 520.0);
         }

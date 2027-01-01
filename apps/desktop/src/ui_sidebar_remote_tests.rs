@@ -29,6 +29,7 @@ fn remote_card_uses_the_same_spacing_and_control_roles_in_both_themes() {
             state,
             ThemeTokens::for_mode(state.appearance),
             UtilityPanel::Settings,
+            480.0,
         )
     }
 

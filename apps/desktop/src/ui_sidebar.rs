@@ -1,8 +1,8 @@
-use super::ui_components::{source_button, workspace_nav_button};
-use crate::design_system::{Appearance, ThemeTokens};
+use super::ui_components::{nav_item, source_button, workspace_nav_button};
+use crate::design_system::{Appearance, ThemeTokens, typography};
 use crate::feed::ALL_SOURCES;
 use crate::state::{State, UtilityPanel, Workspace};
-use crate::ui_kit::{icons, text_field};
+use crate::ui_kit::{SECONDARY_INSET, icons, text_field};
 use rune::tok::TextStyle;
 use rune::{El, ScrollSpec, col, el, icon, row, text};
 
@@ -11,10 +11,10 @@ use super::ui_geometry::WORKSPACE_HEADER_HEIGHT;
 #[path = "ui_quit_guard.rs"]
 mod ui_quit_guard;
 
-const SIDEBAR_SEARCH_STYLE: TextStyle = TextStyle::new(15.0, 400.0);
-const SIDEBAR_LABEL_STYLE: TextStyle = TextStyle::new(12.0, 600.0);
-const SIDEBAR_BODY_STYLE: TextStyle = TextStyle::new(13.0, 400.0);
-const SIDEBAR_SMALL_STYLE: TextStyle = TextStyle::new(12.0, 400.0);
+const SIDEBAR_SEARCH_STYLE: TextStyle = typography::BODY;
+const SIDEBAR_LABEL_STYLE: TextStyle = typography::CAPTION;
+const SIDEBAR_BODY_STYLE: TextStyle = typography::ACTION;
+const SIDEBAR_SMALL_STYLE: TextStyle = typography::META;
 
 pub(super) fn pending_quit_notice(state: &State, theme: ThemeTokens) -> Option<El> {
     ui_quit_guard::pending_quit_notice(state, theme)
@@ -37,7 +37,7 @@ fn theme_toggle(state: &State, theme: ThemeTokens) -> El {
         .focusable(true)
         .press_on_return()
         .tab_always(true)
-        .size(36.0, 36.0)
+        .size(typography::CONTROL_HEIGHT, typography::CONTROL_HEIGHT)
         .radius(theme.radius.control)
         .border(1.0, theme.control_border)
         .fill(theme.surface)
@@ -61,29 +61,31 @@ fn theme_toggle(state: &State, theme: ThemeTokens) -> El {
 }
 
 fn brand_row(state: &State, theme: ThemeTokens, sidebar_width: f32) -> El {
-    let brand_size = (sidebar_width * 0.08 + 6.0).clamp(18.0, 24.0);
+    let brand_size = (sidebar_width * 0.08 + 6.0).clamp(20.0, 24.0);
+    let compact = sidebar_width <= 176.0;
     row()
         .key("sidebar-brand-row")
         .w_full()
         .h(WORKSPACE_HEADER_HEIGHT)
-        .gap(6.0)
+        .gap(if compact { 4.0 } else { 6.0 })
         .center_y()
         .justify_between()
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.separator)
         .child(
             row()
                 .key("sidebar-brand")
-                .gap(6.0)
+                .gap(if compact { 4.0 } else { 6.0 })
                 .center_y()
                 .shrink()
                 .min_w(0.0)
                 .child(
-                    icon(&icons::SIFTIVRA_BRAND, 26.0)
+                    icon(&icons::SIFTIVRA_BRAND, if compact { 22.0 } else { 26.0 })
                         .key("sidebar-brand-mark")
                         .a11y_hidden(),
                 )
                 .child(
                     text("Siftivra")
+                        .key("sidebar-brand-title")
                         .font(TextStyle::new(brand_size, 650.0))
                         .color(theme.text)
                         .shrink()
@@ -98,9 +100,9 @@ fn search_field(state: &State, theme: ThemeTokens) -> El {
     row()
         .key("global-search-surface")
         .w_full()
-        .h(38.0)
-        .gap(7.0)
-        .px(9.0)
+        .h(typography::CONTROL_HEIGHT)
+        .gap(typography::CONTROL_GAP)
+        .px(SECONDARY_INSET)
         .center_y()
         .radius(theme.radius.control)
         .border(1.0, theme.control_border)
@@ -121,8 +123,8 @@ fn search_field(state: &State, theme: ThemeTokens) -> El {
                 "Search",
                 theme,
             )
-            .h(34.0)
-            .py(8.0)
+            .h(typography::COMPACT_CONTROL_HEIGHT)
+            .py(4.0)
             .grow(1.0)
             .shrink()
             .min_w(0.0)
@@ -152,10 +154,14 @@ pub(super) fn remote_action_button(
         .help(title)
         .focusable(true)
         .w_full()
-        .h(32.0)
+        .h(typography::CONTROL_HEIGHT)
         .px(8.0)
-        .gap(if show_glyph { 7.0 } else { 0.0 })
-        .center_y()
+        .gap(if show_glyph {
+            typography::CONTROL_GAP
+        } else {
+            0.0
+        })
+        .center()
         .radius(theme.radius.control)
         .border(1.0, theme.necessary_control_border)
         .fill(theme.surface)
@@ -182,50 +188,23 @@ pub(super) fn remote_action_button(
 
 fn all_sources_button(state: &State, theme: ThemeTokens) -> El {
     let selected = state.selected_source == ALL_SOURCES;
-    row()
-        .key("source-all")
-        .role("button")
-        .label(if selected {
+    nav_item(
+        "source-all",
+        if selected {
             "Select all sources (selected)"
         } else {
             "Select all sources"
-        })
-        .focusable(true)
-        .focus_selected(selected)
-        .a11y_selected(selected)
-        .h(34.0)
-        .w_full()
-        .px(10.0)
-        .gap(8.0)
-        .center_y()
-        .radius(theme.radius.control)
-        .fill(if selected { theme.selected } else { theme.card })
-        .hover_fill(theme.hover)
-        .on_press(|state: &mut State| {
-            state.close_utility_panel();
-            state.select_source(ALL_SOURCES);
-        })
-        .child(
-            icon(&icons::NEWSPAPER, 15.0)
-                .color(if selected && !theme.dark {
-                    theme.focus
-                } else {
-                    theme.text_secondary
-                })
-                .a11y_hidden(),
-        )
-        .child(
-            text("All sources")
-                .font(if selected && !theme.dark {
-                    TextStyle::new(13.0, 600.0)
-                } else {
-                    SIDEBAR_BODY_STYLE
-                })
-                .color(theme.text)
-                .shrink()
-                .min_w(0.0)
-                .truncate(),
-        )
+        }
+        .to_owned(),
+        "All sources".into(),
+        &icons::NEWSPAPER,
+        selected,
+        theme,
+    )
+    .on_press(|state: &mut State| {
+        state.close_utility_panel();
+        state.select_source(ALL_SOURCES);
+    })
 }
 
 fn workspace_section(state: &State, theme: ThemeTokens) -> El {
@@ -383,25 +362,9 @@ fn utility_button(state: &State, theme: ThemeTokens, panel: UtilityPanel) -> El 
         UtilityPanel::Account => ("account-open", "Account", &icons::ACCOUNT, "account-back"),
     };
     let active = state.utility_panel == Some(panel);
-    row()
-        .key(key)
-        .role("button")
-        .label(label)
-        .focusable(true)
+    nav_item(key, label.into(), label.into(), glyph, active, theme)
         .press_on_return()
         .tab_always(true)
-        .a11y_selected(active)
-        .w_full()
-        .h(38.0)
-        .px(8.0)
-        .gap(8.0)
-        .center_y()
-        .radius(theme.radius.control)
-        .fill(if active { theme.selected } else { theme.card })
-        .hover_fill(theme.hover)
-        .focus_ring(2.0, 2.0, theme.focus)
-        .child(icon(glyph, 17.0).color(theme.text_secondary).a11y_hidden())
-        .child(text(label).font(SIDEBAR_BODY_STYLE).color(theme.text))
         .on_press(move |state: &mut State, tx: &mut rune::Tx| {
             state.open_utility_panel(panel);
             tx.focus(back, true);
@@ -432,7 +395,7 @@ pub(super) fn sidebar(
         .min_w(sidebar_width)
         .h_full()
         .min_h(0.0)
-        .px(12.0)
+        .px(if sidebar_width <= 176.0 { 8.0 } else { 12.0 })
         .pb(12.0)
         .gap(if compact_height { 7.0 } else { 9.0 })
         .fill(if theme.dark {
@@ -456,6 +419,10 @@ pub(super) fn sidebar(
 #[cfg(test)]
 #[path = "ui_sidebar_remote_tests.rs"]
 mod remote_tests;
+
+#[cfg(test)]
+#[path = "ui_sidebar_width_tests.rs"]
+mod width_tests;
 
 #[cfg(test)]
 mod tests {

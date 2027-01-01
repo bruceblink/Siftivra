@@ -1,20 +1,19 @@
-use rune::tok::TextStyle;
 use rune::{El, col, icon, row, text};
 use siftivra_core::feed::FeedItem;
 use siftivra_core::reading::ReadingStatus;
 
-use crate::design_system::ThemeTokens;
+use crate::design_system::{ThemeTokens, typography};
 use crate::feed::safe_external_url;
 use crate::state::{State, Workspace};
-use crate::ui_kit::{icons, inspector_action, inspector_card};
+use crate::ui_kit::{CONTENT_INSET, SECONDARY_INSET, icons, inspector_action, inspector_card};
 
-use super::ui_geometry::{DETAIL_CONTENT_INSET, WORKSPACE_HEADER_HEIGHT};
+use super::ui_geometry::WORKSPACE_HEADER_HEIGHT;
 
-const DETAIL_HEADER: TextStyle = TextStyle::new(20.0, 550.0);
-const ARTICLE_SOURCE: TextStyle = TextStyle::new(13.0, 500.0);
-const ARTICLE_TITLE: TextStyle = TextStyle::new(32.0, 600.0).lh(40.0);
-const ARTICLE_META: TextStyle = TextStyle::new(13.0, 400.0);
-const ACTION_TEXT: TextStyle = TextStyle::new(13.0, 500.0);
+const DETAIL_HEADER: rune::tok::TextStyle = typography::PAGE_TITLE;
+const ARTICLE_SOURCE: rune::tok::TextStyle = typography::CAPTION;
+const ARTICLE_TITLE: rune::tok::TextStyle = typography::PANEL_TITLE;
+const ARTICLE_META: rune::tok::TextStyle = typography::META;
+const ACTION_TEXT: rune::tok::TextStyle = typography::ACTION;
 
 #[derive(Clone, Copy)]
 struct ReadingActionState {
@@ -118,6 +117,7 @@ fn detail_reading_action(
         false,
         theme,
     )
+    .center()
     .disabled(!reading_actions_enabled)
     .on_press(move |state: &mut State| {
         state.toggle_article_reading_in_scope(&item, &scope, action_status);
@@ -138,7 +138,7 @@ fn header_icon_action(
         .focusable(true)
         .focus_selected(selected)
         .a11y_selected(selected)
-        .size(36.0, 36.0)
+        .size(typography::CONTROL_HEIGHT, typography::CONTROL_HEIGHT)
         .center()
         .radius(theme.radius.control)
         .border(1.0, theme.control_border)
@@ -228,11 +228,16 @@ pub(super) fn detail_header(
         .key("article-detail-header")
         .w_full()
         .h(WORKSPACE_HEADER_HEIGHT)
-        .px(18.0)
+        .px(CONTENT_INSET)
         .center_y()
         .justify_between()
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.separator)
-        .child(text("Article").font(DETAIL_HEADER).color(theme.text))
+        .child(
+            text("Article")
+                .key("article-header-title")
+                .font(DETAIL_HEADER)
+                .color(theme.text),
+        )
         .child(actions)
 }
 
@@ -315,7 +320,7 @@ fn article_metadata(
     if let Some(id) = state.article_display_id(item) {
         card = card.child(
             text(format!("Article ID · {id}"))
-                .font(TextStyle::new(12.0, 400.0))
+                .font(typography::META)
                 .color(theme.text_secondary)
                 .wrap_anywhere(),
         );
@@ -335,10 +340,11 @@ fn history_event_action(item: &FeedItem, state: &State, theme: ThemeTokens) -> O
                 .role("button")
                 .label("Load registered event detail")
                 .focusable(true)
-                .h(36.0)
-                .px(10.0)
-                .gap(7.0)
-                .center_y()
+                .w_full()
+                .h(typography::CONTROL_HEIGHT)
+                .px(SECONDARY_INSET)
+                .gap(typography::CONTROL_GAP)
+                .center()
                 .radius(theme.radius.control)
                 .border(if theme.dark { 1.0 } else { 0.0 }, theme.separator)
                 .fill(theme.surface)
@@ -392,10 +398,10 @@ fn detail_open_action(item: &FeedItem, theme: ThemeTokens) -> Option<El> {
             .label("Open selected article")
             .focusable(true)
             .w_full()
-            .h(38.0)
+            .h(typography::CONTROL_HEIGHT)
             .px(12.0)
-            .gap(8.0)
-            .center_y()
+            .gap(typography::CONTROL_GAP)
+            .center()
             .radius(theme.radius.control)
             .border(if theme.dark { 1.0 } else { 0.0 }, theme.separator)
             .fill(theme.surface)
@@ -446,8 +452,8 @@ pub(super) fn reading_actions(item: &FeedItem, state: &State, theme: ThemeTokens
         .label("Reading actions")
         .focusable(false)
         .w_full()
-        .gap(6.0)
-        .children(controls)
+        .gap(typography::CONTROL_GAP)
+        .children(controls.map(|control| control.grow(1.0).shrink().min_w(0.0)))
 }
 
 fn reading_persistence_label(item_id: &str, state: &State) -> Option<&'static str> {
@@ -479,14 +485,20 @@ pub(super) fn detail_content(
         .key("article-detail-content")
         .w_full()
         .min_w(0.0)
-        .padding(DETAIL_CONTENT_INSET)
-        .gap(15.0);
+        .padding(CONTENT_INSET)
+        .gap(typography::CONTENT_GAP);
     if fill_available_space {
         content = content.grow(1.0);
     }
 
     let Some((item, status)) = selected else {
-        return content.child(detail_empty_state(theme));
+        return content.child(
+            col()
+                .w_full()
+                .grow(1.0)
+                .px(SECONDARY_INSET)
+                .child(detail_empty_state(theme)),
+        );
     };
 
     let sources = item
@@ -497,28 +509,40 @@ pub(super) fn detail_content(
         .join(", ");
     content = content
         .child(
-            text(sources)
-                .font(ARTICLE_SOURCE)
-                .color(theme.accent)
-                .wrap_anywhere(),
+            col().w_full().px(SECONDARY_INSET).child(
+                text(sources)
+                    .key("article-content-source")
+                    .font(ARTICLE_SOURCE)
+                    .color(theme.accent)
+                    .wrap_anywhere(),
+            ),
         )
         .child(
             text(item.title.clone())
+                .key("article-content-title")
                 .font(ARTICLE_TITLE)
                 .color(theme.text)
                 .wrap_anywhere(),
         );
     if let Some(action) = history_event_action(item, state, theme) {
-        content = content.child(action);
+        content = content.child(secondary_content(action));
     }
     if let Some(action) = detail_open_action(item, theme) {
-        content = content.child(action);
+        content = content.child(secondary_content(action));
     }
-    content = content.child(reading_actions(item, state, theme));
+    content = content.child(secondary_content(reading_actions(item, state, theme)));
     if let Some(label) = reading_persistence_label(&item.id, state) {
-        content = content.child(text(label).font(ARTICLE_META).color(theme.text_secondary));
+        content = content.child(secondary_content(
+            text(label).font(ARTICLE_META).color(theme.text_secondary),
+        ));
     }
-    content.child(article_metadata(item, status, state, theme))
+    content.child(secondary_content(article_metadata(
+        item, status, state, theme,
+    )))
+}
+
+fn secondary_content(content: El) -> El {
+    col().w_full().min_w(0.0).px(SECONDARY_INSET).child(content)
 }
 
 pub(super) fn detail_panel(

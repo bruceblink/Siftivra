@@ -176,12 +176,12 @@ fn history_inspector_cards_align_across_selection_theme_and_width() {
                 let detail = bounds(&elements, "detail-inspector");
                 assert_close(
                     content[0] - detail[0],
-                    DETAIL_CONTENT_INSET,
+                    DETAIL_CONTENT_INSET + crate::ui_kit::SECONDARY_INSET,
                     "shared inspector content inset",
                 );
                 assert_close(
                     detail[0] + detail[2] - (content[0] + content[2]),
-                    DETAIL_CONTENT_INSET,
+                    DETAIL_CONTENT_INSET + crate::ui_kit::SECONDARY_INSET,
                     "shared inspector trailing inset",
                 );
 

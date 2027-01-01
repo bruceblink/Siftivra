@@ -1,6 +1,6 @@
 use rune::{El, ScrollSpec, col};
 
-use crate::design_system::ThemeTokens;
+use crate::design_system::{ThemeTokens, typography};
 use crate::state::{FeedTypeFilter, State};
 use crate::ui_kit::{ControlSemantics, button};
 
@@ -47,15 +47,15 @@ pub(super) fn menu(state: &State, theme: ThemeTokens) -> Option<El> {
                 },
             )
             .w_full()
-            .h(32.0)
+            .h(typography::COMPACT_CONTROL_HEIGHT)
             .tab_always(true)
             .press_on_return()
             .on_press(move |state: &mut State| state.select_feed_type(filter))
         });
         col()
             .w_full()
-            .h((OPTIONS.len() as f32 * 36.0).min(180.0))
-            .gap(4.0)
+            .h(super::ui_feed_column::menu_height(OPTIONS.len()))
+            .gap(typography::CONTROL_GAP)
             .scroll(ScrollSpec::default())
             .children(choices)
     })

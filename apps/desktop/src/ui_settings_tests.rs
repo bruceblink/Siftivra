@@ -27,6 +27,36 @@ fn bounds(runtime: &Runtime<State>, key: &str) -> [f32; 4] {
 }
 
 #[test]
+fn service_actions_share_a_row_only_when_the_panel_has_room() {
+    fn settings(state: &State, cx: &mut rune::Cx<State>) -> rune::El {
+        super::view(
+            state,
+            crate::design_system::ThemeTokens::for_mode(state.appearance),
+            UtilityPanel::Settings,
+            cx.window_width(),
+        )
+    }
+    for (width, horizontal) in [(320.0, false), (600.0, true)] {
+        let mut runtime = Runtime::new(
+            State::default(),
+            settings,
+            (width, 900.0),
+            Env::new(true, 1.0),
+        );
+        runtime.frame(0.0);
+        let discover = bounds(&runtime, "remote-discover");
+        let connect = bounds(&runtime, "remote-refresh");
+        if horizontal {
+            assert!((discover[1] - connect[1]).abs() < 1.0);
+            assert!((discover[2] - connect[2]).abs() < 1.0);
+        } else {
+            assert!(discover[1] + discover[3] <= connect[1] + 1.0);
+        }
+        assert!(connect[0] + connect[2] <= width + 1.0);
+    }
+}
+
+#[test]
 fn utility_headings_and_sections_share_a_padded_content_edge() {
     for size in [(960.0, 640.0), (1280.0, 800.0), (1920.0, 1080.0)] {
         let mut runtime = Runtime::new(State::default(), view, size, Env::new(true, 1.0));
@@ -42,7 +72,10 @@ fn utility_headings_and_sections_share_a_padded_content_edge() {
             let grid = bounds(&runtime, "utility-content-grid");
             let section = bounds(&runtime, section);
             let back = bounds(&runtime, back);
-            assert!(title[0] >= header[0] + 19.0, "{size:?}");
+            assert!(
+                (title[0] - header[0] - crate::ui_kit::CONTENT_INSET).abs() < 1.0,
+                "{size:?}"
+            );
             assert!((title[0] - grid[0]).abs() < 1.0, "{size:?}");
             assert!((title[0] - section[0]).abs() < 1.0, "{size:?}");
             assert!(

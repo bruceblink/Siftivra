@@ -1,12 +1,13 @@
-use rune::tok::{TextStyle, type_};
 use rune::{El, col, icon, row, text};
 use siftivra_core::feed::FeedItem;
 use siftivra_core::reading::ReadingStatus;
 
-use crate::design_system::ThemeTokens;
+use crate::design_system::{ThemeTokens, typography};
 use crate::feed::SourceOption;
 use crate::state::{State, Workspace};
-use crate::ui_kit::{ControlSemantics, button, icons, inspector_card};
+use crate::ui_kit::{
+    CONTENT_INSET, ControlSemantics, SECONDARY_INSET, button, icons, inspector_card,
+};
 
 use super::super::source_summary;
 use super::status_message;
@@ -15,11 +16,7 @@ use super::ui_geometry::WORKSPACE_HEADER_HEIGHT;
 
 const SOURCE_BUTTON_DISPLAY_CHARS: usize = 20;
 const SUMMARY_SOURCE_DISPLAY_CHARS: usize = 12;
-const NAV_STYLE: TextStyle = TextStyle::new(13.0, 500.0);
-const SOURCE_STYLE: TextStyle = TextStyle::new(13.0, 400.0);
-const HERO_TITLE_STYLE: TextStyle = TextStyle::new(27.0, 600.0);
-const HERO_BODY_STYLE: TextStyle = TextStyle::new(14.0, 400.0);
-const STATUS_STYLE: TextStyle = TextStyle::new(12.5, 400.0);
+const STATUS_STYLE: rune::tok::TextStyle = typography::META;
 
 fn bounded_display_label(value: &str, max_chars: usize) -> String {
     let mut chars = value.chars();
@@ -34,46 +31,63 @@ fn bounded_display_label(value: &str, max_chars: usize) -> String {
 pub(super) fn source_button(source: &SourceOption, state: &State, theme: ThemeTokens) -> El {
     let selected = state.selected_source == source.id;
     let source_id = source.id.clone();
-    let text_color = theme.text;
+    nav_item(
+        format!("source-{}", source.id),
+        source_button_label(&source.name, selected),
+        bounded_display_label(&source.name, SOURCE_BUTTON_DISPLAY_CHARS),
+        &icons::NEWSPAPER,
+        selected,
+        theme,
+    )
+    .on_press(move |state: &mut State| {
+        state.close_utility_panel();
+        state.select_source(&source_id);
+    })
+}
+
+/// All sidebar rows reserve the same icon column and text origin.
+pub(super) fn nav_item(
+    key: impl Into<String>,
+    accessible: String,
+    label: String,
+    glyph: &'static rune::Icon,
+    selected: bool,
+    theme: ThemeTokens,
+) -> El {
+    let key = key.into();
     row()
-        .key(format!("source-{}", source.id))
+        .key(key.clone())
         .role("button")
-        .label(source_button_label(&source.name, selected))
+        .label(accessible)
         .focusable(true)
         .focus_selected(selected)
         .a11y_selected(selected)
-        .h(34.0)
         .w_full()
-        .px(10.0)
-        .gap(8.0)
+        .h(typography::CONTROL_HEIGHT)
+        .px(SECONDARY_INSET)
+        .gap(typography::CONTROL_GAP)
         .center_y()
-        .radius(7.0)
+        .radius(theme.radius.control)
         .fill(if selected { theme.selected } else { theme.card })
-        .on_press(move |state: &mut State| {
-            state.close_utility_panel();
-            state.select_source(&source_id);
-        })
-        .child(icon(&icons::NEWSPAPER, 14.0).color(if theme.dark {
-            theme.accent
-        } else if selected {
-            theme.focus
-        } else {
-            theme.text_secondary
-        }))
+        .hover_fill(theme.hover)
+        .focus_ring(2.0, 2.0, theme.focus)
         .child(
-            text(bounded_display_label(
-                &source.name,
-                SOURCE_BUTTON_DISPLAY_CHARS,
-            ))
-            .font(if selected && !theme.dark {
-                TextStyle::new(13.0, 600.0)
-            } else {
-                SOURCE_STYLE
-            })
-            .color(text_color)
-            .shrink()
-            .min_w(0.0)
-            .truncate(),
+            icon(glyph, 16.0)
+                .color(if selected {
+                    theme.focus
+                } else {
+                    theme.text_secondary
+                })
+                .a11y_hidden(),
+        )
+        .child(
+            text(label)
+                .key(format!("{key}-label"))
+                .font(typography::ACTION)
+                .color(theme.text)
+                .shrink()
+                .min_w(0.0)
+                .truncate(),
         )
 }
 
@@ -96,37 +110,14 @@ pub(super) fn workspace_nav_button(
         "Reading list" => "Reading",
         other => other,
     };
-    let text_color = theme.text;
-    row()
-        .key(workspace_nav_key(label))
-        .role("button")
-        .label(workspace_nav_label(label, active))
-        .focusable(true)
-        .focus_selected(active)
-        .a11y_selected(active)
-        .h(38.0)
-        .w_full()
-        .px(8.0)
-        .gap(8.0)
-        .center_y()
-        .radius(7.0)
-        .fill(if active { theme.selected } else { theme.card })
-        .child(icon(icon_asset, 16.0).color(if active && !theme.dark {
-            theme.focus
-        } else {
-            theme.text_secondary
-        }))
-        .child(
-            text(display_label)
-                .font(if active && !theme.dark {
-                    TextStyle::new(13.0, 600.0)
-                } else {
-                    NAV_STYLE
-                })
-                .color(text_color)
-                .min_w(0.0)
-                .wrap_anywhere(),
-        )
+    nav_item(
+        workspace_nav_key(label),
+        workspace_nav_label(label, active),
+        display_label.to_owned(),
+        icon_asset,
+        active,
+        theme,
+    )
 }
 
 fn workspace_nav_key(label: &str) -> &'static str {
@@ -243,22 +234,19 @@ pub(super) fn hero_panel(
     if state.workspace == Workspace::Discover && state.discover_mock_return.is_some() {
         description = "Local mock sources · Select a source and refresh the preview.";
     }
-    let title_style = if stack_rows {
-        TextStyle::new(24.0, 600.0)
-    } else {
-        HERO_TITLE_STYLE
-    };
+    let _ = stack_rows;
     let heading = row()
         .key("workspace-heading")
         .w_full()
         .h(WORKSPACE_HEADER_HEIGHT)
-        .px(10.0)
+        .px(CONTENT_INSET)
         .center_y()
         .justify_between()
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.separator)
         .child(
             text(title)
-                .font(title_style)
+                .key("workspace-title")
+                .font(typography::PAGE_TITLE)
                 .color(theme.text)
                 .shrink()
                 .min_w(0.0)
@@ -279,6 +267,7 @@ pub(super) fn hero_panel(
         .min_w(0.0)
         .child(
             text(format!("{visible_count} visible · {status_label}"))
+                .key("workspace-status")
                 .font(STATUS_STYLE)
                 .color(theme.text_secondary)
                 .wrap_anywhere(),
@@ -295,13 +284,14 @@ pub(super) fn hero_panel(
             col()
                 .key("workspace-hero-summary")
                 .w_full()
-                .px(10.0)
-                .pt(9.0)
-                .pb(4.0)
-                .gap(6.0)
+                .px(CONTENT_INSET + SECONDARY_INSET)
+                .pt(typography::CONTROL_GAP)
+                .pb(SECONDARY_INSET)
+                .gap(typography::CONTROL_GAP)
                 .child(
                     text(description)
-                        .font(HERO_BODY_STYLE)
+                        .key("workspace-description")
+                        .font(typography::BODY)
                         .color(theme.text_secondary)
                         .min_w(0.0)
                         .wrap_anywhere(),
@@ -355,7 +345,9 @@ pub(super) fn summary_panel(items: &[FeedItem], theme: ThemeTokens) -> El {
         .min_h(68.0)
         .child(
             row().w_full().center_y().justify_between().children([
-                text("Sources").font(type_::LABEL).color(theme.text),
+                text("Sources")
+                    .font(typography::ROW_TITLE)
+                    .color(theme.text),
                 text(format!("{} visible", items.len()))
                     .font(STATUS_STYLE)
                     .color(theme.text_secondary),
@@ -363,9 +355,11 @@ pub(super) fn summary_panel(items: &[FeedItem], theme: ThemeTokens) -> El {
         );
     if summaries.is_empty() {
         return panel.child(
-            text("No sources yet")
-                .font(STATUS_STYLE)
-                .color(theme.text_secondary),
+            col().w_full().px(SECONDARY_INSET).child(
+                text("No sources yet")
+                    .font(STATUS_STYLE)
+                    .color(theme.text_secondary),
+            ),
         );
     }
     for source_pair in summaries.chunks(2) {
@@ -381,7 +375,13 @@ pub(super) fn summary_panel(items: &[FeedItem], theme: ThemeTokens) -> El {
             .color(theme.text_secondary)
             .wrap_anywhere()
         });
-        panel = panel.child(row().w_full().gap(8.0).children(sources));
+        panel = panel.child(
+            row()
+                .w_full()
+                .px(SECONDARY_INSET)
+                .gap(typography::CONTROL_GAP)
+                .children(sources),
+        );
     }
     panel
 }
@@ -411,8 +411,18 @@ pub(super) fn reading_summary(items: &[FeedItem], state: &State, theme: ThemeTok
     summary_card("reading-summary", theme)
         .grow(1.0)
         .min_h(68.0)
-        .child(text("Reading").font(type_::LABEL).color(theme.text))
-        .child(row().w_full().gap(8.0).children(metrics))
+        .child(
+            text("Reading")
+                .font(typography::ROW_TITLE)
+                .color(theme.text),
+        )
+        .child(
+            row()
+                .w_full()
+                .px(SECONDARY_INSET)
+                .gap(typography::CONTROL_GAP)
+                .children(metrics),
+        )
 }
 
 #[cfg(test)]

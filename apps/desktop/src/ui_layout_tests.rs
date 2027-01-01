@@ -67,18 +67,19 @@ fn initial_window_uses_the_full_workbench_layout() {
 }
 
 #[test]
-fn compact_windows_keep_the_reference_rail_and_wide_windows_use_a_narrower_sidebar() {
-    let reference = responsive_geometry(720.0, 475.0);
-    assert!((reference.sidebar_width - 720.0 * 0.208).abs() < 0.01);
-
-    let wide_boundary = responsive_geometry(1200.0, 820.0);
-    assert!((wide_boundary.sidebar_width - 216.0).abs() < 0.01);
-
-    let medium = responsive_geometry(1440.0, 900.0);
-    assert!((medium.sidebar_width - 1440.0 * 0.17).abs() < 0.01);
-
-    let wide = responsive_geometry(WINDOW_INITIAL_SIZE.0, WINDOW_INITIAL_SIZE.1);
-    assert!((wide.sidebar_width - 320.0).abs() < 0.01);
+fn sidebar_defaults_fit_compact_and_wide_windows() {
+    for (width, expected) in [
+        (720.0, 160.0),
+        (960.0, 172.0),
+        (1200.0, 180.0),
+        (1280.0, 184.0),
+        (1440.0, 192.0),
+        (1600.0, 200.0),
+        (1920.0, 216.0),
+        (2400.0, 240.0),
+    ] {
+        assert!((responsive_geometry(width, 900.0).sidebar_width - expected).abs() < 0.01);
+    }
 }
 
 #[test]
