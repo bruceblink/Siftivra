@@ -8,6 +8,8 @@ pub struct Pairs {
     pub distinct: usize,
     pub unknown: usize,
     pub same_joined: usize,
+    pub cross_source_same: usize,
+    pub cross_source_joined: usize,
     pub distinct_joined: usize,
     pub unknown_joined: usize,
 }
@@ -18,6 +20,8 @@ impl Pairs {
         self.distinct += other.distinct;
         self.unknown += other.unknown;
         self.same_joined += other.same_joined;
+        self.cross_source_same += other.cross_source_same;
+        self.cross_source_joined += other.cross_source_joined;
         self.distinct_joined += other.distinct_joined;
         self.unknown_joined += other.unknown_joined;
     }
@@ -34,6 +38,12 @@ impl Pairs {
             self.same - self.same_joined,
             self.distinct_joined
         );
+        println!(
+            "  cross_source_same_event joined={} missed={} total={}",
+            self.cross_source_joined,
+            self.cross_source_same - self.cross_source_joined,
+            self.cross_source_same
+        );
     }
 }
 
@@ -48,6 +58,7 @@ pub fn pairs(data: &Data, groups: &[Vec<usize>]) -> Pairs {
         .collect();
     for (n, &(a_group, a)) in members.iter().enumerate() {
         for &(b_group, b) in &members[n + 1..] {
+            let cross_source = data.reports[a].report.source != data.reports[b].report.source;
             let a = &data.labels[&data.reports[a].id].event;
             let b = &data.labels[&data.reports[b].id].event;
             let joined = a_group == b_group;
@@ -55,6 +66,8 @@ pub fn pairs(data: &Data, groups: &[Vec<usize>]) -> Pairs {
                 (Some(a), Some(b)) if a == b => {
                     result.same += 1;
                     result.same_joined += usize::from(joined);
+                    result.cross_source_same += usize::from(cross_source);
+                    result.cross_source_joined += usize::from(cross_source && joined);
                 }
                 (Some(_), Some(_)) => {
                     result.distinct += 1;
@@ -76,6 +89,8 @@ pub struct Candidates {
     pub eligible: usize,
     pub cross_hits: usize,
     pub cross_eligible: usize,
+    pub source_hits: usize,
+    pub source_eligible: usize,
     pub truncated: usize,
     pub queries: usize,
 }
@@ -94,15 +109,18 @@ impl Candidates {
         self.eligible += other.eligible;
         self.cross_hits += other.cross_hits;
         self.cross_eligible += other.cross_eligible;
+        self.source_hits += other.source_hits;
+        self.source_eligible += other.source_eligible;
         self.truncated += other.truncated;
         self.queries += other.queries;
     }
 
     pub fn print(&self) {
         println!(
-            "  citation_candidates@8={} cross_language={} result_truncated_queries={}/{}",
+            "  citation_candidates@8={} cross_language={} cross_source={} result_truncated_queries={}/{}",
             ratio(self.hits, self.eligible),
             ratio(self.cross_hits, self.cross_eligible),
+            ratio(self.source_hits, self.source_eligible),
             self.truncated,
             self.queries
         );
@@ -201,6 +219,9 @@ impl Updates {
             self.eligible,
             self.hidden
         );
+        if self.corrections.is_empty() {
+            println!("  correction_display_rate=N/A (no eligible corrections)");
+        }
         println!(
             "  corrections={} displayed={} censored={} (id, delay_days_or_none, followup_days)={:?}",
             self.corrections.len(),
@@ -265,10 +286,14 @@ impl MethodTotal {
 pub struct Totals {
     methods: [MethodTotal; 3],
     candidates: Candidates,
+    reports: usize,
+    complete: usize,
 }
 
 impl Totals {
     pub fn add(&mut self, result: &super::runner::ResultSet) {
+        self.reports += result.reports;
+        self.complete += result.complete;
         for (total, method) in self.methods.iter_mut().zip(&result.methods) {
             total.add(&method.pairs, &method.updates);
         }
@@ -276,6 +301,7 @@ impl Totals {
     }
 
     pub fn print(&self) {
+        println!("reports={} complete={}", self.reports, self.complete);
         for (name, method) in super::runner::NAMES.iter().zip(&self.methods) {
             println!("method={name}");
             method.print();
@@ -329,6 +355,10 @@ mod tests {
         let joined = vec![vec![0, 1, 2, 3, 4]];
         let counts = pairs(&data, &joined);
         assert_eq!((counts.same, counts.distinct, counts.unknown), (3, 3, 4));
+        assert_eq!(
+            (counts.cross_source_same, counts.cross_source_joined),
+            (3, 3)
+        );
         assert_eq!(
             (
                 counts.same_joined,

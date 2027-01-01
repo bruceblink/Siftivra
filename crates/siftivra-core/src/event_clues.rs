@@ -41,6 +41,17 @@ pub struct NoticeRule {
     pub numeric_parts: u8,
 }
 
+impl NoticeRule {
+    /// Match a case-sensitive ASCII prefix followed by 1–12 alphanumeric
+    /// characters, including at least one digit. The caller scopes the issuer.
+    pub fn compact(prefix: impl Into<String>) -> Self {
+        Self {
+            prefix: prefix.into(),
+            numeric_parts: 0,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Clue {
     Literal { kind: Kind, ids: Vec<u32> },
@@ -134,8 +145,12 @@ fn validate_rules(rules: &Rules) -> Result<(), Error> {
         || rules.notices.iter().any(|r| {
             r.prefix.is_empty()
                 || r.prefix.len() > 8
-                || !r.prefix.bytes().all(|b| b.is_ascii_uppercase())
-                || !(1..=3).contains(&r.numeric_parts)
+                || if r.numeric_parts == 0 {
+                    !r.prefix.bytes().all(|b| b.is_ascii_alphabetic())
+                } else {
+                    !r.prefix.bytes().all(|b| b.is_ascii_uppercase())
+                        || !(1..=3).contains(&r.numeric_parts)
+                }
         })
     {
         return Err(Error::InvalidRules);
@@ -170,7 +185,7 @@ fn passage_clues(text: &str, offset: usize, rules: &Rules) -> Result<Vec<Located
         })
         .collect::<Vec<_>>();
     for (start, token) in ascii_tokens(text) {
-        if notice(token, &rules.notices) {
+        if notice(text, start, token, &rules.notices) {
             clues.push(LocatedClue {
                 bytes: offset + start..offset + start + token.len(),
                 value: Clue::Notice,
@@ -235,10 +250,25 @@ fn ascii_tokens(text: &str) -> impl Iterator<Item = (usize, &str)> {
     })
 }
 
-fn notice(token: &str, rules: &[NoticeRule]) -> bool {
+fn notice(text: &str, start: usize, token: &str, rules: &[NoticeRule]) -> bool {
     let mut parts = token.split('-');
     let prefix = parts.next().unwrap_or_default();
     rules.iter().any(|r| {
+        if r.numeric_parts == 0 {
+            let Some(suffix) = token.strip_prefix(&r.prefix) else {
+                return false;
+            };
+            let before = text[..start].chars().next_back();
+            let after = &text[start + token.len()..];
+            return (1..=12).contains(&suffix.len())
+                && suffix.bytes().all(|b| b.is_ascii_alphanumeric())
+                && suffix.bytes().any(|b| b.is_ascii_digit())
+                && before != Some('/')
+                && !after.starts_with('/')
+                && !after
+                    .strip_prefix('.')
+                    .is_some_and(|s| s.starts_with(|c: char| c.is_ascii_alphanumeric()));
+        }
         if r.prefix != prefix {
             return false;
         }
