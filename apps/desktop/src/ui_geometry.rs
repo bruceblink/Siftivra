@@ -22,8 +22,8 @@ fn default_sidebar_width(window_width: f32) -> f32 {
     }
 }
 pub(crate) const WORKSPACE_HEADER_HEIGHT: f32 = 46.0;
-pub(crate) const WORKSPACE_GAP: f32 = 2.0 * MAIN_PADDING;
 pub(crate) const WORKSPACE_DIVIDER_WIDTH: f32 = 1.0;
+pub(crate) const WORKSPACE_GAP: f32 = 2.0 * MAIN_PADDING + WORKSPACE_DIVIDER_WIDTH;
 const WIDE_FEED_RATIO: f32 = 0.42;
 const WIDE_FEED_MAX_WIDTH: f32 = 720.0;
 pub(crate) const TOOLBAR_STACK_WIDTH: f32 = 560.0;
