@@ -8,7 +8,7 @@ use time::{Date, Month};
 
 const PREFIX: &str = "https://ec.europa.eu/eurostat/";
 
-pub(super) fn parse(url: &CanonicalArticleUrl) -> Option<(String, Language)> {
+pub(super) fn parse(url: &CanonicalArticleUrl) -> Option<(String, Language, Date)> {
     let path = url.as_str().strip_prefix(PREFIX)?;
     let (locale, item) = if let Some(item) = path.strip_prefix("en/web/products-euro-indicators/w/")
     {
@@ -28,17 +28,18 @@ pub(super) fn parse(url: &CanonicalArticleUrl) -> Option<(String, Language)> {
     let day = date[..2].parse::<u8>().ok()?;
     let month = Month::try_from(date[2..4].parse::<u8>().ok()?).ok()?;
     let year = date[4..].parse::<i32>().ok()?;
-    if year == 0 || Date::from_calendar_date(year, month, day).is_err() {
+    if year == 0 {
         return None;
     }
-    Some((item.to_owned(), locale))
+    let date = Date::from_calendar_date(year, month, day).ok()?;
+    Some((item.to_owned(), locale, date))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn product(path: &str) -> Option<(String, Language)> {
+    fn product(path: &str) -> Option<(String, Language, Date)> {
         parse(&CanonicalArticleUrl::parse(path).unwrap())
     }
 

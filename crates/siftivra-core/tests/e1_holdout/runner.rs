@@ -22,15 +22,16 @@ fn date(day: i32) -> Date {
     Date::from_julian_day(day).expect("validated date")
 }
 
-struct Snapshot {
-    groups: Groups,
+pub(super) struct Snapshot {
+    pub(super) groups: Groups,
+    pub(super) grouping: siftivra_core::event_groups::Grouping,
     candidates: Candidates,
     index: PassageIndex,
     passage_for: BTreeMap<usize, usize>,
 }
 
 #[derive(Clone, Copy)]
-enum ReplayMode {
+pub(super) enum ReplayMode {
     Seismic,
     Statistical,
 }
@@ -114,7 +115,7 @@ fn candidate_score(
     result
 }
 
-fn snapshot(
+pub(super) fn snapshot(
     data: &Data,
     observations: &[Observation],
     day: i32,
@@ -148,10 +149,10 @@ fn snapshot(
     }
     .map_err(|e| format!("event replay: {e:?}"))?;
     let mut grouped = Vec::new();
-    for group in replay.groups {
+    for group in &replay.groups {
         let mut members = Vec::new();
-        for id in group.members {
-            members.push(*origins.get(&id).ok_or("replay returned unknown passage")?);
+        for id in &group.members {
+            members.push(*origins.get(id).ok_or("replay returned unknown passage")?);
         }
         grouped.push(members);
     }
@@ -171,6 +172,7 @@ fn snapshot(
     let candidates = candidate_score(data, &index, &passage_for);
     Ok(Snapshot {
         groups,
+        grouping: replay,
         candidates,
         index,
         passage_for,

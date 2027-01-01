@@ -1,0 +1,6 @@
+id	series	period	kind	value	previous	evidence_seen	section	evidence
+eu01	ea-real-gdp-qoq	2025-01-01	estimate	+4	-	2025-04-30	Table / Growth rates of GDP in volume / Euro area / previous quarter / 2025Q1	Euro area | 2025Q1 | 0.4%
+eu03	ea-real-gdp-qoq	2025-01-01	revision	+3	+4	2025-05-15	Notes for users / Revisions / GDP euro area / Q/Q-1 / Previous and Current	GDP euro area | Previous 0.4% | Current 0.3%
+eu05	ea-real-gdp-qoq	2025-01-01	revision	+6	+3	2025-06-06	Notes for users / Revisions / GDP / Q/Q-1 / Euro area / Previous and Current	GDP | Previous Euro area 0.3% | Current Euro area 0.6%
+eu07	ea-real-gdp-qoq	2025-04-01	estimate	+1	-	2025-07-30	Table / Growth rates of GDP in volume / Euro area / previous quarter / 2025Q2	Euro area | 2025Q2 | 0.1%
+eu07	ea-real-gdp-qoq	2025-01-01	restatement	+6	-	2025-07-30	Table / Growth rates of GDP in volume / Euro area / previous quarter / 2025Q1	Euro area | 2025Q1 | 0.6%

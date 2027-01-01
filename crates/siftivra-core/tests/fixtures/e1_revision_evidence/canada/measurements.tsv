@@ -1,0 +1,5 @@
+id	series	period	kind	value	previous	evidence_seen	section	evidence
+ca-aug-en	lfs-employment	2020-08-01	estimate	246000	-	2020-09-04	Employment continues to rebound in August	Employment rose by 246,000 (+1.4%) in August
+ca-sep-en	lfs-employment	2020-08-01	restatement	246000	-	2020-10-09	Employment growth accelerates in September, first paragraph	Following an increase of 246,000 (+1.4%) in August
+ca-sep-en	lfs-employment	2020-09-01	estimate	378000	-	2020-10-09	Employment growth accelerates in September, first paragraph	employment rose by 378,000 (+2.1%) in September.
+ca-rev-en	lfs-employment	2020-08-01	revision	214000	246000	2021-01-25	Revision has virtually no effect on LFS measures of the labour market impact of COVID-19	for August, when the originally published estimate was an increase of 246,000 (+1.4%), compared with a revised estimate of +214,000 (+1.2%).
