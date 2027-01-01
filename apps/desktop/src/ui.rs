@@ -48,6 +48,9 @@ pub(crate) fn next_selected_item(
 
 pub(crate) fn on_key(state: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     if state.briefing_open {
+        if ui_briefing::history_on_key(state, event, tx) {
+            return true;
+        }
         if matches!(event.key, Key::Escape) {
             if state.pending_quit != crate::state::PendingQuitState::Idle {
                 return false;

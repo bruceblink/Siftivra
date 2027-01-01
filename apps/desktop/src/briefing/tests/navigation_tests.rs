@@ -1,4 +1,135 @@
-use super::super::{BriefingDay, BriefingState, GraphSelection};
+use super::super::{BriefingDay, BriefingMode, BriefingState, GraphSelection};
+
+#[test]
+fn selecting_the_current_tab_preserves_forward_until_a_new_branch() {
+    let mut state = BriefingState::default();
+    state.navigate_mode(BriefingMode::Following);
+    state.navigate_mode(BriefingMode::Overview);
+    state.navigate_back();
+    assert_eq!(state.mode, BriefingMode::Following);
+    state.navigate_mode(BriefingMode::Following);
+    assert!(state.can_navigate_forward());
+    state.navigate_mode(BriefingMode::Overview);
+    assert!(!state.can_navigate_forward());
+    state.navigate_back();
+    assert_eq!(state.mode, BriefingMode::Following);
+}
+
+#[test]
+fn following_list_is_refreshed_after_reader_changes_in_overview() {
+    let mut state = BriefingState::default();
+    state.navigate_mode(BriefingMode::Following);
+    assert!(state.following_page().cards.is_empty());
+    state.navigate_mode(BriefingMode::Overview);
+    state.follow(1);
+    state.navigate_back();
+    assert_eq!(state.mode, BriefingMode::Following);
+    let card = &state.following_page().cards[0];
+    assert_eq!(state.selected_update, Some(card.update.key));
+    assert!(state.can_navigate_forward());
+    state.navigate_forward();
+    assert_eq!(state.mode, BriefingMode::Overview);
+}
+
+#[test]
+fn mode_history_restores_detail_evidence_and_list_position() {
+    let mut state = BriefingState {
+        list_scroll: 42.0,
+        ..BriefingState::default()
+    };
+    state.navigate_event(4);
+    state.enter_navigation_detail("card-four".into());
+    let update = state.selected_update.unwrap();
+    let citation = state.selected_detail().unwrap().card.update.evidence[0]
+        .citation
+        .clone();
+    state.event_scroll = 120.0;
+    state.show_evidence_from(citation.clone(), Some("source".into()));
+    state.evidence_scroll = 35.0;
+
+    state.navigate_mode(BriefingMode::Following);
+    assert_eq!(state.mode, BriefingMode::Following);
+    assert!(!state.is_navigation_detail());
+    assert!(state.selected_evidence().is_none());
+    state.list_scroll = 18.0;
+    state.navigate_back();
+    assert_eq!(state.mode, BriefingMode::Overview);
+    assert_eq!(state.selected_update, Some(update));
+    assert_eq!(state.selected_evidence().unwrap().citation, citation);
+    assert_eq!(state.return_focus.as_deref(), Some("card-four"));
+    assert_eq!(state.list_scroll, 42.0);
+    assert_eq!(state.event_scroll, 120.0);
+    assert_eq!(state.evidence_scroll, 35.0);
+    state.navigate_forward();
+    assert_eq!(state.mode, BriefingMode::Following);
+    assert_eq!(state.list_scroll, 18.0);
+    state.navigate_mode(BriefingMode::Following);
+    state.navigate_back();
+    assert!(state.can_navigate_forward());
+    state.navigate_mode(BriefingMode::Overview);
+    assert!(!state.can_navigate_forward());
+}
+
+#[test]
+fn mode_switch_preserves_pages_and_filter_changes_prune_history() {
+    use siftivra_core::briefing::BriefingFilter;
+    let mut json: serde_json::Value =
+        serde_json::from_slice(include_bytes!("../example.json")).unwrap();
+    let template = json["events"][0].clone();
+    json["events"] = (1..=53)
+        .map(|id| {
+            let mut event = template.clone();
+            event["id"] = id.into();
+            event["title"] = format!("Synthetic event {id}").into();
+            event
+        })
+        .collect::<Vec<_>>()
+        .into();
+    let loaded = super::super::input::decode(&serde_json::to_vec(&json).unwrap()).unwrap();
+    let mut state = BriefingState::new(loaded);
+    for id in 1..=53 {
+        state.follow(id);
+    }
+    state.reviewed_next();
+    state.reviewed_next();
+    let selected = state.selected_update;
+    state.list_scroll = 91.0;
+    state.navigate_mode(BriefingMode::Following);
+    state.reviewed_next();
+    assert_eq!(state.following_page().page, 1);
+    state.navigate_mode(BriefingMode::Following);
+    assert_eq!(state.following_page().page, 1);
+    state.navigate_back();
+    assert_eq!(state.mode, BriefingMode::Following);
+    assert_eq!(state.following_page().page, 0);
+    state.navigate_back();
+    assert_eq!(state.reviewed_page().page, 2);
+    assert_eq!(state.selected_update, selected);
+    assert_eq!(state.list_scroll, 91.0);
+    state.navigate_forward();
+    state.set_filter(BriefingFilter {
+        region: Some("missing".into()),
+        ..Default::default()
+    });
+    assert!(!state.can_navigate_back());
+    assert!(!state.can_navigate_forward());
+    assert!(state.following_page().cards.is_empty());
+    state.navigate_mode(BriefingMode::Overview);
+    assert!(state.reviewed_page().overview.corrections.is_empty());
+}
+
+#[test]
+fn escape_does_not_unwind_into_another_mode() {
+    let mut state = BriefingState::default();
+    state.navigate_mode(BriefingMode::Following);
+    state.navigate_mode(BriefingMode::Overview);
+    state.navigate_event(4);
+    state.enter_navigation_detail("card-four".into());
+    state.navigate_to_list();
+    assert_eq!(state.mode, BriefingMode::Overview);
+    assert!(!state.is_navigation_detail());
+    assert!(state.can_navigate_forward());
+}
 
 #[test]
 fn history_restores_event_evidence_graph_and_opener() {

@@ -227,31 +227,17 @@ impl BriefingState {
     }
 
     pub(crate) fn following_page(&self) -> FollowingPage {
-        self.loaded.snapshot.following_page(
-            &self.reader,
-            self.as_of_ms(),
-            &self.filter,
-            self.reviewed_page_index,
-            20,
-        )
+        self.following_page_at(self.reviewed_page_index)
+    }
+
+    fn following_page_at(&self, page: usize) -> FollowingPage {
+        self.loaded
+            .snapshot
+            .following_page(&self.reader, self.as_of_ms(), &self.filter, page, 20)
     }
 
     pub(crate) fn reset_reviewed_page(&mut self) {
         self.reviewed_page_index = 0;
-    }
-
-    pub(crate) fn reviewed_next(&mut self) {
-        let (page, pages) = self.current_page();
-        if page + 1 < pages {
-            self.reviewed_page_index = page + 1;
-            self.reset_page_view();
-        }
-    }
-
-    pub(crate) fn reviewed_previous(&mut self) {
-        let (page, _) = self.current_page();
-        self.reviewed_page_index = page.saturating_sub(1);
-        self.reset_page_view();
     }
 
     fn current_page(&self) -> (usize, usize) {
@@ -265,13 +251,6 @@ impl BriefingState {
                 (p.page, p.pages)
             }
         }
-    }
-
-    fn reset_page_view(&mut self) {
-        self.compact_detail = false;
-        self.return_focus = None;
-        self.list_scroll = 0.0;
-        self.select_first();
     }
 
     pub(crate) fn filter_options(&self) -> FilterOptions {
@@ -347,6 +326,11 @@ impl BriefingState {
 
     fn select_first(&mut self) {
         self.reset_navigation();
+        self.select_first_in_view();
+    }
+
+    /// Select the first card without discarding the current navigation history.
+    fn select_first_in_view(&mut self) {
         self.graph = GraphState::default();
         self.resize_detail_focus = None;
         let first = match self.mode {
@@ -371,10 +355,6 @@ impl BriefingState {
         self.selected_event = first.map(|k| k.event);
         self.selected_update = first;
         self.close_evidence();
-    }
-
-    pub(crate) fn clear_selection(&mut self) {
-        self.select_first();
     }
 
     pub(crate) fn select_event(&mut self, id: u64) {

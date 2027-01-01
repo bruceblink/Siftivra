@@ -31,15 +31,11 @@ impl State {
     }
 
     pub(crate) fn briefing_show_overview(&mut self) {
-        self.briefing.mode = BriefingMode::Overview;
-        self.reset_briefing_list_position();
-        self.briefing.clear_selection();
+        self.briefing.navigate_mode(BriefingMode::Overview);
     }
 
     pub(crate) fn briefing_show_following(&mut self) {
-        self.briefing.mode = BriefingMode::Following;
-        self.reset_briefing_list_position();
-        self.briefing.clear_selection();
+        self.briefing.navigate_mode(BriefingMode::Following);
     }
 
     pub(crate) fn briefing_select_event(&mut self, id: u64) {
@@ -179,13 +175,6 @@ impl State {
         self.briefing.coverage_open = !self.briefing.coverage_open;
     }
 
-    fn reset_briefing_list_position(&mut self) {
-        self.briefing.reset_reviewed_page();
-        self.briefing.compact_detail = false;
-        self.briefing.return_focus = None;
-        self.briefing.list_scroll = 0.0;
-    }
-
     pub(crate) fn briefing_enter_detail(&mut self, key: String) {
         self.briefing.enter_navigation_detail(key);
     }
@@ -205,13 +194,11 @@ impl State {
     }
 
     pub(crate) fn briefing_report_next(&mut self) {
-        self.briefing.reset_navigation();
-        self.briefing.report_next();
+        self.briefing.navigate_report_page(true);
     }
 
     pub(crate) fn briefing_report_previous(&mut self) {
-        self.briefing.reset_navigation();
-        self.briefing.report_previous();
+        self.briefing.navigate_report_page(false);
     }
 
     pub(crate) fn briefing_reviewed_next(&mut self) {
