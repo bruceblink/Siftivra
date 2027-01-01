@@ -30,6 +30,10 @@ cargo run --locked
 
 选择卡片可查看时间线、指标与出处。**Mark this update reviewed** 显式确认该节点版本。只打开标题或详情不会标为已看。**Follow event**、**Pause updates**、**Resume following** 和 **Unfollow** 管理关注。暂停保留历史。新版本和迟到更正仍可单独出现。示例中的 **Previous day / Today** 使用固定时间，便于重放更正。其他输入使用 JSON 的截点或本地文件的导入时间。
 
+在时间线中，**Latest reviewed update in timeline** 标记当前截点内已确认版本中排序最后的一条。排序依次使用发生时间、可见时间、节点编号和版本。标记不表示此前所有进展都已查看，也不随选中项移动。没有已确认的可见版本时不显示标记；更正版本仍单独显示为未确认，直到用户明确确认该版本。
+
+从进展或图表打开证据后，按 **Escape** 或选择 **Back to event**，即可返回打开证据的入口并恢复事件滚动位置。入口已不可用时，返回事件标题。
+
 **Back to reader** 返回原阅读器，侧栏 **Daily briefing** 可再次打开简报。原阅读器的 **Refresh** 仍执行其工作区原有操作。更新简报文件时，在 **Local files → Open local file** 重新选择文件。导入失败保留当前简报，不发布部分数据。打开原始链接须由用户明确操作。
 
 ## 本地输入

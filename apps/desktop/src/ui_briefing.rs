@@ -228,7 +228,41 @@ fn detail_scroll(state: &State, theme: ThemeTokens, width: f32, compact: bool) -
     let detail = if let Some(source) = state.briefing.selected_evidence() {
         evidence::view(source, state, theme, !compact)
     } else {
-        detail::view(state, theme, width)
+        col()
+            .key("briefing-event-scroll-content")
+            .w_full()
+            .on_mount(|s: &mut State, tx| {
+                if let Some((opener, offset, resized)) = s.briefing.take_evidence_return() {
+                    let fallback = if s.briefing.selected_detail().is_some() {
+                        "briefing-event-title"
+                    } else if s.briefing.compact_layout {
+                        "briefing-compact-back"
+                    } else {
+                        "briefing-overview"
+                    };
+                    if let Some(opener) = opener {
+                        tx.read_layout::<State>(opener.clone(), move |_, rect, tx| {
+                            if rect.is_some() && resized {
+                                tx.scroll_center_unless_visible_in_instant(
+                                    "briefing-detail-scroll",
+                                    opener.clone(),
+                                );
+                            } else {
+                                tx.scroll_to_instant_f64(
+                                    "briefing-detail-scroll",
+                                    0.0,
+                                    if rect.is_some() { offset } else { 0.0 },
+                                );
+                            }
+                            tx.focus(if rect.is_some() { &opener } else { fallback }, true);
+                        });
+                    } else {
+                        tx.scroll_to_instant("briefing-detail-scroll", 0.0, 0.0);
+                        tx.focus(fallback, true);
+                    }
+                }
+            })
+            .child(detail::view(state, theme, width))
     };
     col()
         .key("briefing-detail-scroll")
@@ -236,6 +270,12 @@ fn detail_scroll(state: &State, theme: ThemeTokens, width: f32, compact: bool) -
         .min_w(0.0)
         .min_h(0.0)
         .scroll(ScrollSpec::default())
+        .on_layout::<State>(|s, [_, _, width, height]| {
+            s.briefing.record_detail_viewport(width, height);
+        })
+        .on_scroll_offset_state::<State>(|s, pos, _| {
+            s.briefing.record_event_scroll(f64::from(pos.offset[1]));
+        })
         .child(detail)
 }
 
@@ -380,3 +420,7 @@ pub(super) fn period_date(ms: u64) -> String {
 #[cfg(test)]
 #[path = "ui_briefing/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "ui_briefing/evidence_return_tests.rs"]
+mod evidence_return_tests;

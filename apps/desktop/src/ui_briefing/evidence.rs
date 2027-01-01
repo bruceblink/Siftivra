@@ -46,7 +46,7 @@ pub(super) fn item(item: &EvidenceItem, key: String, headline: bool, theme: Them
         )
     };
     row()
-        .key(key)
+        .key(key.clone())
         .w_full()
         .min_w(0.0)
         .min_h(44.0)
@@ -79,7 +79,8 @@ pub(super) fn item(item: &EvidenceItem, key: String, headline: bool, theme: Them
         )
         .child(text("View").font(typography::CAPTION).color(theme.accent))
         .on_press(move |state: &mut State, tx: &mut Tx| {
-            state.briefing_show_evidence(citation.clone());
+            state.briefing_show_evidence_from(citation.clone(), key.clone());
+            tx.scroll_to_instant("briefing-detail-scroll", 0.0, 0.0);
             tx.focus("briefing-evidence-title", true);
         })
 }
@@ -162,9 +163,8 @@ pub(super) fn view(source: &SourceText, state: &State, theme: ThemeTokens, show_
         .pb(24.0)
         .children(show_back.then(|| {
             button_surface("briefing-evidence-back", "Back to event", false, theme).on_press(
-                |state: &mut State, tx: &mut Tx| {
+                |state: &mut State, _tx: &mut Tx| {
                     state.briefing_close_evidence();
-                    tx.focus("briefing-event-title", true);
                 },
             )
         }))

@@ -3,6 +3,9 @@ use crate::design_system::Appearance;
 use crate::state::State;
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 
+#[path = "checkpoint_tests.rs"]
+mod checkpoint_tests;
+
 fn runtime(width: f32, appearance: Appearance) -> Runtime<State> {
     let mut state = State {
         appearance,

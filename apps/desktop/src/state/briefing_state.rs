@@ -80,8 +80,12 @@ impl State {
         self.briefing.show_evidence(citation);
     }
 
+    pub(crate) fn briefing_show_evidence_from(&mut self, citation: Citation, opener: String) {
+        self.briefing.show_evidence_from(citation, Some(opener));
+    }
+
     pub(crate) fn briefing_close_evidence(&mut self) {
-        self.briefing.close_evidence();
+        self.briefing.return_from_evidence();
     }
 
     pub(crate) fn briefing_set_day(&mut self, day: BriefingDay) {

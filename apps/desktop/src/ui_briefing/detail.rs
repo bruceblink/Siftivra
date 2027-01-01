@@ -145,7 +145,7 @@ fn current_update(update: &UpdateView, theme: ThemeTokens) -> El {
     }
 }
 
-fn timeline_item(update: &UpdateView, selected: bool, theme: ThemeTokens) -> El {
+fn timeline_item(update: &UpdateView, selected: bool, checkpoint: bool, theme: ThemeTokens) -> El {
     let key = update.key;
     let id = format!("{}-{}-{}", key.event, key.node, key.version);
     let mut panel = col()
@@ -182,6 +182,18 @@ fn timeline_item(update: &UpdateView, selected: bool, theme: ThemeTokens) -> El 
             )
             .key("timeline-meta"),
         );
+    if checkpoint {
+        panel = panel.child(
+            eyebrow(
+                format!(
+                    "Latest reviewed update in timeline · Version {}",
+                    key.version
+                ),
+                theme,
+            )
+            .key(format!("timeline-checkpoint-{id}")),
+        );
+    }
     if selected {
         panel = panel.child(muted("Selected update", theme).key("timeline-selected"));
     } else {
@@ -358,8 +370,20 @@ pub(super) fn view(state: &State, theme: ThemeTokens, width: f32) -> El {
             "Review each version when you are ready. Opening an event does not mark it reviewed.",
             theme,
         )));
+    // The timeline is already sorted by occurrence, visibility, node and version.
+    // Acknowledging one exact version says nothing about any earlier entry.
+    let checkpoint = detail
+        .timeline
+        .iter()
+        .rfind(|entry| entry.seen)
+        .map(|entry| entry.key);
     for entry in detail.timeline.iter().rev() {
-        page = page.child(timeline_item(entry, Some(entry.key) == selected, theme));
+        page = page.child(timeline_item(
+            entry,
+            Some(entry.key) == selected,
+            Some(entry.key) == checkpoint,
+            theme,
+        ));
     }
     page
 }
