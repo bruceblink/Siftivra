@@ -1,14 +1,10 @@
-use rune::tok::TextStyle;
 use rune::{El, col, el, row, text};
 use siftivra_core::feed::FeedItem;
 use siftivra_core::reading::ReadingStatus;
 
-use crate::design_system::ThemeTokens;
+use crate::design_system::{ThemeTokens, typography};
 use crate::state::{FEED_ROW_HEIGHT, State};
-use crate::ui_kit::{ControlSemantics, button, focus_ring};
-
-const ROW_METADATA_STYLE: TextStyle = TextStyle::new(12.5, 400.0);
-const ROW_TITLE_STYLE: TextStyle = TextStyle::new(18.0, 600.0);
+use crate::ui_kit::{ControlSemantics, SECONDARY_INSET, SELECTION_RAIL, button, focus_ring};
 
 #[derive(Clone, Copy)]
 struct ReadingActionContext {
@@ -84,7 +80,7 @@ fn reading_action_button(
         theme,
         semantics,
     )
-    .size(88.0, 32.0);
+    .size(62.0, typography::COMPACT_CONTROL_HEIGHT);
     let button = focus_ring(button, theme, active);
     button.on_press(move |state: &mut State| {
         state.toggle_article_reading_in_scope(&item, &scope, action_status);
@@ -126,19 +122,31 @@ pub(crate) fn feed_item_row(
     };
     let status_label = reading_status_label(reading_status);
     let content = col().w_full().grow(1.0).shrink().min_w(0.0);
-    let mut metadata_row = row().w_full().h(32.0).gap(6.0).center_y().child(
-        text(format!(
-            "{} · {} · {status_label}",
-            source_names(item),
-            item.published_at,
-        ))
-        .grow(1.0)
-        .font(ROW_METADATA_STYLE)
-        .color(theme.text_secondary)
-        .shrink()
-        .min_w(0.0)
-        .truncate(),
-    );
+    let source_time = format!("{} · {}", source_names(item), item.published_at);
+    let mut metadata_row = row()
+        .key(format!("item-metadata-{}", item.id))
+        .w_full()
+        .h(typography::COMPACT_CONTROL_HEIGHT)
+        .gap(typography::CONTROL_GAP)
+        .center_y()
+        .child(
+            text(source_time.clone())
+                .key(format!("item-meta-source-{}", item.id))
+                .label(source_time.clone())
+                .help(source_time)
+                .grow(1.0)
+                .font(typography::META)
+                .color(theme.text_secondary)
+                .shrink()
+                .min_w(0.0)
+                .truncate(),
+        )
+        .child(
+            text(status_label)
+                .key(format!("item-meta-status-{}", item.id))
+                .font(typography::META)
+                .color(theme.text_secondary),
+        );
     if selected {
         metadata_row = metadata_row.child(reading_action_button(
             item,
@@ -153,21 +161,29 @@ pub(crate) fn feed_item_row(
         ));
     }
     let content = content
-        .gap(3.0)
-        .px(16.0)
+        .gap(4.0)
+        .pl(SECONDARY_INSET - SELECTION_RAIL)
+        .pr(SECONDARY_INSET)
         .py(8.0)
         .child(
             text(item.title.clone())
-                .font(ROW_TITLE_STYLE)
+                .key(format!("item-title-{}", item.id))
+                .font(typography::ROW_TITLE)
                 .color(theme.text)
                 .wrap_anywhere()
                 .max_lines(2),
         )
-        .child(metadata_row);
+        .child(
+            col()
+                .w_full()
+                .min_w(0.0)
+                .pl(SECONDARY_INSET)
+                .child(metadata_row),
+        );
     // Reserve the selection rail in every row so the text never shifts when selected.
     let item_row = item_row
         .child(
-            el().w(3.0)
+            el().w(SELECTION_RAIL)
                 .h_full()
                 .fill(if selected { theme.focus } else { theme.bg }),
         )

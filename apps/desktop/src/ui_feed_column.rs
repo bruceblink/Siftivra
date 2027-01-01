@@ -1,9 +1,14 @@
-use rune::tok::TextStyle;
-use rune::{El, ScrollSpec, col, row, text, tok};
+use rune::{El, ScrollSpec, col, row, text};
 
-use crate::design_system::ThemeTokens;
+use crate::design_system::{ThemeTokens, typography};
 use crate::state::{FeedColumnFilter, State};
 use crate::ui_kit::{ControlSemantics, button};
+
+pub(super) fn menu_height(count: usize) -> f32 {
+    (count as f32 * typography::COMPACT_CONTROL_HEIGHT
+        + count.saturating_sub(1) as f32 * typography::CONTROL_GAP)
+        .min(180.0)
+}
 
 /// Keep the full selected value available to assistive technology and help
 /// while bounding long source names within an evenly sized control.
@@ -27,7 +32,7 @@ pub(super) fn filter_toggle(
         .grow(1.0)
         .shrink()
         .min_w(0.0)
-        .h(34.0)
+        .h(typography::COMPACT_CONTROL_HEIGHT)
         .px(8.0)
         .center()
         .radius(theme.radius.control)
@@ -37,7 +42,7 @@ pub(super) fn filter_toggle(
         .focus_ring(2.0, 2.0, theme.focus)
         .child(
             text(visible)
-                .font(TextStyle::new(13.0, 500.0))
+                .font(typography::ACTION)
                 .color(theme.text)
                 .shrink()
                 .min_w(0.0)
@@ -73,22 +78,22 @@ pub(super) fn toolbar(state: &State, theme: ThemeTokens) -> El {
     let type_toggle = super::ui_feed_type::toggle(state, theme);
     let controls = row()
         .w_full()
-        .gap(4.0)
+        .gap(typography::CONTROL_GAP)
         .child(column_toggle)
         .child(type_toggle);
     let mut toolbar = col()
         .key("feed-filters-toolbar")
         .w_full()
-        .gap(4.0)
+        .gap(typography::CONTROL_GAP)
         .child(controls)
         .child(
             text("Filters apply to loaded articles only.")
-                .font(tok::type_::LABEL)
+                .font(typography::META)
                 .color(theme.text_secondary)
                 .wrap_anywhere(),
         );
     if state.feed_column_menu_open {
-        let height = (options.len() as f32 * 36.0).min(180.0);
+        let height = menu_height(options.len());
         let choices = options.into_iter().map(|(filter, label)| {
             let key = match &filter {
                 FeedColumnFilter::All => "feed-column-all".to_owned(),
@@ -107,7 +112,7 @@ pub(super) fn toolbar(state: &State, theme: ThemeTokens) -> El {
                 },
             )
             .w_full()
-            .h(32.0)
+            .h(typography::COMPACT_CONTROL_HEIGHT)
             .tab_always(true)
             .press_on_return()
             .on_press(move |state: &mut State| state.select_feed_column(filter.clone()))
@@ -116,7 +121,7 @@ pub(super) fn toolbar(state: &State, theme: ThemeTokens) -> El {
             col()
                 .w_full()
                 .h(height)
-                .gap(4.0)
+                .gap(typography::CONTROL_GAP)
                 .scroll(ScrollSpec::default())
                 .children(choices),
         );

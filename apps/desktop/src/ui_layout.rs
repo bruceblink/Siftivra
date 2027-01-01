@@ -1,8 +1,10 @@
 use super::filtered_items_for_state;
-use crate::design_system::ThemeTokens;
+use crate::design_system::{ThemeTokens, typography};
 use crate::feed::FeedStatus;
 use crate::state::{State, Workspace};
-use crate::ui_kit::{NoticeTone, status_notice as kit_status_notice};
+use crate::ui_kit::{
+    CONTENT_INSET, NoticeTone, SECONDARY_INSET, status_notice as kit_status_notice,
+};
 use rune::tok;
 use rune::{Cx, El, ScrollSpec, col, el, row, text};
 use siftivra_core::feed::FeedItem;
@@ -72,7 +74,7 @@ fn inspector_content_inset(key: &'static str, content: El) -> El {
         .key(key)
         .w_full()
         .min_w(0.0)
-        .px(DETAIL_CONTENT_INSET)
+        .px(DETAIL_CONTENT_INSET + SECONDARY_INSET)
         .child(content)
 }
 fn status_notice_label(state: &State) -> Option<(&'static str, String)> {
@@ -241,7 +243,12 @@ fn status_notice(state: &State, theme: ThemeTokens) -> Option<El> {
         "Partial" | "Stale" => NoticeTone::Warning,
         _ => NoticeTone::Info,
     };
-    Some(kit_status_notice("status-notice", label, tone, theme))
+    Some(
+        col()
+            .w_full()
+            .px(CONTENT_INSET + SECONDARY_INSET)
+            .child(kit_status_notice("status-notice", label, tone, theme)),
+    )
 }
 
 fn toolbar(
@@ -286,7 +293,7 @@ fn toolbar(
         col()
             .key("feed-toolbar")
             .w_full()
-            .padding(6.0)
+            .py(6.0)
             .gap(6.0)
             .radius(0.0)
             .border(0.0, theme.separator)
@@ -368,34 +375,28 @@ fn feed_panel(
         .then(|| empty_state_panel(state, theme))
         .flatten();
     let status = filter_status(state, visible_count);
+    let toolbar = toolbar(state, status, theme, stack_toolbar_rows).map(|toolbar| {
+        col()
+            .w_full()
+            .min_w(0.0)
+            .px(CONTENT_INSET + SECONDARY_INSET)
+            .child(toolbar)
+    });
     let mut panel = col()
         .grow(1.0)
         .shrink()
         .min_w(0.0)
-        .gap(6.0)
+        .gap(typography::CONTROL_GAP)
         .child(feed_hero(state, visible_count, theme, stack_toolbar_rows))
         .children(status_notice(state, theme))
-        .children(toolbar(state, status, theme, stack_toolbar_rows))
-        .child(
-            col()
-                .key("feed-items")
-                .w_full()
-                .grow(1.0)
-                // Keep nested compact scrolling measurable.
-                .min_h(if compact_width { 220.0 } else { 0.0 })
-                .gap(5.0)
-                .scroll(ScrollSpec::default())
-                .on_scroll_offset_state::<State>(move |state, pos, _tx| {
-                    state.record_feed_scroll_for_items(
-                        scroll_items.as_slice(),
-                        f64::from(pos.offset[1]),
-                        f64::from(pos.viewport[1]),
-                        &feed_scope,
-                    );
-                })
-                .children(empty_state)
-                .child(feed_rows),
-        );
+        .children(toolbar)
+        .child(ui_feed_scroll::results(
+            scroll_items,
+            feed_scope,
+            feed_rows,
+            empty_state,
+            compact_width,
+        ));
     if compact_width {
         panel = panel.min_h(geometry.feed_min_height);
     } else {
@@ -428,7 +429,12 @@ fn right_rail(
         .gap(10.0)
         .children(ui_source_diagnostics::panel(state, theme))
         .child(detail_panel(selected_item, state, theme))
-        .child(inspector_summaries(state, visible_items, theme));
+        .child(inspector_summaries(
+            state,
+            visible_items,
+            theme,
+            compact_width && geometry.feed_width < 440.0,
+        ));
     if compact_width {
         rail = rail.w_full().min_w(0.0).min_h(geometry.rail_min_height);
     } else {
@@ -450,7 +456,12 @@ fn history_rail(
         .fill(theme.bg);
     let article = detail_content(selected_item, state, theme, selected_item.is_none());
     let event = inspector_content_inset("history-event-inset", history_event_panel(state, theme));
-    let summaries = inspector_summaries(state, visible_items, theme);
+    let summaries = inspector_summaries(
+        state,
+        visible_items,
+        theme,
+        geometry.layout.compact_width && geometry.feed_width < 440.0,
+    );
 
     if geometry.layout.compact_width {
         let detail = col()
@@ -502,21 +513,18 @@ fn history_rail(
         .child(summaries)
 }
 
-fn inspector_summaries(state: &State, items: &[FeedItem], theme: ThemeTokens) -> El {
-    let summaries = row()
+fn inspector_summaries(state: &State, items: &[FeedItem], theme: ThemeTokens, compact: bool) -> El {
+    let container = if compact { col() } else { row() };
+    let summaries = container
         .key("inspector-summaries")
         .w_full()
         .min_w(0.0)
-        .gap(10.0)
+        .gap(typography::CONTROL_GAP)
         .children([
             reading_summary(items, state, theme),
             summary_panel(items, theme),
         ]);
-    if state.workspace == Workspace::History {
-        inspector_content_inset("inspector-summaries-inset", summaries)
-    } else {
-        summaries
-    }
+    inspector_content_inset("inspector-summaries-inset", summaries)
 }
 
 fn workspace_layout(
@@ -572,3 +580,7 @@ fn workspace_layout(
 #[cfg(test)]
 #[path = "ui_layout_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "ui_layout_tests/reader_alignment.rs"]
+mod reader_alignment;

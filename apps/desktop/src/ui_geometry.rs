@@ -6,12 +6,21 @@ pub(crate) use panels::{PanelWidths, SPLITTER_HIT_WIDTH, SplitPanel};
 const DETAIL_RAIL_MIN_WIDTH: f32 = 520.0;
 pub(crate) const MIN_FEED_WIDTH: f32 = 320.0;
 pub(crate) const MAIN_PADDING: f32 = 16.0;
-pub(crate) const DETAIL_CONTENT_INSET: f32 = 18.0;
-const SIDEBAR_COMPACT_MIN_WIDTH: f32 = 149.0;
-const SIDEBAR_COMPACT_RATIO: f32 = 0.208;
-const SIDEBAR_WIDE_MIN_WIDTH: f32 = 216.0;
-const SIDEBAR_WIDE_MAX_WIDTH: f32 = 320.0;
-const SIDEBAR_WIDE_RATIO: f32 = 0.17;
+pub(crate) const DETAIL_CONTENT_INSET: f32 = 16.0;
+const SIDEBAR_COMPACT_MIN_WIDTH: f32 = 160.0;
+const SIDEBAR_WIDE_MIN_WIDTH: f32 = 172.0;
+const SIDEBAR_DEFAULT_MAX_WIDTH: f32 = 260.0;
+
+/// A small fixed space for labels plus a modest share of the window width.
+/// The default is continuous across the compact breakpoint; user preferences
+/// are retained separately while the compact layout has no splitter.
+fn default_sidebar_width(window_width: f32) -> f32 {
+    if window_width < 960.0 {
+        (124.0 + window_width * 0.05).clamp(SIDEBAR_COMPACT_MIN_WIDTH, SIDEBAR_WIDE_MIN_WIDTH)
+    } else {
+        (120.0 + window_width * 0.05).clamp(SIDEBAR_WIDE_MIN_WIDTH, SIDEBAR_DEFAULT_MAX_WIDTH)
+    }
+}
 pub(crate) const WORKSPACE_HEADER_HEIGHT: f32 = 46.0;
 pub(crate) const WORKSPACE_GAP: f32 = 12.0;
 pub(crate) const WORKSPACE_DIVIDER_WIDTH: f32 = 1.0;
@@ -58,13 +67,11 @@ pub(crate) fn geometry_with_panels(
 ) -> ResponsiveGeometry {
     let layout = responsive_layout(width, height);
     let sidebar_width = if layout.compact_width {
-        (width * SIDEBAR_COMPACT_RATIO).clamp(SIDEBAR_COMPACT_MIN_WIDTH, 420.0)
+        default_sidebar_width(width)
     } else {
         panels
             .sidebar
-            .unwrap_or_else(|| {
-                (width * SIDEBAR_WIDE_RATIO).clamp(SIDEBAR_WIDE_MIN_WIDTH, SIDEBAR_WIDE_MAX_WIDTH)
-            })
+            .unwrap_or_else(|| default_sidebar_width(width))
             .clamp(SIDEBAR_WIDE_MIN_WIDTH, panels::sidebar_max(width))
     };
     // The sidebar handle occupies part of the existing main padding.

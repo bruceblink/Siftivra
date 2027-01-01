@@ -11,6 +11,14 @@ fn rect(runtime: &Runtime<State>, key: &str) -> [f32; 4] {
 }
 
 #[test]
+fn filter_menu_height_includes_gaps_and_keeps_the_scroll_bound() {
+    let height = super::super::ui_feed_column::menu_height;
+    assert_eq!(height(0), 0.0);
+    assert_eq!(height(3), 118.0);
+    assert_eq!(height(5), 180.0);
+}
+
+#[test]
 fn optional_reading_action_shares_the_heading_row() {
     fn view(state: &State, _: &mut rune::Cx<State>) -> rune::El {
         let action = rune::el().key("test-reading-action").size(180.0, 36.0);
@@ -28,7 +36,11 @@ fn optional_reading_action_shares_the_heading_row() {
         let first = rect(&runtime, "feed-time-all");
         assert!((heading[1] - action[1]).abs() < 0.5);
         assert!((action[0] + action[2] - heading[0] - heading[2]).abs() < 0.5);
-        assert!((first[1] - heading[1] - heading[3] - 6.0).abs() < 0.5);
+        assert!(
+            (first[1] - heading[1] - heading[3] - crate::design_system::typography::CONTROL_GAP)
+                .abs()
+                < 0.5
+        );
     }
 }
 

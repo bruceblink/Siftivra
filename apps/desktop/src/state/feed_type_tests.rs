@@ -198,7 +198,14 @@ fn filter_controls_share_the_available_row_at_supported_widths() {
         assert!(column[2] > 0.0 && source_type[2] > 0.0);
         assert!((column[1] - source_type[1]).abs() <= 1.0);
         assert!((column[2] - source_type[2]).abs() <= 1.0);
-        assert!((source_type[0] - column[0] - column[2] - 4.0).abs() <= 1.0);
+        assert!(
+            (source_type[0]
+                - column[0]
+                - column[2]
+                - crate::design_system::typography::CONTROL_GAP)
+                .abs()
+                <= 1.0
+        );
         assert!((column[0] - toolbar[0]).abs() <= 1.0);
         assert!((source_type[0] + source_type[2] - toolbar[0] - toolbar[2]).abs() <= 1.0);
         assert!((toolbar[0] - time_toolbar[0]).abs() <= 1.0);

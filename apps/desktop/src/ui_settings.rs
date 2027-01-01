@@ -1,17 +1,16 @@
 use super::ui_sidebar::remote_action_button;
 use crate::crawler_catalog::status_label;
-use crate::design_system::ThemeTokens;
+use crate::design_system::{ThemeTokens, typography};
 use crate::feed::{DEFAULT_REMOTE_BASE_URL, FeedStatus};
 use crate::state::{State, UtilityPanel};
-use crate::ui_kit::{ControlSemantics, button, icons, text_field};
+use crate::ui_kit::{CONTENT_INSET, ControlSemantics, SECONDARY_INSET, button, icons, text_field};
 use rune::tok::TextStyle;
 use rune::{El, ScrollSpec, Tx, col, row, text};
 
-const SETTINGS_LABEL_STYLE: TextStyle = TextStyle::new(12.0, 600.0);
-const SETTINGS_ROW_TITLE_STYLE: TextStyle = TextStyle::new(15.0, 600.0);
-const SETTINGS_BODY_STYLE: TextStyle = TextStyle::new(14.0, 400.0);
-const SETTINGS_SMALL_STYLE: TextStyle = TextStyle::new(13.0, 400.0);
-const UTILITY_CONTENT_INSET: f32 = 20.0;
+const SETTINGS_LABEL_STYLE: TextStyle = typography::CAPTION;
+const SETTINGS_ROW_TITLE_STYLE: TextStyle = typography::ROW_TITLE;
+const SETTINGS_BODY_STYLE: TextStyle = typography::BODY;
+const SETTINGS_SMALL_STYLE: TextStyle = typography::META;
 const UTILITY_CONTENT_WIDTH: f32 = 480.0;
 
 fn remote_context(state: &State, theme: ThemeTokens) -> El {
@@ -63,7 +62,7 @@ fn remote_opt_in_controls(state: &State, theme: ThemeTokens, panel_width: f32) -
         theme,
     )
     .w_full()
-    .h(34.0)
+    .h(typography::CONTROL_HEIGHT)
     .px(8.0)
     .py(5.0)
     .radius(theme.radius.control)
@@ -73,6 +72,41 @@ fn remote_opt_in_controls(state: &State, theme: ThemeTokens, panel_width: f32) -
     .color(theme.text)
     .on_edit(|state: &mut State| &mut state.remote_base_url)
     .on_input_change(|state: &mut State, _| state.clear_remote_batch_failure());
+    let discover = remote_action_button(
+        "remote-discover",
+        "Discover sources",
+        "Discover remote sources (explicit opt-in)",
+        &icons::COMPASS,
+        panel_width >= 176.0,
+        theme,
+        |state| state.begin_source_discovery(),
+    )
+    .press_on_return()
+    .tab_always(true);
+    let connect = remote_action_button(
+        "remote-refresh",
+        "Connect service",
+        "Connect to real service (explicit opt-in)",
+        &icons::REFRESH_CW,
+        panel_width >= 176.0,
+        theme,
+        |state| state.begin_remote_refresh(),
+    )
+    .press_on_return()
+    .tab_always(true);
+    let actions = if panel_width >= 340.0 {
+        row()
+            .w_full()
+            .gap(typography::CONTROL_GAP)
+            .child(discover.w(0.0).grow(1.0).shrink().min_w(0.0))
+            .child(connect.w(0.0).grow(1.0).shrink().min_w(0.0))
+    } else {
+        col()
+            .w_full()
+            .gap(typography::CONTROL_GAP)
+            .child(discover)
+            .child(connect)
+    };
     col()
         .key("remote-opt-in-controls")
         .role("group")
@@ -85,32 +119,7 @@ fn remote_opt_in_controls(state: &State, theme: ThemeTokens, panel_width: f32) -
                 .color(theme.text_secondary),
         )
         .child(remote_base_input)
-        .child(
-            remote_action_button(
-                "remote-discover",
-                "Discover sources",
-                "Discover remote sources (explicit opt-in)",
-                &icons::COMPASS,
-                panel_width >= 176.0,
-                theme,
-                |state| state.begin_source_discovery(),
-            )
-            .press_on_return()
-            .tab_always(true),
-        )
-        .child(
-            remote_action_button(
-                "remote-refresh",
-                "Connect service",
-                "Connect to real service (explicit opt-in)",
-                &icons::REFRESH_CW,
-                panel_width >= 176.0,
-                theme,
-                |state| state.begin_remote_refresh(),
-            )
-            .press_on_return()
-            .tab_always(true),
-        )
+        .child(actions)
 }
 
 fn remote_section(state: &State, theme: ThemeTokens, panel_width: f32) -> El {
@@ -126,7 +135,7 @@ fn remote_section(state: &State, theme: ThemeTokens, panel_width: f32) -> El {
         .child(remote_opt_in_controls(state, theme, panel_width))
 }
 
-fn header(panel: UtilityPanel, theme: ThemeTokens) -> El {
+fn header(panel: UtilityPanel, theme: ThemeTokens, grid_width: f32) -> El {
     let (title, back_key) = match panel {
         UtilityPanel::Settings => ("Settings", "settings-back"),
         UtilityPanel::Account => ("Account", "account-back"),
@@ -135,12 +144,12 @@ fn header(panel: UtilityPanel, theme: ThemeTokens) -> El {
         .key("utility-panel-header")
         .w_full()
         .h(46.0)
-        .px(UTILITY_CONTENT_INSET)
+        .px(CONTENT_INSET)
         .center_y()
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.separator)
         .child(
             row()
-                .w(UTILITY_CONTENT_WIDTH)
+                .w(grid_width)
                 .shrink()
                 .min_w(0.0)
                 .gap(12.0)
@@ -149,14 +158,14 @@ fn header(panel: UtilityPanel, theme: ThemeTokens) -> El {
                 .child(
                     text(title)
                         .key("utility-panel-title")
-                        .font(TextStyle::new(27.0, 600.0))
+                        .font(typography::PAGE_TITLE)
                         .color(theme.text),
                 )
                 .child(
                     button(back_key, "Back", theme, ControlSemantics::interactive())
                         .label("Back to workspace")
                         .w(70.0)
-                        .h(32.0)
+                        .h(typography::CONTROL_HEIGHT)
                         .press_on_return()
                         .tab_always(true)
                         .on_press(move |state: &mut State, tx: &mut Tx| {
@@ -174,9 +183,7 @@ fn header(panel: UtilityPanel, theme: ThemeTokens) -> El {
 }
 
 fn section_title(title: &str, theme: ThemeTokens) -> El {
-    text(title)
-        .font(TextStyle::new(18.0, 600.0))
-        .color(theme.text)
+    text(title).font(typography::PANEL_TITLE).color(theme.text)
 }
 
 fn appearance_section(state: &State, theme: ThemeTokens) -> El {
@@ -186,7 +193,7 @@ fn appearance_section(state: &State, theme: ThemeTokens) -> El {
         .w_full()
         .gap(theme.spacing.md)
         .child(section_title("Appearance", theme))
-        .child(
+        .child(secondary_content(
             row()
                 .w_full()
                 .gap(theme.spacing.sm)
@@ -219,16 +226,24 @@ fn appearance_section(state: &State, theme: ThemeTokens) -> El {
                     .press_on_return()
                     .tab_always(true),
                 ),
-        )
+        ))
 }
 
-fn service_section(state: &State, theme: ThemeTokens) -> El {
+fn secondary_content(content: El) -> El {
+    col().w_full().min_w(0.0).px(SECONDARY_INSET).child(content)
+}
+
+fn service_section(state: &State, theme: ThemeTokens, grid_width: f32) -> El {
     let mut section = col()
         .key("service-section")
         .w_full()
         .gap(8.0)
         .child(section_title("Service", theme))
-        .child(remote_section(state, theme, 480.0));
+        .child(secondary_content(remote_section(
+            state,
+            theme,
+            grid_width - 2.0 * SECONDARY_INSET - 20.0,
+        )));
     if matches!(
         state.status,
         FeedStatus::RemoteLoading
@@ -296,7 +311,7 @@ fn account_content(theme: ThemeTokens) -> El {
                 .w_full()
                 .gap(theme.spacing.md)
                 .child(section_title("Local profile", theme))
-                .child(
+                .child(secondary_content(
                     col()
                         .w_full()
                         .gap(theme.spacing.xs)
@@ -310,23 +325,23 @@ fn account_content(theme: ThemeTokens) -> El {
                                 .font(SETTINGS_SMALL_STYLE)
                                 .color(theme.text_secondary)
                                 .wrap_anywhere(),
+                        )
+                        .child(
+                            button(
+                                "account-sign-in",
+                                "Sign in",
+                                ThemeTokens {
+                                    text: theme.text_secondary,
+                                    ..theme
+                                },
+                                disabled,
+                            )
+                            .h(typography::CONTROL_HEIGHT)
+                            .w(110.0)
+                            .fill(theme.surface)
+                            .border(1.0, theme.separator),
                         ),
-                )
-                .child(
-                    button(
-                        "account-sign-in",
-                        "Sign in",
-                        ThemeTokens {
-                            text: theme.text_secondary,
-                            ..theme
-                        },
-                        disabled,
-                    )
-                    .h(36.0)
-                    .w(110.0)
-                    .fill(theme.surface)
-                    .border(1.0, theme.separator),
-                ),
+                )),
         )
         .child(
             col()
@@ -334,22 +349,32 @@ fn account_content(theme: ThemeTokens) -> El {
                 .w_full()
                 .gap(theme.spacing.sm)
                 .child(section_title("Account services", theme))
-                .child(account_feature(
-                    "account-sync",
-                    "Sync",
-                    "Sync reading state across devices.",
-                    theme,
-                ))
-                .child(account_feature(
-                    "account-billing",
-                    "Billing",
-                    "Manage a subscription.",
-                    theme,
+                .child(secondary_content(
+                    col()
+                        .w_full()
+                        .child(account_feature(
+                            "account-sync",
+                            "Sync",
+                            "Sync reading state across devices.",
+                            theme,
+                        ))
+                        .child(account_feature(
+                            "account-billing",
+                            "Billing",
+                            "Manage a subscription.",
+                            theme,
+                        )),
                 )),
         )
 }
 
-pub(super) fn view(state: &State, theme: ThemeTokens, panel: UtilityPanel) -> El {
+pub(super) fn view(
+    state: &State,
+    theme: ThemeTokens,
+    panel: UtilityPanel,
+    available_width: f32,
+) -> El {
+    let grid_width = (available_width - 2.0 * CONTENT_INSET).clamp(0.0, UTILITY_CONTENT_WIDTH);
     let key = match panel {
         UtilityPanel::Settings => "settings-panel",
         UtilityPanel::Account => "account-panel",
@@ -359,7 +384,7 @@ pub(super) fn view(state: &State, theme: ThemeTokens, panel: UtilityPanel) -> El
             .w_full()
             .gap(24.0)
             .child(appearance_section(state, theme))
-            .child(service_section(state, theme)),
+            .child(service_section(state, theme, grid_width)),
         UtilityPanel::Account => account_content(theme),
     };
     col()
@@ -372,19 +397,19 @@ pub(super) fn view(state: &State, theme: ThemeTokens, panel: UtilityPanel) -> El
         .w_full()
         .grow(1.0)
         .min_h(0.0)
-        .gap(16.0)
-        .child(header(panel, theme))
+        .gap(typography::CONTENT_GAP)
+        .child(header(panel, theme, grid_width))
         .child(
             col()
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
-                .px(UTILITY_CONTENT_INSET)
+                .px(CONTENT_INSET)
                 .scroll(ScrollSpec::default())
                 .child(
                     col()
                         .key("utility-content-grid")
-                        .w(UTILITY_CONTENT_WIDTH)
+                        .w(grid_width)
                         .shrink()
                         .min_w(0.0)
                         .child(content),

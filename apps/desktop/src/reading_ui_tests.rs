@@ -118,7 +118,7 @@ fn rendered_row_distinguishes_title_from_real_metadata_in_both_themes() {
             let metadata = elements
                 .iter()
                 .find(|element| {
-                    element.text.as_deref() == Some("engineering · 2026-12-23T10:00:00Z · Unread")
+                    element.text.as_deref() == Some("engineering · 2026-12-23T10:00:00Z")
                 })
                 .expect("source, time and status are rendered");
             let theme = ThemeTokens::for_mode(appearance);
@@ -139,7 +139,10 @@ fn rendered_row_distinguishes_title_from_real_metadata_in_both_themes() {
                 .expect("article row is rendered");
             assert!((row.rect[3] - FEED_ROW_HEIGHT as f32).abs() < 1.0);
             assert_eq!(row.border_color, Some(theme.separator));
-            assert!((title.rect[0] - row.rect[0] - 19.0).abs() < 1.0);
+            assert!((title.rect[0] - row.rect[0] - crate::ui_kit::SECONDARY_INSET).abs() < 1.0);
+            assert!(
+                (metadata.rect[0] - title.rect[0] - crate::ui_kit::SECONDARY_INSET).abs() < 1.0
+            );
             assert!(
                 !elements.iter().any(|element| {
                     element.text.as_deref() == Some("Engineering and reliability")
@@ -182,9 +185,7 @@ fn long_titles_do_not_cover_metadata_or_save_at_narrow_widths() {
             .expect("title is present");
         let metadata = elements
             .iter()
-            .find(|element| {
-                element.text.as_deref() == Some("engineering · 2026-12-23T10:00:00Z · Unread")
-            })
+            .find(|element| element.text.as_deref() == Some("engineering · 2026-12-23T10:00:00Z"))
             .expect("metadata is present");
         let save = elements
             .iter()

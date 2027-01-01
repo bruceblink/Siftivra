@@ -8,9 +8,15 @@
 use rune::tok::TextStyle;
 use rune::{El, TextEdit, col, el, icon, row, text, text_input};
 
-use crate::design_system::ThemeTokens;
+use crate::design_system::{ThemeTokens, typography};
 
 pub(crate) mod icons;
+
+/// Primary content and its single secondary indentation, measured from each
+/// panel's inner edge. Selection rails occupy part of the primary inset.
+pub(crate) const CONTENT_INSET: f32 = crate::ui_geometry::DETAIL_CONTENT_INSET;
+pub(crate) const SECONDARY_INSET: f32 = 8.0;
+pub(crate) const SELECTION_RAIL: f32 = 3.0;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum NoticeTone {
@@ -29,7 +35,7 @@ pub(crate) fn inspector_card(key: impl Into<String>, theme: ThemeTokens) -> El {
         .w_full()
         .min_w(0.0)
         .shrink()
-        .px(if theme.dark { theme.spacing.lg } else { 0.0 })
+        .px(theme.spacing.lg)
         .py(theme.spacing.lg)
         .gap(theme.spacing.sm)
         .radius(if theme.dark {
@@ -66,7 +72,7 @@ pub(crate) fn inspector_action(
         .focusable(true)
         .focus_selected(selected)
         .a11y_selected(selected)
-        .h(36.0)
+        .h(typography::CONTROL_HEIGHT)
         .px(10.0)
         .gap(6.0)
         .center_y()
@@ -93,7 +99,11 @@ pub(crate) fn inspector_action(
                 .a11y_hidden(),
         );
     }
-    action = action.child(text(visible_label).color(theme.text));
+    action = action.child(
+        text(visible_label)
+            .font(typography::ACTION)
+            .color(theme.text),
+    );
     if event_control {
         action = action.press_on_return().tab_always(true);
     }
@@ -171,11 +181,11 @@ pub(crate) fn button(
         .focusable(semantics.is_focusable())
         .focus_selected(semantics.selected)
         .disabled(inert)
-        .size(180.0, 44.0)
+        .size(180.0, typography::CONTROL_HEIGHT)
         .radius(theme.radius.control)
         .center()
         .fill(fill)
-        .child(text(label).color(text_color));
+        .child(text(label).font(typography::ACTION).color(text_color));
     if !theme.dark && semantics.is_focusable() {
         button = button
             .border(1.0, theme.control_border)

@@ -1,7 +1,8 @@
-use rune::{El, el, text};
+use rune::El;
 
-use crate::design_system::ThemeTokens;
+use crate::design_system::{ThemeTokens, typography};
 use crate::state::{PersistenceState, State};
+use crate::ui_kit::{ControlSemantics, button};
 
 pub(super) fn retry_persistence_button(state: &State, theme: ThemeTokens) -> Option<El> {
     let (key, label, action): (&str, &str, fn(&mut State) -> bool) = if state
@@ -43,18 +44,11 @@ pub(super) fn retry_persistence_button(state: &State, theme: ThemeTokens) -> Opt
         return None;
     };
     Some(
-        el().key(key)
-            .role("button")
-            .label(label)
-            .focusable(true)
-            .size(180.0, 36.0)
-            .radius(9.0)
-            .center()
-            .fill(theme.bg)
+        button(key, label, theme, ControlSemantics::interactive())
+            .size(180.0, typography::CONTROL_HEIGHT)
             .on_press(move |state: &mut State| {
                 action(state);
-            })
-            .child(text(label).color(theme.text)),
+            }),
     )
 }
 
