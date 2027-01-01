@@ -3,7 +3,7 @@
 use super::{
     CrawlError, CrawlerEndpoint, CrawlerHttpResponse, CrawlerOutcome, CrawlerSourceKind,
     CrawlerState, ResponseRejection, TransportStatus, UnreachableReason, apply_response,
-    endpoint_limits, validate_response_urls,
+    endpoint_limits, merge_validators, validate_response_urls,
 };
 
 pub(super) fn validate_response_envelope(
@@ -53,17 +53,28 @@ pub(crate) fn apply_hackernews_story_ids_response(
     if let Some(outcome) = validate_response_envelope(endpoint, response) {
         return Err(Box::new(outcome));
     }
+    // Story IDs are cached by the caller, not in CrawlerState::last_batch.
+    // Only a supplied accepted ID snapshot can justify new validators on 304.
+    if response.status == Some(304) {
+        let previous = previous.ok_or_else(|| {
+            Box::new(CrawlerOutcome::InvalidResponse {
+                reason: ResponseRejection::MissingCachedBatch,
+            })
+        })?;
+        state.validators = merge_validators(&state.validators, &response.headers);
+        return Ok(previous.clone());
+    }
     if !response
         .status
         .is_some_and(|status| (200..300).contains(&status))
     {
-        let outcome = apply_response(endpoint, response, state, observed_at_millis, None);
-        if matches!(outcome, CrawlerOutcome::NotModified { .. })
-            && let Some(previous) = previous
-        {
-            return Ok(previous.clone());
-        }
-        return Err(Box::new(outcome));
+        return Err(Box::new(apply_response(
+            endpoint,
+            response,
+            state,
+            observed_at_millis,
+            None,
+        )));
     }
     let ids = crate::parse_hackernews_story_ids(&response.body, endpoint_limits(endpoint))
         .map_err(|error| Box::new(CrawlerOutcome::InvalidPayload { error }))?;

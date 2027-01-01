@@ -356,3 +356,44 @@ fn endpoint_rejects_insecure_and_private_hosts_and_overlarge_policy() {
         })
     );
 }
+
+#[test]
+fn topstories_304_requires_accepted_ids_before_adopting_validators() {
+    use crate::http_adapter::discovery::apply_hackernews_story_ids_response;
+    let url = "https://hacker-news.firebaseio.com/v0/topstories.json";
+    let endpoint = CrawlerEndpoint::new(
+        "hackernews",
+        "topstories",
+        url,
+        CrawlerSourceKind::HackerNewsTopStories,
+    )
+    .unwrap();
+    let mut state = CrawlerState::default();
+    let mut orphan = CrawlerHttpResponse::status(304, url, Vec::new());
+    orphan.headers.etag = Some("orphan".into());
+    let expected = Box::new(CrawlerOutcome::InvalidResponse {
+        reason: ResponseRejection::MissingCachedBatch,
+    });
+    assert_eq!(
+        apply_hackernews_story_ids_response(&endpoint, &orphan, &mut state, 1, None),
+        Err(expected.clone())
+    );
+    assert_eq!(state.validators, ResponseValidators::default());
+    let mut success = CrawlerHttpResponse::ok(url, b"[1,2]".as_slice());
+    success.headers.etag = Some("v1".into());
+    let previous =
+        apply_hackernews_story_ids_response(&endpoint, &success, &mut state, 2, None).unwrap();
+    assert_eq!(
+        apply_hackernews_story_ids_response(&endpoint, &orphan, &mut state, 3, None),
+        Err(expected)
+    );
+    assert_eq!(state.validators.etag.as_deref(), Some("v1"));
+    let mut confirmed = CrawlerHttpResponse::status(304, url, Vec::new());
+    confirmed.headers.etag = Some("v2".into());
+    let retained =
+        apply_hackernews_story_ids_response(&endpoint, &confirmed, &mut state, 4, Some(&previous))
+            .unwrap();
+    assert_eq!(retained, previous);
+    assert_eq!(state.validators.etag.as_deref(), Some("v2"));
+    assert_eq!(state.last_success_at_millis, Some(2));
+}

@@ -429,6 +429,7 @@ pub enum RedirectRejection {
 pub enum ResponseRejection {
     MissingStatus,
     CursorTooLarge,
+    MissingCachedBatch,
 }
 
 /// Applies a completed response to the source state. `next_cursor` is only
@@ -458,6 +459,13 @@ pub fn apply_response(
             Err(error) => CrawlerOutcome::InvalidPayload { error },
         },
         304 => {
+            // A validator is useful only while its validated representation is
+            // available. A first or orphaned 304 must not poison the next GET.
+            if state.last_batch.is_none() {
+                return CrawlerOutcome::InvalidResponse {
+                    reason: ResponseRejection::MissingCachedBatch,
+                };
+            }
             state.validators = merge_validators(&state.validators, &response.headers);
             CrawlerOutcome::NotModified {
                 retained_batch: state.last_batch.clone(),
