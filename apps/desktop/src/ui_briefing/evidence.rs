@@ -10,7 +10,7 @@ use super::{
     widgets::{body, button_surface, eyebrow, heading, muted, rule},
 };
 
-fn role_label(role: EvidenceRole) -> &'static str {
+pub(super) fn role_label(role: EvidenceRole) -> &'static str {
     match role {
         EvidenceRole::Supports => "Supports",
         EvidenceRole::Contradicts => "Contradicts",

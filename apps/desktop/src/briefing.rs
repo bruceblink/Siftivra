@@ -1,6 +1,7 @@
 //! Local briefing data and reader state. Import is explicit and never starts network IO.
 
 mod controller;
+mod detail_views;
 mod input;
 mod local_feed;
 mod profile;
@@ -9,6 +10,7 @@ mod sample;
 mod tests;
 mod worker;
 
+pub(crate) use detail_views::{GraphSelection, GraphState, TimelineOrder};
 pub(crate) use input::load_file;
 pub(crate) use sample::SAMPLE_EVENT;
 use siftivra_core::briefing::{
@@ -28,14 +30,6 @@ pub(crate) enum BriefingDay {
 pub(crate) enum BriefingMode {
     Overview,
     Following,
-}
-
-/// Display order for every event timeline during this application session.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(crate) enum TimelineOrder {
-    #[default]
-    OldestFirst,
-    NewestFirst,
 }
 
 /// The event control and viewport that opened an evidence record.
@@ -72,6 +66,7 @@ pub(crate) struct BriefingState {
     pub(crate) selected_event: Option<u64>,
     pub(crate) selected_update: Option<UpdateKey>,
     pub(crate) timeline_order: TimelineOrder,
+    pub(crate) graph: GraphState,
     evidence: Option<Citation>,
     evidence_return: Option<EvidenceReturn>,
     restore_evidence: bool,
@@ -116,7 +111,7 @@ impl Default for BriefingState {
 }
 
 impl BriefingState {
-    fn new(loaded: LoadedBriefing) -> Self {
+    pub(crate) fn new(loaded: LoadedBriefing) -> Self {
         let is_example = loaded.example;
         let source_label = if loaded.dataset.starts_with("rss.") {
             "Local RSS / Atom · unreviewed article titles".to_owned()
@@ -133,6 +128,7 @@ impl BriefingState {
             selected_event: None,
             selected_update: None,
             timeline_order: TimelineOrder::default(),
+            graph: GraphState::default(),
             evidence: None,
             evidence_return: None,
             restore_evidence: false,
@@ -329,6 +325,7 @@ impl BriefingState {
     }
 
     fn select_first(&mut self) {
+        self.graph = GraphState::default();
         self.resize_detail_focus = None;
         let first = match self.mode {
             BriefingMode::Overview => {
@@ -365,6 +362,7 @@ impl BriefingState {
             .detail(id, &self.reader, self.as_of_ms())
             .is_some()
         {
+            self.graph = GraphState::default();
             self.selected_event = Some(id);
             self.close_evidence();
             self.selected_update = self.selected_detail().map(|d| d.card.update.key);
@@ -378,6 +376,7 @@ impl BriefingState {
             .detail(key.event, &self.reader, self.as_of_ms())
             && detail.timeline.iter().any(|u| u.key == key)
         {
+            self.graph = GraphState::default();
             self.selected_event = Some(key.event);
             self.selected_update = Some(key);
             self.close_evidence();
