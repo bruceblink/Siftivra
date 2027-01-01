@@ -84,7 +84,9 @@ pub fn resolve_relations(
 /// A public grouping can be constructed directly. Reject inconsistent snapshots
 /// before interpreting a relation, including duplicate membership and orphan
 /// timestamps. Map passage identities to stable group indexes for cycle checks.
-fn membership(grouping: &Grouping) -> Result<BTreeMap<&PassageId, usize>, RelationError> {
+pub(super) fn membership(
+    grouping: &Grouping,
+) -> Result<BTreeMap<&PassageId, usize>, RelationError> {
     if grouping.groups.len() > MAX_PASSAGES
         || grouping.first_seen.len() > MAX_PASSAGES
         || grouping

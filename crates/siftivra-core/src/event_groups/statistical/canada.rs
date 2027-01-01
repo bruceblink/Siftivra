@@ -8,7 +8,7 @@ use time::{Date, Month};
 
 const PREFIX: &str = "https://www150.statcan.gc.ca/n1/daily-quotidien/";
 
-pub(super) fn parse(url: &CanonicalArticleUrl) -> Option<(String, Language)> {
+pub(super) fn parse(url: &CanonicalArticleUrl) -> Option<(String, Language, Date)> {
     let path = url.as_str().strip_prefix(PREFIX)?;
     let (archive_date, filename) = path.split_once('/')?;
     let (item, language) = if let Some(item) = filename.strip_suffix("-eng.htm") {
@@ -33,15 +33,15 @@ pub(super) fn parse(url: &CanonicalArticleUrl) -> Option<(String, Language)> {
     let year = 2000 + date[..2].parse::<i32>().ok()?;
     let month = Month::try_from(date[2..4].parse::<u8>().ok()?).ok()?;
     let day = date[4..].parse::<u8>().ok()?;
-    Date::from_calendar_date(year, month, day).ok()?;
-    Some((item.to_owned(), language))
+    let date = Date::from_calendar_date(year, month, day).ok()?;
+    Some((item.to_owned(), language, date))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn item(url: &str) -> Option<(String, Language)> {
+    fn item(url: &str) -> Option<(String, Language, Date)> {
         parse(&CanonicalArticleUrl::parse(url).unwrap())
     }
 

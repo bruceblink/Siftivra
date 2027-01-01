@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod canada;
 mod eurostat;
+pub mod revisions;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Issuer {
@@ -46,7 +47,7 @@ pub fn replay(
             .entry(report.url.as_str())
             .or_default()
             .insert((report.source, report.version));
-        let Some((issuer, item, language)) = publication(&report.url) else {
+        let Some((issuer, item, language, _)) = publication(&report.url) else {
             continue;
         };
         let line = report.body.trim();
@@ -124,9 +125,11 @@ pub fn replay(
     Ok(Grouping { groups, ..grouping })
 }
 
-fn publication(url: &crate::vnext::CanonicalArticleUrl) -> Option<(Issuer, String, Language)> {
-    if let Some((item, language)) = canada::parse(url) {
-        return Some((Issuer::StatisticsCanada, item, language));
+fn publication(
+    url: &crate::vnext::CanonicalArticleUrl,
+) -> Option<(Issuer, String, Language, time::Date)> {
+    if let Some((item, language, date)) = canada::parse(url) {
+        return Some((Issuer::StatisticsCanada, item, language, date));
     }
-    eurostat::parse(url).map(|(item, language)| (Issuer::Eurostat, item, language))
+    eurostat::parse(url).map(|(item, language, date)| (Issuer::Eurostat, item, language, date))
 }

@@ -5,12 +5,21 @@
 mod fixture;
 #[path = "e1_holdout/metrics.rs"]
 mod metrics;
+#[path = "e1_holdout/revision_evaluation.rs"]
+mod revision_evaluation;
+#[path = "e1_holdout/revision_fixture.rs"]
+mod revision_fixture;
 #[path = "e1_holdout/rules.rs"]
 mod rules;
 #[path = "e1_holdout/runner.rs"]
 mod runner;
 #[path = "e1_holdout/statistical_release_full_reports.rs"]
 mod statistical_release_full_reports;
+
+#[test]
+fn statistical_revision_links_on_frozen_holdout() {
+    revision_evaluation::run().expect("statistical revision evidence replay failed");
+}
 
 #[test]
 fn replay_frozen_holdout() {
