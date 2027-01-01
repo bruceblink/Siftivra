@@ -5,24 +5,25 @@ use crate::{COMPACT_BREAKPOINT, WINDOW_INITIAL_SIZE, WINDOW_MIN_SIZE};
 fn desktop_window_minimum_keeps_the_workbench_dimensions_ordered() {
     assert_eq!(WINDOW_MIN_SIZE, (960.0, 640.0));
     assert_eq!(COMPACT_BREAKPOINT, (1200.0, 820.0));
-    assert_eq!(WINDOW_INITIAL_SIZE, (1600.0, 989.0));
+    assert_eq!(WINDOW_INITIAL_SIZE, (1200.0, 742.0));
     assert!(COMPACT_BREAKPOINT.0 > WINDOW_MIN_SIZE.0);
     assert!(COMPACT_BREAKPOINT.1 > WINDOW_MIN_SIZE.1);
     assert!(WINDOW_INITIAL_SIZE.0 >= WINDOW_MIN_SIZE.0);
     assert!(WINDOW_INITIAL_SIZE.1 >= WINDOW_MIN_SIZE.1);
-    assert!(WINDOW_INITIAL_SIZE.0 >= COMPACT_BREAKPOINT.0);
-    assert!(WINDOW_INITIAL_SIZE.1 >= COMPACT_BREAKPOINT.1);
+    assert_eq!(WINDOW_INITIAL_SIZE.0, COMPACT_BREAKPOINT.0);
+    assert!(WINDOW_INITIAL_SIZE.1 < COMPACT_BREAKPOINT.1);
 }
 
 #[test]
 fn initial_size_fits_the_work_area_at_the_golden_ratio() {
-    assert_eq!(fit_size((1728.0, 1028.0)), (1600.0, 989.0));
-    assert_eq!(fit_size((3840.0, 2160.0)), (2048.0, 1266.0));
-    assert_eq!(fit_size((1280.0, 820.0)), (1200.0, 742.0));
-    assert!(fit_size((1231.0, 820.0)).0 < COMPACT_BREAKPOINT.0);
-    assert!(fit_size((1280.0, 773.0)).0 < COMPACT_BREAKPOINT.0);
+    assert_eq!(fit_size((1728.0, 1028.0)), WINDOW_INITIAL_SIZE);
+    assert_eq!(fit_size((1920.0, 1080.0)), (1261.0, 779.0));
+    assert_eq!(fit_size((3840.0, 2160.0)), (1536.0, 949.0));
+    assert_eq!(fit_size((1280.0, 820.0)), WINDOW_MIN_SIZE);
+    assert_eq!(fit_size((1231.0, 820.0)), WINDOW_MIN_SIZE);
+    assert_eq!(fit_size((1280.0, 773.0)), WINDOW_MIN_SIZE);
     assert_eq!(fit_size((1024.0, 768.0)), WINDOW_MIN_SIZE);
-    for area in [(1728.0, 1028.0), (1280.0, 820.0), (2560.0, 1440.0)] {
+    for area in [(1728.0, 1028.0), (1920.0, 1080.0), (2560.0, 1440.0)] {
         let (width, height) = fit_size(area);
         assert!(f64::from(width) <= area.0 && f64::from(height) <= area.1);
         assert!(
@@ -53,7 +54,7 @@ fn display_scale_and_primary_selection_use_logical_points() {
     assert_eq!(initial_size(&displays), WINDOW_INITIAL_SIZE);
     assert_eq!(
         initial_size(&[display((3840, 2160), 1.0, false)]),
-        (2048.0, 1266.0)
+        (1536.0, 949.0)
     );
 }
 

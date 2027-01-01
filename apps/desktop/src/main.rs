@@ -94,8 +94,8 @@ pub(crate) const WINDOW_MIN_SIZE: (f32, f32) = (960.0, 640.0);
 /// Content size below which the desktop layout stacks the detail rail and
 /// wraps the toolbar controls into a compact, scrollable arrangement.
 pub(crate) const COMPACT_BREAKPOINT: (f32, f32) = (1200.0, 820.0);
-/// Fallback content size when the window system reports no usable display.
-pub(crate) const WINDOW_INITIAL_SIZE: (f32, f32) = (1600.0, 989.0);
+/// Default content size when the window system reports no usable display.
+pub(crate) const WINDOW_INITIAL_SIZE: (f32, f32) = (1200.0, 742.0);
 
 fn main() {
     // Prepare explicitly requested local input before starting Rune's UI loop.

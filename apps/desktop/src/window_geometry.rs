@@ -1,13 +1,14 @@
 //! Initial window sizing from the display factory, before the native window is shown.
 
-use crate::{COMPACT_BREAKPOINT, WINDOW_INITIAL_SIZE, WINDOW_MIN_SIZE};
+use crate::{WINDOW_INITIAL_SIZE, WINDOW_MIN_SIZE};
 use std::f64::consts::GOLDEN_RATIO;
 
-const MAX_WIDTH: f64 = 2048.0;
+// Scale the preferred size and the large-display ceiling together.
+const INITIAL_SCALE: f64 = 3.0 / 4.0;
+const MAX_WIDTH: f64 = 2048.0 * INITIAL_SCALE;
 // Leave room for the window frame and some desktop around the initial window.
 const WIDTH_FRACTION: f64 = 0.926;
 const HEIGHT_FRACTION: f64 = 0.962;
-const COMPACT_MARGIN: f64 = 16.0;
 
 pub(crate) fn initial_size(displays: &[rune::Display]) -> (f32, f32) {
     let Some(display) = displays
@@ -42,21 +43,8 @@ pub(crate) fn fit_size((width, height): (f64, f64)) -> (f32, f32) {
     if !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0 {
         return WINDOW_INITIAL_SIZE;
     }
-    let mut preferred = (width * WIDTH_FRACTION)
-        .min(height * HEIGHT_FRACTION * GOLDEN_RATIO)
-        .min(MAX_WIDTH);
-    // Keep the three-column layout when it fits with a small desktop margin.
-    let wide = f64::from(COMPACT_BREAKPOINT.0);
-    if width >= wide + 2.0 * COMPACT_MARGIN && height >= wide / GOLDEN_RATIO + 2.0 * COMPACT_MARGIN
-    {
-        preferred = preferred.max(wide);
-    }
-    let without_margin = width.min(height * GOLDEN_RATIO).min(MAX_WIDTH);
-    let fitted_width = if preferred / GOLDEN_RATIO >= f64::from(WINDOW_MIN_SIZE.1) {
-        preferred
-    } else {
-        without_margin
-    };
+    let preferred_width = (width * WIDTH_FRACTION).min(height * HEIGHT_FRACTION * GOLDEN_RATIO);
+    let fitted_width = (preferred_width * INITIAL_SCALE).min(MAX_WIDTH);
     if fitted_width < f64::from(WINDOW_MIN_SIZE.0)
         || fitted_width / GOLDEN_RATIO < f64::from(WINDOW_MIN_SIZE.1)
     {
