@@ -239,7 +239,7 @@ fn paging(page: usize, pages: usize, report: bool, theme: ThemeTokens) -> Option
     )
 }
 
-pub(super) fn list(state: &State, theme: ThemeTokens, card_right_inset: f32) -> El {
+pub(super) fn list(state: &State, theme: ThemeTokens, width: f32, card_right_inset: f32) -> El {
     let mut list = col()
         .key("briefing-card-list")
         .w_full()
@@ -327,6 +327,17 @@ pub(super) fn list(state: &State, theme: ThemeTokens, card_right_inset: f32) -> 
                             false,
                             theme,
                             move |s| s.briefing_set_personalization(!enabled),
+                        )),
+                )
+                .child(
+                    col()
+                        .key("briefing-topic-rules-inset")
+                        .pl(theme.spacing.sm)
+                        .pr(card_right_inset)
+                        .child(super::topic_rules::view(
+                            state,
+                            theme,
+                            (width - theme.spacing.sm - card_right_inset).max(0.0),
                         )),
                 );
             let page = state.briefing.following_page();

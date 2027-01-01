@@ -218,7 +218,7 @@ impl Snapshot {
         reader: Option<&Reader>,
         as_of_ms: u64,
     ) -> EventCard {
-        let follow_state = reader.and_then(|r| r.follow_state(event.id));
+        let follow_state = reader.and_then(|r| self.effective_follow(event, r));
         let unseen = if follow_state == Some(FollowState::Active) {
             current_updates(event, as_of_ms)
                 .iter()

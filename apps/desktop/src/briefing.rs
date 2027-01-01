@@ -8,6 +8,7 @@ mod profile;
 mod sample;
 #[cfg(test)]
 mod tests;
+mod topic_rules;
 mod worker;
 
 pub(crate) use detail_views::{GraphSelection, GraphState, TimelineOrder};
@@ -18,6 +19,7 @@ use siftivra_core::briefing::{
     Snapshot, SourceText, UpdateKey,
 };
 use siftivra_core::evidence::Citation;
+pub(crate) use topic_rules::TopicDraft;
 pub(crate) use worker::BriefingWorker;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -61,6 +63,9 @@ impl LoadedBriefing {
 pub(crate) struct BriefingState {
     loaded: LoadedBriefing,
     reader: Reader,
+    pub(crate) topic_draft: TopicDraft,
+    pub(crate) topic_rules_open: bool,
+    pub(crate) topic_reset_confirm: bool,
     pub(crate) mode: BriefingMode,
     pub(crate) day: BriefingDay,
     pub(crate) selected_event: Option<u64>,
@@ -123,6 +128,9 @@ impl BriefingState {
         let mut state = Self {
             loaded,
             reader: Reader::default(),
+            topic_draft: TopicDraft::default(),
+            topic_rules_open: false,
+            topic_reset_confirm: false,
             mode: BriefingMode::Overview,
             day: BriefingDay::Today,
             selected_event: None,
@@ -285,7 +293,7 @@ impl BriefingState {
     }
 
     pub(crate) fn follow_state(&self, id: u64) -> Option<FollowState> {
-        self.reader.follow_state(id)
+        self.loaded.snapshot.event_follow_state(id, &self.reader)
     }
 
     pub(crate) fn personalization_enabled(&self) -> bool {
@@ -385,6 +393,7 @@ impl BriefingState {
 
     pub(crate) fn set_day(&mut self, day: BriefingDay) {
         if self.is_example {
+            self.topic_draft.clear_preview();
             self.day = day;
             self.reset_reviewed_page();
             self.compact_detail = false;
@@ -425,23 +434,6 @@ impl BriefingState {
         } else {
             self.error =
                 Some("The follow limit has been reached. Unfollow an event to continue.".into());
-        }
-    }
-
-    pub(crate) fn pause(&mut self, id: u64) {
-        if self.can_change_reader() && self.reader.pause(id) {
-            self.save_reader();
-        }
-    }
-
-    pub(crate) fn unfollow(&mut self, id: u64) {
-        if self.can_change_reader() && self.reader.unfollow(id) {
-            self.save_reader();
-            if self.mode == BriefingMode::Following {
-                self.compact_detail = false;
-                self.return_focus = None;
-                self.select_first();
-            }
         }
     }
 
@@ -564,6 +556,9 @@ impl BriefingState {
     fn replace_loaded(&mut self, loaded: LoadedBriefing) {
         let same_dataset = self.loaded.scope() == loaded.scope();
         self.loaded = loaded;
+        self.topic_draft.clear_preview();
+        self.topic_rules_open = false;
+        self.topic_reset_confirm = false;
         self.is_example = self.loaded.example;
         self.source_label = if self.loaded.dataset.starts_with("rss.") {
             "Local RSS / Atom · unreviewed article titles".into()

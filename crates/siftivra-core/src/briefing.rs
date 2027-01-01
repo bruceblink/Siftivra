@@ -5,12 +5,14 @@
 //! lexical similarity or source popularity. All views use an explicit cutoff.
 
 mod filter;
+mod focus;
 mod model;
 mod reader;
 mod snapshot;
 mod view;
 
 pub use filter::{BriefingFilter, FilterOptions};
+pub use focus::{MAX_TOPIC_RULES, RulePreview, TopicRule};
 pub use model::*;
 pub use reader::{FollowState, Reader, ReaderState};
 pub use snapshot::Snapshot;

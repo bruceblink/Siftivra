@@ -43,7 +43,7 @@ impl Snapshot {
         options(
             self.events
                 .values()
-                .filter(|e| reader.follow_state(e.id).is_some()),
+                .filter(|e| self.effective_follow(e, reader).is_some()),
             as_of_ms,
         )
     }

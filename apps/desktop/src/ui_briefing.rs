@@ -20,6 +20,8 @@ mod evidence;
 mod filters;
 #[path = "ui_briefing/picker.rs"]
 mod picker;
+#[path = "ui_briefing/topic_rules.rs"]
+mod topic_rules;
 #[path = "ui_briefing/widgets.rs"]
 mod widgets;
 
@@ -214,7 +216,7 @@ fn list_scroll(
         .on_scroll_offset_state::<State>(|s, pos, _| {
             s.briefing_record_list_scroll(f64::from(pos.offset[1]))
         })
-        .child(cards::list(state, theme, card_right_inset));
+        .child(cards::list(state, theme, width, card_right_inset));
     let focus = compact
         .then(|| state.briefing.return_focus.clone())
         .flatten();
@@ -486,3 +488,7 @@ mod evidence_return_tests;
 #[cfg(test)]
 #[path = "ui_briefing/native_layout_tests.rs"]
 mod native_layout_tests;
+
+#[cfg(test)]
+#[path = "ui_briefing/topic_rules_tests.rs"]
+mod topic_rules_tests;
