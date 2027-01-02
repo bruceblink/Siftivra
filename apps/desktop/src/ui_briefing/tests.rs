@@ -605,3 +605,38 @@ fn progress_controls_do_not_offer_local_news_import() {
     assert!(!has(&runtime, "briefing-open-file"));
     assert!(runtime.file_dialog().is_none());
 }
+
+#[test]
+fn correction_explains_the_plan_and_shows_sources_before_review() {
+    for (width, appearance) in [(480., Appearance::Dark), (1280., Appearance::Light)] {
+        let mut rt = runtime(width, appearance);
+        click(&mut rt, "briefing-card-correction-1-11-2");
+        let rows = rt.elements();
+        let find = |k: &str| {
+            rows.iter()
+                .find(|e| !e.exiting && e.key.as_deref() == Some(k))
+                .unwrap()
+        };
+        assert!(
+            find("update-text")
+                .text
+                .as_deref()
+                .unwrap()
+                .contains("800 positions")
+        );
+        assert!(
+            find("update-limit")
+                .text
+                .as_deref()
+                .unwrap()
+                .contains("Actual departures")
+        );
+        assert!(rows.iter().any(|e| {
+            !e.exiting
+                && e.text
+                    .as_deref()
+                    .is_some_and(|t| t.contains("Planned cuts: 800"))
+        }));
+        assert!(find("current-evidence-0").rect[1] < find("briefing-current-review").rect[1]);
+    }
+}

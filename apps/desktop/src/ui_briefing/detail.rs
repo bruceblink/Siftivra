@@ -110,19 +110,6 @@ fn current_update(update: &UpdateView, theme: ThemeTokens) -> El {
             )
             .key("update-limit"),
         );
-    if !matches!(update.kind, UpdateKind::Headline { .. }) {
-        panel = panel.child(if update.seen {
-            muted("This version is marked reviewed.", theme).key("update-reviewed")
-        } else {
-            button(
-                "briefing-current-review",
-                "Mark this update reviewed",
-                false,
-                theme,
-                move |state| state.briefing_acknowledge(key),
-            )
-        });
-    }
     if update.estimate == EstimateView::Disputed {
         panel = panel.child(
             muted(
@@ -133,7 +120,7 @@ fn current_update(update: &UpdateView, theme: ThemeTokens) -> El {
         );
     }
     panel = panel.child(eyebrow("Sources and evidence", theme).key("update-evidence-title"));
-    if update.evidence.is_empty() {
+    panel = if update.evidence.is_empty() {
         panel.child(
             muted("No source excerpt is available for this update.", theme)
                 .key("update-evidence-empty"),
@@ -147,7 +134,21 @@ fn current_update(update: &UpdateView, theme: ThemeTokens) -> El {
                 theme,
             )
         }))
+    };
+    if !matches!(update.kind, UpdateKind::Headline { .. }) {
+        panel = panel.child(if update.seen {
+            muted("This version is marked reviewed.", theme).key("update-reviewed")
+        } else {
+            button(
+                "briefing-current-review",
+                "Mark this update reviewed",
+                false,
+                theme,
+                move |state| state.briefing_acknowledge(key),
+            )
+        });
     }
+    panel
 }
 
 fn headline_view(title: &str, update: &UpdateView, state: &State, theme: ThemeTokens) -> El {
