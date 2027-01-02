@@ -1,10 +1,10 @@
 //! Event versions in occurrence order. The host owns selection and review state.
 
-use crate::briefing::TimelineOrder;
+use crate::briefing::{BriefingState, TimelineOrder};
 use crate::design_system::{ThemeTokens, typography};
 use crate::state::State;
 use rune::{Align, El, Tx, col, el, row};
-use siftivra_core::briefing::{UpdateKey, UpdateView};
+use siftivra_core::briefing::{EstimateView, EvidenceRole, UpdateKey, UpdateKind, UpdateView};
 
 use super::super::{
     timestamp,
@@ -183,17 +183,35 @@ fn item(
         .child(content(update, selected, checkpoint, theme))
 }
 
-pub(super) fn view(
+pub(in crate::ui::ui_briefing) fn view(
     updates: &[UpdateView],
     selected: Option<UpdateKey>,
-    order: TimelineOrder,
+    briefing: &BriefingState,
     theme: ThemeTokens,
 ) -> El {
+    let order = briefing.timeline_order;
     // Review checkpoints use the underlying chronological order in both views.
     let checkpoint = updates
         .iter()
         .rfind(|update| update.seen)
         .map(|update| update.key);
+    // Always use chronological indices, even when the display order is reversed.
+    let routine = |i: usize| {
+        if updates.len() <= 6 || i == 0 || i + 3 >= updates.len() {
+            return false;
+        }
+        let u = &updates[i];
+        Some(u.key) != selected
+            && Some(u.key) != checkpoint
+            && !matches!(u.kind, UpdateKind::Correction | UpdateKind::Withdrawal)
+            && u.estimate != EstimateView::Disputed
+            && !u
+                .evidence
+                .iter()
+                .any(|e| matches!(e.role, EvidenceRole::Contradicts | EvidenceRole::Withdrawn))
+    };
+    let count = (0..updates.len()).filter(|&i| routine(i)).count();
+    let mut toggle_pending = count > 0;
     let mut timeline = col().key("briefing-timeline-items").role("list").w_full();
     for index in 0..updates.len() {
         let source_index = match order {
@@ -201,6 +219,39 @@ pub(super) fn view(
             TimelineOrder::NewestFirst => updates.len() - 1 - index,
         };
         let update = &updates[source_index];
+        if routine(source_index) {
+            let event = update.key.event;
+            let expanded = briefing.expanded_timeline == Some(event);
+            if toggle_pending {
+                toggle_pending = false;
+                let label = if expanded {
+                    "Collapse earlier updates".to_string()
+                } else if count == 1 {
+                    "Show 1 earlier update".to_string()
+                } else {
+                    format!("Show {count} earlier updates")
+                };
+                timeline = timeline.child(
+                    row()
+                        .w_full()
+                        .min_w(0.0)
+                        .items_stretch()
+                        .role("listitem")
+                        .child(el().w(TIME_WIDTH).mr(theme.spacing.md))
+                        .child(axis("fold", false, theme))
+                        .child(col().pb(theme.spacing.md).child(button(
+                            "briefing-timeline-fold",
+                            label,
+                            expanded,
+                            theme,
+                            move |s| s.briefing.expanded_timeline = (!expanded).then_some(event),
+                        ))),
+                );
+            }
+            if !expanded {
+                continue;
+            }
+        }
         timeline = timeline.child(item(
             update,
             selected == Some(update.key),
