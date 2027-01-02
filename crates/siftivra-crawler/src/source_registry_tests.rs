@@ -376,3 +376,46 @@ fn preview_refuses_unknown_and_revoked_sources_before_invoking_reader() {
         Err(RegistryError::RightsRevoked(_))
     ));
 }
+
+#[test]
+fn address_preview_requires_one_exact_permitted_feed_and_never_subscribes() {
+    let mut registry = approved_registry();
+    let url = "https://source-a.example.test/feed/rss";
+    let matched = registry.preview_target(url, NOW).unwrap();
+    assert_eq!(
+        (matched.source_id(), matched.endpoint_id()),
+        ("source-a", "rss")
+    );
+    assert_eq!(registry.subscription_state("source-a", "rss"), None);
+    for suffix in ["/more", "?topic=other", "#fragment"] {
+        assert!(
+            registry
+                .preview_target(&format!("{url}{suffix}"), NOW)
+                .is_none()
+        );
+    }
+    let mut second = SourcePolicy::new("second", "Second");
+    second.set_review_expires_at_millis(Some(NOW + 1));
+    second
+        .add_endpoint(SourceEndpointPolicy::new(
+            "second",
+            "atom",
+            url,
+            CrawlerSourceKind::Atom,
+        ))
+        .unwrap();
+    registry.register(second).unwrap();
+    assert_eq!(
+        registry.preview_target(url, NOW).unwrap().source_id(),
+        "source-a"
+    );
+    for status in [SourceRightsStatus::Reviewed, SourceRightsStatus::Approved] {
+        registry.transition_status("second", status).unwrap();
+    }
+    assert!(registry.preview_target(url, NOW).is_none());
+    assert_eq!(
+        registry.preview_target(url, NOW + 1).unwrap().source_id(),
+        "source-a"
+    );
+    assert_eq!(registry.subscription_state("second", "atom"), None);
+}
