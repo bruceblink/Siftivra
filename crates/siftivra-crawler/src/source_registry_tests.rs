@@ -419,3 +419,74 @@ fn address_preview_requires_one_exact_permitted_feed_and_never_subscribes() {
     );
     assert_eq!(registry.subscription_state("second", "atom"), None);
 }
+
+#[test]
+fn saved_feed_needs_matching_scope_address_and_live_permission() {
+    let url = "https://source-a.example.test/feed/rss";
+    let original = approved_registry();
+    let saved = FeedChoice::capture(&original, "local:a", "source-a", "rss", url, NOW).unwrap();
+    let bytes = serde_json::to_vec(&saved).unwrap();
+    let saved: FeedChoice = serde_json::from_slice(&bytes).unwrap();
+    let mut current = original.clone();
+    assert!(!saved.restore(&mut current, "local:b", NOW));
+    assert_eq!(current, original);
+    for (key, value) in [
+        (
+            "address",
+            serde_json::json!("https://source-a.example.test/other"),
+        ),
+        ("source", serde_json::json!("other")),
+        ("endpoint", serde_json::json!("other")),
+        ("revision", serde_json::json!(999)),
+        ("format", serde_json::json!("atom")),
+    ] {
+        let mut changed = serde_json::to_value(&saved).unwrap();
+        changed[key] = value;
+        let stale: FeedChoice = serde_json::from_value(changed).unwrap();
+        assert!(!stale.restore(&mut current, "local:a", NOW));
+        assert_eq!(current, original);
+    }
+    assert!(saved.restore(&mut current, "local:a", NOW));
+    current
+        .endpoint_for_schedule("source-a", "rss", NOW)
+        .unwrap();
+    current.opt_out("source-a", "rss").unwrap();
+    let before = current.clone();
+    assert!(!saved.restore(&mut current, "local:a", NOW));
+    assert_eq!(current, before);
+    current
+        .transition_status("source-a", SourceRightsStatus::Revoked)
+        .unwrap();
+    assert!(!saved.restore(&mut current, "local:a", NOW));
+}
+
+#[test]
+fn ambiguous_and_expired_choices_leave_registry_unchanged() {
+    let url = "https://source-a.example.test/feed/rss";
+    let mut registry = approved_registry();
+    let first = FeedChoice::capture(&registry, "local:a", "source-a", "rss", url, NOW).unwrap();
+    let mut source = SourcePolicy::new("second", "Second");
+    source.set_review_expires_at_millis(Some(NOW + 1));
+    source
+        .add_endpoint(SourceEndpointPolicy::new(
+            "second",
+            "atom",
+            url,
+            CrawlerSourceKind::Atom,
+        ))
+        .unwrap();
+    let mut alone = SourceRegistry::default();
+    for r in [&mut alone, &mut registry] {
+        r.register(source.clone()).unwrap();
+        for status in [SourceRightsStatus::Reviewed, SourceRightsStatus::Approved] {
+            r.transition_status("second", status).unwrap();
+        }
+    }
+    let second = FeedChoice::capture(&alone, "local:a", "second", "atom", url, NOW).unwrap();
+    let before = registry.clone();
+    assert!(!first.restore(&mut registry, "local:a", NOW));
+    assert_eq!(registry, before);
+    let before = alone.clone();
+    assert!(!second.restore(&mut alone, "local:a", NOW + 1));
+    assert_eq!(alone, before);
+}
