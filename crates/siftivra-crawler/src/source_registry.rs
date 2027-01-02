@@ -304,6 +304,23 @@ impl SourceRegistry {
         Ok(())
     }
 
+    /// Resolve a draft without I/O or opt-in. Never guess among eligible feeds.
+    /// The actual read must still recheck policy using the selected IDs.
+    pub fn preview_target(&self, address: &str, now: u64) -> Option<&SourceEndpointPolicy> {
+        let mut feeds = self
+            .sources
+            .values()
+            .filter(|source| ensure_source_usable(source, now).is_ok())
+            .flat_map(|source| source.endpoints.values())
+            .filter(|ep| {
+                ep.active
+                    && ep.url == address
+                    && matches!(ep.kind, CrawlerSourceKind::Rss | CrawlerSourceKind::Atom)
+            });
+        let first = feeds.next()?;
+        feeds.next().is_none().then_some(first)
+    }
+
     fn active_endpoint(
         &self,
         source_id: &str,
