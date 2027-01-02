@@ -102,3 +102,57 @@ fn changed_policy_never_reaches_storage() {
     );
     assert_eq!(sources, before);
 }
+
+#[test]
+fn fresh_preview_of_active_subscription_does_not_register_twice() {
+    use std::io::Write;
+    let path = std::env::temp_dir().join(format!(
+        "siftivra-opt-in-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let mut sources = registry();
+    sources.opt_out("source-a", "rss").unwrap();
+    let mut slot = PreviewSlot::default();
+    let mut writes = 0;
+    for _ in 0..2 {
+        let reply = slot.begin().run(|| {
+            FeedPreview::read(&sources, "source-a", "rss", NOW, |_, _| {
+                Ok(response(200, RSS))
+            })
+        });
+        slot.accept(reply).unwrap().unwrap();
+        slot.confirm_with_save(&mut sources, NOW, |source, endpoint| {
+            writes += 1;
+            let mut file = std::fs::File::options()
+                .create_new(true)
+                .write(true)
+                .open(&path)?;
+            write!(file, "{source}/{endpoint}")
+        })
+        .unwrap()
+        .unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "source-a/rss");
+    }
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(writes, 1);
+}
+
+#[test]
+fn active_subscription_still_requires_current_rights() {
+    let mut sources = registry_with_expiry(Some(NOW + 1));
+    let mut slot = PreviewSlot::default();
+    let reply = slot.begin().run(|| {
+        FeedPreview::read(&sources, "source-a", "rss", NOW, |_, _| {
+            Ok(response(200, RSS))
+        })
+    });
+    slot.accept(reply).unwrap().unwrap();
+    assert!(matches!(
+        slot.confirm_with_save(&mut sources, NOW + 2, |_, _| -> Result<(), ()> { panic!() }),
+        Some(Err(SaveError::Confirmation(ConfirmationError::Policy(_))))
+    ));
+}

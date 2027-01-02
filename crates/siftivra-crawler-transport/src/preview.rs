@@ -177,6 +177,8 @@ impl PreviewSlot {
     /// Consume a preview once. Only publish the staged opt-in after a successful
     /// write. Run off the UI thread with exclusive ownership of this profile.
     /// The caller must bind the writer to that profile and commit atomically.
+    /// An existing opt-in in this profile is revalidated, not registered again.
+    /// Restore persisted choices before use; this is not a registry export.
     pub fn confirm_with_save<E>(
         &mut self,
         current: &mut SourceRegistry,
@@ -184,6 +186,13 @@ impl PreviewSlot {
         save: impl FnOnce(&str, &str) -> Result<(), E>,
     ) -> Option<Result<(), SaveError<E>>> {
         let preview = self.ready.take()?;
+        if preview.subscription == Some(SubscriptionState::OptedIn) {
+            return Some(
+                preview
+                    .confirm(current, now)
+                    .map_err(SaveError::Confirmation),
+            );
+        }
         let mut staged = current.clone();
         let source = preview.source.source_id().to_owned();
         let endpoint = preview.endpoint.clone();
