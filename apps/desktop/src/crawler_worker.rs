@@ -151,12 +151,6 @@ impl CrawlerWorker {
         shared_waker: Arc<Mutex<Option<Waker>>>,
         supervisor: CrawlerSupervisor,
     ) -> Result<Self, String> {
-        let Some(task_id) = next_task_id() else {
-            return Err("crawler task ID exhausted".to_owned());
-        };
-        let supervisor_slot = supervisor
-            .reserve(task_id)
-            .ok_or_else(|| "crawler process supervisor capacity is full".to_owned())?;
         let (command_tx, command_rx) = mpsc::sync_channel(COMMAND_CAPACITY);
         let (result_tx, result_rx) = mpsc::sync_channel(RESULT_CAPACITY);
         let (terminal_tx, terminal_rx) = mpsc::sync_channel(1);
@@ -164,29 +158,19 @@ impl CrawlerWorker {
         let pending_results = Arc::new(AtomicUsize::new(0));
         let worker_stopping = Arc::clone(&stopping);
         let worker_pending_results = Arc::clone(&pending_results);
-        let spawn = thread::Builder::new()
-            .name(format!("siftivra-crawler-{}", task_id.0))
-            .spawn(move || {
-                run_worker(
-                    command_rx,
-                    result_tx,
-                    worker_stopping,
-                    worker_pending_results,
-                    shared_waker,
-                );
-                let _ = terminal_tx.send(WorkerTerminal {
-                    task_id,
-                    exit: WorkerExit::Stopped,
-                });
+        let (task_id, supervisor_slot, join) = supervisor.spawn_task(move |task_id| {
+            run_worker(
+                command_rx,
+                result_tx,
+                worker_stopping,
+                worker_pending_results,
+                shared_waker,
+            );
+            let _ = terminal_tx.send(WorkerTerminal {
+                task_id,
+                exit: WorkerExit::Stopped,
             });
-        let join = match spawn {
-            Ok(join) => join,
-            Err(error) => {
-                supervisor.release(supervisor_slot, task_id);
-                return Err(format!("crawler worker spawn failed: {error}"));
-            }
-        };
-
+        })?;
         eprintln!("crawler worker started task_id={}", task_id.0);
         Ok(Self {
             task_id,

@@ -99,6 +99,28 @@ impl CrawlerSupervisor {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    // All crawler lanes share the same process budget. Ownership transfers
+    // to the caller only on successful spawn; release only after join.
+    pub(super) fn spawn_task(
+        &self,
+        run: impl FnOnce(TaskId) + Send + 'static,
+    ) -> Result<(TaskId, usize, JoinHandle<()>), String> {
+        let Some(task_id) = super::next_task_id() else {
+            return Err("crawler task ID exhausted".to_owned());
+        };
+        let supervisor_slot = self
+            .reserve(task_id)
+            .ok_or_else(|| "crawler process supervisor capacity is full".to_owned())?;
+        thread::Builder::new()
+            .name(format!("siftivra-crawler-{}", task_id.0))
+            .spawn(move || run(task_id))
+            .map(|join| (task_id, supervisor_slot, join))
+            .map_err(|error| {
+                self.release(supervisor_slot, task_id);
+                format!("crawler worker spawn failed: {error}")
+            })
+    }
+
     pub(super) fn reserve(&self, task_id: TaskId) -> Option<usize> {
         let mut supervisor = self.lock();
         let Some(slot) = supervisor.iter().position(|entry| {
@@ -216,5 +238,41 @@ mod tests {
         assert_eq!(shared.reserve(TaskId(3)), Some(a));
         shared.release(a, TaskId(3));
         shared.release(b, TaskId(2));
+    }
+}
+
+#[cfg(test)]
+mod preview_tests {
+    use super::*;
+    use siftivra_crawler::SourceRegistry;
+    use siftivra_crawler_transport::PreviewSlot;
+    use std::sync::mpsc::sync_channel;
+
+    #[test]
+    fn preview_uses_shared_capacity_and_discards_a_late_policy_error() {
+        let supervisor = CrawlerSupervisor::default();
+        let refresh = supervisor.reserve(TaskId(0)).unwrap();
+        let mut slot = PreviewSlot::default();
+        let preview = slot.begin_native(7);
+        let (tx, rx) = sync_channel(1);
+        let (release, barrier) = sync_channel(1);
+        let (id, index, join) = supervisor
+            .spawn_task(move |_| {
+                barrier
+                    .recv_timeout(std::time::Duration::from_secs(5))
+                    .unwrap();
+                tx.send(preview.read(&SourceRegistry::default(), "missing", "rss", 1))
+                    .unwrap();
+            })
+            .unwrap();
+        assert!(supervisor.spawn_task(|_| panic!("no capacity")).is_err());
+        slot.clear();
+        release.send(()).unwrap();
+        join.join().unwrap();
+        supervisor.release(index, id);
+        assert!(slot.accept(rx.try_recv().unwrap()).is_none());
+        assert_eq!(supervisor.reserve(TaskId(0xFFFF)), Some(index));
+        supervisor.release(index, TaskId(0xFFFF));
+        supervisor.release(refresh, TaskId(0));
     }
 }
