@@ -16,6 +16,8 @@ mod coverage;
 mod detail;
 #[path = "ui_briefing/evidence.rs"]
 mod evidence;
+#[path = "ui_briefing/feed_address.rs"]
+mod feed_address;
 #[path = "ui_briefing/filters.rs"]
 mod filters;
 #[path = "ui_briefing/history.rs"]
@@ -379,11 +381,7 @@ fn content(state: &State, theme: ThemeTokens, width: f32, page_inset: f32, compa
     if state.briefing.needs_source()
         && !(compact && (state.briefing.controls_open || state.briefing.filters_open))
     {
-        return notice(
-            "briefing-no-subscriptions",
-            "Add an RSS or Atom source to start your briefing. No feeds have been fetched.",
-            theme,
-        );
+        return feed_address::editor(state, theme);
     }
     if compact {
         let workspace = col()
@@ -531,7 +529,21 @@ fn unsubscribed_start_has_no_fictional_news() {
         assert!(!rt.state.briefing.is_example);
         assert!(rt.state.briefing.selected_update.is_none());
         assert!(has(&rt, "briefing-no-subscriptions"));
+        assert!(has(&rt, "briefing-feed-address"));
+        assert!(has(&rt, "briefing-feed-empty"));
 
+        for (address, expected) in [
+            ("http://example.org/feed", "briefing-feed-invalid"),
+            ("https://127.0.0.1/feed", "briefing-feed-invalid"),
+            ("https://example.org/atom.xml", "briefing-feed-valid"),
+        ] {
+            let mut draft = State::without_sources();
+            draft.briefing.feed_address = rune::TextEdit::new(address);
+            let edited = render(draft);
+            assert!(has(&edited, expected));
+            assert!(has(&edited, "briefing-feed-clear"));
+            assert!(edited.state.briefing.needs_source());
+        }
         let mut progress = State::without_sources();
         progress.briefing.controls_open = true;
         assert!(has(&render(progress), "briefing-open-progress"));
