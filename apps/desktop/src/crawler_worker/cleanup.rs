@@ -10,8 +10,14 @@ pub(crate) fn on_quit_cleanup(state: &mut State, cleanup: QuitCleanup, _tx: &mut
     let remote = state.stop_remote_workers();
     let reader = state.stop_reader_identity();
     let persistence = state.take_persistence_join_watches();
+    let preview = state.briefing.preview.take();
     let crawler = state.take_crawler_worker_join();
-    if crawler.is_none() && persistence.is_empty() && remote.is_empty() && !reader {
+    if preview.is_none()
+        && crawler.is_none()
+        && persistence.is_empty()
+        && remote.is_empty()
+        && !reader
+    {
         cleanup.finish();
         return;
     }
@@ -21,6 +27,7 @@ pub(crate) fn on_quit_cleanup(state: &mut State, cleanup: QuitCleanup, _tx: &mut
     let observer = None;
     let work = Arc::new(Mutex::new(Some(CleanupWork {
         crawler,
+        preview,
         reader,
         persistence,
         remote,
@@ -74,6 +81,7 @@ pub(crate) fn on_quit_cleanup(state: &mut State, cleanup: QuitCleanup, _tx: &mut
 }
 
 pub(crate) fn transfer_session_end_worker(state: &mut State) {
+    state.briefing.preview.take();
     state.prepare_crawler_quit();
     let remote = state.stop_remote_workers();
     state.stop_reader_identity();
@@ -104,6 +112,7 @@ fn take_cleanup_work(work: &Mutex<Option<CleanupWork>>) -> Option<CleanupWork> {
 fn wait_and_join(work: CleanupWork) {
     let CleanupWork {
         crawler,
+        preview,
         reader,
         persistence,
         remote,
@@ -116,6 +125,9 @@ fn wait_and_join(work: CleanupWork) {
     }
     if let Some(crawler) = crawler {
         join_crawler_at_deadline(crawler, deadline, observer);
+    }
+    if let Some(task) = preview {
+        task.drain(deadline);
     }
     if !wait_for_joins(&persistence, deadline) {
         eprintln!("application persistence cleanup incomplete; inspect worker join results");

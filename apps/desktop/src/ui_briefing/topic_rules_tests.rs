@@ -217,8 +217,10 @@ fn permitted_feed_remains_unsubscribed_and_editing_discards_the_check() {
     frame(&mut rt);
     paste(&mut rt, "briefing-feed-address", url);
     assert!(!has(&rt, "briefing-feed-approved"));
+    assert!(!has(&rt, "briefing-feed-preview"));
     press(&mut rt, "briefing-feed-check");
     assert!(has(&rt, "briefing-feed-approved"));
+    assert!(has(&rt, "briefing-feed-preview"));
     assert_eq!(
         rt.state
             .briefing
@@ -239,11 +241,55 @@ fn permitted_feed_remains_unsubscribed_and_editing_discards_the_check() {
         });
         frame(&mut rt);
         assert!(!has(&rt, "briefing-feed-approved"));
+        assert!(!has(&rt, "briefing-feed-preview"));
         assert!(has(&rt, "briefing-feed-unavailable"));
     }
     press(&mut rt, "briefing-feed-check");
     assert!(has(&rt, "briefing-feed-approved"));
+    assert!(has(&rt, "briefing-feed-preview"));
     paste(&mut rt, "briefing-feed-address", "2");
     assert!(!has(&rt, "briefing-feed-approved"));
+    assert!(!has(&rt, "briefing-feed-preview"));
     assert!(rt.state.briefing.needs_source());
+}
+
+#[test]
+fn explicit_preview_reports_no_capacity_without_subscribing_or_retaining_stale_errors() {
+    let url = "https://example.org/feed";
+    let state = with_registered_feed(url);
+    // Both permits held before any interaction. No transport can start.
+    crate::crawler_worker::preview::saturate(&state.crawler_supervisor);
+    let mut rt = Runtime::new(state, crate::ui::view, (960., 640.), Env::new(true, 1.));
+    frame(&mut rt);
+    paste(&mut rt, "briefing-feed-address", url);
+    press(&mut rt, "briefing-feed-check");
+    assert!(!has(&rt, "briefing-preview-busy"));
+    press(&mut rt, "briefing-feed-preview");
+    assert!(has(&rt, "briefing-preview-busy"));
+    assert!(has(&rt, "briefing-feed-preview"));
+    assert_eq!(
+        rt.state
+            .briefing
+            .feed_registry
+            .subscription_state("example", "feed"),
+        None
+    );
+    paste(&mut rt, "briefing-feed-address", "2");
+    assert!(!has(&rt, "briefing-preview-busy"));
+    assert!(!has(&rt, "briefing-feed-preview"));
+}
+
+#[test]
+fn window_close_discards_preview_even_if_address_is_unchanged() {
+    let url = "https://example.org/feed";
+    let state = with_registered_feed(url);
+    let mut rt = Runtime::new(state, crate::ui::view, (960., 640.), Env::new(true, 1.));
+    frame(&mut rt);
+    paste(&mut rt, "briefing-feed-address", url);
+    press(&mut rt, "briefing-feed-check");
+    assert!(has(&rt, "briefing-feed-preview"));
+    rt.update(crate::state::on_window_close);
+    frame(&mut rt);
+    assert!(!has(&rt, "briefing-feed-preview"));
+    assert!(has(&rt, "briefing-feed-check"));
 }
