@@ -65,12 +65,20 @@ fn header(state: &State, theme: ThemeTokens, compact: bool) -> El {
                                 .min_w(0.0)
                                 .pl(theme.spacing.sm)
                                 .child(muted(
-                                    format!(
-                                        "{} · {} · Snapshot {}",
-                                        state.briefing.source_label,
-                                        state.briefing.persistence_label,
-                                        timestamp(state.briefing.as_of_ms())
-                                    ),
+                                    if state.briefing.needs_source() {
+                                        format!(
+                                            "{} · {}",
+                                            state.briefing.source_label,
+                                            state.briefing.persistence_label
+                                        )
+                                    } else {
+                                        format!(
+                                            "{} · {} · Snapshot {}",
+                                            state.briefing.source_label,
+                                            state.briefing.persistence_label,
+                                            timestamp(state.briefing.as_of_ms())
+                                        )
+                                    },
                                     theme,
                                 )),
                         ),
@@ -368,6 +376,15 @@ fn workspace_lifecycle(workspace: El, state: &State, compact: bool) -> El {
 /// Wide windows retain separate scroll regions. Compact windows navigate
 /// between list, event and evidence while preserving the list position.
 fn content(state: &State, theme: ThemeTokens, width: f32, page_inset: f32, compact: bool) -> El {
+    if state.briefing.needs_source()
+        && !(compact && (state.briefing.controls_open || state.briefing.filters_open))
+    {
+        return notice(
+            "briefing-no-subscriptions",
+            "Add an RSS or Atom source to start your briefing. No feeds have been fetched.",
+            theme,
+        );
+    }
     if compact {
         let workspace = col()
             .key("briefing-compact-workspace")
@@ -490,3 +507,39 @@ mod native_layout_tests;
 #[cfg(test)]
 #[path = "ui_briefing/topic_rules_tests.rs"]
 mod topic_rules_tests;
+
+#[cfg(test)]
+#[test]
+fn unsubscribed_start_has_no_fictional_news() {
+    for width in [960., 1440.] {
+        let render = |state| {
+            let mut rt = rune::Runtime::new(
+                state,
+                crate::ui::view,
+                (width, 640.),
+                rune::Env::new(true, 1.),
+            );
+            rt.frame(0.);
+            rt
+        };
+        let has = |rt: &rune::Runtime<State>, key: &str| {
+            rt.elements()
+                .iter()
+                .any(|e| !e.exiting && e.key.as_deref() == Some(key))
+        };
+        let rt = render(State::without_sources());
+        assert!(!rt.state.briefing.is_example);
+        assert!(rt.state.briefing.selected_update.is_none());
+        assert!(has(&rt, "briefing-no-subscriptions"));
+
+        let mut progress = State::without_sources();
+        progress.briefing.controls_open = true;
+        assert!(has(&render(progress), "briefing-open-progress"));
+
+        let mut sample = State::without_sources();
+        State::briefing_scene(&mut sample);
+        let demo = render(sample);
+        assert!(demo.state.briefing.is_example);
+        assert!(!has(&demo, "briefing-no-subscriptions"));
+    }
+}
