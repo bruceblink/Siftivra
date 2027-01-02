@@ -490,3 +490,35 @@ fn ambiguous_and_expired_choices_leave_registry_unchanged() {
     assert!(!second.restore(&mut alone, "local:a", NOW + 1));
     assert_eq!(alone, before);
 }
+
+#[test]
+fn profile_rejects_duplicate_or_mixed_choices_before_restoring_any() {
+    let mut registry = approved_registry();
+    let url = "https://source-a.example.test/feed/rss";
+    let item = FeedChoice::capture(&registry, "local:a", "source-a", "rss", url, NOW).unwrap();
+    let mut profile = FeedChoices::empty("local:a").unwrap();
+    assert!(profile.save(item.clone(), |_| Err("full")).is_err());
+    let mut bytes = Vec::new();
+    profile
+        .save(item.clone(), |data| {
+            bytes = data;
+            Ok(())
+        })
+        .unwrap();
+    profile.save(item, |_| panic!("duplicate write")).unwrap();
+    assert!(FeedChoices::decode(&bytes, "local:b").is_err());
+    let mut doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let duplicate = doc["choices"][0].clone();
+    doc["choices"].as_array_mut().unwrap().push(duplicate);
+    assert!(FeedChoices::decode(&serde_json::to_vec(&doc).unwrap(), "local:a").is_err());
+    doc["choices"][1]["source"] = serde_json::json!("other");
+    doc["choices"][1]["scope"] = serde_json::json!("local:b");
+    assert!(FeedChoices::decode(&serde_json::to_vec(&doc).unwrap(), "local:a").is_err());
+    doc["choices"][1]["scope"] = serde_json::json!("local:a");
+    let recovered = FeedChoices::decode(&serde_json::to_vec(&doc).unwrap(), "local:a").unwrap();
+    assert_eq!(recovered.restore(&mut registry, NOW), 1);
+    registry
+        .endpoint_for_schedule("source-a", "rss", NOW)
+        .unwrap();
+    assert_eq!(registry.subscription_state("other", "rss"), None);
+}
