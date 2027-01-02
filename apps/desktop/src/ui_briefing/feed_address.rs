@@ -22,6 +22,7 @@ fn target(draft: &BriefingState) -> Option<CheckedFeed> {
 }
 
 pub(super) fn editor(state: &State, theme: ThemeTokens) -> El {
+    let empty = !state.briefing.feed_registry.has_registered_sources();
     let edit = &state.briefing.feed_address;
     let address = edit.text.trim();
     let input = crate::ui_kit::text_field(
@@ -47,12 +48,21 @@ pub(super) fn editor(state: &State, theme: ThemeTokens) -> El {
     let (key, message) = if address.is_empty() {
         (
             "briefing-feed-empty",
-            "Enter a public HTTPS feed address. Nothing is fetched or saved as you type.",
+            if empty {
+                "You can check the address format here. Nothing is fetched or saved."
+            } else {
+                "Enter a public HTTPS feed address. Nothing is fetched or saved as you type."
+            },
         )
     } else if !valid {
         (
             "briefing-feed-invalid",
             "Use a public HTTPS address without credentials. No request was sent.",
+        )
+    } else if empty {
+        (
+            "briefing-feed-valid",
+            "Address format accepted. No request was sent.",
         )
     } else if let Some(checked) = &state.briefing.feed_permission {
         if let Ok(bound) = checked
@@ -83,7 +93,13 @@ pub(super) fn editor(state: &State, theme: ThemeTokens) -> El {
         .child(eyebrow("RSS or Atom address", theme))
         .child(input)
         .child(notice(key, message, theme));
-    if valid {
+    if empty {
+        panel = panel.child(notice(
+            "briefing-catalog-empty",
+            "No sources are configured. Feed previews are unavailable until a source is added to the catalog.",
+            theme,
+        ));
+    } else if valid {
         panel = panel.child(button(
             "briefing-feed-check",
             "Check source permission",

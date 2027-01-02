@@ -259,6 +259,11 @@ pub struct SourceRegistry {
 }
 
 impl SourceRegistry {
+    /// Catalog presence only; this never grants permission to fetch a feed.
+    pub fn has_registered_sources(&self) -> bool {
+        !self.sources.is_empty()
+    }
+
     pub fn register(&mut self, source: SourcePolicy) -> Result<(), RegistryError> {
         if source.source_id.is_empty() {
             return Err(RegistryError::InvalidSourceId);
