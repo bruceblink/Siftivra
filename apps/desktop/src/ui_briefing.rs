@@ -153,7 +153,7 @@ fn navigation(state: &State, theme: ThemeTokens) -> El {
         ))
         .child(button(
             "briefing-local-files",
-            "Local files",
+            "Progress",
             state.briefing.controls_open,
             theme,
             |s| {

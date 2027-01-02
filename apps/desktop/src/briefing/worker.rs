@@ -75,6 +75,7 @@ impl BriefingWorker {
         Ok(Self { shared, join })
     }
 
+    #[cfg(test)]
     pub(super) fn import(&self, path: PathBuf) -> Result<()> {
         let mut mailbox = lock(&self.shared);
         if mailbox.stopped || mailbox.import_busy {

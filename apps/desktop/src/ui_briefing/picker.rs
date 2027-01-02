@@ -10,11 +10,16 @@ pub(super) fn controls(state: &State, theme: ThemeTokens) -> Option<El> {
     }
     let profile_disabled = state.briefing.profile_active() || state.briefing.profile_busy();
     let mut panel = surface("briefing-local-controls", theme)
-        .child(muted("Open an authorized local snapshot or RSS/Atom file. Progress is session-only until you choose a local profile.", theme))
-        .child(row().gap(8.0)
-            .child(open_file(theme))
-            .child(profile_button(false, profile_disabled, theme))
-            .child(profile_button(true, profile_disabled, theme)));
+        .child(muted(
+            "Progress is session-only until you choose a local profile.",
+            theme,
+        ))
+        .child(
+            row()
+                .gap(8.0)
+                .child(profile_button(false, profile_disabled, theme))
+                .child(profile_button(true, profile_disabled, theme)),
+        );
     if profile_disabled {
         panel = panel.child(muted("A local profile is active or opening. Profile actions are unavailable until a fresh session.", theme));
     } else {
@@ -49,40 +54,6 @@ pub(super) fn controls(state: &State, theme: ThemeTokens) -> Option<El> {
             );
     }
     Some(panel)
-}
-
-pub(super) fn open_file(theme: ThemeTokens) -> El {
-    button_surface("briefing-open-file", "Open local file", false, theme).on_press(
-        |_: &mut State, tx: &mut Tx| {
-            let options = FileDialogOptions {
-                title: "Open an authorized local snapshot or feed".to_owned(),
-                filters: vec![(
-                    "Local snapshots and feeds".to_owned(),
-                    vec![
-                        "json".to_owned(),
-                        "rss".to_owned(),
-                        "atom".to_owned(),
-                        "xml".to_owned(),
-                    ],
-                )],
-                add_to_recent: false,
-                ..Default::default()
-            };
-            tx.open_file(options, |state: &mut State, result, _| match result {
-                Ok(Some(path)) => state.request_briefing_import(path),
-                Ok(None) => {
-                    state.briefing.import_notice =
-                        Some("Open file cancelled. The current briefing is unchanged.".to_owned())
-                }
-                Err(_) => {
-                    state.briefing.import_notice = Some(
-                        "The file dialog could not be opened. The current briefing is unchanged."
-                            .to_owned(),
-                    )
-                }
-            });
-        },
-    )
 }
 
 fn profile_button(open: bool, disabled: bool, theme: ThemeTokens) -> El {
