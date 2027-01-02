@@ -120,3 +120,50 @@ impl Drop for PreviewTask {
         }
     }
 }
+
+// Test-only owner for an explicit preview action after the address changes.
+fn replace_preview(
+    current: &mut Option<PreviewTask>,
+    supervisor: CrawlerSupervisor,
+    read: impl FnOnce(NativePreview) -> PreviewReply + Send + 'static,
+) -> Result<(), String> {
+    // Invalidate the previous address even when admission of its replacement fails.
+    *current = None;
+    *current = Some(PreviewTask::start(supervisor, read)?);
+    Ok(())
+}
+
+#[test]
+fn busy_replacement_never_keeps_a_previous_address_live() {
+    let supervisor = CrawlerSupervisor::default();
+    let refresh = supervisor.reserve(TaskId(0)).unwrap();
+    let (release, barrier) = mpsc::sync_channel(1);
+    let mut current = None;
+    replace_preview(&mut current, supervisor.clone(), move |request| {
+        barrier.recv_timeout(Duration::from_secs(5)).unwrap();
+        rejected(request)
+    })
+    .unwrap();
+    let first = current.as_ref().unwrap().id;
+    let (sent, observed) = mpsc::sync_channel(1);
+    let result = replace_preview(&mut current, supervisor.clone(), move |request| {
+        sent.send(()).unwrap();
+        rejected(request)
+    });
+    let cleared = current.is_none();
+    release.send(()).unwrap();
+    assert!(result.is_err());
+    assert!(cleared, "stale preview owner survived a failed replacement");
+    assert_eq!(observed.try_recv(), Err(mpsc::TryRecvError::Disconnected));
+    assert_eq!(supervisor.reap_unreaped_for_test(), Some((first, true)));
+    replace_preview(&mut current, supervisor.clone(), rejected).unwrap();
+    let mut task = current.take().unwrap();
+    assert_ne!(task.id, first);
+    let until = Instant::now() + Duration::from_secs(5);
+    while task.join.as_ref().is_some_and(|join| !join.is_finished()) {
+        assert!(Instant::now() < until);
+        thread::yield_now();
+    }
+    assert_eq!(task.poll(), Some(Err("preview rejected")));
+    supervisor.release(refresh, TaskId(0));
+}
