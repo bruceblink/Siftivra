@@ -53,7 +53,8 @@ pub(super) fn item(item: &EvidenceItem, key: String, headline: bool, theme: Them
     let citation = item.citation.clone();
     let value = match (item.value, item.measure) {
         (Some(n), Some(Measure::WaterCoverageBps)) => format!(" · {}.{:02}%", n / 100, n % 100),
-        (Some(n), Some(Measure::PlannedCuts | Measure::ExecutedCuts)) => format!(" · {n} people"),
+        (Some(n), Some(Measure::PlannedCuts)) => format!(" · Planned cuts: {n}"),
+        (Some(n), Some(Measure::ExecutedCuts)) => format!(" · Actual cuts: {n}"),
         _ => String::new(),
     };
     let (label, meta) = if headline {
