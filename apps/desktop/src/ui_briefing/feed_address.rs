@@ -3,6 +3,24 @@ use super::{State, ThemeTokens, button, eyebrow, notice, typography};
 use rune::{El, TextEdit, col};
 use siftivra_crawler::{CrawlerEndpoint, CrawlerSourceKind};
 
+use crate::briefing::{BriefingState, CheckedFeed};
+
+fn target(draft: &BriefingState) -> Option<CheckedFeed> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?;
+    let registry = &draft.feed_registry;
+    let endpoint = registry.preview_target(
+        draft.feed_address.text.trim(),
+        now.as_millis().try_into().ok()?,
+    )?;
+    Some(CheckedFeed {
+        source: endpoint.source_id().to_owned(),
+        endpoint: endpoint.endpoint_id().to_owned(),
+        revision: registry.source(endpoint.source_id())?.policy_revision(),
+    })
+}
+
 pub(super) fn editor(state: &State, theme: ThemeTokens) -> El {
     let edit = &state.briefing.feed_address;
     let address = edit.text.trim();
@@ -36,8 +54,10 @@ pub(super) fn editor(state: &State, theme: ThemeTokens) -> El {
             "briefing-feed-invalid",
             "Use a public HTTPS address without credentials. No request was sent.",
         )
-    } else if let Some(allowed) = state.briefing.feed_permission {
-        if allowed {
+    } else if let Some(checked) = &state.briefing.feed_permission {
+        if let Ok(bound) = checked
+            && target(&state.briefing).as_ref() == Some(bound)
+        {
             (
                 "briefing-feed-approved",
                 "Source permitted at last check. No feed has been fetched.",
@@ -45,7 +65,7 @@ pub(super) fn editor(state: &State, theme: ThemeTokens) -> El {
         } else {
             (
                 "briefing-feed-unavailable",
-                "No unique approved feed matches this address. Check the address and retry.",
+                "Feed permission unavailable or changed. Check the address and retry.",
             )
         }
     } else {
@@ -71,17 +91,7 @@ pub(super) fn editor(state: &State, theme: ThemeTokens) -> El {
             theme,
             |s| {
                 // Display only. A later preview must check rights again at read time.
-                let now = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .ok()
-                    .and_then(|v| u64::try_from(v.as_millis()).ok());
-                let draft = &mut s.briefing;
-                draft.feed_permission = Some(now.is_some_and(|ms| {
-                    draft
-                        .feed_registry
-                        .preview_target(draft.feed_address.text.trim(), ms)
-                        .is_some()
-                }));
+                s.briefing.feed_permission = Some(target(&s.briefing).ok_or(()));
             },
         ));
     }

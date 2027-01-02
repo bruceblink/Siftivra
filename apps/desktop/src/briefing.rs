@@ -71,11 +71,18 @@ impl LoadedBriefing {
     }
 }
 
+#[derive(PartialEq)]
+pub(crate) struct CheckedFeed {
+    pub(crate) source: String,
+    pub(crate) endpoint: String,
+    pub(crate) revision: u64,
+}
+
 pub(crate) struct BriefingState {
     loaded: LoadedBriefing,
     reader: Reader,
     pub(crate) feed_registry: siftivra_crawler::SourceRegistry,
-    pub(crate) feed_permission: Option<bool>,
+    pub(crate) feed_permission: Option<Result<CheckedFeed, ()>>,
     pub(crate) feed_address: rune::TextEdit,
     pub(crate) topic_draft: TopicDraft,
     pub(crate) topic_rules_open: bool,

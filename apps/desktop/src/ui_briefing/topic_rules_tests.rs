@@ -219,6 +219,23 @@ fn permitted_feed_remains_unsubscribed_and_editing_discards_the_check() {
             .subscription_state("example", "feed"),
         None
     );
+    for status in [
+        SourceRightsStatus::Revoked,
+        SourceRightsStatus::Reviewed,
+        SourceRightsStatus::Approved,
+    ] {
+        rt.update(|s, _| {
+            s.briefing
+                .feed_registry
+                .transition_status("example", status)
+                .unwrap()
+        });
+        frame(&mut rt);
+        assert!(!has(&rt, "briefing-feed-approved"));
+        assert!(has(&rt, "briefing-feed-unavailable"));
+    }
+    press(&mut rt, "briefing-feed-check");
+    assert!(has(&rt, "briefing-feed-approved"));
     paste(&mut rt, "briefing-feed-address", "2");
     assert!(!has(&rt, "briefing-feed-approved"));
     assert!(rt.state.briefing.needs_source());
