@@ -12,7 +12,7 @@ use super::{
 #[path = "relationship_graph.rs"]
 mod relationship_graph;
 #[path = "timeline.rs"]
-mod timeline;
+pub(super) mod timeline;
 
 fn kind_label(kind: UpdateKind) -> &'static str {
     match kind {
@@ -332,7 +332,7 @@ pub(super) fn view(state: &State, theme: ThemeTokens, width: f32) -> El {
         page.child(timeline::view(
             &detail.timeline,
             selected,
-            state.briefing.timeline_order,
+            &state.briefing,
             theme,
         ))
     }

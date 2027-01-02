@@ -190,3 +190,71 @@ fn timeline_controls_fit_and_update_actions_wrap_when_needed() {
         }
     }
 }
+
+#[test]
+fn long_timeline_folds_only_routine_updates_and_keeps_keyboard_access() {
+    use siftivra_core::briefing::{EstimateView, UpdateKind};
+    fn view(state: &State, _: &mut rune::Cx<State>) -> rune::El {
+        let sample = state.briefing.selected_detail().unwrap().timeline[0].clone();
+        let mut rows = vec![sample; 12];
+        for (i, row) in rows.iter_mut().enumerate() {
+            row.key.node = i as u64;
+            row.key.version = 1;
+            row.evidence.clear();
+            row.kind = UpdateKind::Context;
+            row.estimate = EstimateView::NoClaim;
+            row.seen = i == 6;
+        }
+        rows[2].kind = UpdateKind::Correction;
+        rows[3].kind = UpdateKind::Withdrawal;
+        rows[4].estimate = EstimateView::Disputed;
+        super::super::detail::timeline::view(
+            &rows,
+            Some(rows[5].key),
+            &state.briefing,
+            crate::design_system::ThemeTokens::for_mode(state.appearance),
+        )
+    }
+    for (width, appearance) in [(480., Appearance::Dark), (1280., Appearance::Light)] {
+        let mut state = State {
+            appearance,
+            ..State::default()
+        };
+        state.open_briefing();
+        state.briefing.select_event(1);
+        let mut rt = Runtime::new(state, view, (width, 2600.), rune::Env::new(true, 1.));
+        settle(&mut rt);
+        let toggle = "briefing-timeline-fold";
+        let shown = |rt: &Runtime<State>, i| super::has(rt, &format!("timeline-1-{i}-1"));
+        for i in 0..12 {
+            assert_eq!(shown(&rt, i), !matches!(i, 1 | 7 | 8), "node {i}");
+        }
+        let fold = element(&rt, "timeline-rail-fold").rect;
+        let first = element(&rt, "timeline-rail-1-0-1").rect;
+        assert!((fold[0] - first[0]).abs() < 0.1);
+        assert!((fold[1] - first[1] - first[3]).abs() < 0.1);
+        let control = element(&rt, toggle).rect;
+        assert!(control[0] + control[2] <= width + 0.1);
+        tab_to(&mut rt, toggle);
+        key(&mut rt, Key::Enter);
+        settle(&mut rt);
+        assert!((0..12).all(|i| shown(&rt, i)));
+        assert!(element(&rt, toggle).focused);
+        key(&mut rt, Key::Enter);
+        settle(&mut rt);
+        assert!(!shown(&rt, 1));
+        rt.update(|s, _| s.briefing.timeline_order = TimelineOrder::NewestFirst);
+        settle(&mut rt);
+        assert!(!shown(&rt, 7));
+        assert!(shown(&rt, 0) && shown(&rt, 11));
+        rt.update(|_, tx| tx.focus(toggle, true));
+        settle(&mut rt);
+        key(&mut rt, Key::Enter);
+        settle(&mut rt);
+        assert!(shown(&rt, 7));
+        rt.update(|s, _| s.briefing.select_event(2));
+        settle(&mut rt);
+        assert!(super::has(&rt, "timeline-2-0-1"));
+        assert!(!super::has(&rt, "timeline-2-7-1"));
+    }
+}
