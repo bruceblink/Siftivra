@@ -13,6 +13,13 @@ pub enum ConfirmationError {
     Policy(RegistryError),
 }
 
+/// Keep policy failures distinct from local persistence failures.
+#[derive(Debug, Eq, PartialEq)]
+pub enum SaveError<E> {
+    Confirmation(ConfirmationError),
+    Storage(E),
+}
+
 /// Owned by the current UI request. Discard on cancellation, replacement or
 /// profile change. Only an explicit user confirmation should consume it.
 pub struct FeedPreview {
@@ -165,6 +172,28 @@ impl PreviewSlot {
 
     pub fn outcome(&self) -> Option<&CrawlerOutcome> {
         self.ready.as_ref().map(FeedPreview::outcome)
+    }
+
+    /// Consume a preview once. Only publish the staged opt-in after a successful
+    /// write. Run off the UI thread with exclusive ownership of this profile.
+    /// The caller must bind the writer to that profile and commit atomically.
+    pub fn confirm_with_save<E>(
+        &mut self,
+        current: &mut SourceRegistry,
+        now: u64,
+        save: impl FnOnce(&str, &str) -> Result<(), E>,
+    ) -> Option<Result<(), SaveError<E>>> {
+        let preview = self.ready.take()?;
+        let mut staged = current.clone();
+        let source = preview.source.source_id().to_owned();
+        let endpoint = preview.endpoint.clone();
+        Some(
+            preview
+                .confirm(&mut staged, now)
+                .map_err(SaveError::Confirmation)
+                .and_then(|()| save(&source, &endpoint).map_err(SaveError::Storage))
+                .map(|()| *current = staged),
+        )
     }
 
     /// Only on explicit user action. A rejected confirmation requires a fresh preview.

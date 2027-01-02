@@ -25,6 +25,7 @@ pub type CrawlerRequestId = u64;
 mod preview;
 pub use preview::{
     ConfirmationError, FeedPreview, NativePreview, PreviewReply, PreviewSlot, PreviewTicket,
+    SaveError,
 };
 mod runtime;
 pub use runtime::{CrawlerRuntime, RuntimeError};
