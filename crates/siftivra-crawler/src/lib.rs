@@ -9,6 +9,7 @@
 mod backoff;
 mod contract_projection;
 mod evidence;
+mod feed_choice;
 mod github;
 mod hackernews;
 mod hackernews_source;
@@ -29,6 +30,7 @@ pub use contract_projection::{
     project_source_response, project_source_responses,
 };
 pub use evidence::{Estimate, ReviewError, ReviewOutcome, SourcePool};
+pub use feed_choice::FeedChoice;
 pub use github::{
     GITHUB_API_HOST, GITHUB_COMMIT_API_PARSER_VERSION, GITHUB_COMMIT_ATOM_PARSER_VERSION,
     GITHUB_DEFAULT_PAGE_SIZE, GITHUB_MAX_PAGE_SIZE, GITHUB_RELEASE_API_PARSER_VERSION,
