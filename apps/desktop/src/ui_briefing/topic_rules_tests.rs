@@ -154,3 +154,72 @@ fn topic_fields_share_columns_only_when_the_form_has_room() {
         }
     }
 }
+
+#[test]
+fn feed_permission_check_requires_explicit_action_and_edits_reset_it() {
+    for width in [960., 1440.] {
+        let mut rt = Runtime::new(
+            State::without_sources(),
+            crate::ui::view,
+            (width, 640.),
+            Env::new(true, 1.),
+        );
+        frame(&mut rt);
+        let field = "briefing-feed-address";
+        let check = "briefing-feed-check";
+        let unavailable = "briefing-feed-unavailable";
+        assert!(!has(&rt, check));
+        paste(&mut rt, field, "https://example.org/feed");
+        assert!(has(&rt, check));
+        assert!(!has(&rt, unavailable));
+        press(&mut rt, check);
+        assert!(has(&rt, unavailable));
+        paste(&mut rt, field, "2");
+        assert!(!has(&rt, unavailable));
+        press(&mut rt, check);
+        assert!(has(&rt, unavailable));
+        press(&mut rt, "briefing-feed-clear");
+        assert!(!has(&rt, unavailable));
+        assert!(!has(&rt, check));
+        assert!(rt.state.briefing.needs_source());
+    }
+}
+
+#[test]
+fn permitted_feed_remains_unsubscribed_and_editing_discards_the_check() {
+    use siftivra_crawler::{
+        CrawlerSourceKind, SourceEndpointPolicy, SourcePolicy, SourceRightsStatus,
+    };
+    let url = "https://example.org/atom.xml";
+    let mut state = State::without_sources();
+    let registry = &mut state.briefing.feed_registry;
+    let mut source = SourcePolicy::new("example", "Example");
+    source
+        .add_endpoint(SourceEndpointPolicy::new(
+            "example",
+            "feed",
+            url,
+            CrawlerSourceKind::Atom,
+        ))
+        .unwrap();
+    registry.register(source).unwrap();
+    for status in [SourceRightsStatus::Reviewed, SourceRightsStatus::Approved] {
+        registry.transition_status("example", status).unwrap();
+    }
+    let mut rt = Runtime::new(state, crate::ui::view, (960., 640.), Env::new(true, 1.));
+    frame(&mut rt);
+    paste(&mut rt, "briefing-feed-address", url);
+    assert!(!has(&rt, "briefing-feed-approved"));
+    press(&mut rt, "briefing-feed-check");
+    assert!(has(&rt, "briefing-feed-approved"));
+    assert_eq!(
+        rt.state
+            .briefing
+            .feed_registry
+            .subscription_state("example", "feed"),
+        None
+    );
+    paste(&mut rt, "briefing-feed-address", "2");
+    assert!(!has(&rt, "briefing-feed-approved"));
+    assert!(rt.state.briefing.needs_source());
+}

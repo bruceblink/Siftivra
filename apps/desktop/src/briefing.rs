@@ -74,6 +74,8 @@ impl LoadedBriefing {
 pub(crate) struct BriefingState {
     loaded: LoadedBriefing,
     reader: Reader,
+    pub(crate) feed_registry: siftivra_crawler::SourceRegistry,
+    pub(crate) feed_permission: Option<bool>,
     pub(crate) feed_address: rune::TextEdit,
     pub(crate) topic_draft: TopicDraft,
     pub(crate) topic_rules_open: bool,
@@ -157,6 +159,8 @@ impl BriefingState {
         let mut state = Self {
             loaded,
             reader: Reader::default(),
+            feed_registry: Default::default(),
+            feed_permission: None,
             feed_address: rune::TextEdit::new(""),
             topic_draft: TopicDraft::default(),
             topic_rules_open: false,
