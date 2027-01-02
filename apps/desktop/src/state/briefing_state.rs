@@ -6,12 +6,17 @@ use siftivra_core::evidence::Citation;
 impl State {
     /// Rune applies scenes after initialization and before setup.
     pub(crate) fn initial() -> Self {
-        let mut state = Self {
-            briefing_open: true,
-            ..Self::default()
-        };
+        let mut state = Self::without_sources();
         state.briefing.configure_from_env();
         state
+    }
+
+    pub(crate) fn without_sources() -> Self {
+        Self {
+            briefing: crate::briefing::BriefingState::unsubscribed(),
+            briefing_open: true,
+            ..Self::default()
+        }
     }
 
     pub(crate) fn open_briefing(&mut self) {

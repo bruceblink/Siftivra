@@ -128,9 +128,25 @@ impl Default for BriefingState {
 }
 
 impl BriefingState {
+    pub(crate) fn unsubscribed() -> Self {
+        Self::new(LoadedBriefing {
+            // Validated datasets cannot be empty. Reserve this scope for first launch.
+            dataset: String::new(),
+            snapshot: Snapshot::new(vec![], vec![], vec![], vec![]).expect("empty briefing"),
+            example: false,
+            as_of_ms: 0,
+        })
+    }
+
+    pub(crate) fn needs_source(&self) -> bool {
+        self.loaded.dataset.is_empty()
+    }
+
     pub(crate) fn new(loaded: LoadedBriefing) -> Self {
         let is_example = loaded.example;
-        let source_label = if loaded.dataset.starts_with("rss.") {
+        let source_label = if loaded.dataset.is_empty() {
+            "No subscriptions".to_owned()
+        } else if loaded.dataset.starts_with("rss.") {
             "Local RSS / Atom · unreviewed article titles".to_owned()
         } else if is_example {
             "Offline example · fictional sources".to_owned()
@@ -303,9 +319,7 @@ impl BriefingState {
             match result {
                 Ok(loaded) => self.replace_loaded(loaded),
                 Err(error) => {
-                    self.error = Some(format!(
-                        "Local input could not be loaded: {error}. Showing the fictional example."
-                    ));
+                    self.error = Some(format!("Local input could not be loaded: {error}."));
                     self.persistence_label =
                         "Session only · requested input was unavailable".into();
                     return;
