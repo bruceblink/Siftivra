@@ -265,11 +265,11 @@ fn evidence_and_reader_back_are_keyboard_reversible() {
 }
 
 #[test]
-fn file_dialog_cancellation_preserves_the_current_snapshot() {
+fn profile_dialog_cancellation_preserves_the_current_snapshot() {
     let mut runtime = runtime(960.0, Appearance::Light);
     let selection = runtime.state.briefing.selected_update;
     click(&mut runtime, "briefing-local-files");
-    click(&mut runtime, "briefing-open-file");
+    click(&mut runtime, "briefing-open-progress");
     assert!(runtime.file_dialog().is_some());
     runtime.resolve_file_dialog(None).unwrap();
     runtime.frame(0.0);
@@ -278,7 +278,7 @@ fn file_dialog_cancellation_preserves_the_current_snapshot() {
         runtime
             .state
             .briefing
-            .import_notice
+            .profile_notice
             .as_deref()
             .is_some_and(|s| s.contains("cancelled"))
     );
@@ -586,4 +586,14 @@ fn reviewed_events_can_be_paged_and_selected() {
         deadline
     ));
     std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn progress_controls_do_not_offer_local_news_import() {
+    let mut runtime = runtime(960.0, Appearance::Light);
+    click(&mut runtime, "briefing-local-files");
+    assert!(has(&runtime, "briefing-open-progress"));
+    assert!(has(&runtime, "briefing-save-progress"));
+    assert!(!has(&runtime, "briefing-open-file"));
+    assert!(runtime.file_dialog().is_none());
 }

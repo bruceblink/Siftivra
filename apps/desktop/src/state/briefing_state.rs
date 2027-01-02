@@ -149,6 +149,7 @@ impl State {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn request_briefing_import(&mut self, path: std::path::PathBuf) {
         if self.pending_quit != super::PendingQuitState::Idle {
             return;

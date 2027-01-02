@@ -28,6 +28,7 @@ impl BriefingState {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn request_import(&mut self, path: std::path::PathBuf) {
         if self.profile_busy() || self.has_pending_save() || self.has_failed_save() {
             self.import_notice = Some(
