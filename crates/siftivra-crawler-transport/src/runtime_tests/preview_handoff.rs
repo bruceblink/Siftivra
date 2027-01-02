@@ -47,3 +47,58 @@ fn accepted_worker_result_is_not_a_subscription_and_edit_requires_fresh_preview(
         .endpoint_for_schedule("source-a", "rss", NOW)
         .unwrap();
 }
+
+#[test]
+fn failed_save_does_not_enable_scheduling_or_reuse_confirmation() {
+    let mut sources = registry();
+    sources.opt_out("source-a", "rss").unwrap();
+    let before = sources.clone();
+    let mut slot = PreviewSlot::default();
+    let mut writes = 0;
+    for fail in [true, false] {
+        let reply = slot.begin().run(|| {
+            FeedPreview::read(&before, "source-a", "rss", NOW, |_, _| {
+                Ok(response(200, RSS))
+            })
+        });
+        slot.accept(reply).unwrap().unwrap();
+        let result = slot.confirm_with_save(&mut sources, NOW, |source, endpoint| {
+            assert_eq!((source, endpoint), ("source-a", "rss"));
+            writes += 1;
+            if fail { Err("disk full") } else { Ok(()) }
+        });
+        if fail {
+            assert_eq!(result, Some(Err(SaveError::Storage("disk full"))));
+            assert_eq!(sources, before);
+        } else {
+            assert_eq!(result, Some(Ok(())));
+            sources
+                .endpoint_for_schedule("source-a", "rss", NOW)
+                .unwrap();
+        }
+        assert!(
+            slot.confirm_with_save(&mut sources, NOW, |_, _| -> Result<(), &str> { panic!() })
+                .is_none()
+        );
+    }
+    assert_eq!(writes, 2);
+}
+
+#[test]
+fn changed_policy_never_reaches_storage() {
+    let mut sources = registry();
+    let mut slot = PreviewSlot::default();
+    let reply = slot.begin().run(|| {
+        FeedPreview::read(&sources, "source-a", "rss", NOW, |_, _| {
+            Ok(response(200, RSS))
+        })
+    });
+    slot.accept(reply).unwrap().unwrap();
+    sources.opt_out("source-a", "rss").unwrap();
+    let before = sources.clone();
+    assert_eq!(
+        slot.confirm_with_save(&mut sources, NOW, |_, _| -> Result<(), &str> { panic!() }),
+        Some(Err(SaveError::Confirmation(ConfirmationError::Changed)))
+    );
+    assert_eq!(sources, before);
+}
