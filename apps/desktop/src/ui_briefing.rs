@@ -531,6 +531,7 @@ fn unsubscribed_start_has_no_fictional_news() {
         assert!(has(&rt, "briefing-no-subscriptions"));
         assert!(has(&rt, "briefing-feed-address"));
         assert!(has(&rt, "briefing-feed-empty"));
+        assert!(has(&rt, "briefing-catalog-empty"));
 
         for (address, expected) in [
             ("http://example.org/feed", "briefing-feed-invalid"),
@@ -541,6 +542,8 @@ fn unsubscribed_start_has_no_fictional_news() {
             draft.briefing.feed_address = rune::TextEdit::new(address);
             let edited = render(draft);
             assert!(has(&edited, expected));
+            assert!(has(&edited, "briefing-catalog-empty"));
+            assert!(!has(&edited, "briefing-feed-check"));
             assert!(has(&edited, "briefing-feed-clear"));
             assert!(edited.state.briefing.needs_source());
         }

@@ -155,16 +155,39 @@ fn topic_fields_share_columns_only_when_the_form_has_room() {
     }
 }
 
+fn with_registered_feed(url: &str) -> State {
+    use siftivra_crawler::{
+        CrawlerSourceKind, SourceEndpointPolicy, SourcePolicy, SourceRightsStatus,
+    };
+    let mut state = State::without_sources();
+    let registry = &mut state.briefing.feed_registry;
+    let mut source = SourcePolicy::new("example", "Example");
+    source
+        .add_endpoint(SourceEndpointPolicy::new(
+            "example",
+            "feed",
+            url,
+            CrawlerSourceKind::Atom,
+        ))
+        .unwrap();
+    registry.register(source).unwrap();
+    for status in [SourceRightsStatus::Reviewed, SourceRightsStatus::Approved] {
+        registry.transition_status("example", status).unwrap();
+    }
+    state
+}
+
 #[test]
 fn feed_permission_check_requires_explicit_action_and_edits_reset_it() {
     for width in [960., 1440.] {
         let mut rt = Runtime::new(
-            State::without_sources(),
+            with_registered_feed("https://example.org/different"),
             crate::ui::view,
             (width, 640.),
             Env::new(true, 1.),
         );
         frame(&mut rt);
+        assert!(!has(&rt, "briefing-catalog-empty"));
         let field = "briefing-feed-address";
         let check = "briefing-feed-check";
         let unavailable = "briefing-feed-unavailable";
@@ -187,25 +210,9 @@ fn feed_permission_check_requires_explicit_action_and_edits_reset_it() {
 
 #[test]
 fn permitted_feed_remains_unsubscribed_and_editing_discards_the_check() {
-    use siftivra_crawler::{
-        CrawlerSourceKind, SourceEndpointPolicy, SourcePolicy, SourceRightsStatus,
-    };
+    use siftivra_crawler::SourceRightsStatus;
     let url = "https://example.org/atom.xml";
-    let mut state = State::without_sources();
-    let registry = &mut state.briefing.feed_registry;
-    let mut source = SourcePolicy::new("example", "Example");
-    source
-        .add_endpoint(SourceEndpointPolicy::new(
-            "example",
-            "feed",
-            url,
-            CrawlerSourceKind::Atom,
-        ))
-        .unwrap();
-    registry.register(source).unwrap();
-    for status in [SourceRightsStatus::Reviewed, SourceRightsStatus::Approved] {
-        registry.transition_status("example", status).unwrap();
-    }
+    let state = with_registered_feed(url);
     let mut rt = Runtime::new(state, crate::ui::view, (960., 640.), Env::new(true, 1.));
     frame(&mut rt);
     paste(&mut rt, "briefing-feed-address", url);
