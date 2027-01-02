@@ -137,6 +137,7 @@ pub(crate) struct CrawlerJoin {
 }
 
 struct CleanupWork {
+    preview: Option<preview::PreviewTask>,
     crawler: Option<CrawlerJoin>,
     reader: bool,
     persistence: Vec<JoinWatch>,
@@ -386,6 +387,4 @@ fn next_identity(counter: &AtomicU64) -> Option<u64> {
 #[path = "crawler_worker_tests.rs"]
 pub(crate) mod tests;
 
-#[cfg(test)]
-#[path = "crawler_worker/preview.rs"]
-mod preview;
+pub(crate) mod preview;

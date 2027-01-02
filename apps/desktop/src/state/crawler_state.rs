@@ -561,6 +561,9 @@ impl State {
     }
 
     pub(crate) fn prepare_crawler_quit(&mut self) {
+        if let Some(preview) = &mut self.briefing.preview {
+            preview.cancel();
+        }
         self.cancel_crawler_refresh();
         if let Some(worker) = &self.crawler_worker {
             worker.request_stop();

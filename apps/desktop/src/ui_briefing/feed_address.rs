@@ -41,10 +41,16 @@ pub(super) fn editor(state: &State, theme: ThemeTokens) -> El {
     .border(1.0, theme.necessary_control_border)
     .fill(theme.card)
     .on_edit(|s: &mut State| &mut s.briefing.feed_address)
-    .on_input_change(|s: &mut State, _| s.briefing.feed_permission = None);
+    .on_input_change(|s: &mut State, _| s.briefing.clear_preview());
 
     // RSS and Atom share the same address rules. This is not a format decision.
     let valid = CrawlerEndpoint::new("draft", "feed", address, CrawlerSourceKind::Rss).is_ok();
+    let approved = state
+        .briefing
+        .feed_permission
+        .as_ref()
+        .and_then(|v| v.as_ref().ok())
+        .filter(|bound| target(&state.briefing).as_ref() == Some(*bound));
     let (key, message) = if address.is_empty() {
         (
             "briefing-feed-empty",
@@ -64,13 +70,11 @@ pub(super) fn editor(state: &State, theme: ThemeTokens) -> El {
             "briefing-feed-valid",
             "Address format accepted. No request was sent.",
         )
-    } else if let Some(checked) = &state.briefing.feed_permission {
-        if let Ok(bound) = checked
-            && target(&state.briefing).as_ref() == Some(bound)
-        {
+    } else if state.briefing.feed_permission.is_some() {
+        if approved.is_some() {
             (
                 "briefing-feed-approved",
-                "Source permitted at last check. No feed has been fetched.",
+                "Source permitted. Previewing does not subscribe you.",
             )
         } else {
             (
@@ -99,6 +103,8 @@ pub(super) fn editor(state: &State, theme: ThemeTokens) -> El {
             "No sources are configured. Feed previews are unavailable until a source is added to the catalog.",
             theme,
         ));
+    } else if let Some(bound) = approved {
+        panel = panel.child(preview_panel(state, bound, theme));
     } else if valid {
         panel = panel.child(button(
             "briefing-feed-check",
@@ -106,7 +112,7 @@ pub(super) fn editor(state: &State, theme: ThemeTokens) -> El {
             false,
             theme,
             |s| {
-                // Display only. A later preview must check rights again at read time.
+                s.briefing.clear_preview();
                 s.briefing.feed_permission = Some(target(&s.briefing).ok_or(()));
             },
         ));
@@ -121,8 +127,95 @@ pub(super) fn editor(state: &State, theme: ThemeTokens) -> El {
             theme,
             |s| {
                 s.briefing.feed_address = TextEdit::new("");
-                s.briefing.feed_permission = None;
+                s.briefing.clear_preview();
             },
         ))
+    }
+}
+
+fn preview_panel(state: &State, bound: &CheckedFeed, theme: ThemeTokens) -> El {
+    let draft = &state.briefing;
+    let mut panel = col().w_full().gap(8.);
+    if draft.preview.is_some() && draft.preview_status.is_none() {
+        return panel
+            .child(notice(
+                "briefing-preview-loading",
+                "Reading the feed…",
+                theme,
+            ))
+            .child(button(
+                "briefing-preview-cancel",
+                "Cancel preview",
+                false,
+                theme,
+                |s| s.briefing.clear_preview(),
+            ));
+    }
+    if let Some(status) = draft.preview_status {
+        use siftivra_crawler::CrawlerOutcome;
+        let outcome = draft.preview.as_ref().and_then(|p| p.outcome());
+        let (key, message) = match (status, outcome) {
+            (Ok(()), Some(CrawlerOutcome::Parsed { batch })) => {
+                let label = draft
+                    .feed_registry
+                    .source(&bound.source)
+                    .map_or("Feed", |s| s.label());
+                let sample = batch
+                    .items
+                    .first()
+                    .map_or("No articles yet", |entry| entry.item.title.as_str());
+                (
+                    "briefing-preview-ready",
+                    format!("{label} · {} items · {sample}", batch.items.len()),
+                )
+            }
+            (Err("busy"), _) => (
+                "briefing-preview-busy",
+                "Preview unavailable. Try again shortly.".to_owned(),
+            ),
+            (_, Some(CrawlerOutcome::InvalidPayload { .. })) => (
+                "briefing-preview-invalid",
+                "Could not parse this RSS or Atom feed.".to_owned(),
+            ),
+            _ => (
+                "briefing-preview-failed",
+                "Could not read this feed. Check the source or retry.".to_owned(),
+            ),
+        };
+        panel = panel.child(notice(key, &message, theme));
+    }
+    panel.child(button(
+        "briefing-feed-preview",
+        if draft.preview_status.is_some() {
+            "Retry preview"
+        } else {
+            "Preview feed"
+        },
+        false,
+        theme,
+        start_preview,
+    ))
+}
+
+fn start_preview(state: &mut State) {
+    let draft = &mut state.briefing;
+    let Some(bound) = target(draft) else {
+        draft.clear_preview();
+        return;
+    };
+    if draft.feed_permission.as_ref().and_then(|r| r.as_ref().ok()) != Some(&bound) {
+        draft.clear_preview();
+        return;
+    }
+    draft.preview = None;
+    draft.preview_status = None;
+    match crate::crawler_worker::preview::PreviewTask::read_feed(
+        state.crawler_supervisor.clone(),
+        draft.feed_registry.clone(),
+        bound.source,
+        bound.endpoint,
+    ) {
+        Ok(task) => draft.preview = Some(task),
+        Err(_) => draft.preview_status = Some(Err("busy")),
     }
 }

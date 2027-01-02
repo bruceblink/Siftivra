@@ -44,6 +44,7 @@ pub(crate) enum PendingQuitAction {
 /// Window-owned requests lose their UI scope. Application-owned persistence
 /// remains active until the application quit path stops and joins its workers.
 pub(crate) fn on_window_close(state: &mut State, _tx: &mut Tx) {
+    state.briefing.clear_preview();
     state.cancel_remote_refresh();
     state.cancel_crawler_refresh();
 }

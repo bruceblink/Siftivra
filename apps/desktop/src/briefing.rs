@@ -83,6 +83,8 @@ pub(crate) struct BriefingState {
     reader: Reader,
     pub(crate) feed_registry: siftivra_crawler::SourceRegistry,
     pub(crate) feed_permission: Option<Result<CheckedFeed, ()>>,
+    pub(crate) preview: Option<crate::crawler_worker::preview::PreviewTask>,
+    pub(crate) preview_status: Option<Result<(), &'static str>>,
     pub(crate) feed_address: rune::TextEdit,
     pub(crate) topic_draft: TopicDraft,
     pub(crate) topic_rules_open: bool,
@@ -139,6 +141,23 @@ impl Default for BriefingState {
 }
 
 impl BriefingState {
+    pub(crate) fn clear_preview(&mut self) {
+        self.preview = None;
+        self.preview_status = None;
+        self.feed_permission = None;
+    }
+
+    pub(crate) fn poll_preview(&mut self) -> bool {
+        if self.preview_status.is_some() {
+            return false;
+        }
+        let Some(result) = self.preview.as_mut().and_then(|task| task.poll()) else {
+            return false;
+        };
+        self.preview_status = Some(result);
+        true
+    }
+
     pub(crate) fn unsubscribed() -> Self {
         Self::new(LoadedBriefing {
             // Validated datasets cannot be empty. Reserve this scope for first launch.
@@ -169,6 +188,8 @@ impl BriefingState {
             reader: Reader::default(),
             feed_registry: Default::default(),
             feed_permission: None,
+            preview: None,
+            preview_status: None,
             feed_address: rune::TextEdit::new(""),
             topic_draft: TopicDraft::default(),
             topic_rules_open: false,

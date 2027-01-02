@@ -1,8 +1,9 @@
-//! Isolated L1 ownership probe. No production endpoint or scheduler activation.
+//! Single explicit feed read, independent of subscription and scheduling.
 use super::*;
 use siftivra_crawler::SourceRegistry;
 use siftivra_crawler_transport::{NativePreview, PreviewReply, PreviewSlot};
 
+#[cfg(test)]
 fn rejected(request: NativePreview) -> PreviewReply {
     request.read(&SourceRegistry::default(), "absent", "rss", 1)
 }
@@ -58,7 +59,7 @@ fn policy_error_and_panic_each_settle_once() {
     }
 }
 
-struct PreviewTask {
+pub(crate) struct PreviewTask {
     id: TaskId,
     index: usize,
     supervisor: CrawlerSupervisor,
@@ -68,6 +69,47 @@ struct PreviewTask {
 }
 
 impl PreviewTask {
+    pub(crate) fn read_feed(
+        supervisor: CrawlerSupervisor,
+        registry: SourceRegistry,
+        source: String,
+        endpoint: String,
+    ) -> Result<Self, String> {
+        Self::start(supervisor, move |request| {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()
+                .and_then(|v| v.as_millis().try_into().ok())
+                .unwrap_or(u64::MAX);
+            request.read(&registry, &source, &endpoint, now)
+        })
+    }
+
+    pub(crate) fn outcome(&self) -> Option<&siftivra_crawler::CrawlerOutcome> {
+        self.slot.outcome()
+    }
+
+    pub(crate) fn cancel(&mut self) {
+        self.slot.clear();
+    }
+
+    pub(super) fn drain(mut self, deadline: Instant) {
+        self.cancel();
+        while self.join.as_ref().is_some_and(|join| !join.is_finished()) {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return;
+            } // Drop transfers the handle to the supervisor.
+            thread::sleep(left.min(Duration::from_millis(2)));
+        }
+        if let Some(join) = self.join.take() {
+            if join.join().is_err() {
+                eprintln!("feed preview worker stopped unexpectedly");
+            }
+            self.supervisor.release(self.index, self.id);
+        }
+    }
+
     fn start(
         supervisor: CrawlerSupervisor,
         read: impl FnOnce(NativePreview) -> PreviewReply + Send + 'static,
@@ -89,7 +131,7 @@ impl PreviewTask {
         })
     }
 
-    fn poll(&mut self) -> Option<Result<(), &'static str>> {
+    pub(crate) fn poll(&mut self) -> Option<Result<(), &'static str>> {
         if !self.join.as_ref()?.is_finished() {
             return None;
         }
@@ -122,6 +164,7 @@ impl Drop for PreviewTask {
 }
 
 // Test-only owner for an explicit preview action after the address changes.
+#[cfg(test)]
 fn replace_preview(
     current: &mut Option<PreviewTask>,
     supervisor: CrawlerSupervisor,
@@ -166,4 +209,36 @@ fn busy_replacement_never_keeps_a_previous_address_live() {
     }
     assert_eq!(task.poll(), Some(Err("preview rejected")));
     supervisor.release(refresh, TaskId(0));
+}
+
+#[cfg(test)]
+pub(crate) fn saturate(supervisor: &CrawlerSupervisor) {
+    for id in [0, 1] {
+        supervisor.reserve(TaskId(id)).unwrap();
+    }
+}
+
+#[test]
+fn quit_preview_drains_completed_or_retains_slow_worker() {
+    for slow in [false, true] {
+        let supervisor = CrawlerSupervisor::default();
+        let (send, recv) = mpsc::sync_channel(1);
+        let task = PreviewTask::start(supervisor.clone(), move |request| {
+            recv.recv_timeout(Duration::from_secs(5)).unwrap();
+            rejected(request)
+        })
+        .unwrap();
+        let id = task.id;
+        if slow {
+            task.drain(Instant::now());
+            assert_eq!(supervisor.unreaped_task_snapshot(), [(id, false)]);
+            send.send(()).unwrap();
+            assert_eq!(supervisor.reap_unreaped_for_test(), Some((id, true)));
+        } else {
+            send.send(()).unwrap();
+            task.drain(Instant::now() + Duration::from_secs(5));
+            assert!(supervisor.unreaped_task_snapshot().is_empty());
+        }
+        saturate(&supervisor);
+    }
 }
