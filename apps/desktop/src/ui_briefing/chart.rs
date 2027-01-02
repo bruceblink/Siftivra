@@ -1,3 +1,5 @@
+#[path = "metric_change.rs"]
+mod metric_change;
 use crate::design_system::{ThemeTokens, typography};
 use rune::{El, col, row};
 use siftivra_core::briefing::{MetricValue, PointView, SeriesView};
@@ -115,6 +117,7 @@ pub(super) fn view(series: &SeriesView, theme: ThemeTokens) -> El {
             theme,
         ))
         .child(muted(&series.definition, theme))
+        .child(metric_change::summary(series, theme))
         .child(muted(scale, theme));
     for (index, point) in series.points.iter().enumerate() {
         content = content.child(point_view(

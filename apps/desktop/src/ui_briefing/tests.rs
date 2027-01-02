@@ -299,6 +299,14 @@ fn coverage_filters_and_trend_evidence_are_reachable() {
     assert!(!runtime.state.briefing.filters_open);
     click(&mut runtime, "briefing-card-trend-4-41-1");
     assert!(has(&runtime, "briefing-series-1"));
+    assert!(
+        runtime
+            .elements()
+            .iter()
+            .any(|e| e.key.as_deref() == Some("series-change-1")
+                && e.text.as_deref() == Some("Up 5.0 percentage points"))
+    );
+    assert!(has(&runtime, "series-gaps-1"));
     assert!(has(&runtime, "series-1-point-2"));
 }
 
